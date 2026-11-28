@@ -42,6 +42,7 @@ struct Studio {
     english: bool,
     log: Vec<String>,
     game: Option<GameState>,
+    #[allow(dead_code)]
     port: u16,
     to_game: Sender<Request>,
     from_game: Receiver<Answer>,
@@ -49,6 +50,8 @@ struct Studio {
     waiting: bool,
     screenshot: Option<PathBuf>,
     frames: u32,
+    search: String,
+    tab: usize, // the tab under the canvas: 0 log, 1 problems, 2 texts
 }
 
 fn fonts(ctx: &egui::Context) {
@@ -89,7 +92,7 @@ fn style(ctx: &egui::Context) {
     v.selection.bg_fill = ACCENT;
     v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE);
-    v.widgets.inactive.bg_fill = RAISED;
+    v.widgets.inactive.bg_fill = LINE;  // the box of a checkbox must show on the panel
     v.widgets.inactive.weak_bg_fill = RAISED;
     v.widgets.noninteractive.bg_fill = PANEL;
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
@@ -101,7 +104,9 @@ fn style(ctx: &egui::Context) {
     v.faint_bg_color = RAISED;
     v.code_bg_color = BG;
     v.text_cursor.stroke = Stroke::new(2.0_f32, ACCENT_TEXT);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE);
+    v.widgets.inactive.bg_stroke = Stroke::NONE;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, LINE);
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
     v.widgets.hovered.bg_fill = HOVER;
     v.widgets.hovered.weak_bg_fill = HOVER;
     v.widgets.active.bg_fill = SELECTED;
@@ -114,8 +119,12 @@ fn style(ctx: &egui::Context) {
     ctx.set_visuals_of(egui::Theme::Dark, v.clone());
     ctx.set_visuals_of(egui::Theme::Light, v);
     ctx.style_mut(|s| {
-        s.spacing.item_spacing = vec2(8.0, 7.0);
+        s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(10.0, 5.0);
+        s.spacing.interact_size.y = 24.0;
+        for (style, size) in [(egui::TextStyle::Body, 13.0), (egui::TextStyle::Button, 13.0), (egui::TextStyle::Small, 11.5), (egui::TextStyle::Monospace, 12.5)] {
+            s.text_styles.insert(style, FontId::proportional(size));
+        }
     });
 }
 
@@ -142,6 +151,8 @@ impl Studio {
             waiting: false,
             screenshot,
             frames: 0,
+            search: String::new(),
+            tab: 0,
         };
         if let Some(path) = open {
             studio.open(path);
@@ -281,106 +292,220 @@ impl Studio {
         ctx.request_repaint_after(Duration::from_millis(500));
     }
 
+    fn heading(ui: &mut egui::Ui, text: &str) {
+        ui.add_space(6.0);
+        ui.label(RichText::new(text).color(ACCENT_TEXT).strong().size(12.5));
+    }
+
+    /// A flat row of a list, as the palette of the mockup: dark, no frame, a red bar when chosen.
+    fn list_row(ui: &mut egui::Ui, text: &str, chosen: bool) -> egui::Response {
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+        let fill = if chosen { SELECTED } else if response.hovered() { HOVER } else { RAISED };
+        ui.painter().rect_filled(rect, 4.0, fill);
+        if chosen {
+            ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, ACCENT);
+        }
+        ui.painter().text(rect.left_center() + vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, text, FontId::proportional(13.0), if chosen { Color32::WHITE } else { TEXT });
+        response
+    }
+
     fn top_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("top").frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(12, 8))).show(ctx, |ui| {
+        egui::TopBottomPanel::top("top").frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(14, 9))).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("DPQuest Studio").size(17.0).strong());
-                ui.add_space(8.0);
-                if ui.button(self.t("Новий", "New")).clicked() {
-                    self.quest = Quest::default();
-                    self.saved = self.quest.clone();
-                    self.path = None;
-                    self.selected = Some(0);
-                }
-                if ui.button(self.t("Відкрити", "Open")).clicked() {
-                    if let Some(path) = rfd::FileDialog::new().add_filter("DPQuest", &["dpquest"]).add_filter("missionN.ini", &["ini"]).pick_file() {
-                        self.open(path);
-                    }
-                }
-                if ui.button(self.t("Зберегти", "Save")).clicked() {
-                    self.save(false);
-                }
-                if ui.button(self.t("Зберегти як", "Save as")).clicked() {
-                    self.save(true);
-                }
+                ui.label(RichText::new("DPQuest Studio").size(14.0).strong());
+                ui.add_space(6.0);
+                ui.scope(|ui| {
+                    ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                    ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.0_f32, MUTED);
+                    ui.menu_button(self.t("Файл", "File"), |ui| {
+                        if ui.button(self.t("Новий", "New")).clicked() {
+                            self.quest = Quest::default();
+                            self.saved = self.quest.clone();
+                            self.path = None;
+                            self.selected = Some(0);
+                            ui.close_menu();
+                        }
+                        if ui.button(self.t("Відкрити…", "Open…")).clicked() {
+                            ui.close_menu();
+                            if let Some(path) = rfd::FileDialog::new().add_filter("DPQuest", &["dpquest"]).add_filter("missionN.ini", &["ini"]).pick_file() {
+                                self.open(path);
+                            }
+                        }
+                        if ui.button(self.t("Зберегти  Ctrl+S", "Save  Ctrl+S")).clicked() {
+                            ui.close_menu();
+                            self.save(false);
+                        }
+                        if ui.button(self.t("Зберегти як…", "Save as…")).clicked() {
+                            ui.close_menu();
+                            self.save(true);
+                        }
+                    });
+                    ui.menu_button(self.t("Правка", "Edit"), |ui| {
+                        let chosen = self.selected.filter(|&i| i < self.quest.steps.len());
+                        if ui.add_enabled(chosen.is_some(), egui::Button::new(self.t("Видалити крок", "Delete the step"))).clicked() {
+                            self.remove_step(chosen.unwrap());
+                            ui.close_menu();
+                        }
+                        if ui.add_enabled(chosen.is_some(), egui::Button::new(self.t("Дублювати крок", "Duplicate the step"))).clicked() {
+                            if self.quest.steps.len() < MAX_STEPS {
+                                let mut copy = self.quest.steps[chosen.unwrap()].clone();
+                                copy.node[1] += NODE.y + 30.0;
+                                self.quest.steps.push(copy);
+                                self.selected = Some(self.quest.steps.len() - 1);
+                            }
+                            ui.close_menu();
+                        }
+                    });
+                    ui.menu_button(self.t("Квест", "Quest"), |ui| {
+                        if ui.button(self.t("Властивості квесту", "Quest properties")).clicked() {
+                            self.selected = None;
+                            ui.close_menu();
+                        }
+                        if ui.add_enabled(self.game.is_some(), egui::Button::new(self.t("Зупинити в грі", "Stop in the game"))).clicked() {
+                            let _ = self.to_game.send(Request::Stop { slot: STUDIO_SLOT });
+                            ui.close_menu();
+                        }
+                    });
+                    ui.menu_button(self.t("Довідка", "Help"), |ui| {
+                        if ui.button(if self.english { "Українська" } else { "English" }).clicked() {
+                            self.english = !self.english;
+                            ui.close_menu();
+                        }
+                        ui.label(RichText::new(self.t("Квест зі студії запускається в слоті 9 гри.", "A quest from the studio runs in slot 9 of the game.")).color(MUTED).size(12.0));
+                    });
+                });
                 let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| self.t("новий квест", "new quest").to_string());
                 let changed = self.quest != self.saved;
-                ui.label(RichText::new(format!("{name}{}", if changed { self.t(" · не збережено", " · not saved") } else { "" })).color(if changed { AMBER } else { FAINT }));
+                ui.label(RichText::new(format!("{name}{}", if changed { self.t(" · не збережено", " · not saved") } else { "" })).color(FAINT).size(12.5));
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let online = self.game.is_some();
-                    if ui.add_enabled(online, egui::Button::new(RichText::new(self.t("Запустити в грі", "Run in the game")).color(Color32::WHITE)).fill(if online { ACCENT } else { RAISED })).clicked() {
+                    let run = egui::Button::new(RichText::new(self.t("Запустити в грі", "Run in the game")).color(Color32::WHITE).strong()).fill(if online { ACCENT } else { SELECTED }).min_size(vec2(126.0, 28.0));
+                    if ui.add_enabled(online, run).clicked() {
                         self.run();
                     }
-                    if ui.add_enabled(online, egui::Button::new(self.t("Зупинити", "Stop"))).clicked() {
-                        let _ = self.to_game.send(Request::Stop { slot: STUDIO_SLOT });
+                    if ui.add(egui::Button::new(self.t("Перевірити", "Check")).stroke(Stroke::new(1.0_f32, LINE)).fill(PANEL).min_size(vec2(92.0, 28.0))).clicked() {
+                        self.tab = 1;
+                        let problems = self.quest.problems();
+                        let text = if problems.is_empty() { self.t("Перевірка: зауважень немає.", "Check: nothing to remark.").to_string() } else { format!("{}: {}", self.t("Перевірка: зауважень", "Check: remarks"), problems.len()) };
+                        self.note(text);
                     }
+                    ui.add_space(6.0);
                     let (dot, text) = match &self.game {
                         Some(g) if g.in_game => (GREEN, self.t("Гру підключено", "Game connected").to_string()),
                         Some(_) => (AMBER, self.t("Гра в меню", "Game in a menu").to_string()),
                         None => (FAINT, self.t("Гру не знайдено", "No game").to_string()),
                     };
-                    ui.label(RichText::new(text).color(MUTED));
-                    let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.0, dot);
-                    ui.add_space(10.0);
-                    if ui.button(if self.english { "УКР" } else { "ENG" }).clicked() {
-                        self.english = !self.english;
-                    }
+                    ui.label(RichText::new(text).color(TEXT).size(12.5));
+                    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 4.5, dot);
                 });
             });
         });
     }
 
     fn left_panel(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("left").exact_width(250.0).frame(egui::Frame::new().fill(PANEL).inner_margin(14)).show(ctx, |ui| {
+        egui::SidePanel::left("left").exact_width(196.0).resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(12)).show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.label(RichText::new(self.t("Додати крок", "Add a step")).color(ACCENT_TEXT).strong());
-                for (kind, uk, en) in [
-                    (Kind::Talk, "Розмова з вибором", "Talk with a choice"),
-                    (Kind::Line, "Репліка", "A line"),
-                    (Kind::Reach, "Дійти до місця", "Reach a place"),
-                    (Kind::Wait, "Дочекатися години", "Wait for an hour"),
-                ] {
-                    if ui.add_sized([ui.available_width(), 30.0], egui::Button::new(self.t(uk, en))).clicked() {
-                        self.add_step(kind);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                let hint = self.t("Пошук блоків", "Search blocks").to_string();
+                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(hint).desired_width(f32::INFINITY).margin(vec2(10.0, 6.0)));
+                let needle = self.search.to_lowercase();
+                let blocks = [
+                    (0, Kind::Talk, "Розмова з вибором", "Talk with a choice"),
+                    (0, Kind::Line, "Репліка й анімація", "A line and a motion"),
+                    (1, Kind::Reach, "Гравець у зоні", "The player in a zone"),
+                    (1, Kind::Wait, "Настала година", "The hour has come"),
+                ];
+                for (group, uk, en) in [(0, "Дії", "Actions"), (1, "Умови", "Conditions")] {
+                    let shown: Vec<_> = blocks.iter().filter(|b| b.0 == group && (needle.is_empty() || b.2.to_lowercase().contains(&needle) || b.3.to_lowercase().contains(&needle))).collect();
+                    if shown.is_empty() {
+                        continue;
+                    }
+                    Self::heading(ui, self.t(uk, en));
+                    for b in shown {
+                        if Self::list_row(ui, self.t(b.2, b.3), false).clicked() {
+                            self.add_step(b.1);
+                        }
                     }
                 }
-                ui.add_space(10.0);
-                ui.label(RichText::new(self.t("Квест", "Quest")).color(ACCENT_TEXT).strong());
-                for (uk, en, hint_uk, hint_en, field) in [
-                    ("Назва", "Name", "", "", 0),
-                    ("Автор", "Author", "", "", 1),
-                    ("Банер на початку", "Start banner", "порожньо = без банера", "empty = none", 2),
-                    ("Текст наприкінці", "Text at the end", "", "", 3),
-                ] {
-                    ui.label(RichText::new(self.t(uk, en)).color(MUTED).size(12.0));
-                    let hint = self.t(hint_uk, hint_en).to_string();
-                    let value = match field {
-                        0 => &mut self.quest.name,
-                        1 => &mut self.quest.author,
-                        2 => &mut self.quest.banner,
-                        _ => &mut self.quest.end_text,
-                    };
-                    ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY));
+                Self::heading(ui, self.t("Об'єкти квесту", "Quest objects"));
+                if Self::list_row(ui, self.t("Квест · властивості", "Quest · properties"), self.selected.is_none()).clicked() {
+                    self.selected = None;
                 }
-                ui.add_space(10.0);
-                ui.label(RichText::new(self.t("Перевірка", "Check")).color(ACCENT_TEXT).strong());
-                let problems = self.quest.problems();
-                if problems.is_empty() {
-                    ui.label(RichText::new(self.t("Зауважень немає.", "Nothing to remark.")).color(GREEN));
-                }
-                for p in problems {
-                    let text = match p.step {
-                        Some(i) => format!("{} {}: {}", self.t("Крок", "Step"), i + 1, self.t(&p.uk, &p.en)),
-                        None => self.t(&p.uk, &p.en).to_string(),
+                for i in 0..self.quest.steps.len() {
+                    let s = &self.quest.steps[i];
+                    let what = match s.kind {
+                        Kind::Talk => self.t("розмова", "talk"),
+                        Kind::Line => self.t("репліка", "line"),
+                        Kind::Reach => self.t("зона", "zone"),
+                        Kind::Wait => self.t("година", "hour"),
                     };
-                    if ui.add(egui::Label::new(RichText::new(text).color(if p.error { CORAL } else { AMBER }).size(12.5)).sense(Sense::click())).clicked() {
-                        self.selected = p.step.or(self.selected);
+                    let name = if s.title.trim().is_empty() { format!("{}. {what}", i + 1) } else { format!("{}. {}", i + 1, s.title.trim()) };
+                    if Self::list_row(ui, &name, self.selected == Some(i)).clicked() {
+                        self.selected = Some(i);
                     }
                 }
             });
         });
+    }
+
+    /// One line of the properties: the name at the left, the field at the right.
+    fn prop(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(118.0, 24.0), Sense::hover());
+            ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, label, FontId::proportional(12.5), MUTED);
+            add(ui);
+        });
+    }
+
+    /// The game seen from above: York in the middle, the places of the quest around him.
+    fn radar(&self, ui: &mut egui::Ui) {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 168.0), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 6.0, BG);
+        let Some(g) = self.game.as_ref().filter(|g| g.in_game) else {
+            let text = if self.game.is_some() { self.t("Гра не в ігровому світі", "The game is not in its world") } else { self.t("Гру не підключено", "No game connected") };
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(12.5), FAINT);
+            return;
+        };
+        let mut points: Vec<(f32, f32, usize, Color32, f32)> = Vec::new(); // x, z, step, colour, radius in units
+        for (i, s) in self.quest.steps.iter().enumerate() {
+            if let Some(p) = s.character_at.filter(|_| s.kind.has_character()) {
+                points.push((p.x, p.z, i, ACCENT_TEXT, 0.0));
+            }
+            if s.kind == Kind::Reach && s.target != Place::default() {
+                points.push((s.target.x, s.target.z, i, AMBER, s.radius as f32 * 4.0));
+            }
+            if let Some(p) = s.teleport {
+                points.push((p.x, p.z, i, MUTED, 0.0));
+            }
+        }
+        let far = points.iter().map(|p| (p.0 - g.x).abs().max((p.1 - g.z).abs())).fold(60.0_f32, f32::max).min(3000.0);
+        let scale = (rect.height() * 0.42) / far;
+        let centre = rect.center();
+        for ring in [0.5_f32, 1.0] {
+            painter.circle_stroke(centre, far * scale * ring, Stroke::new(1.0_f32, Color32::from_rgb(0x1A, 0x1A, 0x1D)));
+        }
+        for (x, z, step, colour, radius) in points {
+            let at = centre + vec2((x - g.x) * scale, -(z - g.z) * scale);
+            if !rect.contains(at) {
+                continue;
+            }
+            if radius > 0.0 {
+                painter.circle_stroke(at, (radius * scale).max(4.0), Stroke::new(1.0_f32, colour));
+            }
+            painter.circle_filled(at, 4.0, colour);
+            painter.text(at + vec2(7.0, 0.0), egui::Align2::LEFT_CENTER, (step + 1).to_string(), FontId::proportional(11.0), if self.selected == Some(step) { Color32::WHITE } else { MUTED });
+        }
+        let (sin, cos) = g.yaw.sin_cos();
+        let ahead = vec2(sin, -cos);
+        let side = vec2(-ahead.y, ahead.x);
+        painter.add(egui::Shape::convex_polygon(vec![centre + ahead * 9.0, centre - ahead * 5.0 + side * 5.0, centre - ahead * 5.0 - side * 5.0], Color32::WHITE, Stroke::NONE));
+        painter.text(rect.left_top() + vec2(8.0, 6.0), egui::Align2::LEFT_TOP, format!("{:.0}  {:.0}  {:.0}", g.x, g.y, g.z), FontId::proportional(11.5), MUTED);
+        painter.text(rect.right_top() + vec2(-8.0, 6.0), egui::Align2::RIGHT_TOP, format!("{:02}:{:02}", g.hour, g.minute), FontId::proportional(11.5), MUTED);
+        let quest = if g.running { format!("{} {} / {}", self.t("крок", "step"), g.step, g.steps) } else { self.t("квест не запущено", "no quest running").to_string() };
+        painter.text(rect.left_bottom() + vec2(8.0, -6.0), egui::Align2::LEFT_BOTTOM, quest, FontId::proportional(11.5), if g.running { GREEN } else { FAINT });
     }
 
     fn place_row(ui: &mut egui::Ui, place: &mut Place, with_yaw: bool) {
@@ -417,32 +542,33 @@ impl Studio {
     }
 
     fn right_panel(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::right("right").exact_width(330.0).frame(egui::Frame::new().fill(PANEL).inner_margin(14)).show(ctx, |ui| {
+        egui::SidePanel::right("right").exact_width(318.0).resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(12)).show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                // the game beside the quest
-                ui.label(RichText::new(self.t("Гра", "The game")).color(ACCENT_TEXT).strong());
+                ui.label(RichText::new(self.t("Гра · вид зверху", "The game · from above")).strong().size(12.5));
+                self.radar(ui);
                 let here = self.game.as_ref().filter(|g| g.in_game).map(|g| Place { x: g.x, y: g.y, z: g.z, yaw: g.yaw });
-                match &self.game {
-                    Some(g) if g.in_game => {
-                        ui.label(format!("{} {:.1}  {:.1}  {:.1}", self.t("Йорк:", "York:"), g.x, g.y, g.z));
-                        ui.label(RichText::new(format!("{} {:02}:{:02}  ·  {} {}", self.t("час", "time"), g.hour, g.minute, self.t("зона", "zone"), g.zone)).color(MUTED));
-                        let quest = if g.running { format!("{} {} / {}", self.t("квест: крок", "quest: step"), g.step, g.steps) } else { self.t("квест не запущено", "no quest running").to_string() };
-                        ui.label(RichText::new(quest).color(if g.running { GREEN } else { MUTED }));
-                    }
-                    Some(_) => {
-                        ui.label(RichText::new(self.t("Гра відкрита, але не в ігровому світі.", "The game is open, but not in its world.")).color(MUTED));
-                    }
-                    None => {
-                        ui.label(RichText::new(self.t("Запустіть гру й відкрийте: F10 → Інструменти → Квести → «Відкрити DPQuest Studio».", "Start the game and open: F10 → Tools → Quests → \"Open DPQuest Studio\".")).color(MUTED));
-                        let ports = if self.port != 0 { self.port.to_string() } else { format!("{}–{}", game::PORTS.start, game::PORTS.end - 1) };
-                        ui.label(RichText::new(format!("127.0.0.1:{ports}")).color(FAINT).size(12.0));
-                    }
+                if self.game.is_none() {
+                    ui.label(RichText::new(self.t("Запустіть гру й відкрийте: F10 → Інструменти → Квести → «Відкрити DPQuest Studio».", "Start the game and open: F10 → Tools → Quests → \"Open DPQuest Studio\".")).color(FAINT).size(12.0));
+                } else {
+                    ui.label(RichText::new(self.t("Біла стрілка — Йорк. Точки — місця кроків квесту.", "The white arrow is York. The dots are the places of the quest's steps.")).color(FAINT).size(12.0));
                 }
-                ui.add_space(8.0);
-                ui.separator();
 
                 let Some(index) = self.selected.filter(|&i| i < self.quest.steps.len()) else {
-                    ui.label(RichText::new(self.t("Виберіть крок на полотні.", "Pick a step on the canvas.")).color(MUTED));
+                    Self::heading(ui, self.t("Властивості · Квест", "Properties · Quest"));
+                    for (uk, en, field) in [("Назва", "Name", 0), ("Автор", "Author", 1), ("Банер на початку", "Start banner", 2), ("Текст наприкінці", "Text at the end", 3)] {
+                        let label = self.t(uk, en).to_string();
+                        let value = match field {
+                            0 => &mut self.quest.name,
+                            1 => &mut self.quest.author,
+                            2 => &mut self.quest.banner,
+                            _ => &mut self.quest.end_text,
+                        };
+                        Self::prop(ui, &label, |ui| {
+                            ui.add(egui::TextEdit::singleline(value).desired_width(f32::INFINITY));
+                        });
+                    }
+                    Self::heading(ui, self.t("Опублікувати", "Publish"));
+                    ui.label(RichText::new(self.t("Квест зберігається в один файл .dpquest: дані без програмного коду. «Запустити в грі» надсилає його в гру одразу.", "A quest is saved as one .dpquest file: data without program code. \"Run in the game\" sends it to the game at once.")).color(MUTED).size(12.0));
                     return;
                 };
                 let count = self.quest.steps.len();
@@ -452,7 +578,7 @@ impl Studio {
                 let mut teleport_to = None;
                 let step = &mut self.quest.steps[index];
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{} {}", t("Крок", "Step"), index + 1)).color(ACCENT_TEXT).strong());
+                    ui.label(RichText::new(format!("{} · {} {}", t("Властивості", "Properties"), t("крок", "step"), index + 1)).color(ACCENT_TEXT).strong().size(12.5));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         remove = ui.button(t("Видалити", "Delete")).clicked();
                     });
@@ -616,12 +742,55 @@ impl Studio {
     }
 
     fn log_panel(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("log").exact_height(110.0).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(14, 8))).show(ctx, |ui| {
-            ui.label(RichText::new(self.t("Журнал", "Log")).color(ACCENT_TEXT).strong());
-            egui::ScrollArea::vertical().stick_to_bottom(true).show(ui, |ui| {
+        egui::TopBottomPanel::bottom("log").exact_height(128.0).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(14, 8))).show(ctx, |ui| {
+            let problems = self.quest.problems();
+            ui.horizontal(|ui| {
+                let names = [self.t("Журнал гри", "Game log").to_string(), format!("{} ({})", self.t("Помилки", "Problems"), problems.len()), self.t("Тексти", "Texts").to_string()];
+                for (i, name) in names.iter().enumerate() {
+                    let chosen = self.tab == i;
+                    let response = ui.add(egui::Label::new(RichText::new(name).strong().size(12.5).color(if chosen { Color32::WHITE } else { FAINT })).sense(Sense::click()));
+                    if chosen {
+                        let r = response.rect;
+                        ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() + 2.0), pos2(r.right(), r.bottom() + 4.0)), 0.0, ACCENT);
+                    }
+                    if response.clicked() {
+                        self.tab = i;
+                    }
+                    ui.add_space(10.0);
+                }
+            });
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical().stick_to_bottom(self.tab == 0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                for line in &self.log {
-                    ui.label(RichText::new(line).color(MUTED).size(12.5));
+                match self.tab {
+                    0 => {
+                        for line in &self.log {
+                            ui.label(RichText::new(line).color(MUTED).size(12.5));
+                        }
+                    }
+                    1 => {
+                        if problems.is_empty() {
+                            ui.label(RichText::new(self.t("Зауважень немає.", "Nothing to remark.")).color(GREEN).size(12.5));
+                        }
+                        for p in problems {
+                            let text = match p.step {
+                                Some(i) => format!("{} {}: {}", self.t("Крок", "Step"), i + 1, self.t(&p.uk, &p.en)),
+                                None => self.t(&p.uk, &p.en).to_string(),
+                            };
+                            if ui.add(egui::Label::new(RichText::new(text).color(if p.error { CORAL } else { AMBER }).size(12.5)).sense(Sense::click())).clicked() {
+                                self.selected = p.step;
+                            }
+                        }
+                    }
+                    _ => {
+                        for (i, s) in self.quest.steps.iter().enumerate() {
+                            for text in [&s.title, &s.line, &s.question, &s.yes, &s.no, &s.after_yes, &s.after_no] {
+                                if !text.trim().is_empty() {
+                                    ui.label(RichText::new(format!("{}. {}", i + 1, text.trim())).color(MUTED).size(12.5));
+                                }
+                            }
+                        }
+                    }
                 }
             });
         });
@@ -636,8 +805,10 @@ impl Studio {
     }
 
     fn canvas(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 0, right: 0, top: 4, bottom: 0 })).show(ctx, |ui| {
             let area = ui.available_rect_before_wrap();
+            ui.painter().rect_filled(area, 6.0, Color32::from_rgb(0x0E, 0x0E, 0x10));
+            ui.painter().rect_stroke(area, 6.0, Stroke::new(1.0_f32, LINE), egui::StrokeKind::Inside);
             let background = ui.allocate_rect(area, Sense::click_and_drag());
             if background.dragged() {
                 self.pan += background.drag_delta();
@@ -673,7 +844,7 @@ impl Studio {
                         continue;
                     }
                     let from = Self::port_position(rects[i], s.kind, yes);
-                    let color = if s.kind != Kind::Talk { MUTED } else if yes { GREEN } else { CORAL };
+                    let color = if s.kind != Kind::Talk { TEXT } else if yes { GREEN } else { CORAL };
                     match self.quest.target_of(i, yes) {
                         Some(to) => {
                             painter.add(curve(from, pos2(rects[to].left(), rects[to].top() + 22.0), color));
@@ -707,19 +878,18 @@ impl Studio {
                 painter.rect_filled(rect, 8.0, RAISED);
                 let head = Rect::from_min_size(rect.min, vec2(NODE.x, 26.0));
                 let head_color = match s.kind {
-                    Kind::Talk | Kind::Line => Color32::from_rgb(0x2C, 0x2C, 0x33),
-                    Kind::Reach => Color32::from_rgb(0x5A, 0x16, 0x1F),
-                    Kind::Wait => Color32::from_rgb(0x3A, 0x30, 0x18),
+                    Kind::Talk | Kind::Line => HOVER,                               // actions: grey, as in the mockup
+                    Kind::Reach | Kind::Wait => Color32::from_rgb(0x7A, 0x15, 0x20), // conditions: dark red
                 };
                 painter.rect_filled(head, CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, head_color);
                 painter.rect_stroke(rect, 8.0, Stroke::new(if selected || now { 2.0_f32 } else { 1.0_f32 }, if now { GREEN } else if selected { ACCENT } else { LINE }), egui::StrokeKind::Inside);
                 let kind = match s.kind {
                     Kind::Talk => self.t("Розмова", "Talk"),
                     Kind::Line => self.t("Репліка", "Line"),
-                    Kind::Reach => self.t("Дійти до місця", "Reach a place"),
-                    Kind::Wait => self.t("Дочекатися години", "Wait for an hour"),
+                    Kind::Reach => self.t("Гравець у зоні", "The player in a zone"),
+                    Kind::Wait => self.t("Настала година", "The hour has come"),
                 };
-                painter.text(head.left_center() + vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, format!("{}. {kind}", i + 1), FontId::proportional(13.0), Color32::WHITE);
+                painter.text(head.left_center() + vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, format!("{}. {kind}", i + 1), FontId::proportional(12.5), Color32::WHITE);
                 let summary = match s.kind {
                     Kind::Talk => if s.question.is_empty() { s.line.clone() } else { s.question.clone() },
                     Kind::Line => s.line.clone(),
@@ -785,9 +955,9 @@ impl eframe::App for Studio {
             self.save(false);
         }
         self.top_bar(ctx);
-        self.log_panel(ctx);
         self.left_panel(ctx);
         self.right_panel(ctx);
+        self.log_panel(ctx);
         self.canvas(ctx);
 
         // --screenshot: a picture of the window after a few frames, then the program ends (for checking the look)
