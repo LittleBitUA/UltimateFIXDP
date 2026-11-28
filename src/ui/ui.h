@@ -23,6 +23,14 @@ inline float SnapWhole(float v) {
     return (float)(v - (float)i >= 0.5f ? i + 1 : i);
 }
 
+// Community translations of the interface (l10n.cpp). Loc gives the translation of an English text when a file of
+// UltimateFix\lang is in use, else the text itself; the text primitives below call it, so callers need not.
+const wchar_t* Loc(const wchar_t* text);
+void LangRefresh();                    // looks for the files again and rereads the one in use (at the start and when the menu opens)
+int LangCount();                       // files besides en.json and uk.json
+const wchar_t* LangCode(int i);        // "ja" for ja.json
+const wchar_t* LangActive();           // the code in use, "" = the menu's own Ukrainian or English
+void LangSelect(const wchar_t* code);  // "" = back to the menu's own; written to [Menu] LanguageFile
 void FillRect(float x, float y, float w, float h, u32 argb);
 // A rectangle with rounded corners of radius r (layout units; at most half the shorter side, so r = h / 2 is a pill). The
 // straight edges lie on whole pixels like FillRect's, the corners are anti-aliased. Without the disk texture it is drawn

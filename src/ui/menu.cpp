@@ -2140,8 +2140,11 @@ void HandleEditKeys(Item& it) {
 }
 
 bool g_dragScroll = false;
-constexpr float kLangChipW = 84;
 void SetLanguage(int language);
+int LangChips();
+float LangChipX(int i);
+float LangChipW();
+void NextTranslation();
 
 // The About page's one button, "Open the log folder": where it was last drawn (x, y, w, h; DrawAbout sets it every frame
 // and HandleInput reads it), so a person looking for help finds the logs where they look, not only in Fixes > Diagnostics.
@@ -2168,10 +2171,11 @@ bool SidebarClick(float mx, float my) {
             return true;
         }
     }
-    for (int i = 0; i < 2; ++i) {
-        float x = kPx + 24 + i * 92;
-        if (mx >= x && mx < x + kLangChipW && my >= kPy + kPh - 56 && my < kPy + kPh - 26) {
-            SetLanguage(i);
+    for (int i = 0; i < LangChips(); ++i) {
+        const float x = LangChipX(i);
+        if (mx >= x && mx < x + LangChipW() && my >= kPy + kPh - 56 && my < kPy + kPh - 26) {
+            if (i == 2) NextTranslation();
+            else SetLanguage(i);
             return true;
         }
     }
@@ -2712,7 +2716,7 @@ float PadToken(const wchar_t* t, int n, float x, float y, int px, bool draw) {
 // out from the first piece that would cross it (a text piece is cut with "…").
 void DrawPadLineImpl(const wchar_t* text, float x, float y, u32 color, int px, float maxW) {
     const float right = x + maxW;
-    const wchar_t* p = text;
+    const wchar_t* p = Loc(text);  // the whole line with its {A} tokens is what a translation holds
     while (*p) {
         if (*p == L'{') {
             const wchar_t* e = p + 1;
@@ -2923,21 +2927,39 @@ void DrawItemRow(Item& it, float y, bool sel) {
 
 // Two buttons at the bottom of the sidebar: the language of the menu.
 void SetLanguage(int language) {
-    if (language == g_cfg.language) return;
+    if (language == g_cfg.language && !LangActive()[0]) return;
+    if (LangActive()[0]) LangSelect(L"");
     g_cfg.language = language;
     WritePrivateProfileStringW(L"Menu", L"Language", language ? L"1" : L"0", g_paths.iniFile);
     Log("menu: language %s", language ? "English" : "Ukrainian");
 }
 
+// Two chips, or three when UltimateFix\lang holds a translation: the third shows its code, a click on it takes the next one.
+int LangChips() { return LangCount() > 0 ? 3 : 2; }
+float LangChipX(int i) { return kPx + 24 + (float)i * (LangChips() == 3 ? 60.f : 92.f); }
+float LangChipW() { return LangChips() == 3 ? 56.f : 84.f; }
+
+void NextTranslation() {
+    const wchar_t* now = LangActive();
+    int next = 0;
+    for (int i = 0; i < LangCount(); ++i)
+        if (now[0] && lstrcmpiW(now, LangCode(i)) == 0) next = (i + 1) % LangCount();
+    LangSelect(LangCode(next));
+}
+
 void DrawLanguageChips() {
     const wchar_t* names[2] = {L"УКР", L"ENG"};
-    for (int i = 0; i < 2; ++i) {
-        float x = kPx + 24 + i * 92;
-        bool on = g_cfg.language == i;
-        FillRoundFramed(x, kLangY, 84, 30, 6, on ? kHover : kRaised, on ? kLine2 : kLine);  // grey, as on the site
+    wchar_t third[16];
+    lstrcpynW(third, LangActive()[0] ? LangActive() : LangCode(0), 16);
+    CharUpperW(third);
+    for (int i = 0; i < LangChips(); ++i) {
+        const float x = LangChipX(i), width = LangChipW();
+        bool on = i == 2 ? LangActive()[0] != 0 : !LangActive()[0] && g_cfg.language == i;
+        FillRoundFramed(x, kLangY, width, 30, 6, on ? kHover : kRaised, on ? kLine2 : kLine);  // grey, as on the site
         const int weight = on ? kSemibold : kRegular;
-        float tw = TextWidth(names[i], 15, weight);
-        DrawText(names[i], x + (84 - tw) / 2, kLangY + 6, on ? kWhite : kMuted, 15, weight);
+        const wchar_t* name = i == 2 ? third : names[i];
+        float tw = TextWidth(name, 15, weight);
+        DrawText(name, x + (width - tw) / 2, kLangY + 6, on ? kWhite : kMuted, 15, weight);
     }
 }
 
@@ -3993,6 +4015,7 @@ short __attribute__((cdecl)) WheelReadHook() {
 bool Install() {
     int n = 0;
     MergePages();
+    LangRefresh();  // the chosen translation, before anything of the mod is drawn
     if (PatchJump(kSiteWheelRead.va, kSiteWheelRead.bytes, kSiteWheelRead.len, (const void*)WheelReadHook)) ++n;
     if (Hook("USER32.dll", "GetAsyncKeyState", &r_GetAsyncKeyState, (void*)H_GetAsyncKeyState)) ++n;
     if (Hook("USER32.dll", "GetKeyboardState", &r_GetKeyboardState, (void*)H_GetKeyboardState)) ++n;
@@ -4314,7 +4337,10 @@ void OnFrame(void* device) {
         g_scroll = 0;
         BuildRows();
     }
-    if (g_open && !wasOpen) PadOpening(byPad);
+    if (g_open && !wasOpen) {
+        PadOpening(byPad);
+        LangRefresh();  // a new or an edited file of UltimateFix\lang is picked up without a restart
+    }
     // F9: the update, only while the start card shows it or the About page is open (never a stray key in the middle of a game)
     if (foreground && Pressed(VK_F9) && (g_hintVisible || (g_open && GetTickCount() - g_aboutDrawnAt < 500))) UpdateStart();
     if (g_open) SyncDifficultyFromGame();

@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "d3d9.h"
 #include "theme.h"
+#include "../l10n.h"
 
 namespace ufx {
 namespace ui {
@@ -705,7 +706,8 @@ void Switch(float x, float y, bool on, float travel) {
     EndRound();
 }
 
-float TextWidth(const wchar_t* text, int px, int weight) {
+// The "Raw" forms draw the text as it is: pieces of an already translated text must not be looked up again.
+static float TextWidthRaw(const wchar_t* text, int px, int weight) {
     TextEntry* e = GetText(text, FontPx(px), weight);
     return e ? (float)(e->width - 4) / ScaleX() : 0.f;
 }
@@ -725,7 +727,9 @@ int TextFit(const wchar_t* text, int length, float maxWidth, int px, int weight)
     return fit;
 }
 
-float DrawText(const wchar_t* text, float x, float y, u32 argb, int px, int weight) {
+float TextWidth(const wchar_t* text, int px, int weight) { return TextWidthRaw(Loc(text), px, weight); }
+
+static float DrawTextRaw(const wchar_t* text, float x, float y, u32 argb, int px, int weight) {
     TextEntry* e = GetText(text, FontPx(px), weight);  // render the font at the real size
     if (!e) return 0.f;
     typedef HRESULT(WINAPI * SetTexFn)(void*, DWORD, void*);
@@ -741,6 +745,8 @@ float DrawText(const wchar_t* text, float x, float y, u32 argb, int px, int weig
     Quad(px0, py0, px0 + (float)e->width, py0 + (float)e->height, Faded(argb), 0.f, 0.f, 1.f, 1.f);
     return (float)(e->width - 4) / ScaleX();
 }
+
+float DrawText(const wchar_t* text, float x, float y, u32 argb, int px, int weight) { return DrawTextRaw(Loc(text), x, y, argb, px, weight); }
 
 
 // ---- Final-image passes -----------------------------------------------------------------------------------------
@@ -1248,24 +1254,26 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
 
 // Moved here from menu.cpp so the mods page wraps its descriptions the same way; `weight` lets a heading wrap too.
 float DrawFitted(const wchar_t* text, float x, float y, u32 color, int px, float maxW, int weight) {
+    text = Loc(text);
     int len = lstrlenW(text);
     int n = TextFit(text, len, maxW, px, weight);
-    if (n >= len && len < 256) return DrawText(text, x, y, color, px, weight);
-    n = TextFit(text, len, maxW - TextWidth(L"…", px, weight), px, weight);
+    if (n >= len && len < 256) return DrawTextRaw(text, x, y, color, px, weight);
+    n = TextFit(text, len, maxW - TextWidthRaw(L"…", px, weight), px, weight);
     if (n > 250) n = 250;
     while (n > 0 && text[n - 1] == L' ') --n;
     wchar_t cut[256];
     for (int i = 0; i < n; ++i) cut[i] = text[i];
     cut[n] = L'…';
     cut[n + 1] = 0;
-    return DrawText(cut, x, y, color, px, weight);
+    return DrawTextRaw(cut, x, y, color, px, weight);
 }
 
 int DrawLinesEx(const wchar_t* text, float x, float y, u32 color, int px, float lineH, float maxW, int skip, int maxLines, bool draw,
                 const wchar_t* tail, u32 tailColor, int weight) {
     int lines = 0;  // laid out so far, the skipped ones included: the wrap of a scrolled text must not depend on the scroll
     const int last = skip + maxLines;
-    const wchar_t* p = text;
+    const wchar_t* p = Loc(text);
+    if (tail) tail = Loc(tail);
     for (;;) {
         const wchar_t* end = p;
         while (*end && *end != L'\n') ++end;
@@ -1274,7 +1282,7 @@ int DrawLinesEx(const wchar_t* text, float x, float y, u32 color, int px, float 
             int n = TextFit(p, len > 250 ? 250 : len, maxW, px, weight);
             if (n < len) {
                 int b = n;
-                while (b > 0 && p[b] != L' ') --b;
+                while (b > 0 && p[b] != L' ' && !l10n::CanBreakBetween(p[b - 1], p[b])) --b;
                 if (b > 0) n = b;
                 else if (n == 0) n = 1;  // one word wider than the line: cut it
             }
@@ -1284,11 +1292,11 @@ int DrawLinesEx(const wchar_t* text, float x, float y, u32 color, int px, float 
             const float ly = y + lineH * (float)(lines - skip);
             if (lines == last - 1 && lines >= skip && more) {  // the last line there is room for, and text is left: end it with "…" (and the tail)
                 if (draw) {
-                    const float tailW = tail ? TextWidth(tail, px, weight) : 0.f;
-                    int m = TextFit(p, len > 250 ? 250 : len, maxW - TextWidth(L"…", px, weight) - tailW, px, weight);
+                    const float tailW = tail ? TextWidthRaw(tail, px, weight) : 0.f;
+                    int m = TextFit(p, len > 250 ? 250 : len, maxW - TextWidthRaw(L"…", px, weight) - tailW, px, weight);
                     if (m < len) {  // cut inside the paragraph: end at a word break
                         int b = m;
-                        while (b > 0 && p[b] != L' ') --b;
+                        while (b > 0 && p[b] != L' ' && !l10n::CanBreakBetween(p[b - 1], p[b])) --b;
                         if (b > 0) m = b;
                     }
                     while (m > 0 && p[m - 1] == L' ') --m;
@@ -1296,8 +1304,8 @@ int DrawLinesEx(const wchar_t* text, float x, float y, u32 color, int px, float 
                     for (int i = 0; i < m; ++i) line[i] = p[i];
                     line[m] = L'…';
                     line[m + 1] = 0;
-                    const float w = DrawText(line, x, ly, color, px, weight);
-                    if (tail) DrawText(tail, x + w, ly, tailColor, px, weight);
+                    const float w = DrawTextRaw(line, x, ly, color, px, weight);
+                    if (tail) DrawTextRaw(tail, x + w, ly, tailColor, px, weight);
                 }
                 return maxLines;
             }
@@ -1305,7 +1313,7 @@ int DrawLinesEx(const wchar_t* text, float x, float y, u32 color, int px, float 
                 wchar_t line[256];
                 for (int i = 0; i < n; ++i) line[i] = p[i];
                 line[n] = 0;
-                DrawText(line, x, ly, color, px, weight);
+                DrawTextRaw(line, x, ly, color, px, weight);
             }
             ++lines;
             p = next;

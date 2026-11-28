@@ -23,6 +23,8 @@ SRC      += src/modules/npc_map.cpp src/ui/residents.cpp
 SRC      += src/modules/missions.cpp src/modules/world_stream.cpp src/modules/editor_server.cpp src/modules/net_coop.cpp src/modules/net_chat.cpp
 SRC      += src/modules/mods.cpp src/ui/mods_page.cpp src/ui/net_page.cpp src/modules/game_files.cpp src/modules/laa_self.cpp src/modules/updater.cpp
 SRC      += src/modules/stability.cpp
+# community translations of the interface (src/l10n.h)
+SRC      += src/ui/l10n.cpp
 
 all: $(OUT)/X3DAudio1_7.dll $(OUT)/ufx_laa.exe $(OUT)/ufx_play.exe
 
@@ -105,6 +107,15 @@ $(OUT)/test_mes: tests/test_mes.cpp src/mes.h
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_mes.cpp
 
 test: $(OUT)/test_mes
+
+$(OUT)/test_l10n: tests/test_l10n.cpp src/l10n.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_l10n.cpp
+
+test: test-l10n
+test-l10n: $(OUT)/test_l10n
+	$(OUT)/test_l10n
+	python3 tools/extract_lang.py --check
 
 # The SMAA shader bodies are written out as files and compiled into the test as C++ (tests/hlsl_host.h), so the test runs
 # the very texts the DLL hands to the HLSL compiler.
