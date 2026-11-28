@@ -419,6 +419,7 @@ HRESULT WINAPI OurPresent(void* dev, const RECT* src, const RECT* dst, HWND wnd,
         }
         if (countdown > 0) --countdown;
     }
+    if (windowThread && !src && !dst) CharacterWatchFrame(dev);
     if (windowThread && !src && !dst) WaypointFrame(dev);
     if (windowThread && !src && !dst) TextToolsFrame();
     if (g_cfg.menu && windowThread && !src && !dst) ui::OnFrame(dev);  // laid out in 1280x720 units, scaled to the back buffer

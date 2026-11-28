@@ -772,17 +772,23 @@ extern "C" void __cdecl WaypointMapOverlay() {
     const float sign = g_mapOrient == 2 ? -1.f : 1.f;
     const float k = zoom * 1024.f / 10000.f * sign;
     float sx = cx + (g_x - F(g_wpMapObj, 0x8ED0)) * k, sy = cy + (g_z - F(g_wpMapObj, 0x8ED8)) * k;
-    int yards = g_haveLast ? YardsTo(g_lastPx, g_lastPy, g_lastPz) : 0;
-    const float margin = 50.f;
-    if (sx >= margin && sx <= W - margin && sy >= margin && sy <= H - margin) {
-        Print(sx, sy - 8.f, kOwn, "X", 0);
-        if (g_haveLast) Print(sx, sy + 12.f, kOwn, "%d Yards", yards);
-    } else {
-        const char* format = "%d Yards";
-        if (sx < margin) { sx = margin; format = "< %d Yards"; }
-        else if (sx > W - margin) { sx = W - margin; format = "%d Yards >"; }
-        if (sy < margin) { sy = margin; if (format[0] == '%' && format[8] == 0) format = "^ %d Yards"; }
-        else if (sy > H - margin) { sy = H - margin; if (format[0] == '%' && format[8] == 0) format = "v %d Yards"; }
-        Print(sx, sy, kOwn, format, yards);
+    // Only the mark, no distance: the text ran out of the map's frame. A waypoint beyond the frame stands on its edge.
+    float left = 50.f, top = 50.f, right = W - 50.f, bottom = H - 50.f;
+    {
+        u32 layout = g_wpMapObj + 0x19D0;
+        int count = *(volatile int*)(uintptr_t)(layout + 0x84);
+        u32 table = *(volatile u32*)(uintptr_t)(layout + 0x88);
+        if (count >= 2 && Ptr(table)) {  // points 0 and 1 are two opposite corners of the frame
+            const float x0 = F(table, 0x04), y0 = F(table, 0x08), x1 = F(table, 0x14), y1 = F(table, 0x18);
+            left = (x0 < x1 ? x0 : x1) + 12.f;
+            right = (x0 < x1 ? x1 : x0) - 24.f;
+            top = (y0 < y1 ? y0 : y1) + 12.f;
+            bottom = (y0 < y1 ? y1 : y0) - 24.f;
+        }
     }
+    if (sx < left) sx = left;
+    if (sx > right) sx = right;
+    if (sy < top) sy = top;
+    if (sy > bottom) sy = bottom;
+    Print(sx, sy - 8.f, kOwn, "X", 0);
 }

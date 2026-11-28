@@ -188,4 +188,20 @@ bool InstallNpcMap() {
     return true;
 }
 
+// For the character watch: the name of a resident by the object, false for anybody else.
+bool NpcNameOf(u32 object, char* out, int capacity) {
+    Probe probe;
+    if (!g_factsOk || !Readable(probe, kNpcMainPtrVa, 4)) return false;
+    const u32 main = Rd<u32>(kNpcMainPtrVa);
+    if (!main || !Readable(probe, main + 0x4C, kResidentCount * 4) || !Readable(probe, main + kListOff, 4)) return false;
+    const u32 list = Rd<u32>(main + kListOff);
+    for (int id = 0; id < kResidentCount; ++id)
+        if (Rd<u32>(main + 0x4C + (u32)id * 4) == object) {
+            const u32 text = list && Readable(probe, list, (u32)kResidentCount * kListRecord) ? list : 0;
+            ResidentName(text, id, out, capacity);
+            return true;
+        }
+    return false;
+}
+
 }  // namespace ufx

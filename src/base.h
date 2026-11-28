@@ -208,6 +208,7 @@ struct Config {
     int cheatClockStop;      // the in-game clock stands still
     int cheatClockSpeed;     // clock speed in tenths (10 = as the game)
     int frameStats;          // separate panel: frame time split (game, physics, Present), worst frame, graph
+    int charWatch;           // [Debug] CharacterWatch: labels over characters, odd movements in the log (char_watch.cpp)
     int perfOverlay;         // FPS, frame time and the GPU time of the mod's passes on the screen
     int triggerDrive;        // behind the wheel: brake on L2, gas on R2 (the car reads the aim and attack bindings)
     int triggerFire;         // aim on L2 and fire on R2 (run on L1, hold breath on R1) instead of the shoulder buttons
@@ -441,6 +442,7 @@ bool GameFileTextures();                // a mod replaces textures of an XPC by 
 bool GameFileNextTexture(wchar_t* path);  // the file for the next texture the loader creates, if a mod has one (MAX_PATH)
 void GameFovAfterFrame();  // freecam.cpp: gives the game its own field of view back after a frame was shown
 bool PauseMapOpen();  // waypoint.cpp: the pause menu's map is on the screen (known while the F7 waypoint is on)
+void CharacterWatchFrame(void* device);  // char_watch.cpp: once per shown frame
 void WaypointFrame(void* device);  // once per frame from the Present hook: the waypoint keys and the state its drawing needs
 bool WaypointToObjective();        // the waypoint goes to the game's current objective (the next one when it stands on one already)
 int WaypointObjectives(int* yards);  // objective points on the game's map now and the yards to the first one; -1 = not known

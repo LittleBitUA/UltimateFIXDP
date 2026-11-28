@@ -1190,6 +1190,9 @@ void DoOpenLogs() { g_diagPick = 0; OpenLogFolder(); }
 void DoReport() { g_diagPick = 0; WriteDiagnosticReport(); }
 
 Item g_pageDiag[] = {
+    {{L"Персонажі: імена, координати, анімація", L"Characters: names, positions, motion"}, &g_cfg.charWatch, kBool, 0, 1, 1, false, L"Debug", L"CharacterWatch", nullptr, nullptr,
+     {L"Над кожним персонажем поблизу: ім'я або вид, номер, координати й розмір анімації. Хто робить дивне (стрибає далеко за кадр, повільно злітає чи провалюється), підсвічується червоним і записується в UltimateFix\\ufx.log разом з анімацією. Увімкнення й клавіша Numpad 5 пишуть у журнал повний список. Для повідомлень про персонажів, що «літають».",
+      L"Over every character nearby: name or kind, number, position and motion size. One that does something odd (jumps far in a frame, slowly rises or sinks) turns red and goes to UltimateFix\\ufx.log with its motion. Switching it on and Numpad 5 write the full list to the log. For reports of floating characters."}, NOTR},
     {{L"Нагадування про довгу сесію", L"Long session reminder"}, &g_cfg.sessionReminderHours, kInt, 0, 24, 1, false, L"General", L"SessionReminderHours", nullptr, nullptr,
      {L"Через стільки годин гри мод один раз покаже вгорі екрана коротку підказку: збережіться й перезапустіть гру, коли буде зручно. Довгі сесії цієї гри, за відгуками, бувають нестабільними; причини в коді гри ми не підтвердили. Та сама підказка з'явиться раніше, якщо звукова система гри зайняла 48 зі своїх 64 комірок завантаження (гра не перевіряє, чи вони скінчилися; кількість щогодини пишеться в журнал). «Вимк.»: ніколи. Змінюється одразу.",
       L"After this many hours of play the mod shows a short hint at the top of the screen, once: save, and restart the game when convenient. Long sessions of this game are reported to become unstable; we did not confirm a cause in its code. The same hint comes earlier if the game's sound system holds 48 of its 64 load slots (the game does not check for running out; the number is logged every hour). Off: never. Changes at once."},
@@ -1734,7 +1737,7 @@ bool Pressed(int vk) {
 
 const int kMenuKeys[] = {VK_F10, VK_ESCAPE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_SPACE, VK_TAB,
                          VK_PRIOR, VK_NEXT, VK_LBUTTON, VK_RBUTTON, VK_BACK, 'Y', 'N', 'R', VK_F9, VK_F1,
-                         'V', 'Q', 'E'};  // every key given to Pressed() must be here, or a held one counts every frame
+                         'V', 'Q', 'E', 'F'};  // every key given to Pressed() must be here, or a held one counts every frame
 
 void RememberKeys() {
     for (int vk : kMenuKeys) g_prev[vk] = Down(vk) ? 1 : 0;
@@ -2321,12 +2324,181 @@ struct Hot {
     float x, y, w, h;
     int action, arg;
 };
-enum { kActPreset, kActApply, kActPage, kActPhoto, kActQuests, kActLang, kActAll };
+enum { kActPreset, kActApply, kActPage, kActPhoto, kActQuests, kActLang, kActAll, kActSearch };
 Hot g_cards[32];
 int g_cardCount = 0;
 Hot g_header[12];
 int g_headerCount = 0;
 bool Inside(const Hot& h, float mx, float my) { return mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h; }
+
+bool SidebarClick(float mx, float my);
+// ---- search ---------------------------------------------------------------------------------------------------
+// Typed with the keyboard of the game's window; a result is a setting of the panel's pages by its name or its short line.
+struct Found {
+    short page, item;
+};
+bool g_searching = false;
+wchar_t g_query[40];
+int g_queryLen = 0, g_foundCount = 0, g_foundSel = 0, g_foundScroll = 0;
+Found g_found[64];
+constexpr float kFoundH = 34, kFoundTop = 46;  // below kListTop
+
+bool Holds(const wchar_t* text, const wchar_t* lowerQuery) {
+    if (!text) return false;
+    wchar_t lower[200];
+    lstrcpynW(lower, text, 200);
+    CharLowerW(lower);
+    for (const wchar_t* p = lower; *p; ++p) {
+        int i = 0;
+        while (lowerQuery[i] && p[i] == lowerQuery[i]) ++i;
+        if (!lowerQuery[i]) return true;
+    }
+    return false;
+}
+
+void Search() {
+    g_foundCount = g_foundSel = g_foundScroll = 0;
+    if (!g_queryLen) return;
+    wchar_t q[40];
+    lstrcpynW(q, g_query, 40);
+    CharLowerW(q);
+    for (int p = 0; p < kMainPages; ++p) {
+        const Page& pg = g_pages[p];
+        if (pg.about || !pg.items) continue;
+        for (int i = 0; i < pg.count && g_foundCount < 64; ++i) {
+            const Item& it = pg.items[i];
+            if (it.value == &g_resetPick) continue;
+            // in the menu's language, in the other one, and in a community translation
+            if (Holds(it.label.uk, q) || Holds(it.label.en, q) || Holds(it.brief.uk, q) || Holds(it.brief.en, q) || Holds(Loc(Tx(it.label)), q))
+                g_found[g_foundCount++] = {(short)p, (short)i};
+        }
+    }
+}
+
+void SearchStart() {
+    g_searching = true;
+    g_queryLen = 0;
+    g_query[0] = 0;
+    Search();
+}
+
+void SearchJump(int n) {
+    if (n < 0 || n >= g_foundCount) return;
+    const Found f = g_found[n];
+    g_searching = false;
+    if (g_pages[f.page].items[f.item].more) g_showAll = true;  // a rarely used one: the "All" view, for now
+    SelectPage(f.page);
+    g_sel = f.item;
+    BuildRows();
+    KeepSelectionVisible();
+}
+
+// The characters typed since the last frame, by the layout of the game's window (as the multiplayer chat reads them).
+void SearchTyping() {
+    static bool prev[256];
+    static DWORD backAt = 0;
+    BYTE state[256];
+    for (int i = 0; i < 256; ++i) state[i] = 0;
+    if (Down(VK_SHIFT)) state[VK_SHIFT] = state[VK_LSHIFT] = 0x80;
+    if (Down(VK_RMENU) && Down(VK_CONTROL)) state[VK_CONTROL] = state[VK_MENU] = 0x80;  // AltGr
+    if (GetKeyState(VK_CAPITAL) & 1) state[VK_CAPITAL] = 1;
+    const HKL layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
+    const DWORD now = GetTickCount();
+    bool changed = false;
+    for (int vk = 8; vk < 255; ++vk) {
+        const bool down = Down(vk), was = prev[vk];
+        prev[vk] = down;
+        if (vk == VK_BACK) {
+            if (down && (!was || (int)(now - backAt) >= 0) && g_queryLen) {
+                backAt = now + (was ? 40 : 400);
+                --g_queryLen;
+                changed = true;
+            }
+            continue;
+        }
+        if (!down || was) continue;
+        if (vk != VK_SPACE && (vk < '0' || (vk >= VK_LWIN && vk <= VK_SLEEP) || (vk >= VK_F1 && vk <= VK_F24) || (vk >= VK_LSHIFT && vk <= VK_RMENU))) continue;
+        if (Down(VK_CONTROL) != (state[VK_CONTROL] != 0)) continue;
+        wchar_t out[4];
+        if (ToUnicodeEx((UINT)vk, MapVirtualKeyExW((UINT)vk, 0, layout), state, out, 4, 0, layout) == 1 && out[0] >= 32 && g_queryLen < 39) {
+            g_query[g_queryLen++] = out[0];
+            changed = true;
+        }
+    }
+    g_query[g_queryLen] = 0;
+    if (changed) Search();
+}
+
+int FoundShown() {
+    const int n = (int)((kPy + kPh - 52 - (kListTop + kFoundTop)) / kFoundH);
+    return n < 1 ? 1 : n;
+}
+
+void SearchInput(unsigned pad) {
+    SearchTyping();
+    if (Pressed(VK_ESCAPE) || (pad & kPadBack)) {
+        g_searching = false;
+        g_wheel = 0;
+        return;
+    }
+    if (Pressed(VK_DOWN) || (pad & kPadDown)) ++g_foundSel;
+    if (Pressed(VK_UP) || (pad & kPadUp)) --g_foundSel;
+    g_foundScroll -= g_wheel;
+    g_wheel = 0;
+    if (g_foundSel >= g_foundCount) g_foundSel = g_foundCount - 1;
+    if (g_foundSel < 0) g_foundSel = 0;
+    const int shown = FoundShown();
+    if (g_foundSel < g_foundScroll && (Down(VK_UP) || (pad & kPadUp))) g_foundScroll = g_foundSel;
+    if (g_foundSel >= g_foundScroll + shown && (Down(VK_DOWN) || (pad & kPadDown))) g_foundScroll = g_foundSel - shown + 1;
+    if (g_foundScroll > g_foundCount - shown) g_foundScroll = g_foundCount - shown;
+    if (g_foundScroll < 0) g_foundScroll = 0;
+    if (Pressed(VK_RETURN) || (pad & kPadAccept)) {
+        SearchJump(g_foundSel);
+        return;
+    }
+    float mx, my;
+    if (!MousePosition(&mx, &my)) return;
+    const float top = kListTop + kFoundTop;
+    const int row = my >= top && mx >= kCx - 12 && mx < kCr + 12 ? g_foundScroll + (int)((my - top) / kFoundH) : -1;
+    const bool on = row >= 0 && row < g_foundCount && row < g_foundScroll + shown;
+    if (on && g_mouseMoved) g_foundSel = row;
+    if (Pressed(VK_LBUTTON)) {
+        if (on) SearchJump(row);
+        else if (SidebarClick(mx, my)) g_searching = false;
+    }
+}
+
+void DrawSearch() {
+    const bool en = g_cfg.language == 1;
+    const float x = kCx, w = kCr - kCx;
+    FillRoundFramed(x, kListTop, w, 34, 8, kBg, kAccent);
+    const bool blink = (GetTickCount() / 500) & 1;
+    wchar_t line[48];
+    wsprintfW(line, L"%s%s", g_query, blink ? L"|" : L"");
+    if (g_queryLen || blink) DrawText(line, x + 12, kListTop + 7, kWhite, 15);
+    if (!g_queryLen) DrawText(en ? L"Type a part of a setting's name" : L"Напишіть частину назви налаштування", x + 22, kListTop + 7, kFaint, 15);
+    const float top = kListTop + kFoundTop;
+    if (g_queryLen && !g_foundCount) DrawText(en ? L"Nothing found." : L"Нічого не знайдено.", x, top + 6, kMuted, 15);
+    const int shown = FoundShown();
+    for (int i = g_foundScroll; i < g_foundCount && i < g_foundScroll + shown; ++i) {
+        const float y = top + (float)(i - g_foundScroll) * kFoundH;
+        const Found f = g_found[i];
+        const Item& it = g_pages[f.page].items[f.item];
+        if (i == g_foundSel) {
+            FillRect(x - 12, y + 1, w + 24, kFoundH - 2, kSelected);
+            FillRect(x - 12, y + 1, 3, kFoundH - 2, kAccent);
+        }
+        const Group& group = GroupOf(f.page);
+        wchar_t where[120];
+        const wchar_t* section = group.section >= 0 ? Tx(kSectionNames[group.section]) : L"";
+        if (group.tabs) wsprintfW(where, L"%s  ·  %s", section, Tx(group.tabs[f.page - group.first]));
+        else lstrcpynW(where, section, 120);
+        const float ww = TextWidth(where, 12);
+        DrawFitted(Tx(it.label), x, y + 7, i == g_foundSel ? kWhite : kText, 15, w - ww - 16);
+        DrawText(where, kCr - ww, y + 9, kFaint, 12);
+    }
+    DrawFitted(en ? L"↑ ↓ choose     Enter go to it     Esc close" : L"↑ ↓ вибір     Enter перейти     Esc закрити", x, kPy + kPh - 36, kFaint, 13, w);
+}
 
 bool HeaderClick(float mx, float my) {
     if (g_editor) return false;
@@ -2335,6 +2507,8 @@ bool HeaderClick(float mx, float my) {
         if (!Inside(h, mx, my)) continue;
         if (h.action == kActPage) {
             SelectPage(h.arg);
+        } else if (h.action == kActSearch) {
+            SearchStart();
         } else {
             g_showAll = h.arg != 0;
             WritePrivateProfileStringW(L"Menu", L"ShowAll", g_showAll ? L"1" : L"0", g_paths.iniFile);
@@ -2547,6 +2721,15 @@ void HandleInput(bool foreground) {
     }
     if (g_cmp.on) {
         CompareInput(pad);
+        return;
+    }
+    if (g_searching) {
+        SearchInput(pad);
+        return;
+    }
+    if (!g_studio && !g_editor && !g_confirm && Down(VK_CONTROL) && Pressed('F')) {
+        SearchTyping();  // what is held now is not typed into the field
+        SearchStart();
         return;
     }
     if (g_confirm) {  // the question (restore defaults, restart): ← → pick a button, Enter / A presses it; Y yes, Esc / N / B no
@@ -3495,8 +3678,9 @@ void FrameClock() {
 void Card(float x, float y, float w, float h, int action, int arg, bool choice = false, bool chosen = false) {
     const bool focus = g_cardCount == g_focus;
     const u32 fill = chosen ? kSelected : focus ? kHover : kRaised;
-    const u32 frame = chosen ? kAccent : focus ? (choice ? kFaint : kAccentText) : kLine;
-    FillRoundFramed(x, y, w, h, 10, fill, frame, focus || chosen ? 2.f : 1.f);
+    // with the pad there is no cursor: the focus is a white frame, plain to see from a distance
+    const u32 frame = focus && g_padMode ? kWhite : chosen ? kAccent : focus ? (choice ? kFaint : kAccentText) : kLine;
+    FillRoundFramed(x, y, w, h, 10, fill, frame, focus && g_padMode ? 3.f : focus || chosen ? 2.f : 1.f);
     if (g_cardCount < 32) g_cards[g_cardCount++] = {x, y, w, h, action, arg};
 }
 
@@ -3582,8 +3766,10 @@ void DrawHome() {
     float tx = x + tw + 14;
     Card(tx, y, tw, 90, kActPhoto, 0);
     DrawText(en ? L"Quick access" : L"Швидкий доступ", tx + 16, y + 12, kFaint, 12);
-    DrawFitted(en ? L"Photo mode · F6" : L"Фоторежим · F6", tx + 16, y + 34, kText, 17, tw - 32, kSemibold);
-    DrawFitted(en ? L"Map marker · F7" : L"Мітка на мапі · F7", tx + 16, y + 62, kMuted, 13, tw - 32);
+    DrawFitted(g_padMode ? (en ? L"Photo mode" : L"Фоторежим") : (en ? L"Photo mode · F6" : L"Фоторежим · F6"), tx + 16, y + 34, kText, 17, tw - 32, kSemibold);
+    DrawFitted(!g_padMode ? (en ? L"Map marker · F7" : L"Мітка на мапі · F7")
+               : PadSony() ? (en ? L"Map marker · touchpad" : L"Мітка на мапі · тачпад") : (en ? L"Press A to open" : L"A — відкрити"),
+               tx + 16, y + 62, kMuted, 13, tw - 32);
     tx += tw + 14;
     Card(tx, y, tw, 90, kActPage, kSysDiag);
     DrawText(en ? L"The game now" : L"Стан гри · наживо", tx + 16, y + 12, kFaint, 12);
@@ -3612,7 +3798,7 @@ void DrawTools() {
         int action, arg;
     };
     const Tile tiles[5] = {
-        {en ? L"Photo mode" : L"Фоторежим", en ? L"Free camera, filters, suits, poses, characters." : L"Вільна камера, фільтри, костюми, пози, персонажі.", L"F6", kActPhoto, 0},
+        {en ? L"Photo mode" : L"Фоторежим", en ? L"Free camera, filters, suits, poses, characters." : L"Вільна камера, фільтри, костюми, пози, персонажі.", g_padMode ? (en ? L"opens in its own window" : L"окремим вікном") : L"F6", kActPhoto, 0},
         {en ? L"Cheats" : L"Читкоди", en ? L"Money, health, time, weather, items, cars, flying." : L"Гроші, невразливість, час, погода, предмети, машини, політ.", en ? L"for this session only" : L"діють лише цей запуск", kActPage, kCheatPlayer},
         {en ? L"Quests" : L"Квести", en ? L"Tasks of your own in the game's world: the mission editor." : L"Власні завдання у світі гри: редактор місій.", en ? L"experimental" : L"експериментально", kActQuests, 0},
         {en ? L"Multiplayer" : L"Мультиплеєр", en ? L"Your own server, the server list, joining by address." : L"Свій сервер, список серверів, підключення за адресою.", en ? L"experimental" : L"експериментально", kActPage, kNet},
@@ -4183,11 +4369,13 @@ void Draw() {
             tx += w + 26;
         }
         FillRect(kCx, kPy + 125, kCr - kCx, 1, kLine);
+        float headerRight = kCr;
         if (!pg.about) {  // "Basic | All"
             const bool en = g_cfg.language == 1;
             const wchar_t* names[2] = {en ? L"Basic" : L"Основні", en ? L"All" : L"Усі"};
             const float w0 = TextWidth(names[0], 13) + 24, w1 = TextWidth(names[1], 13) + 24;
             float bx = kCr - w0 - w1 - 6;
+            headerRight = bx - 14;
             const float by = kPy + 24;
             FillRoundFramed(bx - 3, by - 3, w0 + w1 + 12, 32, 8, Fade(kRaised), kLine2);
             for (int i = 0; i < 2; ++i) {
@@ -4199,6 +4387,30 @@ void Draw() {
                 bx += w + 6;
             }
         }
+        {   // the search field
+            const wchar_t* label = g_cfg.language == 1 ? L"Search" : L"Пошук";
+            const float sw = 150, sx = headerRight - sw, sy = kPy + 21;
+            if (sx > kCx + TextWidth(Tx(pg.title), 26, kSemibold) + 16) {
+                FillRoundFramed(sx, sy, sw, 32, 8, kRaised, g_searching ? kAccent : kLine2);
+                DrawText(label, sx + 12, sy + 7, kMuted, 13);
+                DrawText(L"Ctrl F", sx + sw - 12 - TextWidth(L"Ctrl F", 12), sy + 8, kFaint, 12);
+                if (g_headerCount < 12) g_header[g_headerCount++] = {sx, sy, sw, 32, kActSearch, 0};
+            }
+        }
+    }
+    if (g_searching) {
+        DrawSearch();
+        return;
+    }
+    if (pg.hub) {
+        const bool en = g_cfg.language == 1;
+        if (g_padMode)
+            DrawPadLineImpl(en ? L"← → ↑ ↓ choose     {A} press     {LB} {RB} section     {B} back     {OPEN} open / close the menu"
+                               : L"← → ↑ ↓ вибір     {A} натиснути     {LB} {RB} розділ     {B} назад     {OPEN} відкрити / закрити меню",
+                            kCx, kPy + kPh - 24, kFaint, 12, kCr + 24 - kCx);
+        else
+            DrawFitted(en ? L"← → choose     Enter press     Tab section     Esc back" : L"← → вибір     Enter натиснути     Tab розділ     Esc назад",
+                       kCx, kPy + kPh - 24, kFaint, 12, kCr + 24 - kCx);
     }
     if (pg.about) {
         if (pg.custom) pg.custom();
@@ -4915,6 +5127,7 @@ void OpenChanged(bool foreground) {
     g_helpOpen = false;
     g_dragging = false;
     CompareEnd(true);  // closed by F10 while comparing: the value stays
+    g_searching = false;
     g_peeking = false;  // every opening starts with the panel in sight
     g_peekAmount = 0.f;
     FlushUnsaved();
@@ -5103,30 +5316,40 @@ float StripRow(const StripHint* hints, int count, int split, float x, float y, i
 // switched on, or an F key is pressed (F4 showing the interface again, F11 ...). Not while the interface is hidden: that is
 // a picture being composed. It is drawn in OnFrame, after this frame's screenshot was taken (display.cpp runs ScreenshotFrame
 // first), so it never lands in a picture.
-DWORD g_stripFrom = 0;  // GetTickCount when it was (re)started, 0 = not shown
 
+// The keys of the flying camera, shown while it flies until the player hides them (H, X on the pad) for a clean picture.
+// The strip speaks of the device used last: it used to swap between the two every few seconds, which looked like blinking.
 void PhotoKeysStrip(void* device, bool foreground, bool menuJustClosed) {
-    static bool wasActive = false;
-    static unsigned heldF = 0;  // F1..F12 held in the last frame
+    (void)menuJustClosed;
+    static bool wasActive = false, hidden = false, onPad = false, hWas = false;
+    static DWORD padAt = 0, from = 0;
+    static unsigned buttonsWere = 0xFFFFFFFFu;
     const bool active = g_cfg.photoActive != 0;
-    unsigned f = 0;
-    for (int i = 0; foreground && i < 12; ++i)
-        if (Down(VK_F1 + i)) f |= 1u << i;
-    const bool fPressed = (f & ~heldF) != 0;
-    heldF = f;
     const DWORD now = GetTickCount();
-    if (active && (!wasActive || menuJustClosed || fPressed)) g_stripFrom = now ? now : 1;
-    wasActive = active;
-    if (!active || g_cfg.photoHud || !g_stripFrom) return;
-    constexpr DWORD kShow = 6000, kFadeIn = 200, kFadeOut = 600;
-    const DWORD t = now - g_stripFrom;
-    if (t >= kShow) {
-        g_stripFrom = 0;
-        return;
+    if (active && !wasActive) {
+        hidden = false;
+        from = now ? now : 1;
+        buttonsWere = 0xFFFFFFFFu;
     }
-    const float a = t < kFadeIn ? (float)t / (float)kFadeIn : t > kShow - kFadeOut ? (float)(kShow - t) / (float)kFadeOut : 1.f;
+    wasActive = active;
+    if (!active) return;
+    CameraPadState flown = {};
+    if (foreground && CameraPad(&flown)) {
+        if (flown.buttons & ~buttonsWere & kXbX) hidden = !hidden;
+        buttonsWere = flown.buttons;
+    }
+    if (g_cameraPadAt != padAt) {  // the pad moved or pressed something
+        padAt = g_cameraPadAt;
+        if (padAt) onPad = true;
+    }
+    const bool hKey = foreground && Down('H');
+    if (hKey && !hWas) hidden = !hidden;
+    hWas = hKey;
+    if (foreground && (Down('W') || Down('A') || Down('S') || Down('D') || Down(VK_SPACE) || Down(VK_SHIFT) || hKey)) onPad = false;
+    if (hidden || g_cfg.photoHud) return;
+    const float a = now - from < 200 ? (float)(now - from) / 200.f : 1.f;
     const bool en = g_cfg.language == 1;
-    StripHint hints[8];
+    StripHint hints[9];
     int n = 0;
     auto add = [&](const wchar_t* k1, const wchar_t* k2, bool pair, const wchar_t* label) {
         StripHint& h = hints[n++];
@@ -5146,6 +5369,7 @@ void PhotoKeysStrip(void* device, bool foreground, bool menuJustClosed) {
     // the pad's pair too once a pad was seen, as the start card does (it must not come and go)
     const bool pad = g_cfg.menuPadControl && r_joyGetPosEx && g_padSeenAt;
     add(L"F10", nullptr, pad, en ? L"menu" : L"меню");
+    add(L"H", nullptr, false, en ? L"hide this" : L"сховати");
     add(L"Esc", nullptr, false, en ? L"leave" : L"вийти");
     // 13 px when it fits the screen, else 12, else the slower and faster keys go first
     int px = 13;
@@ -5160,14 +5384,16 @@ void PhotoKeysStrip(void* device, bool foreground, bool menuJustClosed) {
     }
     if (!OverlayBegin(device)) return;
     SetOverlayFade(a, 0.f);
-    if (g_cameraPadAt && GetTickCount() - g_cameraPadAt < 4000) {
-        const wchar_t* line = g_cfg.language == 1
-            ? L"Left stick fly     Right stick look     {LT} {RT} down / up     {LB} {RB} slower / faster     {A} picture     {Y} interface     {B} leave     {OPEN} menu"
-            : L"Лівий стік летіти     Правий стік дивитися     {LT} {RT} вниз / вгору     {LB} {RB} повільніше / швидше     {A} знімок     {Y} інтерфейс     {B} вийти     {OPEN} меню";
-        const float bw = 1180, bh = 36, bx = (1280 - bw) / 2, by = 720 - 24 - bh;
-        FillRect(bx, by, bw, bh, Alpha(kPanel, 0xCC));
-        FillRect(bx, by, bw, 3, kAccent);
-        DrawPadLineImpl(line, bx + 18, by + 11, kMuted, 13, bw - 30);
+    if (onPad) {  // two short lines instead of one across the whole screen
+        const wchar_t* first = en ? L"left stick fly     right stick look     {LT} {RT} down / up     {LB} {RB} slower / faster"
+                                  : L"лівий стік летіти     правий дивитися     {LT} {RT} вниз / вгору     {LB} {RB} повільніше / швидше";
+        const wchar_t* second = en ? L"{A} picture     {Y} interface     {X} hide this     {B} leave     {OPEN} menu"
+                                   : L"{A} знімок     {Y} інтерфейс     {X} сховати     {B} вийти     {OPEN} меню";
+        const float bw = 640, bh = 62, bx = (1280 - bw) / 2, by = 720 - 20 - bh;
+        FillRect(bx, by, bw, bh, Alpha(kPanel, 0xC0));
+        FillRect(bx, by, bw, 2, kAccent);
+        DrawPadLineImpl(first, bx + 16, by + 12, kMuted, 12, bw - 24);
+        DrawPadLineImpl(second, bx + 16, by + 36, kMuted, 12, bw - 24);
         SetOverlayFade(1.f, 0.f);
         OverlayEnd();
         return;

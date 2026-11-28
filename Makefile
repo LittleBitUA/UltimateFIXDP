@@ -27,6 +27,8 @@ SRC      += src/modules/stability.cpp
 SRC      += src/ui/l10n.cpp
 # updates of mods from GitHub (the rules of what they may hold: src/modcheck.h)
 SRC      += src/modules/mod_update.cpp
+# [Debug] CharacterWatch
+SRC      += src/modules/char_watch.cpp
 
 all: $(OUT)/X3DAudio1_7.dll $(OUT)/ufx_laa.exe $(OUT)/ufx_play.exe
 

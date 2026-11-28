@@ -184,6 +184,7 @@ const Place kPlaces[] = {
     {L"Відновлювати пошкоджений файл", kSysSaves, 0, {L"Бере найновішу копію", L"Takes the newest backup"}},
     {L"Показувати повідомлення про збереження", kSysSaves, 0, {L"Коротка плашка після запису", L"A short note after saving"}},
     // ---- system: diagnostics
+    {L"Персонажі: імена, координати, анімація", kSysDiag, 0, {L"Хто де і хто «злетів»", L"Who is where, and who floats"}},
     {L"Діагностичний звіт", kSysDiag, 0, {L"Один файл для повідомлення про проблему", L"One file to attach to a report"}},
     {L"Тека журналів", kSysDiag, 0, {L"ufx.log і дампи", L"ufx.log and dumps"}},
     {L"Показувати FPS і час кадру", kSysDiag, 0, {L"Невелика панель у кутку", L"A small panel in a corner"}},

@@ -498,6 +498,8 @@ static const char kDefaultIni[] =
     "PerfOverlayY=0\r\n"
     "; Separate frame statistics panel (top right): total, game, physics, Present, worst frame, graph.\r\n"
     "FrameStats=0\r\n"
+    "; Labels over characters (name, position, motion) and a log line when one moves oddly; Numpad 5 lists them all\r\n"
+    "CharacterWatch=0\r\n"
     "; 1 = write every texture, render target and depth surface the game creates (and the viewports it\r\n"
     "; uses) to the log. Changes nothing in the game. Play a minute, then send UltimateFix\\ufx.log.\r\n"
     "TraceResources=0\r\n"
@@ -726,6 +728,7 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.perfOpacity > 100) g_cfg.perfOpacity = 100;
     g_cfg.perfCorner = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCorner", 0, ini);
     g_cfg.frameStats = (int)GetPrivateProfileIntW(L"Debug", L"FrameStats", 0, ini);
+    g_cfg.charWatch = (int)GetPrivateProfileIntW(L"Debug", L"CharacterWatch", 0, ini);
     g_cfg.triggerFire = (int)GetPrivateProfileIntW(L"Input", L"TriggerFire", 1, ini);
     g_cfg.triggerDrive = (int)GetPrivateProfileIntW(L"Input", L"TriggerDrive", 1, ini);
     g_cfg.safeMode = (int)GetPrivateProfileIntW(L"Debug", L"SafeMode", 0, ini);
@@ -1022,6 +1025,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.dither = 0;       // the same composite hook
         g_cfg.sharpen = 0;
         g_cfg.frameStats = 0;
+        g_cfg.charWatch = 0;
         g_cfg.perfOverlay = 0;
         Log("config: SafeMode: frame limit, physics cap, auto recovery, trigger layout, haptics, pause in menu, effect speed, blur look, FXAA, SSAO, sharpening and the FPS panels are off for this run");
     }
