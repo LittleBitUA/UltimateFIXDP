@@ -21,6 +21,8 @@ struct Cached {
 };
 
 wchar_t g_codes[kMaxLangs][kCodeChars];
+constexpr int kTitleChars = 32;
+wchar_t g_titles[kMaxLangs][kTitleChars];  // "_name" of each file
 int g_codeCount = 0;
 wchar_t g_active[kCodeChars];     // the chosen code, empty = the menu's own languages
 l10n::Table* g_table = nullptr;   // null while no file is in use
@@ -79,6 +81,35 @@ bool Load(const wchar_t* code) {
     return true;
 }
 
+// The "_name" of a file, read from its first bytes.
+void ReadTitle(const wchar_t* code, wchar_t* out) {
+    out[0] = 0;
+    wchar_t path[MAX_PATH + 32];
+    LangDir(path);
+    if (lstrlenW(path) + lstrlenW(code) + 6 >= MAX_PATH) return;
+    lstrcatW(path, code);
+    lstrcatW(path, L".json");
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    char head[2048];
+    DWORD got = 0;
+    ReadFile(f, head, sizeof(head), &got, nullptr);
+    CloseHandle(f);
+    const char* end = head + got;
+    for (const char* p = head; p + 7 < end; ++p) {
+        if (p[0] != '"' || p[1] != '_' || p[2] != 'n' || p[3] != 'a' || p[4] != 'm' || p[5] != 'e' || p[6] != '"') continue;
+        const char* q = p + 7;
+        l10n::SkipSpace(q, end);
+        if (q >= end || *q != ':') return;
+        ++q;
+        l10n::SkipSpace(q, end);
+        wchar_t pool[256];
+        wchar_t* at = pool;
+        if (const wchar_t* name = l10n::ReadString(q, end, at, pool + 256)) lstrcpynW(out, name, kTitleChars);
+        return;
+    }
+}
+
 void Scan() {
     g_codeCount = 0;
     wchar_t pattern[MAX_PATH + 32];
@@ -94,7 +125,10 @@ void Scan() {
         lstrcpynW(code, fd.cFileName, n + 1);
         // en.json and uk.json are the template and the reference of the menu's own two languages
         if (lstrcmpiW(code, L"en") == 0 || lstrcmpiW(code, L"uk") == 0) continue;
-        if (g_codeCount < kMaxLangs) lstrcpyW(g_codes[g_codeCount++], code);
+        if (g_codeCount < kMaxLangs) {
+            ReadTitle(code, g_titles[g_codeCount]);
+            lstrcpyW(g_codes[g_codeCount++], code);
+        }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
 }
@@ -117,6 +151,7 @@ void LangRefresh() {
 
 int LangCount() { return g_codeCount; }
 const wchar_t* LangCode(int i) { return i >= 0 && i < g_codeCount ? g_codes[i] : L""; }
+const wchar_t* LangTitle(int i) { return i >= 0 && i < g_codeCount && g_titles[i][0] ? g_titles[i] : LangCode(i); }
 const wchar_t* LangActive() { return g_table ? g_active : L""; }
 const wchar_t* LangName() { return g_table && g_table->name ? g_table->name : g_active; }
 

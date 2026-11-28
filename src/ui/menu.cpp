@@ -2561,7 +2561,7 @@ void HandleInput(bool foreground) {
         return;
     }
     if (pg.about) {  // nothing to change on this page: keys for the sections, clicks for the sidebar
-        if (Pressed(VK_ESCAPE) || (pad & kPadBack)) Back();
+        if ((Pressed(VK_ESCAPE) || (pad & kPadBack)) && !(pg.mods && ModsPageBack())) Back();
         if (!pg.net && (Pressed('R') || (!pg.mods && (pad & kPadAction)))) AskRestart();  // X / Square is the mod's folder on the Mods page
         if (Pressed(VK_TAB)) StepSection((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
         if (Pressed(VK_NEXT) || (pad & kPadNextSection)) StepSection(1);
@@ -2580,13 +2580,10 @@ void HandleInput(bool foreground) {
         float mx = 0, my = 0;
         const bool click = Pressed(VK_LBUTTON) && MousePosition(&mx, &my);
         if (pg.mods) {
-            // A held direction moves the selection again and again, but a mod goes up or down the list once per press.
-            const unsigned once = pad & ~g_padRepeat;
-            ModsPageInput(Pressed(VK_UP) || g_wheel > 0 || (pad & kPadUp), Pressed(VK_DOWN) || g_wheel < 0 || (pad & kPadDown),
-                          Pressed(VK_RETURN) || Pressed(VK_SPACE) || (pad & kPadAccept), (pad & kPadAction) != 0, Pressed(VK_LEFT) || (once & kPadLeft),
-                          Pressed(VK_RIGHT) || (once & kPadRight), click && !SidebarClick(mx, my), mx, my);
-            for (int i = 0; (pad & (kPadPageUp | kPadPageDown)) && i < PageRows(); ++i)
-                ModsPageInput((pad & kPadPageUp) != 0, (pad & kPadPageDown) != 0, false, false, false, false, false, 0, 0);
+            const int dx = (Pressed(VK_RIGHT) || (pad & kPadRight) ? 1 : 0) - (Pressed(VK_LEFT) || (pad & kPadLeft) ? 1 : 0);
+            const int dy = (Pressed(VK_DOWN) || (pad & kPadDown) || g_wheel < 0 ? 1 : 0) - (Pressed(VK_UP) || (pad & kPadUp) || g_wheel > 0 ? 1 : 0);
+            ModsPageInput(dx, dy, Pressed(VK_RETURN) || (pad & kPadAccept), Pressed(VK_SPACE) || (pad & kPadReset), (pad & kPadAction) != 0,
+                          click && !SidebarClick(mx, my), mx, my);
         } else if (pg.net) {
             NetPageInput(Pressed(VK_UP) || g_wheel > 0 || (pad & kPadUp), Pressed(VK_DOWN) || g_wheel < 0 || (pad & kPadDown),
                          Pressed(VK_RETURN) || (pad & kPadAccept), click && !SidebarClick(mx, my), mx, my);
@@ -3138,10 +3135,14 @@ void FrameClock() {
     last = now;
 }
 
-// One card: raised, the focused one framed in red; remembered for the input of this frame.
-void Card(float x, float y, float w, float h, int action, int arg, bool chosen = false) {
+// One card, remembered for the input of this frame. Where cards are choices (`choice`), red means chosen and the focus is a
+// grey frame; elsewhere the focused card has the red frame. The fill is solid: through a see-through one the frame's colour
+// tinted the whole card, and a focused card looked chosen.
+void Card(float x, float y, float w, float h, int action, int arg, bool choice = false, bool chosen = false) {
     const bool focus = g_cardCount == g_focus;
-    FillRoundFramed(x, y, w, h, 10, Fade(chosen ? kSelected : kRaised), focus ? kAccentText : chosen ? kAccent : kLine, focus ? 2.f : 1.f);
+    const u32 fill = chosen ? kSelected : focus ? kHover : kRaised;
+    const u32 frame = chosen ? kAccent : focus ? (choice ? kFaint : kAccentText) : kLine;
+    FillRoundFramed(x, y, w, h, 10, fill, frame, focus || chosen ? 2.f : 1.f);
     if (g_cardCount < 32) g_cards[g_cardCount++] = {x, y, w, h, action, arg};
 }
 
@@ -3176,13 +3177,13 @@ void DrawHome() {
     // graphics quality: three presets and one button
     FillRound(x, y, w, 136, 10, Fade(kRaised));
     DrawText(en ? L"Graphics quality" : L"Якість графіки", x + 20, y + 14, kText, 18, kSemibold);
-    wsprintfW(line, en ? L"Picture up to %d wide  ·  %d Hz" : L"Картинка до %d по ширині  ·  %d Гц", MonitorFitWidth(), DisplayRefreshHz());
+    wsprintfW(line, en ? L"Output up to %d×%d  ·  %d Hz" : L"Вивід до %d×%d  ·  %d Гц", MonitorFitWidth(), WantedHeight(MonitorFitWidth()), DisplayRefreshHz());
     DrawText(line, x + w - 20 - TextWidth(line, 12), y + 19, kFaint, 12);
     const wchar_t* names[3] = {en ? L"Light" : L"Легкий", en ? L"Balanced" : L"Баланс", en ? L"Quality" : L"Якість"};
     const float pw = (w - 40 - 16) / 3;
     for (int i = 0; i < 3; ++i) {
         const float px = x + 20 + i * (pw + 8);
-        Card(px, y + 46, pw, 34, kActPreset, i, i == g_homePreset);
+        Card(px, y + 46, pw, 34, kActPreset, i, true, i == g_homePreset);
         DrawText(names[i], px + (pw - TextWidth(names[i], 15)) / 2, y + 53, i == g_homePreset ? kWhite : kMuted, 15);
     }
     const wchar_t* const info[3] = {en ? L"3D 1× · shadows 100 % · anisotropy 8×" : L"3D 1× · тіні 100 % · анізотропія 8×",
@@ -3218,7 +3219,7 @@ void DrawHome() {
         wsprintfW(line, en ? L"%d fps · %d.%d ms" : L"%d к/с · %d,%d мс", (int)(1000.f / g_frameMs + 0.5f), tenths / 10, tenths % 10);
         DrawFitted(line, tx + 16, y + 34, kText, 17, tw - 32, kSemibold);
     }
-    DrawFitted(en ? L"Diagnostics and logs" : L"Діагностика й журнали", tx + 16, y + 62, kMuted, 13, tw - 32);
+    DrawFitted(en ? L"Logs and report" : L"Журнали й звіт", tx + 16, y + 62, kMuted, 13, tw - 32);
     y += 104;
     // the version, one line, and what is new on the About page
     Card(x, y, w, 44, kActPage, kSysAbout);
@@ -3238,7 +3239,7 @@ void DrawTools() {
         int action, arg;
     };
     const Tile tiles[5] = {
-        {en ? L"Photo mode" : L"Фоторежим", en ? L"Free camera, filters, suits, poses, characters beside you. Opens in a window of its own." : L"Вільна камера, фільтри, костюми, пози, персонажі поруч. Відкривається окремим вікном.", L"F6", kActPhoto, 0},
+        {en ? L"Photo mode" : L"Фоторежим", en ? L"Free camera, filters, suits, poses, characters." : L"Вільна камера, фільтри, костюми, пози, персонажі.", L"F6", kActPhoto, 0},
         {en ? L"Cheats" : L"Читкоди", en ? L"Money, health, time, weather, items, cars, flying." : L"Гроші, невразливість, час, погода, предмети, машини, політ.", en ? L"for this session only" : L"діють лише цей запуск", kActPage, kCheatPlayer},
         {en ? L"Quests" : L"Квести", en ? L"Tasks of your own in the game's world: the mission editor." : L"Власні завдання у світі гри: редактор місій.", en ? L"experimental" : L"експериментально", kActQuests, 0},
         {en ? L"Multiplayer" : L"Мультиплеєр", en ? L"Your own server, the server list, joining by address." : L"Свій сервер, список серверів, підключення за адресою.", en ? L"experimental" : L"експериментально", kActPage, kNet},
@@ -3262,10 +3263,10 @@ void DrawLanguages() {
     const int files = LangCount() > 6 ? 6 : LangCount();
     for (int i = -2; i < files; ++i) {
         const bool chosen = i < 0 ? !active[0] && g_cfg.language == (i == -2 ? 0 : 1) : active[0] && !lstrcmpiW(active, LangCode(i));
-        Card(x, y, w, 36, kActLang, i, chosen);
+        Card(x, y, w, 36, kActLang, i, true, chosen);
         wchar_t file[40];
         wsprintfW(file, L"lang\\%s.json", i == -2 ? L"uk" : i == -1 ? L"en" : LangCode(i));
-        const wchar_t* name = i == -2 ? L"Українська" : i == -1 ? L"English" : chosen ? LangName() : LangCode(i);
+        const wchar_t* name = i == -2 ? L"Українська" : i == -1 ? L"English" : LangTitle(i);
         FillRound(x + 16, y + 13, 10, 10, 5, chosen ? kAccent : kLine2);
         DrawFitted(name, x + 40, y + 8, chosen ? kWhite : kText, 16, 250);
         DrawText(file, x + 310, y + 10, kFaint, 12);
@@ -3878,8 +3879,8 @@ void Draw() {
                             kCx, kPy + kPh - 20, kFaint, 12, kCr + 24 - kCx);
         return;
     }
-    DrawFitted(en ? own ? L"↑ ↓ select     ← → change / pick a button     Enter type a number / press     Tab section     wheel / click     F10 or Esc close" : L"↑ ↓ select     ← → change     Enter press     Tab section     Q E tab     F10 or Esc close"
-                  : own ? L"↑ ↓ вибір     ← → змінити / вибрати кнопку     Enter ввести число / натиснути     Tab розділ     колесо / клік     F10 або Esc закрити" : L"↑ ↓ вибір     ← → змінити     Enter натиснути     Tab розділ     Q E вкладка     F10 або Esc закрити",
+    DrawFitted(en ? own ? L"↑ ↓ select     ← → change / pick a button     Enter type a number / press     Tab section     wheel / click     F10 or Esc close" : L"↑ ↓ select   ← → change   Enter press   Q E tab   Tab section   Esc close"
+                  : own ? L"↑ ↓ вибір     ← → змінити / вибрати кнопку     Enter ввести число / натиснути     Tab розділ     колесо / клік     F10 або Esc закрити" : L"↑ ↓ вибір   ← → змінити   Enter натиснути   Q E вкладка   Tab розділ   Esc закрити",
                kCx, kPy + kPh - 36, kFaint, 13, kCr + 24 - kCx);
     // the photo page: the peek and the picture key take the place of moving and resizing the panel
     if (photo) {
@@ -3892,6 +3893,12 @@ void Draw() {
             lstrcpyW(line, en ? L"Backspace default     F1 whole description     hold the right mouse button: the picture without the menu"
                               : L"Backspace типове     F1 увесь опис     затисніть праву кнопку миші: кадр без меню");
         DrawFitted(line, kCx, kPy + kPh - 20, kFaint, 12, kCr + 24 - kCx);
+        return;
+    }
+    if (!own) {
+        DrawFitted(en ? L"Backspace default   F1 whole description   header: move   corner: resize"
+                      : L"Backspace типове   F1 увесь опис   заголовок: перенести   куточок: розмір",
+                   kCx, kPy + kPh - 20, kFaint, 12, kCr + 4 - kCx);
         return;
     }
     DrawFitted(en ? L"Backspace default     F1 whole description     drag the header: move     drag the corner: resize     double-click the corner: reset"

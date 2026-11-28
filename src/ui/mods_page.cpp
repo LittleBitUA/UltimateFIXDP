@@ -1,10 +1,8 @@
-// The "Mods" page of the F10 menu: the mods in UltimateFix\mods\ (mods.cpp), switched on and off and put in order. Everything is
-// saved at once and used from the next start, because the text and the textures are loaded when the game starts.
-//
-// On the left a compact list (the cover as a thumbnail, the name, version and author, the switch), on the right a card of the
-// selected mod: its cover (350x350 pixels at 1080p), name, version and author, whether it is used, what it brings and its
-// whole description. The card's parts shrink with the panel (the cover first), so the smallest panel stays tidy. Without
-// mods, and on the "open the mods folder" row, the card explains how a mod folder is laid out.
+// The "Mods" page of the F10 menu: the mods in UltimateFix\mods\ (mods.cpp) as a library of tiles, two or three across,
+// each with its cover, a green dot while it is used (grey while not) and its name. A tile opens the mod's view: the cover
+// large, what it brings, its whole description and the buttons (on or off, higher, lower, its folder). Everything is saved at
+// once and used from the next start, because the text and the textures are loaded when the game starts. The last tile opens
+// the mods folder; without mods the page explains how a mod folder is laid out.
 #include "../base.h"
 #include "ui.h"
 #include "theme.h"
@@ -14,47 +12,40 @@ namespace ui {
 namespace {
 
 using namespace theme;  // the menu's colours (theme.h); the switch is the menu's too (ui.h)
-constexpr float kRowH = 54, kThumb = 36;
-constexpr float kCover = 350.f / 1.5f;  // 350 back buffer pixels at 1080p (scale 1.5); whole pixels there at every position
-constexpr float kHeaderMin = 160;       // the narrowest the column beside the cover may get (the buttons must fit)
-constexpr float kButtonH = 28, kChipH = 22;
+constexpr float kButtonH = 30, kChipH = 22;
+constexpr u32 kOn = 0xFF3FB56B, kOff = 0xFF5C5C63;  // the dot of a mod that is used, and of one that is not
 
-int g_sel = 0;     // the selected row: 0..ModCount()-1 are mods, ModCount() is "open the folder"
-int g_scroll = 0;  // the first row shown
-// geometry of the last frame, for the mouse: the list, and the buttons of the card
-float g_listX0 = 0, g_listX1 = 0, g_listTop = 0, g_switchX = 0;
-int g_shown = 0;
-enum Action { kUp, kDown, kOpenMod, kOpenAll };
+int g_sel = 0;         // the selected tile: 0..ModCount()-1 are mods, ModCount() is "open the folder"
+int g_scroll = 0;      // the first row of tiles shown
+bool g_detail = false; // the view of the selected mod instead of the library
+int g_button = 0;      // the focused button of that view
+// geometry of the last frame, for the mouse
+enum Action { kSwitchIt, kUp, kDown, kOpenMod, kOpenAll, kLibrary, kTile };
 struct Hit {
     float x, y, w, h;
     Action action;
+    int arg;
     bool enabled;
 };
-Hit g_hits[4];
+Hit g_hits[24];
 int g_hitCount = 0;
-Glide g_glide;              // the row highlight glides like the menu's (GlideTo)
-int g_flipRow = -1;         // the switch flipped last and when: its knob slides over
-long long g_flipAt = 0;
+int g_columns = 3;
+unsigned g_drawn = 0;  // GetTickCount of the last drawn frame: a page opened again starts with the library
 
 bool English() { return g_cfg.language == 1; }
 const wchar_t* T(const wchar_t* uk, const wchar_t* en) { return English() ? en : uk; }
 
-void Toggle(int row) {
-    ModToggle(row);
-    g_flipRow = row;
-    g_flipAt = MotionStamp();
-}
+void Toggle(int row) { ModToggle(row); }
 
 void Move(int dir) {
     const int count = ModCount();
     if (g_sel >= count || g_sel + dir < 0 || g_sel + dir >= count) return;
     ModMove(g_sel, dir);
     g_sel += dir;
-    g_flipRow = -1;  // the rows changed places: the knob must not slide on the other mod
 }
 
-void AddHit(float x, float y, float w, float h, Action action, bool enabled) {
-    if (g_hitCount < 4) g_hits[g_hitCount++] = {x, y, w, h, action, enabled};
+void AddHit(float x, float y, float w, float h, Action action, int arg = 0, bool enabled = true) {
+    if (g_hitCount < 24) g_hits[g_hitCount++] = {x, y, w, h, action, arg, enabled};
 }
 
 bool HasText(const ModInfo& m) { return m.textJson || m.textFiles; }
@@ -91,54 +82,33 @@ void Initial(const ModInfo& m, wchar_t* out) {
     CharUpperW(out);
 }
 
-// The cover's texture (null while it is not loaded or there is none) and the texture coordinates of its centred square: a
-// picture that is not square is cropped, never stretched.
-void* Cover(const ModInfo& m, float* uv) {
-    uv[0] = uv[1] = 0.f;
-    uv[2] = uv[3] = 1.f;
-    u32 w = 0, h = 0;
-    void* tex = m.cover[0] ? ImageTexture(m.cover, &w, &h) : nullptr;
-    if (tex && w > h && w) {
-        const float cut = (1.f - (float)h / (float)w) * 0.5f;
-        uv[0] = cut;
-        uv[2] = 1.f - cut;
-    } else if (tex && h > w && h) {
-        const float cut = (1.f - (float)w / (float)h) * 0.5f;
-        uv[1] = cut;
-        uv[3] = 1.f - cut;
-    }
-    return tex;
-}
-
-// A letter in the middle of a square, by the cap height of Segoe UI (its capitals sit 0.38 to 1.08 em below the text's top).
-void CentredInitial(const ModInfo& m, float x, float y, float size, int px, u32 color) {
-    wchar_t letter[2];
-    Initial(m, letter);
-    const float w = TextWidth(letter, px, kSemibold);
-    DrawText(letter, x + (size - w) * 0.5f, y + size * 0.5f - 0.73f * (float)px, color, px, kSemibold);
-}
-
-void Thumb(const ModInfo& m, float x, float y) {
-    float uv[4];
-    if (void* tex = Cover(m, uv)) {
-        DrawImage(tex, x, y, kThumb, kThumb, uv[0], uv[1], uv[2], uv[3], m.enabled ? 0xFFFFFFFFu : 0xA0FFFFFFu, 7);
+// The cover over w x h, cut to that shape from its middle; without a picture a calm field with the initial.
+void WideCover(const ModInfo& m, float x, float y, float w, float h, float radius, u32 tint) {
+    u32 tw = 0, th = 0;
+    if (void* tex = m.cover[0] ? ImageTexture(m.cover, &tw, &th) : nullptr) {
+        float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+        if (tw && th) {
+            const float have = (float)tw / (float)th, want = w / h;
+            if (have > want) {
+                const float cut = (1.f - want / have) * 0.5f;
+                u0 = cut;
+                u1 = 1.f - cut;
+            } else {
+                const float cut = (1.f - have / want) * 0.5f;
+                v0 = cut;
+                v1 = 1.f - cut;
+            }
+        }
+        DrawImage(tex, x, y, w, h, u0, v0, u1, v1, tint, radius);
         return;
     }
-    FillRoundFramed(x, y, kThumb, kThumb, 7, kRaised, kLine2);
-    CentredInitial(m, x, y, kThumb, 15, kFaint);
-}
-
-void BigCover(const ModInfo& m, float x, float y, float size) {
-    float uv[4];
-    if (void* tex = Cover(m, uv)) {
-        DrawImage(tex, x, y, size, size, uv[0], uv[1], uv[2], uv[3], 0xFFFFFFFFu, 10);
-        return;
+    FillRound(x, y, w, h, radius, kSelected);
+    const int px = ((int)(h * 0.4f) / 8) * 8;
+    if (px >= 16) {
+        wchar_t letter[2];
+        Initial(m, letter);
+        DrawText(letter, x + (w - TextWidth(letter, px, kSemibold)) * 0.5f, y + h * 0.5f - 0.73f * (float)px, Alpha(kFaint, 0x60), px, kSemibold);
     }
-    // no picture: a calm square of the same size with the initial, large and faint; never an empty hole. The size of the
-    // letter goes in steps of 8, so a panel being resized does not make a font for every size it passes
-    FillRound(x, y, size, size, 10, kSelected);
-    const int px = ((int)(size * 0.42f) / 8) * 8;
-    if (px >= 16) CentredInitial(m, x, y, size, px, Alpha(kFaint, 0x50));
 }
 
 float Chip(float x, float y, const wchar_t* label, u32 color, bool draw) {
@@ -150,17 +120,6 @@ float Chip(float x, float y, const wchar_t* label, u32 color, bool draw) {
     return w;
 }
 
-float ButtonWidth(const wchar_t* label) { return TextWidth(label, 14) + 26; }
-
-// A quiet button like the menu's: a hairline border, rounded corners; one that does nothing here is only a faint label.
-void Button(float x, float y, const wchar_t* label, Action action, bool enabled) {
-    const float w = ButtonWidth(label);
-    if (enabled) FillRoundFramed(x, y, w, kButtonH, 6, kSelected, kLine2);
-    else FillRoundFramed(x, y, w, kButtonH, 6, kRaised, kLine);
-    DrawText(label, x + 13, y + 5, enabled ? kText : Alpha(kFaint, 0x80), 14);
-    AddHit(x, y, w, kButtonH, action, enabled);
-}
-
 // The red button that Enter presses (the menu's rule: red is the chosen thing, an action only while Enter would press it).
 float FolderButton(float x, float y, bool draw) {
     const wchar_t* label = T(L"Відкрити теку модів", L"Open the mods folder");
@@ -168,7 +127,7 @@ float FolderButton(float x, float y, bool draw) {
     if (draw) {
         FillRound(x, y, w, 32, 8, kAccent);
         DrawText(label, x + 16, y + 6, kWhite, 15);
-        AddHit(x, y, w, 32, kOpenAll, true);
+        AddHit(x, y, w, 32, kOpenAll);
     }
     return 32;
 }
@@ -258,276 +217,214 @@ void Description(const ModInfo& m, float x, float y, float w, float h) {
     }
 }
 
-// Rows of buttons (or chips) of these widths in `room`, 6 apart.
-int RowsFor(const float* widths, int n, float room) {
-    int rows = 1;
-    float x = 0;
-    for (int i = 0; i < n; ++i) {
-        if (x > 0 && x + widths[i] > room) {
-            ++rows;
-            x = 0;
-        }
-        x += widths[i] + 6;
-    }
-    return rows;
+// One button of the mod's view; `at` is its place among them for the keys and the pad.
+float ViewButton(float x, float y, const wchar_t* label, Action action, int at, bool enabled, bool red) {
+    const float w = TextWidth(label, 14) + 28;
+    const bool focus = g_button == at;
+    const u32 fill = red ? kAccent : focus ? kHover : kRaised;
+    const u32 frame = focus ? (red ? kWhite : kAccentText) : red ? kAccent : kLine2;
+    FillRoundFramed(x, y, w, kButtonH, 8, fill, frame, focus ? 2.f : 1.f);
+    DrawText(label, x + 14, y + 6, enabled ? (red ? kWhite : kText) : Alpha(kFaint, 0x80), 14);
+    AddHit(x, y, w, kButtonH, action, at, enabled);
+    return w + 8;
 }
+constexpr int kViewButtons = 5;  // on / off, higher, lower, folder, back
 
-// Lays the items out from x,y in rows of `room` (as RowsFor) and returns the left edge of each in xs, the top in ys.
-void PlaceRows(const float* widths, int n, float x, float y, float room, float rowH, float* xs, float* ys) {
-    float cx = x;
-    for (int i = 0; i < n; ++i) {
-        if (cx > x && cx + widths[i] > x + room) {
-            cx = x;
-            y += rowH + 6;
-        }
-        xs[i] = cx;
-        ys[i] = y;
-        cx += widths[i] + 6;
-    }
-}
-
-// Where the parts of the card's head go: beside the cover, or under it across the whole card (and so every part after that
-// one). On the small panel the column beside the cover is narrow, and the chips and the buttons are better off under it than
-// squeezed into it; on the big one a part that juts out a little below the cover leaves the description more room beside it.
-struct Flow {
-    float x, w;            // where the next part starts and how wide it may be
-    float y;
-    float wideX, wideW;    // across the card
-    float coverBottom;
-    bool under;
-};
-// Goes under the cover when a part (`besideH` high in the column, `underH` across the card) ends higher there, and always once
-// the column has passed the cover. Returns true when it moved there with this part.
-bool Place(Flow& f, float besideH, float underH) {
-    if (f.under) return false;
-    const float under = (f.y > f.coverBottom + 16 ? f.y : f.coverBottom + 16) + underH;
-    const float beside = f.y + besideH > f.coverBottom ? f.y + besideH : f.coverBottom;
-    if (f.y < f.coverBottom && beside <= under) return false;
-    f.under = true;
-    f.x = f.wideX;
-    f.w = f.wideW;
-    if (f.y < f.coverBottom + 16) f.y = f.coverBottom + 16;
-    return true;
-}
-
-// The card of the selected mod: the cover top left, beside it the name, version and author, whether it is used, what it
-// brings and the buttons, and the description across the card under them.
-void Card(const ModInfo& m, int index, float x, float y, float w, float h) {
-    const float pad = w < 380 ? 16 : 20, gap = pad;
-    float img = kCover;
-    if (img > w - 2 * pad - gap - kHeaderMin) img = w - 2 * pad - gap - kHeaderMin;
-    if (img > h - 2 * pad - 18 - 3 * 18) img = h - 2 * pad - 18 - 3 * 18;  // room for three lines of the description
-    if (img < 64) img = 0;                         // too small to be worth it: the text takes the card
-    else if (img < kCover) img = SnapWhole(img);   // the full size stays 350/1.5, exactly 350 pixels at 1080p
-    const float ix = x + pad, iy = y + pad, inner = w - 2 * pad;
-    if (img > 0) BigCover(m, ix, iy, img);
-    Flow f;
-    f.wideX = ix;
-    f.wideW = inner;
-    f.coverBottom = iy + img;
-    f.under = img <= 0;
-    f.x = f.under ? ix : ix + img + gap;
-    f.w = x + w - pad - f.x;
-    f.y = iy;
-
-    // the name, in up to two lines (always beside the cover: it is the card's title)
-    const int namePx = f.w >= 200 ? 22 : 19;
-    const float nameLh = (float)namePx + 7;
-    f.y += nameLh * (float)DrawLines(m.name, f.x, f.y, kText, namePx, nameLh, f.w, 2, true, kSemibold) + 2;
-
+void Detail(const ModInfo& m, int index, float left, float top, float right, float bottom) {
+    const float width = right - left;
+    const float coverW = SnapWhole(width * 0.46f), coverH = SnapWhole(coverW * 9.f / 16.f);
+    WideCover(m, left, top, coverW, coverH, 10, 0xFFFFFFFF);
+    float x = left + coverW + 20;
+    const float w = right - x;
+    float y = top;
+    y += 28.f * (float)DrawLines(m.name, x, y, kText, 20, 28, w, 2, true, kSemibold) + 4;
     wchar_t line[160];
-    Place(f, 22, 22);
     Byline(m, line);
-    if (line[0]) DrawFitted(line, f.x, f.y, kMuted, 15, f.w);
-    else DrawFitted(T(L"Автор: невідомий", L"Author unknown"), f.x, f.y, kFaint, 15, f.w);
-    f.y += 30;
-
-    // on or off, and where the text comes from: this run's source (ModTextSource) or, after a change, the next start's. The
-    // second part goes on a line of its own when the column is too narrow for both
-    const wchar_t* state = m.enabled ? T(L"Увімкнено", L"On") : T(L"Вимкнено", L"Off");
-    const wchar_t* source = nullptr;
-    if (HasText(m)) {
+    DrawFitted(line[0] ? line : T(L"Автор: невідомий", L"Author unknown"), x, y, kMuted, 14, w);
+    y += 26;
+    FillRound(x, y + 5, 10, 10, 5, m.enabled ? kOn : kOff);
+    DrawText(m.enabled ? T(L"Увімкнено", L"On") : T(L"Вимкнено", L"Off"), x + 18, y, m.enabled ? kText : kMuted, 14);
+    y += 28;
+    float cx = x;
+    auto chip = [&](const wchar_t* text) {
+        const float cw = TextWidth(text, 13) + 18;
+        if (cx > x && cx + cw > right) {
+            cx = x;
+            y += kChipH + 6;
+        }
+        cx += Chip(cx, y, text, kMuted, true) + 6;
+    };
+    wchar_t part[48];
+    if (HasText(m)) chip(T(L"Текст", L"Text"));
+    if (m.textures) {
+        wsprintfW(part, T(L"Текстури: %d", L"Textures: %d"), m.textures);
+        chip(part);
+    }
+    if (m.files) {
+        wsprintfW(part, T(L"Файли гри: %d", L"Game files: %d"), m.files);
+        chip(part);
+    }
+    if (!HasText(m) && !m.textures && !m.files) chip(T(L"Порожній", L"Empty"));
+    y += kChipH + 10;
+    if (HasText(m)) {  // which mod's text this run shows, or the next start's
         bool shadowed = false;
         for (int k = 0; k < index; ++k) {
             const ModInfo* above = ModAt(k);
             if (above && above->enabled && HasText(*above)) shadowed = true;
         }
+        const wchar_t* source = nullptr;
         if (ModTextSource() == index)
             source = m.enabled ? T(L"текст звідси", L"text from here") : T(L"текст звідси до перезапуску", L"text from here until the restart");
         else if (m.enabled && shadowed) source = T(L"текст перекрито модом вище", L"text overridden by a mod above");
         else if (m.enabled) source = T(L"текст — з наступного запуску", L"text from the next start");
+        if (source) DrawLines(source, x, y, kFaint, 13, 18, w, 2, true);
     }
-    // On its own line the note wraps rather than being cut: the column beside a full cover is about 208 wide, and most notes
-    // are wider than that less the dot's indent. Its lines are counted for both places, since Place may move it under the cover
-    const float stateW = 15 + TextWidth(state, 15), sourceW = source ? TextWidth(source, 15) + 18 : 0;
-    const int besideLines = source && stateW + sourceW > f.w ? DrawLines(source, 0, 0, 0, 15, 22, f.w - 15, 2, false) : 0;
-    const int underLines = source && stateW + sourceW > f.wideW ? DrawLines(source, 0, 0, 0, 15, 22, f.wideW - 15, 2, false) : 0;
-    Place(f, 22 + 22.f * (float)besideLines, 22 + 22.f * (float)underLines);
-    FillRound(f.x, f.y + 8, 7, 7, 3.5f, m.enabled ? kAccent : kLine2);  // on the middle of the capitals of 15 px
-    DrawText(state, f.x + 15, f.y, m.enabled ? kText : kMuted, 15);
-    if (source && stateW + sourceW <= f.w) {  // f.w as Place left it
-        wsprintfW(line, L"·  %s", source);
-        DrawText(line, f.x + stateW + 8, f.y, kFaint, 15);
-    } else if (source) {
-        f.y += 22;
-        f.y += 22.f * (float)(DrawLines(source, f.x + 15, f.y, kFaint, 15, 22, f.w - 15, 2, true) - 1);
-    }
-    f.y += 30;
 
-    // what it brings, as chips that wrap
-    wchar_t chips[3][40];
-    float chipW[3], chipX[3], chipY[3];
-    int chipCount = 0;
-    if (HasText(m)) lstrcpyW(chips[chipCount++], T(L"Текст", L"Text"));
-    if (m.textures) wsprintfW(chips[chipCount++], T(L"Текстури: %d", L"Textures: %d"), m.textures);
-    if (m.files) wsprintfW(chips[chipCount++], T(L"Файли гри: %d", L"Game files: %d"), m.files);
-    const bool empty = !chipCount;
-    if (empty) lstrcpyW(chips[chipCount++], T(L"Порожній", L"Empty"));
-    for (int i = 0; i < chipCount; ++i) chipW[i] = Chip(0, 0, chips[i], 0, false);
-    Place(f, (float)RowsFor(chipW, chipCount, f.w) * (kChipH + 6) - 6, (float)RowsFor(chipW, chipCount, f.wideW) * (kChipH + 6) - 6);
-    PlaceRows(chipW, chipCount, f.x, f.y, f.w, kChipH, chipX, chipY);
-    for (int i = 0; i < chipCount; ++i) Chip(chipX[i], chipY[i], chips[i], empty ? kFaint : kMuted, true);
-    f.y = chipY[chipCount - 1] + kChipH;
-
-    // the buttons: beside the cover with their last row on its lower edge, or under it
-    const wchar_t* labels[3] = {T(L"Вище", L"Up"), T(L"Нижче", L"Down"), T(L"Відкрити теку мода", L"Open its folder")};
-    const Action actions[3] = {kUp, kDown, kOpenMod};
-    const bool enabled[3] = {index > 0, index + 1 < ModCount(), true};
-    float buttonW[3], buttonX[3], buttonY[3];
-    for (int i = 0; i < 3; ++i) buttonW[i] = ButtonWidth(labels[i]);
-    if (RowsFor(buttonW, 3, f.wideW) > 1) {  // the small panel: one row with the shorter word
-        labels[2] = T(L"Тека мода", L"Folder");
-        buttonW[2] = ButtonWidth(labels[2]);
-    }
-    const float besideH = (float)RowsFor(buttonW, 3, f.w) * (kButtonH + 6) - 6;
-    float by = f.y + 16;
-    if (Place(f, 16 + besideH, 16 + (float)RowsFor(buttonW, 3, f.wideW) * (kButtonH + 6) - 6) && f.y > by) by = f.y;
-    else if (!f.under && f.coverBottom - besideH > by) by = f.coverBottom - besideH;
-    PlaceRows(buttonW, 3, f.x, by, f.w, kButtonH, buttonX, buttonY);
-    for (int i = 0; i < 3; ++i) Button(buttonX[i], buttonY[i], labels[i], actions[i], enabled[i]);
-    f.y = buttonY[2] + kButtonH;
-
-    // the description under all of it, across the card
-    const float dy = (f.y > f.coverBottom ? f.y : f.coverBottom) + 18, bottom = y + h - pad;
+    // the buttons under the cover, then the description across the page
+    float by = top + coverH + 14, bx = left;
+    bx += ViewButton(bx, by, m.enabled ? T(L"Вимкнути", L"Switch off") : T(L"Увімкнути", L"Switch on"), kSwitchIt, 0, true, !m.enabled);
+    bx += ViewButton(bx, by, T(L"Вище", L"Up"), kUp, 1, index > 0, false);
+    bx += ViewButton(bx, by, T(L"Нижче", L"Down"), kDown, 2, index + 1 < ModCount(), false);
+    bx += ViewButton(bx, by, T(L"Тека мода", L"Folder"), kOpenMod, 3, true, false);
+    ViewButton(bx, by, T(L"‹ До бібліотеки", L"‹ Library"), kLibrary, 4, true, false);
+    const float dy = by + kButtonH + 18;
     if (bottom - dy >= 18) {
-        FillRect(ix, dy - 9, inner, 1, kLine);
-        Description(m, ix, dy, inner, bottom - dy);
+        FillRect(left, dy - 9, width, 1, kLine);
+        Description(m, left, dy, width, bottom - dy);
     }
 }
 
-void List(float x0, float x1, float top, float bottom, int count) {
-    const int rows = count + 1;
-    int fit = (int)((bottom - top) / kRowH);
+void Library(float left, float top, float right, float bottom) {
+    const int count = ModCount(), tiles = count + 1;
+    const float width = right - left, gap = 14;
+    g_columns = width >= 640 ? 3 : 2;
+    const float w = SnapWhole((width - gap * (float)(g_columns - 1)) / (float)g_columns);
+    const float coverH = SnapWhole(w * 0.46f), h = coverH + 52;
+    int fit = (int)((bottom - top + gap) / (h + gap));
     if (fit < 1) fit = 1;
-    if (g_sel < g_scroll) g_scroll = g_sel;
-    if (g_sel >= g_scroll + fit) g_scroll = g_sel - fit + 1;
+    const int rows = (tiles + g_columns - 1) / g_columns, row = g_sel / g_columns;
+    if (row < g_scroll) g_scroll = row;
+    if (row >= g_scroll + fit) g_scroll = row - fit + 1;
     if (g_scroll > rows - fit) g_scroll = rows - fit;
     if (g_scroll < 0) g_scroll = 0;
-    const bool thumbs = x1 - x0 >= 250;  // in the narrowest list the names need the room more
-    const float switchX = x1 - kSwitchW, textX = thumbs ? x0 + kThumb + 12 : x0;
-    g_listX0 = x0 - 12;
-    g_listX1 = x1 + 4;
-    g_listTop = top;
-    g_switchX = switchX;
-    g_shown = 0;
-    // the highlight first, under the rows, gliding from the row before (relative to the top of the list)
-    if (g_sel >= g_scroll && g_sel - g_scroll < fit) {
-        const float hy = top + GlideTo(g_glide, (float)(g_sel - g_scroll) * kRowH, g_sel, g_scroll);
-        FillRect(x0 - 12, hy + 2, x1 - x0 + 16, kRowH - 4, kSelected);
-        FillRect(x0 - 12, hy + 2, 3, kRowH - 4, kAccent);
-    }
-    for (int r = g_scroll; r < rows && g_shown < fit; ++r, ++g_shown) {
-        const float ry = top + (float)g_shown * kRowH;
-        const bool sel = r == g_sel;
-        if (r == count) {  // the action row, apart from the mods by a hairline
-            if (g_shown) FillRect(x0, ry, x1 - x0, 1, kLine);
-            DrawFitted(T(L"Відкрити теку модів", L"Open the mods folder"), textX, ry + 17, sel ? kText : kMuted, 15, x1 - textX);
+    for (int i = g_scroll * g_columns; i < tiles && i < (g_scroll + fit) * g_columns; ++i) {
+        const float x = left + (float)(i % g_columns) * (w + gap), y = top + (float)(i / g_columns - g_scroll) * (h + gap);
+        const bool sel = i == g_sel;
+        FillRoundFramed(x, y, w, h, 10, sel ? kSelected : kRaised, sel ? kAccent : kLine, sel ? 2.f : 1.f);
+        AddHit(x, y, w, h, kTile, i);
+        if (i == count) {
+            DrawText(L"+", x + (w - TextWidth(L"+", 32)) * 0.5f, y + coverH * 0.5f - 22, kFaint, 32);
+            DrawFitted(T(L"Відкрити теку модів", L"Open the mods folder"), x + 12, y + coverH + 8, sel ? kWhite : kText, 14, w - 24);
+            DrawFitted(T(L"додати мод вручну", L"add a mod by hand"), x + 12, y + coverH + 29, kFaint, 12, w - 24);
             continue;
         }
-        const ModInfo& m = *ModAt(r);
-        if (thumbs) Thumb(m, x0, ry + (kRowH - kThumb) / 2);
-        Switch(switchX, ry + (kRowH - kSwitchH) / 2, m.enabled, r == g_flipRow ? MotionProgress(g_flipAt, kSwitchSeconds) : 1.f);
-        const float tw = switchX - 12 - textX;
-        DrawFitted(m.name, textX, ry + 9, sel ? kWhite : m.enabled ? kText : kMuted, 16, tw, sel ? kSemibold : kRegular);
+        const ModInfo& m = *ModAt(i);
+        WideCover(m, x + 2, y + 2, w - 4, coverH - 2, 8, m.enabled ? 0xFFFFFFFFu : 0x70FFFFFFu);
+        FillRound(x + 12, y + coverH + 13, 10, 10, 5, m.enabled ? kOn : kOff);
+        DrawFitted(m.name, x + 28, y + coverH + 8, sel ? kWhite : m.enabled ? kText : kMuted, 14, w - 40);
         wchar_t sub[160];
         Byline(m, sub);
         if (!sub[0]) ShortContents(m, sub);
-        DrawFitted(sub, textX, ry + 31, kFaint, 13, tw);
+        DrawFitted(sub, x + 28, y + coverH + 29, kFaint, 12, w - 40);
     }
-    if (rows > fit) {  // the same slim scroll bar as the settings pages, in the gap before the card
-        const float trackH = (float)fit * kRowH, frac = (float)fit / (float)rows;
+    if (rows > fit) {
+        const float trackH = (float)fit * (h + gap) - gap, frac = (float)fit / (float)rows;
         const float pos = (float)g_scroll / (float)(rows - fit);
-        FillRound(x1 + 9, top, 4, trackH, 2, kLine);
-        FillRound(x1 + 7, top + (trackH - trackH * frac) * pos, 8, trackH * frac, 4, kFaint);
+        FillRound(right + 9, top, 4, trackH, 2, kLine);
+        FillRound(right + 7, top + (trackH - trackH * frac) * pos, 8, trackH * frac, 4, kFaint);
     }
 }
 
 void ClampSelection() {
-    const int rows = ModCount() + 1;
+    const int tiles = ModCount() + 1;
     if (g_sel < 0) g_sel = 0;
-    if (g_sel >= rows) g_sel = rows - 1;
+    if (g_sel >= tiles) g_sel = tiles - 1;
+    if (g_sel >= ModCount()) g_detail = false;
+}
+
+void Run(Action action) {
+    if (action == kSwitchIt) Toggle(g_sel);
+    else if (action == kUp) Move(-1);
+    else if (action == kDown) Move(1);
+    else if (action == kOpenMod) ModOpenFolder(g_sel);
+    else if (action == kLibrary) g_detail = false;
+    else OpenModsFolder();
+}
+
+void OpenTile() {
+    if (g_sel >= ModCount()) {
+        OpenModsFolder();
+        return;
+    }
+    g_detail = true;
+    g_button = 0;
 }
 
 }  // namespace
 
-// `openFolder` is the pad's X / Square: the card's "open its folder" button, which a pad cannot click (on the last row, and
-// without mods, the mods folder itself). Up and Down are the pad's left and right already.
-void ModsPageInput(bool up, bool down, bool toggle, bool openFolder, bool raise, bool lower, bool click, float mx, float my) {
-    const int count = ModCount();
-    if (up) --g_sel;
-    if (down) ++g_sel;
+// Esc / B on the mod's view goes back to the library. False: the library is shown, the menu takes the key.
+bool ModsPageBack() {
+    if (!g_detail) return false;
+    g_detail = false;
+    return true;
+}
+
+// dx, dy: the arrows, the D-pad or the wheel. accept: Enter or A. toggle: Space or Y. openFolder: the pad's X.
+void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bool click, float mx, float my) {
+    if (GetTickCount() - g_drawn > 500) g_detail = false;  // the page is shown again: the library first
     ClampSelection();
-    if (toggle) {
-        if (g_sel < count) Toggle(g_sel);
-        else OpenModsFolder();
-    }
+    const int count = ModCount();
+    if (toggle && g_sel < count) Toggle(g_sel);
     if (openFolder) {
         if (g_sel < count) ModOpenFolder(g_sel);
         else OpenModsFolder();
     }
-    if (raise || lower) Move(raise ? -1 : 1);
+    if (g_detail) {
+        if (dx || dy) g_button = (g_button + (dx ? dx : dy) + kViewButtons) % kViewButtons;
+        if (accept) {
+            const Action actions[kViewButtons] = {kSwitchIt, kUp, kDown, kOpenMod, kLibrary};
+            Run(actions[g_button]);
+        }
+    } else {
+        if (dx) g_sel += dx;
+        if (dy && g_sel + dy * g_columns >= 0 && g_sel + dy * g_columns <= count) g_sel += dy * g_columns;
+        else if (dy > 0 && g_sel / g_columns < count / g_columns) g_sel = count;
+        ClampSelection();
+        if (accept) OpenTile();
+    }
     if (!click) return;
-    // the card's buttons, as the last frame drew them
     for (int i = 0; i < g_hitCount; ++i) {
         const Hit& b = g_hits[i];
         if (mx < b.x || mx >= b.x + b.w || my < b.y || my >= b.y + b.h) continue;
         if (!b.enabled) return;
-        if (b.action == kUp) Move(-1);
-        else if (b.action == kDown) Move(1);
-        else if (b.action == kOpenMod) ModOpenFolder(g_sel);
-        else OpenModsFolder();
+        if (b.action == kTile) {
+            g_sel = b.arg;
+            OpenTile();
+        } else {
+            if (g_detail) g_button = b.arg;
+            Run(b.action);
+        }
         return;
     }
-    if (!g_shown || mx < g_listX0 || mx > g_listX1 || my < g_listTop) return;
-    const int row = g_scroll + (int)((my - g_listTop) / kRowH);
-    if (row >= g_scroll + g_shown || row > count) return;
-    g_sel = row;
-    if (row == count) OpenModsFolder();
-    else if (mx >= g_switchX - 6) Toggle(row);  // the switch (and a little room around it)
 }
 
 void ModsPage(float left, float top, float right, float bottom) {
     const int count = ModCount();
+    if (GetTickCount() - g_drawn > 500) g_detail = false;
+    g_drawn = GetTickCount();
     ClampSelection();
     g_hitCount = 0;
-    // One key line, for the device in use: the pad's names its buttons as key caps (DrawPadLine), X / Square among them for
-    // the card's folder button. It may run past `right` into the panel's margin, as the other pages' pad lines do
-    if (PadHintsShown() && count == 0)
-        DrawPadLine(T(L"{A} відкрити теку модів     {LB} {RB} розділ     {B} закрити", L"{A} open the mods folder     {LB} {RB} section     {B} close"),
-                    left, bottom + 8, kFaint, 13, right + 24 - left);
-    else if (PadHintsShown())
-        DrawPadLine(T(L"↑ ↓ вибір     {A} вмк. / вимк.     ← → вище / нижче     {X} тека мода     {LB} {RB} розділ     {B} закрити",
-                      L"↑ ↓ select     {A} on / off     ← → higher / lower     {X} its folder     {LB} {RB} section     {B} close"),
-                    left, bottom + 8, kFaint, 13, right + 24 - left);
-    else if (count == 0)
-        DrawFitted(T(L"Enter відкрити теку модів     Tab розділ     F10 або Esc закрити", L"Enter open the mods folder     Tab section     F10 or Esc close"),
-                   left, bottom + 8, kFaint, 13, right - left);
+    const wchar_t* keys;
+    if (g_detail)
+        keys = PadHintsShown() ? T(L"← → вибір     {A} натиснути     {B} до бібліотеки     {X} тека мода", L"← → select     {A} press     {B} library     {X} its folder")
+                               : T(L"← → вибір     Enter натиснути     Пробіл вмк. / вимк.     Esc до бібліотеки", L"← → select     Enter press     Space on / off     Esc library");
     else
-        DrawFitted(T(L"↑ ↓ вибір     Enter вмк./вимк.     ← → вище / нижче     Tab розділ     F10 або Esc закрити",
-                     L"↑ ↓ select     Enter on/off     ← → higher / lower     Tab section     F10 or Esc close"), left, bottom + 8, kFaint, 13, right - left);
+        keys = PadHintsShown() ? T(L"{A} відкрити     {Y} вмк. / вимк.     {X} тека мода     {LB} {RB} розділ     {B} закрити", L"{A} open     {Y} on / off     {X} its folder     {LB} {RB} section     {B} close")
+                               : T(L"Enter відкрити     Пробіл вмк. / вимк.     Tab розділ     Esc закрити", L"Enter open     Space on / off     Tab section     Esc close");
+    if (PadHintsShown()) DrawPadLine(keys, left, bottom + 8, kFaint, 13, right + 24 - left);
+    else DrawFitted(keys, left, bottom + 8, kFaint, 13, right - left);
     const float width = right - left;
     if (count == 0) {  // a calm card in the middle that says how to make one
-        g_shown = 0;
         const float w = width < 640 ? width : 640, x = left + (width - w) / 2, pad = width < 640 ? 22 : 28;
         const int level = HelpLevel(w - 2 * pad, bottom - top - 2 * pad);
         const float h = FolderHelp(0, 0, w - 2 * pad, level, false) + 2 * pad;
@@ -537,28 +434,12 @@ void ModsPage(float left, float top, float right, float bottom) {
         FolderHelp(x + pad, y + pad, w - 2 * pad, level, true);
         return;
     }
-
-    if (ModsChanged()) {
-        DrawFitted(T(L"Зміни збережено. Вони почнуть діяти після перезапуску гри: текст і текстури вантажаться на старті.",
-                     L"Saved. The changes take effect after the game is restarted: text and textures are loaded at start."), left, top, kWarn, 15, width);
-    } else {
-        DrawFitted(T(L"Мод вище в списку перекриває ті, що нижче. Текст береться з першого ввімкненого мода з текстом.",
-                     L"A mod higher in the list wins over the ones below. Text comes from the first mod that is on and has text."), left, top, kMuted, 15, width);
-    }
-    const float y = top + 32;
-    float listW = SnapWhole(width * 0.34f);  // a third: the card needs the cover and a column beside it
-    if (listW < 200) listW = 200;
-    if (listW > 360) listW = 360;
-    const float gap = width < 640 ? 18 : 24, cardX = left + listW + gap, cardW = right - cardX, cardH = bottom - y;
-    // the card first: the selected mod's cover is then the picture read in this frame (ImageTexture reads one a frame)
-    FillRoundFramed(cardX, y, cardW, cardH, 12, kRaised, kLine2);
-    if (g_sel < count) {
-        Card(*ModAt(g_sel), g_sel, cardX, y, cardW, cardH);
-    } else {
-        const float pad = 20;
-        FolderHelp(cardX + pad, y + pad, cardW - 2 * pad, HelpLevel(cardW - 2 * pad, cardH - 2 * pad), true);
-    }
-    List(left, left + listW, y, bottom, count);
+    if (ModsChanged())
+        DrawFitted(T(L"Збережено. Діятиме після перезапуску гри.", L"Saved. Takes effect after the game is restarted."), left, top, kWarn, 14, width);
+    else
+        DrawFitted(T(L"Мод, що стоїть раніше, перекриває наступні.", L"An earlier mod wins over the later ones."), left, top, kMuted, 14, width);
+    if (g_detail) Detail(*ModAt(g_sel), g_sel, left, top + 30, right, bottom);
+    else Library(left, top + 30, right, bottom);
 }
 
 }  // namespace ui

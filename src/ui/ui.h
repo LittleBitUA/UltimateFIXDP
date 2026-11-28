@@ -29,6 +29,7 @@ const wchar_t* Loc(const wchar_t* text);
 void LangRefresh();                    // looks for the files again and rereads the one in use (at the start and when the menu opens)
 int LangCount();                       // files besides en.json and uk.json
 const wchar_t* LangCode(int i);        // "ja" for ja.json
+const wchar_t* LangTitle(int i);       // what that file calls its language ("_name"), else its code
 const wchar_t* LangActive();           // the code in use, "" = the menu's own Ukrainian or English
 const wchar_t* LangName();             // what the file in use calls its language
 void LangSelect(const wchar_t* code);  // "" = back to the menu's own; written to [Menu] LanguageFile
@@ -145,7 +146,8 @@ void NetPage(float left, float top, float right, float bottom);   // multiplayer
 void NetPageInput(bool up, bool down, bool accept, bool click, float mx, float my);
 bool NetPageTyping();                            // one of its text fields has the keyboard
 void ModsPage(float left, float top, float right, float bottom);  // the mod manager page (mods_page.cpp)
-void ModsPageInput(bool up, bool down, bool toggle, bool openFolder, bool raise, bool lower, bool click, float mx, float my);
+void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bool click, float mx, float my);
+bool ModsPageBack();  // Esc / B on a mod's view: back to the library (false: the menu takes the key)
 void ScreenshotFrame(void* device);              // saves a PNG when the screenshot key is pressed
 void ReleasePostResources();                     // before the device is reset (also frees the reused state block)
 
