@@ -29,7 +29,7 @@ One DLL in the game folder instead of DPfix, a stability fix, a map fix and a cr
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
 > **Version 0.7.22.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
-> <br>Newest: a posed character next to York in the photo mode, play as other characters, a spawner for cars and items, a partner on the gamepad and a first mission editor — see [What's new](#whats-new-in-0713). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> <br>Newest: [the GOG version of the game](#gog-version) — see [What's new](#whats-new-in-0722). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -257,7 +257,7 @@ What we hold to: *"tested in game"* in this README means a person tested it in g
 3. Copy `X3DAudio1_7.dll` and the `UltimateFix` folder into the game folder (next to `DP.exe`)
 4. Start the game and press **F10**
 
-> **Requirements:** version 1.01b of the game from Steam or GOG. Other builds are detected and the mod stays inactive. GOG support is new in 0.7.22 and has not been played through yet: please report what fails.
+> **Requirements:** version 1.01b of the game from Steam or GOG. Other builds are detected and the mod stays inactive. On GOG see [GOG version](#gog-version).
 > <br>**DualSense:** turn off Steam Input for the game (Properties → Controller).
 > <br>**Do not combine** with DPfix, ZachFix or DPStabilityFix: UltimateFIXDP replaces them.
 > <br>**Coming from DP1 Launcher?** This is its successor: remove DPfix (`d3d9.dll`, `DPfix.ini`) first.
@@ -265,7 +265,19 @@ What we hold to: *"tested in game"* in this README means a person tested it in g
 
 The release archive holds only the mod: `X3DAudio1_7.dll`, the `UltimateFix` folder and a short `README_UA.txt`. The source code is this repository. Newer versions: the mod asks GitHub at the start and offers **F9** to update itself (`[Menu] CheckUpdates=0` turns that off).
 
-To uninstall, delete `X3DAudio1_7.dll` (and, for the 4 GB flag, put `DP.exe.bak` back as `DP.exe` or let Steam verify the files).
+To uninstall, delete `X3DAudio1_7.dll` (and, for the 4 GB flag, put `DP.exe.bak` back as `DP.exe` or let Steam or GOG Galaxy verify the files).
+
+### GOG version
+
+Supported since **0.7.22**. It is the same download as for Steam: the mod looks at `DP.exe` and picks what fits it.
+
+> **New and not played through yet.** Every place the mod changes has been checked against GOG's `DP.exe` on a computer, but the mod has not been tested in the game on GOG. Back up `savedata\dp.sav` first.
+
+- **Install** as above: the files go into the GOG game folder, next to `DP.exe`. Then press **F10**.
+- **It worked** when `UltimateFix\ufx.log` says `DP.exe 1.01b (GOG) recognised` and ends the start with `startup finished`.
+- **Launcher:** as on Steam, the mod puts a quick start in place of `DPLauncher.exe` and keeps the original as `DPLauncher_original.exe`. Hold **Shift** while starting to open it; `[General] ReplaceLauncher=0` in `UltimateFix.ini` leaves it alone.
+- **Repairing the game** in GOG Galaxy restores the original files; the mod does its 4 GB flag and quick start again at the next start.
+- **Something fails?** Open an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), say that it is the GOG version, and attach `UltimateFix\ufx.log` (and a `.dmp` file if there is one).
 
 ### Keys
 
@@ -345,7 +357,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
 > **Версія 0.7.22.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: персонаж поруч із Йорком у фоторежимі, гра за інших персонажів, спавнер машин і предметів, напарник із ґеймпада і перший редактор місій — див. [Що нового](#що-нового-в-0713). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> <br>Найновіше: [версія гри з GOG](#версія-з-gog) — див. [Що нового](#що-нового-в-0722). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -558,7 +570,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 3. Скопіюйте `X3DAudio1_7.dll` і теку `UltimateFix` у теку гри (поруч із `DP.exe`)
 4. Запустіть гру й натисніть **F10**
 
-> **Вимоги:** гра версії 1.01b зі Steam або GOG. Інші збірки мод розпізнає і не вмикається. Підтримка GOG нова в 0.7.22 і ще не пройдена в грі: напишіть, якщо щось не працює.
+> **Вимоги:** гра версії 1.01b зі Steam або GOG. Інші збірки мод розпізнає і не вмикається. Про GOG див. [Версія з GOG](#версія-з-gog).
 > <br>**DualSense:** вимкніть Steam Input для гри (Властивості → Контролер).
 > <br>**Не поєднуйте** з DPfix, ZachFix і DPStabilityFix: UltimateFIXDP їх замінює.
 > <br>**Користувались DP1 Launcher?** Це його наступник: спершу приберіть DPfix (`d3d9.dll`, `DPfix.ini`).
@@ -566,7 +578,19 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 В архіві релізу лише мод: `X3DAudio1_7.dll`, тека `UltimateFix` і коротка `README_UA.txt`. Вихідний код — у цьому репозиторії. Нові версії: на старті мод питає GitHub і пропонує **F9**, щоб оновитися самому (`[Menu] CheckUpdates=0` вимикає це).
 
-Щоб видалити мод, видаліть `X3DAudio1_7.dll` (а щоб прибрати прапор 4 ГБ, поверніть `DP.exe.bak` як `DP.exe` або перевірте файли в Steam).
+Щоб видалити мод, видаліть `X3DAudio1_7.dll` (а щоб прибрати прапор 4 ГБ, поверніть `DP.exe.bak` як `DP.exe` або перевірте файли в Steam чи GOG Galaxy).
+
+### Версія з GOG
+
+Підтримується з **0.7.22**. Архів той самий, що й для Steam: мод дивиться на `DP.exe` і вмикає те, що йому підходить.
+
+> **Нове і в грі ще не пройдене.** Кожне місце, яке мод змінює, звірене на комп'ютері з `DP.exe` від GOG, але в самій грі з GOG мод ще не тестували. Спершу зробіть копію `savedata\dp.sav`.
+
+- **Встановлення** як вище: файли кладуться в теку гри з GOG, поруч із `DP.exe`. Далі натисніть **F10**.
+- **Усе гаразд**, коли в `UltimateFix\ufx.log` є `DP.exe 1.01b (GOG) recognised`, а запуск завершується рядком `startup finished`.
+- **Лаунчер:** як і в Steam, мод ставить швидкий запуск замість `DPLauncher.exe`, а оригінал лишає як `DPLauncher_original.exe`. Затисніть **Shift** під час запуску, щоб відкрити його; `[General] ReplaceLauncher=0` в `UltimateFix.ini` взагалі його не чіпає.
+- **Відновлення файлів** у GOG Galaxy повертає оригінали; прапор 4 ГБ і швидкий запуск мод зробить знову з наступного запуску.
+- **Щось не працює?** Відкрийте [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), напишіть, що це GOG-версія, і додайте `UltimateFix\ufx.log` (та файл `.dmp`, якщо він є).
 
 ### Клавіші
 
