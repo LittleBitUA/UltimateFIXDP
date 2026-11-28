@@ -228,6 +228,7 @@ struct Config {
     int waypointKey;         // virtual key that sets the waypoint (F7)
     int waypointMinimap;     // the waypoint is also an objective point of the game's map: red chevrons on the minimap, icon on the pause map
     int waypointBeacon;      // the game's own objective beacon (red arrows with the yards) over the waypoint instead of the bare label
+    int warehouseTopView;  // the Milk Barn storeroom job seen from above, as on the Xbox 360
     int waypointEdge, waypointObjectiveKey;  // Ctrl + this virtual key puts the waypoint on the game's current objective (F7), 0 = off
     int replaceLauncher;     // put the quick-start stub in place of DPLauncher.exe by itself (the ufx_play.exe job)
     int autoRecover;         // (experimental, not proven to help) after a long run of slow frames, hold the game clock and physics for 4 frames

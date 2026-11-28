@@ -161,7 +161,6 @@ None of these is known to be broken. Each was released without a tester reportin
 - **Weed pool crash guard (0.7.16).** Built from one player's crash dump (`DP.exe+55C49` at a level change: an already freed object of the grass pool). Never reproduced. A player, EliParker, wrote that he could enter the building afterwards; the project's own tester did not confirm it. *Missing:* a second case, or the guard's line in a log.
 - **Second navigation lookup guard (0.7.19, issue #11).** FUN_005E19E0 read a navigation node by number without a bounds check and was asked for node FFFFh. The cause is certain from the dump; the crash cannot be produced on purpose. *Missing:* the guard's log line from a long session.
 - **`ZeroFrameMenus` (0.7.9).** A panel that opens in a frame of zero length stayed at zero opacity and the game took it for closed (the toolbox, the side missions list). Not checked in the game. *Next step:* `[Debug] ForceZeroFrame` reproduces the fault on purpose; try with the fix on and off.
-- **Siren / boost on L1 with trigger driving (0.7.21).** Not confirmed in the game. See section 4.3.
 - **Lock-on aims at the chest (`LockOnAim`).** Shipped in 0.7.4 untested.
 
 ### 3.5 Tools and pages
@@ -193,8 +192,7 @@ None of these is known to be broken. Each was released without a tester reportin
 ### 4.3 Siren / boost with trigger driving (issue #2)
 
 - **Known.** EliParker reported missing shoulder button functions in vehicles, and later named it: with gas and brake on the triggers the siren / boost is gone. The cause was the mod's own (run and hold breath left on the pinned trigger axis); 0.7.21 moves them to L1 and R1. The shoulder brake and gas of 0.7.20 are removed. See [04, section 2.3](04-fixes-input-world-gameplay.md#23-siren--boost-lost-with-trigger-driving).
-- **Missing.** Confirmation in the game that the siren is on L1.
-- **Next step.** The reporter's answer.
+- **Confirmed.** The reporter on 0.7.21: L1 is the siren / boost, R1 the emergency brake. Closed.
 
 ### 4.4 Reddit: a black screen after closing the menu on Windows 11
 

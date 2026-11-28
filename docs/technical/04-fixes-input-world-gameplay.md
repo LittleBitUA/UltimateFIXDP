@@ -206,9 +206,9 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 
 - **Symptom** — a player reported that with gas and brake on the triggers the siren / boost is gone (issue #2).
 - **Cause** — the mod's own side effect. In the game's pad configuration run (`0xBE5900`, code `32h`) and hold breath (`0xBE58F8`, code `31h`) are bound to the two directions of the trigger axis. While the trigger layout is on, the mod pins that axis at rest, and from 0.7.15 to 0.7.20 these two actions were left bound to it behind the wheel, where nothing could press them.
-- **Fix** — in the car run moves to L1 and hold breath to R1, as on foot. By the console control table the siren / boost is on the left trigger there, which is the run action, so it should be on L1. 0.7.20 had instead copied brake and gas onto L1/R1, a wrong guess at the report; that is removed.
+- **Fix** — in the car run moves to L1 and hold breath to R1, as on foot. By the console control table the siren / boost is on the left trigger there, which is the run action, so it is on L1; hold breath, on R1, turned out to be the emergency brake. 0.7.20 had instead copied brake and gas onto L1/R1, a wrong guess at the report; that is removed.
 - **Code** — `src/modules/combat_strafe.cpp` (`LayoutTick`).
-- **Status** — 0.7.21, not confirmed in the game. That the siren is read from the run action is inferred from the control table and the bindings, not traced in the car's code.
+- **Status** — confirmed in the game by the reporter (0.7.21): siren / boost on L1, emergency brake on R1. The car's own code reading these actions was not traced.
 
 ### 2.4 Analog gas and brake (AnalogTriggers)
 

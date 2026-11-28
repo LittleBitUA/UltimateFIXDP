@@ -194,7 +194,7 @@ port with the Xbox 360 original:
 
 ### What's new in 0.7.21
 
-- **Siren / boost in a car with gas and brake on the triggers** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). It was lost through the mod's own doing since 0.7.15: the mod keeps the trigger axis away from the game, while two of the game's actions stayed bound to that axis behind the wheel. They are on the shoulder buttons now (siren / boost should be L1). The shoulder brake and gas added in 0.7.20 are gone. Not checked in the game yet.
+- **Siren / boost in a car with gas and brake on the triggers** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). It was lost through the mod's own doing since 0.7.15: the mod keeps the trigger axis away from the game, while two of the game's actions stayed bound to that axis behind the wheel. They are on the shoulder buttons now (siren / boost on L1, emergency brake on R1). The shoulder brake and gas added in 0.7.20 are gone. Confirmed in the game by the reporter.
 
 ### What's new in 0.7.20
 
@@ -514,7 +514,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового в 0.7.21
 
-- **Сирена / прискорення в машині, коли газ і гальмо на триґерах** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). Їх з 0.7.15 губив сам мод: вісь триґерів він грі не віддає, а дві її дії за кермом лишались прив'язаними саме до осі. Тепер вони на бічних кнопках (сирена / прискорення має бути на L1). Гальмо й газ на L1/R1, додані в 0.7.20, прибрано. У грі ще не перевірено.
+- **Сирена / прискорення в машині, коли газ і гальмо на триґерах** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). Їх з 0.7.15 губив сам мод: вісь триґерів він грі не віддає, а дві її дії за кермом лишались прив'язаними саме до осі. Тепер вони на бічних кнопках (сирена / прискорення на L1, аварійне гальмо на R1). Гальмо й газ на L1/R1, додані в 0.7.20, прибрано. Підтверджено в грі автором звіту.
 
 ### Що нового в 0.7.20
 

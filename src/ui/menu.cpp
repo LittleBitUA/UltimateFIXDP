@@ -392,6 +392,8 @@ Item g_pageGraphics[] = {
     RESET_ITEM
 };
 Item g_pageWorld[] = {
+    {{L"Склад «Мілк-Барн»: вид зверху", L"Milk Barn storeroom: view from above"}, &g_cfg.warehouseTopView, kBool, 0, 1, 1, false, L"World", L"WarehouseTopView", nullptr, nullptr,
+     {L"Підробіток із ящиками на складі видно зверху, як на Xbox 360; порт показує цей вид лише коли питає «припинити чи почати наново». Ходьба повертається разом із видом: стік угору веде вгору по екрану. Вимкнено: камера гри за спиною. Змінюється одразу.", L"The box job in the storeroom is seen from above, as on the Xbox 360; the PC port shows that view only while asking to stop or reset. Walking turns with the view: stick up walks up the screen. Off: the game's camera behind York. Changes at once."}, NOTR},
     {{L"Дальність, клас 3 (гра 5000)", L"Draw distance, class 3 (game: 5000)"}, &g_cfg.farClass3, kInt, 5000, 10000, 1000, false, L"World", L"FarClass3", ApplyWorldDistance, nullptr,
      {L"Далі цієї відстані об'єкти класу 3 не малюються. Числа це одиниці світу: усе місто близько 80000 завширшки, а гра завантажує навколо вас область приблизно 10000. Тому більше 10000 поставити не можна: це нічого не додало б. Типово 5000 (як у грі).", L"Class 3 objects farther than this are not drawn. The numbers are world units: the whole town is about 80000 wide and the game loads an area of about 10000 around you, so the value stops at 10000: more would add nothing. Default 5000 (as the game)."}, {L"Дальність малювання", L"Draw distance"}},
     {{L"Дальність, клас 4 (гра 1000)", L"Draw distance, class 4 (game: 1000)"}, &g_cfg.farClass4, kInt, 1000, 5000, 500, false, L"World", L"FarClass4", ApplyWorldDistance, nullptr,

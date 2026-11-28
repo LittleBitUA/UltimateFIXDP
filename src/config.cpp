@@ -302,6 +302,9 @@ static const char kDefaultIni[] =
     "FarClass3=5000\r\n"
     "FarClass4=1000\r\n"
     "FarClass5=3000\r\n"
+    "; 1 = the Milk Barn's storeroom job (the boxes) is seen from above, as on the Xbox 360; the PC port shows that view only while\r\n"
+    "; asking whether to stop or reset. Walking turns with the view. Changes at once.\r\n"
+    "WarehouseTopView=1\r\n"
     "; Radius in which objects are updated (AI, animation) as a multiple of the game's 1000 units: 1..3.\r\n"
     "ActivationScale=1\r\n"
     "; Detailed models stay visible farther away, as a multiple of the game's distance: 1..4.\r\n"
@@ -740,6 +743,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.waypointKey = (int)GetPrivateProfileIntW(L"Waypoint", L"Key", 0x76, ini);
     g_cfg.waypointMinimap = (int)GetPrivateProfileIntW(L"Waypoint", L"Minimap", 1, ini);
     g_cfg.waypointEdge = (int)GetPrivateProfileIntW(L"Waypoint", L"EdgeLabel", 0, ini);
+    g_cfg.warehouseTopView = (int)GetPrivateProfileIntW(L"World", L"WarehouseTopView", 1, ini);
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
     g_cfg.waypointObjectiveKey = (int)GetPrivateProfileIntW(L"Waypoint", L"ObjectiveKey", 0x76, ini);
     if (g_cfg.waypointObjectiveKey < 0 || g_cfg.waypointObjectiveKey > 254) g_cfg.waypointObjectiveKey = 0;

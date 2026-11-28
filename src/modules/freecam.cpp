@@ -151,6 +151,71 @@ void GameFovBeforeBuild() {
     g_fovSwapped = true;
 }
 
+// The Milk Barn's storeroom job (the box puzzle). On the Xbox 360 it is played looking straight down; the PC port shows that view
+// only while the "Stop / Reset boxes" choice is up. The values are the ones of the game's own script for that view
+// (EVENT/SUBEVENT/0_0086.DSB event 32: opcodes 2Ch angle, 2Ah eye, 2Bh target). The puzzle's manager (CSoukobanMng_Mlk, pointer at
+// 01472254h) exists exactly while the job's room is set up; the script's player flag 20000000h (CGame+8C5C8h) is on while it is
+// being worked. Walking is turned by the camera's yaw (CCamera +70h, read by the walk state at 523D6Ah / 524270h), not by the
+// picture, so that is set too: "stick up" then walks up the screen.
+constexpr u32 kSoukobanMngPtrVa = 0x01472254, kSoukobanMlkVtable = 0x0078110C, kCameraSingletonVa = 0x00BE1EA4;
+float g_jobSaved[4], g_jobWritten;  // field of view and the up vector, put back before the next frame
+bool g_jobSwapped = false;
+float g_jobYawOffset = 0.f;  // CCamera's yaw minus the direction the picture looks along, measured in ordinary play: 0 or pi
+
+void JobCameraRestore() {
+    if (!g_jobSwapped) return;
+    volatile float* fov = (volatile float*)(uintptr_t)(kRenderCameraVa + 0x54);
+    volatile float* up = (volatile float*)(uintptr_t)(kRenderCameraVa + 0x24);
+    if (*fov == g_jobWritten) {  // the game has not written since
+        *fov = g_jobSaved[0];
+        for (int i = 0; i < 3; ++i) up[i] = g_jobSaved[1 + i];
+    }
+    g_jobSwapped = false;
+}
+
+void JobCamera() {
+    if (!g_cfg.warehouseTopView || g_cfg.safeMode || g_active || InCutscene()) return;
+    const u32 cam = *(volatile u32*)(uintptr_t)kCameraSingletonVa;
+    if (cam < 0x10000 || cam >= UserAddressEnd()) return;
+    volatile float* camYaw = (volatile float*)(uintptr_t)(cam + 0x70);
+    float* eye = (float*)(uintptr_t)(kRenderCameraVa + 0x04);
+    float* tgt = (float*)(uintptr_t)(kRenderCameraVa + 0x14);
+
+    const u32 mng = *(volatile u32*)(uintptr_t)kSoukobanMngPtrVa;
+    const u8* game = *(const u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    const bool job = mng >= 0x10000 && mng < UserAddressEnd() && *(volatile u32*)(uintptr_t)mng == kSoukobanMlkVtable && game &&
+                     (*(volatile u32*)(game + 0x8C5C8) & 0x20000000u) != 0;
+    static bool was = false;
+    if (job != was) {
+        was = job;
+        Log("camera: storeroom job %s", job ? "on: view from above" : "over: the game's camera");
+        if (job) Log("camera: yaw offset %d degrees", (int)(g_jobYawOffset * 180.f / kPi));
+    }
+    if (!job) {
+        const float dx = tgt[0] - eye[0], dz = tgt[2] - eye[2];
+        if (*(volatile u32*)(uintptr_t)(cam + 0x154) <= 1 && dx * dx + dz * dz > 1.f) {  // the walking camera
+            float d = *camYaw - Atan2(dx, dz);
+            while (d > kPi) d -= 2.f * kPi;
+            while (d < -kPi) d += 2.f * kPi;
+            g_jobYawOffset = (d > kPi / 2.f || d < -kPi / 2.f) ? kPi : 0.f;
+        }
+        return;
+    }
+    volatile float* fov = (volatile float*)(uintptr_t)(kRenderCameraVa + 0x54);
+    float* up = (float*)(uintptr_t)(kRenderCameraVa + 0x24);
+    g_jobSaved[0] = *fov;
+    for (int i = 0; i < 3; ++i) g_jobSaved[1 + i] = up[i];
+    eye[0] = 260.2f, eye[1] = 155.9f, eye[2] = -47.2f;
+    tgt[0] = 266.3f, tgt[1] = 83.9f, tgt[2] = -47.2f;
+    up[0] = 0.f, up[1] = 1.f, up[2] = 0.f;
+    *fov = 0.5236f;  // 30 degrees
+    g_jobWritten = *fov;
+    g_jobSwapped = true;
+    float yaw = kPi / 2.f + g_jobYawOffset;  // the picture looks along +x
+    if (yaw > kPi) yaw -= 2.f * kPi;
+    *camYaw = yaw;
+}
+
 // Runs once per frame in the game thread, in front of the camera matrix build.
 void __attribute__((cdecl)) CameraWorker() {
     {   // the near plane of the main camera (a float in its context) as the game set it, logged once (NearPlane raises it in play)
@@ -203,8 +268,10 @@ void __attribute__((cdecl)) CameraWorker() {
         Log("freecam: %s", g_active ? "on" : "off");
     }
     FlyFrame(menuOpen);
+    JobCameraRestore();
     GameFovBeforeBuild();
     GameNearBeforeBuild();
+    JobCamera();
     if (!g_active) return;
 
     float* eye = (float*)(uintptr_t)(kRenderCameraVa + 0x04);
