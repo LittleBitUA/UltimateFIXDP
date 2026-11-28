@@ -192,7 +192,9 @@ int HelpLevel(float w, float room) {
 // The description, word-wrapped: in a smaller font when it needs more lines than fit, cut with "…" when even that is not
 // enough. Without one, a faint line says how to add one (or that the folder is empty).
 void Description(const ModInfo& m, float x, float y, float w, float h) {
-    const wchar_t* text = m.description;
+    // the description in the menu's language when the mod gives one (English for a community translation)
+    const wchar_t* own = English() ? m.descriptionEn : m.descriptionUk;
+    const wchar_t* text = own[0] ? own : m.description[0] ? m.description : m.descriptionEn[0] ? m.descriptionEn : m.descriptionUk;
     u32 color = kMuted;
     if (!text[0]) {
         color = kFaint;

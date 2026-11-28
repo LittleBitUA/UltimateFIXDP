@@ -398,6 +398,7 @@ struct ModInfo {
     wchar_t author[48];
     wchar_t version[24];
     wchar_t description[1024];  // '\n' breaks a line (written as \n in mod.txt, or the lines of description.txt)
+    wchar_t descriptionUk[1024], descriptionEn[1024];  // mod.ini Description_uk= / Description_en=, empty = none
     wchar_t cover[MAX_PATH];    // the full path of cover.png (or .jpg, preview.*, image.png) in the mod folder, empty = none
     bool enabled;
     bool textJson;   // text\mes_all.json

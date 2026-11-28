@@ -16,6 +16,11 @@ libraries, scripts and archives are never used, and an update that contains any 
 
 Pictures may also be `.bmp`. Nothing else is accepted.
 
+## A description in two languages
+
+`Description=` is shown to everyone. `Description_uk=` and `Description_en=` are shown in the Ukrainian and English menu
+(a community translation of the menu shows the English one). `\n` starts a new line.
+
 ## Updates from GitHub
 
 Add your repository to `mod.ini`:

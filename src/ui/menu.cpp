@@ -1733,7 +1733,8 @@ bool Pressed(int vk) {
 }
 
 const int kMenuKeys[] = {VK_F10, VK_ESCAPE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_SPACE, VK_TAB,
-                         VK_PRIOR, VK_NEXT, VK_LBUTTON, VK_RBUTTON, VK_BACK, 'Y', 'N', 'R', VK_F9, VK_F1};
+                         VK_PRIOR, VK_NEXT, VK_LBUTTON, VK_RBUTTON, VK_BACK, 'Y', 'N', 'R', VK_F9, VK_F1,
+                         'V', 'Q', 'E'};  // every key given to Pressed() must be here, or a held one counts every frame
 
 void RememberKeys() {
     for (int vk : kMenuKeys) g_prev[vk] = Down(vk) ? 1 : 0;
@@ -2391,6 +2392,8 @@ struct Comparison {
     float split;  // layout units
 };
 Comparison g_cmp = {false, false, false, 0, 0, 640.f};
+constexpr float kCmpBoxY = 616, kCmpSliderX = 440, kCmpSliderW = 400, kCmpSliderY = 658;
+extern float g_frameMs;
 bool CanCompare(const Item& it);
 void CompareStart(const Item& it);
 void CompareInput(unsigned pad);
@@ -3126,10 +3129,12 @@ void DrawStudioRow(Item& it, float y, bool sel) {
 // On a row of the picture that works without a restart, V (L3) keeps the frame as it is and hides the panel: left of a red
 // line the kept frame, right of it the game with the value being changed. The game stands still meanwhile.
 bool CanCompare(const Item& it) {
-    if (g_studio || g_editor || !(g_page == kGfxScreen || g_page == kGfxSharp || g_page == kGfxLight || g_page == kGfxStyle || g_page == kWorldPlay))
-        return false;
+    // the graphics tabs, and of the gameplay tab only what changes the picture (not sound, difficulty and the like)
+    if (g_studio || g_editor) return false;
+    const bool graphics = g_page == kGfxScreen || g_page == kGfxSharp || g_page == kGfxLight || g_page == kGfxStyle;
+    if (!graphics && g_page != kWorldDistance && it.value != &g_cfg.wetReflections && it.value != &g_cfg.riverWater) return false;
     if (!it.value || !it.key || RestartRow(it) || IsActionRow(it)) return false;
-    return it.value != &g_cfg.borderless && it.value != &g_cfg.scaleToWindow && it.value != &g_cfg.hideCursor && it.value != &g_cfg.difficulty;
+    return it.value != &g_cfg.borderless && it.value != &g_cfg.scaleToWindow && it.value != &g_cfg.hideCursor;
 }
 
 void CompareStart(const Item& it) {
@@ -3140,6 +3145,9 @@ void CompareStart(const Item& it) {
 void CompareEnd(bool keep) {
     if (!g_cmp.on) return;
     g_cmp.on = false;
+    g_cmp.held = false;
+    g_dragging = false;
+    FlushUnsaved();
     Item& it = g_pages[g_page].items[g_cmp.item];
     if (!keep && *it.value != g_cmp.original) SetValue(it, g_cmp.original);
 }
@@ -3168,13 +3176,56 @@ void CompareInput(unsigned pad) {
         return;
     }
     if (g_cmp.capture) return;  // the frame "before" is not taken yet: the value must not move
-    if (Pressed(VK_RIGHT) || (pad & kPadRight)) CompareStep(it, +1);
-    if (Pressed(VK_LEFT) || (pad & kPadLeft)) CompareStep(it, -1);
+    CameraPadState sticks = {};
+    const bool stick = g_padOn && CameraPad(&sticks) && sticks.lx != 0.f;
+    if (stick) {  // the whole width in about a second and a half at full tilt
+        const float seconds = g_frameMs > 0.f && g_frameMs < 100.f ? g_frameMs / 1000.f : 0.016f;
+        g_cmp.split += sticks.lx * 820.f * seconds;
+        pad &= ~(kPadLeft | kPadRight);  // the stick's own left and right are not steps of the value
+    }
+    // the arrows: a step at once, and again while one is held (the value here is watched, not read)
+    static DWORD again = 0;
+    static int heldDir = 0;
+    int dir = Down(VK_RIGHT) ? 1 : Down(VK_LEFT) ? -1 : Down(VK_UP) ? 1 : Down(VK_DOWN) ? -1 : 0;
+    const bool slow = it.kind == kBool || it.names || it.presets;  // choices do not run on by themselves
+    if (!dir) {
+        heldDir = 0;
+    } else if (dir != heldDir) {
+        heldDir = dir;
+        again = GetTickCount() + 350;
+        CompareStep(it, dir);
+    } else if (!slow && (int)(GetTickCount() - again) >= 0) {
+        again = GetTickCount() + 70;
+        CompareStep(it, dir);
+    }
+    if (pad & kPadRight) CompareStep(it, +1);
+    if (pad & kPadLeft) CompareStep(it, -1);
     if (Pressed(VK_SPACE) && it.kind == kBool) Change(it, +1);
     if (pad & kPadPageUp) g_cmp.split -= 80;
     if (pad & kPadPageDown) g_cmp.split += 80;
     float mx, my;
-    if (Down(VK_LBUTTON) && MousePosition(&mx, &my)) g_cmp.split = mx;
+    const bool slider = it.kind == kInt && !it.names && !it.presets && it.hi > it.lo;
+    if (!Down(VK_LBUTTON)) {
+        if (g_cmp.held) {  // the dragged value is written once it is let go
+            g_cmp.held = false;
+            g_dragging = false;
+            FlushUnsaved();
+        }
+    } else if (MousePosition(&mx, &my)) {
+        if (slider && (g_cmp.held || (Pressed(VK_LBUTTON) && my >= kCmpSliderY - 12 && my <= kCmpSliderY + 12 && mx >= kCmpSliderX - 12 &&
+                                      mx <= kCmpSliderX + kCmpSliderW + 12))) {
+            g_cmp.held = true;
+            g_dragging = true;
+            float t = (mx - kCmpSliderX) / kCmpSliderW;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const int steps = (it.hi - it.lo) / it.step;
+            SetValue(it, it.lo + (int)(t * (float)steps + 0.5f) * it.step);
+        } else if (!slider && Pressed(VK_LBUTTON) && my >= kCmpSliderY - 14 && my <= kCmpSliderY + 14 && mx >= 440 && mx <= 840) {
+            CompareStep(it, mx < 640 ? -1 : 1);
+        } else if (my < kCmpBoxY) {
+            g_cmp.split = mx;
+        }
+    }
     if (g_cmp.split < 40) g_cmp.split = 40;
     if (g_cmp.split > 1240) g_cmp.split = 1240;
 }
@@ -3207,11 +3258,22 @@ void CompareFrame() {
     w = TextWidth(line, 16) + 28;
     FillRound(1256 - w, 22, w, 34, 8, Alpha(kBg, 0xD0));
     DrawText(line, 1256 - w + 14, 29, kWhite, 16);
-    FillRound(290, 646, 700, 56, 10, Alpha(kBg, 0xD0));
+    FillRound(290, kCmpBoxY, 700, 702 - kCmpBoxY, 10, Alpha(kBg, 0xD0));
     const wchar_t* name = Tx(it.label);
-    DrawFitted(name, 640 - TextWidth(name, 15, kSemibold) / 2, 653, kWhite, 15, 670, kSemibold);
+    DrawFitted(name, 640 - TextWidth(name, 15, kSemibold) / 2, kCmpBoxY + 7, kWhite, 15, 670, kSemibold);
+    if (it.kind == kInt && !it.names && !it.presets && it.hi > it.lo) {  // drag it with the mouse
+        const float t = (float)(*it.value - it.lo) / (float)(it.hi - it.lo);
+        FillRound(kCmpSliderX, kCmpSliderY - 3, kCmpSliderW, 6, 3, kLine2);
+        FillRound(kCmpSliderX, kCmpSliderY - 3, kCmpSliderW * t, 6, 3, kAccent);
+        FillRound(kCmpSliderX + kCmpSliderW * t - 8, kCmpSliderY - 8, 16, 16, 8, kWhite);
+        DrawText(now, kCmpSliderX + kCmpSliderW + 20, kCmpSliderY - 9, kWhite, 15);
+    } else {
+        wchar_t choice[80];
+        wsprintfW(choice, L"‹    %s    ›", now);
+        DrawText(choice, 640 - TextWidth(choice, 17) / 2, kCmpSliderY - 10, kAccentText, 17);
+    }
     if (g_padMode) {
-        DrawPadLineImpl(en ? L"← → value     {LT} {RT} move the line     {A} keep     {B} as it was" : L"← → значення     {LT} {RT} рухати лінію     {A} лишити     {B} як було",
+        DrawPadLineImpl(en ? L"left stick drags the line     D-pad value     {A} keep     {B} as it was" : L"лівий стік тягне лінію     хрестовина: значення     {A} лишити     {B} як було",
                         310, 678, kMuted, 13, 660);
     } else {
         const wchar_t* keys = en ? L"drag the line with the mouse     ← → value     Enter keep     Esc as it was" : L"тягніть лінію мишею     ← → значення     Enter лишити     Esc як було";

@@ -267,6 +267,7 @@ void Describe(ModInfo& m) {
     lstrcpyW(m.name, m.folder);
     m.foreign = CountForeign(base, 0, m.folder);
     m.author[0] = m.version[0] = m.description[0] = m.cover[0] = m.github[0] = 0;
+    m.descriptionUk[0] = m.descriptionEn[0] = 0;
     static const wchar_t* const kDescriptions[] = {L"mod.ini", L"mod.txt", L"info.txt"};  // the first one there is read
     for (const wchar_t* file : kDescriptions) {
         lstrcpyW(path, base);
@@ -282,6 +283,8 @@ void Describe(ModInfo& m) {
         if (Value(ini, "Author", "Автор", v, 48)) lstrcpynW(m.author, v, 48);
         if (Value(ini, "Version", "Версія", v, 24)) lstrcpynW(m.version, v, 24);
         if (Value(ini, "Description", "Опис", m.description, 1024)) TidyDescription(m.description);
+        if (IniValue(ini, "Description_uk", m.descriptionUk, 1024)) TidyDescription(m.descriptionUk);
+        if (IniValue(ini, "Description_en", m.descriptionEn, 1024)) TidyDescription(m.descriptionEn);
         if (IniValue(ini, "GitHub", m.github, 96) && m.github[0]) Log("mods: this mod takes its updates from GitHub %S", m.github);
         VirtualFree(ini, 0, MEM_RELEASE);
         char a[160], f[64], d[160];
