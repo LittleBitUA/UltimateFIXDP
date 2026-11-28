@@ -402,14 +402,14 @@ void SuitTick(void* player) {
     Log("suit: %s now wears suit %d variant %d", kind == 4 ? "Zach" : "York", digit, v);
 }
 
-volatile bool g_carLayout = false;  // behind the wheel with gas and brake on the triggers: the shoulder buttons press them too
 volatile bool g_triggerLayout = false;  // aim and fire are on the trigger buttons: the trigger axis must not reach the game as well
 
 // The pad layout with aim and fire on the triggers: the four binding globals are rewritten. Behind the wheel the car reads the
-// same two actions: "aim" (held bit 40h) is its brake and reverse, "attack" (bit 80h) its gas (FUN_0054BFC0 and its two
-// sisters; the action functions FUN_0070AAF0 and FUN_0070ABA0 ask for the bindings BE5904h and BE58FCh). With TriggerDrive
-// those two stay on L2 and R2 in the car as on the console, and run / hold breath go back to the game's buttons there, so the
-// car's other buttons are where the game has them; without it the game's whole layout is used behind the wheel.
+// same actions: "aim" (held bit 40h) is its brake and reverse, "attack" (bit 80h) its gas (FUN_0054BFC0 and its two
+// sisters; the action functions FUN_0070AAF0 and FUN_0070ABA0 ask for the bindings BE5904h and BE58FCh). With TriggerDrive all
+// four move in the car too. Run and hold breath sit on the trigger axis in the game's layout (configJ.cnf: codes 31h and
+// 32h), and the axis is kept from the game while the layout is on (stick_profile.cpp), so up to 0.7.20 they were dead behind
+// the wheel: a player had no siren / boost (issue #2). They go to L1 and R1, as on foot.
 void LayoutTick(void* player) {
     static bool saved = false;
     static u32 orig[4];
@@ -426,11 +426,10 @@ void LayoutTick(void* player) {
     const bool can = padMode && !PadIsRawSony(0);
     const int want = !can ? 0 : driving ? (g_cfg.triggerDrive ? 2 : 0) : (g_cfg.triggerFire ? 1 : 0);
     if (want == applied) return;
-    for (int i = 0; i < 4; ++i) *(volatile u32*)(uintptr_t)va[i] = want == 1 || (want == 2 && i < 2) ? triggers[i] : orig[i];
+    for (int i = 0; i < 4; ++i) *(volatile u32*)(uintptr_t)va[i] = want ? triggers[i] : orig[i];
     applied = want;
     g_triggerLayout = want != 0;
-    g_carLayout = want == 2;
-    Log("input: pad layout %s", want == 1 ? "aim L2, fire R2, run L1, hold breath R1" : want == 2 ? "car: brake L2 or L1, gas R2 or R1, the rest the game's" : "the game's");
+    Log("input: pad layout %s", want == 1 ? "aim L2, fire R2, run L1, hold breath R1" : want == 2 ? "car: brake L2, gas R2, the run and hold breath actions (siren / boost) on L1 and R1" : "the game's");
 }
 
 volatile DWORD g_playerTickMs = 0;  // when the player object was last updated: the main menu and the title screen have none
@@ -453,14 +452,6 @@ void __cdecl StrafeWorker(void* player) {
 }  // namespace
 
 bool TriggerLayoutActive() { return g_triggerLayout; }
-// Behind the wheel with TriggerDrive the game asks buttons 10 and 11 (L2, R2) for the brake and the gas, and the shoulder buttons,
-// which were the brake and the gas of the game's own layout, were left with nothing: a player took them for broken. The pad hook
-// presses 10 and 11 along with 4 and 5 (L1, R1) there, so both pairs drive the car.
-void CarShoulderButtons(DWORD* buttons) {
-    if (!g_carLayout) return;
-    if (*buttons & (1u << 4)) *buttons |= 1u << 10;
-    if (*buttons & (1u << 5)) *buttons |= 1u << 11;
-}
 
 // True while a game world is being played (the player is updated): the main menu and the title screen draw through the same final
 // composite, but their depth buffer holds no scene.
