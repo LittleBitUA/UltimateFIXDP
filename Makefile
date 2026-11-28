@@ -118,6 +118,14 @@ $(OUT)/test_modcheck: tests/test_modcheck.cpp src/modcheck.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_modcheck.cpp
 
+$(OUT)/test_recommend: tests/test_recommend.cpp src/recommend.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_recommend.cpp
+
+test: test-recommend
+test-recommend: $(OUT)/test_recommend
+	$(OUT)/test_recommend
+
 test: test-modcheck
 test-modcheck: $(OUT)/test_modcheck
 	$(OUT)/test_modcheck

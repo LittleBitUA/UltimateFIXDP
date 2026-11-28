@@ -356,6 +356,25 @@ bool BeginOverlay(void* dev, bool keepStateBlock) {
 
 bool OverlayBegin(void* dev) { return BeginOverlay(dev, true); }
 
+// The description of the video card, asked once: IDirect3DDevice9::GetDirect3D, IDirect3D9::GetAdapterIdentifier.
+void VideoCardName(char* out, int cap) {
+    static char name[512] = "";
+    static bool asked = false;
+    if (!asked && g_dev) {
+        asked = true;
+        typedef HRESULT(WINAPI * GetD3DFn)(void*, void**);
+        typedef HRESULT(WINAPI * GetIdFn)(void*, UINT, DWORD, void*);
+        void* d3d = nullptr;
+        static u8 id[1200];  // D3DADAPTER_IDENTIFIER9: char Driver[512], Description[512], ...
+        if (SUCCEEDED(Method<GetD3DFn>(g_dev, 6)(g_dev, &d3d)) && d3d) {
+            if (SUCCEEDED(Method<GetIdFn>(d3d, 5)(d3d, 0, 0, id))) lstrcpynA(name, (const char*)id + 512, 512);
+            Method<ReleaseFn>(d3d, kRelease)(d3d);
+            if (name[0]) Log("video card: %s", name);
+        }
+    }
+    lstrcpynA(out, name, cap);
+}
+
 void OverlayEnd() {
     typedef HRESULT(WINAPI * Fn0)(void*);
     typedef HRESULT(WINAPI * SetRtFn)(void*, DWORD, void*);
@@ -1448,7 +1467,47 @@ void ReleaseAoTargets();  // the horizon-based occlusion's two targets (below)
 void ReleaseGpuTimers();  // the timing queries of the FPS panels (above)
 }  // namespace
 
+// "Before / after": the finished picture of one frame, kept to be shown left of the line while the game goes on right of it.
+static void* g_cmpTex = nullptr;
+static void* g_cmpSurf = nullptr;
+static UINT g_cmpW = 0, g_cmpH = 0;
+
+void CompareRelease() {
+    if (g_cmpSurf) Method<ReleaseFn>(g_cmpSurf, kRelease)(g_cmpSurf);
+    if (g_cmpTex) Method<ReleaseFn>(g_cmpTex, kRelease)(g_cmpTex);
+    g_cmpSurf = g_cmpTex = nullptr;
+}
+
+// Inside OverlayBegin / OverlayEnd, before anything of the mod is drawn. False = it cannot be done on this device.
+bool CompareCapture() {
+    UINT w, h, fmt;
+    void* back = BackBufferInfo(g_dev, &w, &h, &fmt);
+    if (!back) return false;
+    if (fmt == 21) fmt = 22;  // without alpha: what the back buffer holds there is no coverage
+    if (!g_cmpTex || g_cmpW != w || g_cmpH != h) {
+        CompareRelease();
+        if (FAILED(Method<CreateTexFn>(g_dev, kCreateTexture)(g_dev, w, h, 1, 1 /*RENDERTARGET*/, fmt, 0 /*DEFAULT*/, &g_cmpTex, nullptr)) ||
+            !g_cmpTex || FAILED(Method<GetLevelFn>(g_cmpTex, 18)(g_cmpTex, 0, &g_cmpSurf)) || !g_cmpSurf) {
+            CompareRelease();
+            Method<ReleaseFn>(back, kRelease)(back);
+            Log("compare: the copy of the picture could not be made (%ux%u)", w, h);
+            return false;
+        }
+        g_cmpW = w;
+        g_cmpH = h;
+    }
+    const HRESULT hr = Method<StretchFn>(g_dev, 34)(g_dev, back, nullptr, g_cmpSurf, nullptr, 1 /*POINT*/);
+    Method<ReleaseFn>(back, kRelease)(back);
+    return SUCCEEDED(hr);
+}
+
+// The kept picture over the left part of the screen, up to `splitX` layout units.
+void CompareDraw(float splitX) {
+    if (g_cmpTex && splitX > 0) DrawImage(g_cmpTex, 0, 0, splitX, 720, 0.f, 0.f, splitX / 1280.f, 1.f);
+}
+
 void ReleasePostResources() {
+    CompareRelease();
     ReleaseGpuTimers();
     ReleaseCopy();
     ReleaseAoTargets();

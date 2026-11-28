@@ -8,6 +8,7 @@
 // Keys (F5 camera, F4 HUD by default): W S A D move, Space / E up, C / Q down, Shift faster, Ctrl slower, mouse looks.
 // While it flies the game receives no keyboard, mouse or pad input (the same hooks the F10 menu uses).
 #include "../base.h"
+#include "../menupad.h"
 #include "../sites.h"
 #include "../stubs.h"
 
@@ -20,6 +21,8 @@ bool g_init = false;
 bool g_hudHidden = false;
 u8 g_hudSaved = 1;
 float g_pos[3], g_yaw, g_pitch;
+bool g_padLeave = false;  // B on the pad: leave the photo mode at the next frame
+unsigned g_padHeldCam = 0xFFFFFFFFu;  // the buttons of the last flown frame; all = what is down now is not a press
 LARGE_INTEGER g_last;
 bool g_keyPrev[4];
 
@@ -227,9 +230,21 @@ void __attribute__((cdecl)) CameraWorker() {
         }
     }
     bool menuOpen = ui::IsOpen();
+    const bool padLeave = g_padLeave;
+    g_padLeave = false;
+    {   // Esc while flying leaves the photo mode (F10 only hides its panel)
+        static bool was = false;
+        const bool esc = Down(VK_ESCAPE);
+        if (esc && !was && !menuOpen && !ui::EscapeSwallowed() && g_cfg.photoActive) {
+            ui::SwallowEscapeKey();
+            PhotoModeLeave();
+        }
+        was = esc;
+    }
     if (g_cfg.freeCam && g_cfg.freeCamHudKey && Pressed(1, g_cfg.freeCamHudKey) && !menuOpen) g_cfg.photoHud = !g_cfg.photoHud;
     if (g_cfg.freeCam && g_cfg.freeCamKey && Pressed(0, g_cfg.freeCamKey) && !menuOpen) g_cfg.photoActive = !g_cfg.photoActive;
-    if (Pressed(2, 0x75 /*F6*/) && !menuOpen) {  // the whole photo mode: camera, frozen time, panel
+    const bool f6 = Pressed(2, 0x75 /*F6*/);
+    if ((f6 || padLeave) && !menuOpen) {  // the whole photo mode: camera, frozen time, panel
         bool enter = !(g_cfg.photoActive || g_cfg.photoFreeze);
         g_cfg.photoActive = enter;
         g_cfg.photoFreeze = enter;
@@ -261,6 +276,12 @@ void __attribute__((cdecl)) CameraWorker() {
         g_active = g_cfg.photoActive != 0;
         g_init = false;
         if (!g_active) {  // the camera went back to the game: the look of the picture goes back too
+            // and the time runs again. Frozen time without the camera looked like a stuck York: his motion played on while
+            // the physics that moves him stood still (F6 freezes both, F5 or the menu switched only the camera off).
+            if (g_cfg.photoFreeze) {
+                g_cfg.photoFreeze = 0;
+                Log("photo mode: the camera went off, the frozen time runs again");
+            }
             ui::PhotoLookReset();
             g_cfg.photoRoll = 0;
             g_cfg.photoFovOn = 0;
@@ -302,6 +323,7 @@ void __attribute__((cdecl)) CameraWorker() {
 
     POINT centre;
     bool focused = CenterOfWindow(&centre) && !ui::IsOpen();
+    if (!focused) g_padHeldCam = 0xFFFFFFFFu;  // the B that closed the menu must not leave the photo mode
     if (focused) {
         POINT cur;
         if (GetCursorPos(&cur)) {
@@ -329,6 +351,31 @@ void __attribute__((cdecl)) CameraWorker() {
         for (int i = 0; i < 3; ++i) move[i] = f[i] * fw + r[i] * st;
         move[1] += ud;
         for (int i = 0; i < 3; ++i) g_pos[i] += move[i] * speed * dt;
+
+        // The same on a gamepad: the left stick flies, the right one looks, the triggers go down and up, the shoulders change
+        // the speed; A takes the picture, Y shows or hides the interface, B leaves.
+        ui::CameraPadState pad = {};
+        if (ui::CameraPad(&pad)) {
+            g_yaw -= pad.rx * 2.4f * dt;
+            g_pitch += pad.ry * 1.8f * dt;
+            if (g_pitch > lim) g_pitch = lim;
+            if (g_pitch < -lim) g_pitch = -lim;
+            float ps = (float)g_cfg.freeCamSpeed;
+            if (pad.buttons & kXbRB) ps *= 3.f;
+            if (pad.buttons & kXbLB) ps *= 0.25f;
+            for (int i = 0; i < 3; ++i) g_pos[i] += (f[i] * pad.ly + r[i] * pad.lx) * ps * dt;
+            g_pos[1] += (pad.rt - pad.lt) * ps * dt;
+            const unsigned pressed = pad.buttons & ~g_padHeldCam;
+            if (pressed & kXbA) ui::RequestScreenshot();
+            if (pressed & kXbY) g_cfg.photoHud = !g_cfg.photoHud;
+            if (pressed & kXbB) {
+                if (g_cfg.photoFreeze) g_padLeave = true;  // the whole photo mode, as F6
+                else g_cfg.photoActive = 0;                // only the camera was flying
+            }
+            g_padHeldCam = pad.buttons;
+        } else {
+            g_padHeldCam = 0xFFFFFFFFu;
+        }
     }
 
     float f[3] = {Cos(g_pitch) * Sin(g_yaw), Sin(g_pitch), Cos(g_pitch) * Cos(g_yaw)};
@@ -497,6 +544,18 @@ void __attribute__((cdecl)) FlyPhysicsWorker(void* player) {
 // At the start of the player update (CheatsTick): the update begins from the held position.
 void FlyHold(void* player) {
     if (g_flyOn && player && FlyAllowed((u8*)player)) FlyPut((u8*)player);
+}
+
+void PhotoModeLeave() {
+    if (!g_cfg.photoActive && !g_cfg.photoFreeze) return;
+    g_cfg.photoActive = 0;
+    g_cfg.photoFreeze = 0;
+    g_cfg.photoHud = 0;
+    ui::PhotoLookReset();
+    g_cfg.photoRoll = 0;
+    g_cfg.photoFovOn = 0;
+    g_cfg.photoCostume = 0;
+    Log("photo mode: off");
 }
 
 bool FreeCamBlocksInput() { return (g_active && g_cfg.freeCamFreeze) || g_flyOn; }  // flying: York must not walk or turn by the game's input

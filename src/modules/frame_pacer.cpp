@@ -283,7 +283,7 @@ static double FrameClockOut(int arg) {
         if (g_paused) g_pauseStart = raw;
     }
     g_prevMode = mode;
-    bool pause = (g_cfg.pauseInMenu && ui::IsOpen()) || g_cfg.photoFreeze;
+    bool pause = (g_cfg.pauseInMenu && ui::IsOpen()) || g_cfg.photoFreeze || ui::CompareActive();
     if (RecoverTick()) pause = true;
     if (g_thaw > 0) {  // a costume or pose request is being carried out: the loaders and the game need time to move
         --g_thaw;

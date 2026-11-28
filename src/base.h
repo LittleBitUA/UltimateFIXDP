@@ -464,6 +464,7 @@ bool InstallTextTools();   // translator tools: text overlay and dump, message i
 void TextToolsFrame();     // once per frame from the Present hook: writes what the text hooks noted to loc.log
 bool InstallEffectStep();
 extern int g_sceneWidth;  // width of the 3D scene after the render scale (0 = not scaled)
+void PhotoModeLeave();      // freecam.cpp: camera, frozen time and the photo look off, as F6 does
 bool FreeCamBlocksInput();  // true while the camera flies and the game must see no input
 void ApplyWorldExtra();  // writes the current settings (also called from the menu)
 float MouseLookSpeed();   // input_extras.cpp: the mouse look speed, 1 = the game's
@@ -620,12 +621,22 @@ namespace ui {
 bool Install();                      // input blocking hooks; returns true if the menu is available
 void OnFrame(void* device);          // called once per frame right before Present
 bool IsOpen();
+bool CompareActive();  // "before / after" is on: the game stands still so that both halves show one moment
 int TriggerPreview();  // the trigger row selected in the menu: 0 none, 1 shot, 2 aim, 3 gas, 4 brake
 void SharpenFrame(void* device, int percent);
 void AntialiasFrame(void* device, int percent);
 void ColorFrame(void* device);
 void XboxGammaFrame(void* device);
 void RequestScreenshot();
+// Pad 0 for the free camera (the game is told nothing while it flies): sticks -1..1 with up and right positive, triggers 0..1,
+// buttons in the Xbox layout (menupad.h). False without a pad or with the pad control off.
+struct CameraPadState {
+    float lx, ly, rx, ry, lt, rt;
+    unsigned buttons;
+};
+bool CameraPad(CameraPadState* out);
+void SwallowEscapeKey();  // this press of Esc was the mod's: the game must not see it
+bool EscapeSwallowed();   // the Esc held now already belongs to the menu (it closed it)
 void RequestScreenshotNamed(const wchar_t* suffix);  // the next shot with a suffix in its file name
 bool ScreenshotHidesHud();  // a shot without the HUD is being prepared (freecam.cpp hides the HUD)
 void OpenPhotoPage();

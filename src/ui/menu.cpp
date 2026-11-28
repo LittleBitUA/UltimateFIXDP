@@ -15,6 +15,7 @@
 // without a key (most of the photo mode and the cheats) last for the session only.
 #include "ui.h"
 #include "theme.h"
+#include "../recommend.h"
 #include "../sites.h"
 #include "../story.h"
 #include "../menupad.h"
@@ -2097,10 +2098,17 @@ void StepTab(int by) {
 
 // Esc / B: back from a page that was opened from another one, else the menu closes.
 void Back() {
-    if (g_editor) MsBack();
-    else if (g_studio && g_studioFromTools) StudioBack();
-    else if (!g_studio && GroupOf(g_page).parent >= 0) SelectPage(GroupOf(g_page).parent);
-    else g_open = false;
+    if (g_editor) {
+        MsBack();
+    } else if (g_studio) {  // leaving the window leaves the photo mode: the camera must not stay behind
+        PhotoModeLeave();
+        if (g_studioFromTools) StudioBack();
+        else g_open = false, g_studio = false;
+    } else if (GroupOf(g_page).parent >= 0) {
+        SelectPage(GroupOf(g_page).parent);
+    } else {
+        g_open = false;
+    }
 }
 
 // Mouse position in the game's 1280x720 picture; false if the picture is not under the cursor.
@@ -2344,6 +2352,7 @@ float LangButtonY() { return kPy + kPh - 56; }
 bool SidebarClick(float mx, float my) {
     if (g_studio) {  // no sidebar: only the way back at the bottom
         if (mx >= kPx + 20 && mx < kPx + kPw - 20 && my >= StudioBackY() && my < StudioBackY() + kStudioBackH) {
+            PhotoModeLeave();
             StudioBack();
             return true;
         }
@@ -2375,6 +2384,17 @@ bool SidebarClick(float mx, float my) {
 void SetLanguage(int language);
 void RunCard(const Hot& c);
 int SelectedTriggerKind();
+// before / after (further down)
+struct Comparison {
+    bool on, capture, held;
+    int item, original;
+    float split;  // layout units
+};
+Comparison g_cmp = {false, false, false, 0, 0, 640.f};
+bool CanCompare(const Item& it);
+void CompareStart(const Item& it);
+void CompareInput(unsigned pad);
+void CompareEnd(bool keep);
 
 // The rows a pad trigger moves the selection by: about a screen of the list.
 int PageRows() {
@@ -2520,6 +2540,10 @@ void HandleInput(bool foreground) {
     }
     if (peeking) {
         g_wheel = 0;
+        return;
+    }
+    if (g_cmp.on) {
+        CompareInput(pad);
         return;
     }
     if (g_confirm) {  // the question (restore defaults, restart): ← → pick a button, Enter / A presses it; Y yes, Esc / N / B no
@@ -2693,6 +2717,10 @@ void HandleInput(bool foreground) {
         return;
     }
     if (Pressed('R') || (pad & kPadAction)) AskRestart();
+    if ((Pressed('V') || (!own && (pad & kPadPeek))) && g_sel < pg.count && CanCompare(pg.items[g_sel])) {
+        CompareStart(pg.items[g_sel]);
+        return;
+    }
     int prevSel = g_sel;
     if (Pressed(VK_UP)) MoveSelection(-1, true);
     if (Pressed(VK_DOWN)) MoveSelection(1, true);
@@ -3094,6 +3122,103 @@ void DrawStudioRow(Item& it, float y, bool sel) {
     FillRound(kCx + w * t - 6, cy - 6, 12, 12, 6, kWhite);
 }
 
+// ---- before / after -----------------------------------------------------------------------------------------
+// On a row of the picture that works without a restart, V (L3) keeps the frame as it is and hides the panel: left of a red
+// line the kept frame, right of it the game with the value being changed. The game stands still meanwhile.
+bool CanCompare(const Item& it) {
+    if (g_studio || g_editor || !(g_page == kGfxScreen || g_page == kGfxSharp || g_page == kGfxLight || g_page == kGfxStyle || g_page == kWorldPlay))
+        return false;
+    if (!it.value || !it.key || RestartRow(it) || IsActionRow(it)) return false;
+    return it.value != &g_cfg.borderless && it.value != &g_cfg.scaleToWindow && it.value != &g_cfg.hideCursor && it.value != &g_cfg.difficulty;
+}
+
+void CompareStart(const Item& it) {
+    g_cmp = {true, true, false, g_sel, *it.value, 640.f};
+    Log("compare: %S, from %d", it.key, *it.value);
+}
+
+void CompareEnd(bool keep) {
+    if (!g_cmp.on) return;
+    g_cmp.on = false;
+    Item& it = g_pages[g_page].items[g_cmp.item];
+    if (!keep && *it.value != g_cmp.original) SetValue(it, g_cmp.original);
+}
+
+// One step of the value, as ← → do on the row.
+void CompareStep(Item& it, int dir) {
+    if (it.presets) {
+        int i = PresetIndex(it);
+        if (i < 0) i = dir > 0 ? -1 : it.presetCount;
+        i += dir;
+        if (i >= 0 && i < it.presetCount) SetValue(it, it.presets[i]);
+    } else {
+        Change(it, dir);
+    }
+}
+
+void CompareInput(unsigned pad) {
+    Item& it = g_pages[g_page].items[g_cmp.item];
+    g_wheel = 0;
+    if (Pressed(VK_ESCAPE) || (pad & kPadBack)) {
+        CompareEnd(false);
+        return;
+    }
+    if (Pressed(VK_RETURN) || Pressed('V') || (pad & kPadAccept)) {
+        CompareEnd(true);
+        return;
+    }
+    if (g_cmp.capture) return;  // the frame "before" is not taken yet: the value must not move
+    if (Pressed(VK_RIGHT) || (pad & kPadRight)) CompareStep(it, +1);
+    if (Pressed(VK_LEFT) || (pad & kPadLeft)) CompareStep(it, -1);
+    if (Pressed(VK_SPACE) && it.kind == kBool) Change(it, +1);
+    if (pad & kPadPageUp) g_cmp.split -= 80;
+    if (pad & kPadPageDown) g_cmp.split += 80;
+    float mx, my;
+    if (Down(VK_LBUTTON) && MousePosition(&mx, &my)) g_cmp.split = mx;
+    if (g_cmp.split < 40) g_cmp.split = 40;
+    if (g_cmp.split > 1240) g_cmp.split = 1240;
+}
+
+void CompareFrame() {
+    const bool en = g_cfg.language == 1;
+    Item& it = g_pages[g_page].items[g_cmp.item];
+    SetOverlayFade(1.f, 0.f);
+    if (g_cmp.capture) {
+        g_cmp.capture = false;
+        if (!CompareCapture()) {
+            g_cmp.on = false;
+            ShowNotice(L"Порівняння недоступне", L"Comparison is not available", L"Подробиці в UltimateFix\\ufx.log.", L"Details in UltimateFix\\ufx.log.", 5, kNoticeError);
+        }
+        return;
+    }
+    const float x = SnapWhole(g_cmp.split);
+    CompareDraw(x);
+    FillRect(x - 1.5f, 0, 3, 720, kAccentHi);
+    FillRound(x - 20, 340, 40, 40, 20, kAccentHi);
+    DrawText(L"‹ ›", x - TextWidth(L"‹ ›", 18) / 2, 347, kWhite, 18);
+    wchar_t was[64], now[64], line[160];
+    FormatValue(it, g_cmp.original, was);
+    FormatValue(it, *it.value, now);
+    wsprintfW(line, en ? L"Before · %s" : L"До · %s", was);
+    float w = TextWidth(line, 16) + 28;
+    FillRound(24, 22, w, 34, 8, Alpha(kBg, 0xD0));
+    DrawText(line, 38, 29, kWhite, 16);
+    wsprintfW(line, en ? L"After · %s" : L"Після · %s", now);
+    w = TextWidth(line, 16) + 28;
+    FillRound(1256 - w, 22, w, 34, 8, Alpha(kBg, 0xD0));
+    DrawText(line, 1256 - w + 14, 29, kWhite, 16);
+    FillRound(290, 646, 700, 56, 10, Alpha(kBg, 0xD0));
+    const wchar_t* name = Tx(it.label);
+    DrawFitted(name, 640 - TextWidth(name, 15, kSemibold) / 2, 653, kWhite, 15, 670, kSemibold);
+    if (g_padMode) {
+        DrawPadLineImpl(en ? L"← → value     {LT} {RT} move the line     {A} keep     {B} as it was" : L"← → значення     {LT} {RT} рухати лінію     {A} лишити     {B} як було",
+                        310, 678, kMuted, 13, 660);
+    } else {
+        const wchar_t* keys = en ? L"drag the line with the mouse     ← → value     Enter keep     Esc as it was" : L"тягніть лінію мишею     ← → значення     Enter лишити     Esc як було";
+        DrawFitted(keys, 640 - TextWidth(keys, 13) / 2, 678, kMuted, 13, 680);
+    }
+}
+
 int TriggerRowKind(const Item& it) {
     if (it.value == &g_cfg.adaptiveStrength) return 1;
     if (it.value == &g_cfg.adaptiveAim) return 2;
@@ -3146,7 +3271,12 @@ void DrawItemRow(Item& it, float y, bool sel) {
                         : (g_cfg.language == 1 ? L"Press R2 to feel it" : L"Натисніть R2 — відчуєте"),
                    kCx, y + 31, kAccentText, 13, limit - kCx);
     } else if (two) {
-        DrawFitted(Tx(it.brief), kCx, y + 31, kFaint, 13, limit - kCx);
+        const float bw = DrawFitted(Tx(it.brief), kCx, y + 31, kFaint, 13, limit - kCx);
+        if (sel && CanCompare(it)) {
+            const wchar_t* tag = g_padMode ? (g_cfg.language == 1 ? L"L3 · before / after" : L"L3 · до / після")
+                                           : (g_cfg.language == 1 ? L"V · before / after" : L"V · до / після");
+            if (kCx + bw + 14 + TextWidth(tag, 13) <= limit) DrawText(tag, kCx + bw + 14, y + 31, kAccentText, 13);
+        }
     }
     if (restart) {
         // amber only while the row's value differs from what runs (it waits for the restart); faint, it only says when it applies
@@ -3341,8 +3471,16 @@ void DrawHome() {
     // graphics quality: three presets and one button
     FillRound(x, y, w, 136, 10, Fade(kRaised));
     DrawText(en ? L"Graphics quality" : L"Якість графіки", x + 20, y + 14, kText, 18, kSemibold);
-    wsprintfW(line, en ? L"Output up to %d×%d  ·  %d Hz" : L"Вивід до %d×%d  ·  %d Гц", MonitorFitWidth(), WantedHeight(MonitorFitWidth()), DisplayRefreshHz());
-    DrawText(line, x + w - 20 - TextWidth(line, 12), y + 19, kFaint, 12);
+    char card[96];
+    VideoCardName(card, 96);
+    const int suggested = card[0] && !g_dpfixPresent ? recommend::Preset(card, MonitorFitWidth()) : -1;
+    wsprintfW(line, en ? L"%S%s%d×%d  ·  %d Hz" : L"%S%s%d×%d  ·  %d Гц", card, card[0] ? L"  ·  " : L"", MonitorFitWidth(), WantedHeight(MonitorFitWidth()),
+              DisplayRefreshHz());
+    {
+        const float room = w - 220;
+        float lw = TextWidth(line, 12);
+        DrawFitted(line, x + w - 20 - (lw < room ? lw : room), y + 19, kFaint, 12, room);
+    }
     const wchar_t* names[4] = {en ? L"Light" : L"Легкий", en ? L"Balanced" : L"Баланс", en ? L"Quality" : L"Якість", en ? L"Own" : L"Власне"};
     const int now = CurrentPreset(), picked = g_homePick >= 0 ? g_homePick : now;
     const int choices = now == 3 ? 4 : 3;  // "Own" is shown while the settings are no preset
@@ -3350,7 +3488,12 @@ void DrawHome() {
     for (int i = 0; i < choices; ++i) {
         const float px = x + 20 + i * (pw + 8);
         Card(px, y + 46, pw, 34, kActPreset, i, true, i == picked);
-        DrawText(names[i], px + (pw - TextWidth(names[i], 15)) / 2, y + 53, i == picked ? kWhite : kMuted, 15);
+        wchar_t label[64];
+        if (i == suggested) wsprintfW(label, en ? L"%s · suggested" : L"%s · радимо", names[i]);
+        else lstrcpyW(label, names[i]);
+        float tw = TextWidth(label, 15);
+        if (tw > pw - 12) tw = pw - 12;
+        DrawFitted(label, px + (pw - tw) / 2, y + 53, i == picked ? kWhite : kMuted, 15, pw - 12);
     }
     const wchar_t* const info[3] = {en ? L"3D 1× · shadows 100 % · anisotropy 8×" : L"3D 1× · тіні 100 % · анізотропія 8×",
                                     en ? L"3D 1.25× · shadows 200 % · ambient occlusion · anisotropy 16×" : L"3D 1,25× · тіні 200 % · затінення · анізотропія 16×",
@@ -3877,7 +4020,7 @@ void DrawStudio() {
 
     const float by = StudioBackY();
     FillRoundFramed(kPx + 20, by, kPw - 40, kStudioBackH, 8, kRaised, kLine2);
-    const wchar_t* back = en ? L"‹ Back" : L"‹ Назад";
+    const wchar_t* back = en ? L"‹ Leave the photo mode" : L"‹ Вийти з фоторежиму";
     DrawText(back, kPx + (kPw - TextWidth(back, 14)) / 2, by + 9, kText, 14);
 
     if (g_helpOpen) {
@@ -3891,13 +4034,13 @@ void DrawStudio() {
     wchar_t shot[8] = L"", line[200];
     KeyLabel(g_cfg.screenshotKey, shot);
     if (g_padMode) {
-        DrawPadLineImpl(en ? L"{LB} {RB} tab     {L3} hold: picture only     {B} back" : L"{LB} {RB} вкладка     {L3} тримати: лише кадр     {B} назад",
+        DrawPadLineImpl(en ? L"{LB} {RB} tab   {OPEN} fly   {B} leave" : L"{LB} {RB} вкладка   {OPEN} політати   {B} вийти",
                         kCx, kPy + kPh - 34, kFaint, 12, kCr - kCx + 8);
         return;
     }
     DrawFitted(en ? L"Q E tab   hold right mouse button: picture only" : L"Q E вкладка   права кнопка миші: лише кадр", kCx, kPy + kPh - 36, kFaint, 12, kCr - kCx);
-    if (shot[0]) wsprintfW(line, en ? L"%s picture   F1 whole description   Esc close" : L"%s знімок   F1 увесь опис   Esc закрити", shot);
-    else lstrcpyW(line, en ? L"F1 whole description   Esc close" : L"F1 увесь опис   Esc закрити");
+    if (shot[0]) wsprintfW(line, en ? L"F10 hide and fly   %s picture   Esc leave" : L"F10 сховати й літати   %s знімок   Esc вийти", shot);
+    else lstrcpyW(line, en ? L"F10 hide and fly   Esc leave" : L"F10 сховати й літати   Esc вийти");
     DrawFitted(line, kCx, kPy + kPh - 20, kFaint, 12, kCr - kCx);
 }
 
@@ -4602,6 +4745,8 @@ bool ReadMenuPad(MenuPadRaw* raw, DWORD* gameButtons, int* source) {
     raw->y = j.dwYpos;
     raw->z = j.dwZpos;
     raw->zTriggers = zTriggers;
+    raw->rx = j.dwUpos;
+    raw->ry = j.dwRpos;
     return true;
 }
 
@@ -4617,6 +4762,38 @@ bool Hook(const char* dll, const char* name, F* real, void* replacement) {
 
 bool IsOpen() { return g_open; }
 bool PadHintsShown() { return g_open && g_padMode; }
+void SwallowEscapeKey() { g_swallowEsc = true; }
+bool EscapeSwallowed() { return g_swallowEsc; }
+DWORD g_cameraPadAt = 0;  // the camera was flown with the pad just now: its strip names the pad's buttons
+bool CameraPad(CameraPadState* out) {
+    if (!g_cfg.menuPadControl) return false;
+    MenuPadRaw raw = {};
+    DWORD gameButtons = 0;
+    int source = kPadNone;
+    if (!ReadMenuPad(&raw, &gameButtons, &source)) return false;
+    auto stick = [](unsigned v, bool up) {
+        float f = ((float)v - 32767.f) / 32767.f;
+        if (up) f = -f;
+        if (f > -0.2f && f < 0.2f) return 0.f;  // a dead zone of a fifth
+        return f > 1.f ? 1.f : f < -1.f ? -1.f : f;
+    };
+    out->lx = stick(raw.x, false);
+    out->ly = stick(raw.y, true);
+    out->rx = stick(raw.rx, false);
+    out->ry = stick(raw.ry, true);
+    out->buttons = raw.buttons;
+    out->lt = (raw.buttons & kXbLT) ? 1.f : 0.f;
+    out->rt = (raw.buttons & kXbRT) ? 1.f : 0.f;
+    if (raw.zTriggers) {  // both triggers on one axis: the left one above the centre
+        const float z = ((float)raw.z - 32767.f) / 32767.f;
+        if (z > 0.1f) out->lt = z;
+        if (z < -0.1f) out->rt = -z;
+    }
+    if (out->lx != 0.f || out->ly != 0.f || out->rx != 0.f || out->ry != 0.f || out->lt > 0.f || out->rt > 0.f || out->buttons)
+        g_cameraPadAt = GetTickCount() | 1;
+    return true;
+}
+bool CompareActive() { return g_open && g_cmp.on; }
 int TriggerPreview() { const int k = g_open ? SelectedTriggerKind() : 0; return k == 5 ? 0 : k; }
 void DrawPadLine(const wchar_t* text, float x, float y, u32 argb, int px, float maxW) { DrawPadLineImpl(text, x, y, argb, px, maxW); }
 
@@ -4675,6 +4852,7 @@ void OpenChanged(bool foreground) {
     g_confirm = 0;
     g_helpOpen = false;
     g_dragging = false;
+    CompareEnd(true);  // closed by F10 while comparing: the value stays
     g_peeking = false;  // every opening starts with the panel in sight
     g_peekAmount = 0.f;
     FlushUnsaved();
@@ -4693,6 +4871,8 @@ void OpenChanged(bool foreground) {
         }
         return;
     }
+    if (g_cfg.photoFreeze && !g_cfg.photoActive)  // York would stand still without a visible reason
+        ShowNotice(L"Час гри заморожено", L"The game time is frozen", L"Щоб відпустити, натисніть F6.", L"Press F6 to let it run.", 5, kNoticeWarning);
     if (g_cfg.hideCursor) SetCursor(nullptr);
     if (Down(VK_ESCAPE)) g_swallowEsc = true;
     if (Down(VK_RBUTTON)) g_swallowRmb = true;
@@ -4747,9 +4927,11 @@ void StartHint(void* device) {
     const wchar_t* press = en ? L"press" : L"натисніть";
     u32 lineColor = kMuted;
     sub[0] = 0;
-    // With a pad in use (the game read one in the last 3 seconds) the card also names the pad's pair that opens the menu.
-    const DWORD seen = g_padSeenAt;
-    const bool pad = g_cfg.menuPadControl && r_joyGetPosEx && seen && now - seen < 3000;
+    // With a pad, the card also names the pad's pair that opens the menu. Once seen it stays: in keyboard mode the game asks
+    // the pad only now and then, and a line that came and went with that made the whole card blink.
+    static bool padSeen = false;
+    if (g_padSeenAt) padSeen = true;
+    const bool pad = g_cfg.menuPadControl && r_joyGetPosEx && padSeen;
     // (the second line of the update card has no room for the pad's pair as well: with a pad in use it was cut with "…",
     // and it changed length whenever the pad went quiet for 3 seconds; the pad's pair stays on the plain card below)
     lstrcpyW(settings, en ? L"F10 settings" : L"F10 налаштування");
@@ -4899,11 +5081,10 @@ void PhotoKeysStrip(void* device, bool foreground, bool menuJustClosed) {
     wchar_t key[8];
     if (g_cfg.screenshotKey && KeyLabel(g_cfg.screenshotKey, key)) add(key, nullptr, false, en ? L"picture" : L"знімок");
     if (g_cfg.freeCam && g_cfg.freeCamHudKey && KeyLabel(g_cfg.freeCamHudKey, key)) add(key, nullptr, false, en ? L"interface" : L"інтерфейс");
-    // the pad's pair too while a pad is in use (the game read one in the last 3 seconds), as the start card does
-    const DWORD seen = g_padSeenAt;
-    const bool pad = g_cfg.menuPadControl && r_joyGetPosEx && seen && now - seen < 3000;
+    // the pad's pair too once a pad was seen, as the start card does (it must not come and go)
+    const bool pad = g_cfg.menuPadControl && r_joyGetPosEx && g_padSeenAt;
     add(L"F10", nullptr, pad, en ? L"menu" : L"меню");
-    add(L"F6", nullptr, false, en ? L"leave" : L"вийти");
+    add(L"Esc", nullptr, false, en ? L"leave" : L"вийти");
     // 13 px when it fits the screen, else 12, else the slower and faster keys go first
     int px = 13;
     const float maxW = 1280 - 2 * 24 - 2 * 18;
@@ -4917,6 +5098,18 @@ void PhotoKeysStrip(void* device, bool foreground, bool menuJustClosed) {
     }
     if (!OverlayBegin(device)) return;
     SetOverlayFade(a, 0.f);
+    if (g_cameraPadAt && GetTickCount() - g_cameraPadAt < 4000) {
+        const wchar_t* line = g_cfg.language == 1
+            ? L"Left stick fly     Right stick look     {LT} {RT} down / up     {LB} {RB} slower / faster     {A} picture     {Y} interface     {B} leave     {OPEN} menu"
+            : L"Лівий стік летіти     Правий стік дивитися     {LT} {RT} вниз / вгору     {LB} {RB} повільніше / швидше     {A} знімок     {Y} інтерфейс     {B} вийти     {OPEN} меню";
+        const float bw = 1180, bh = 36, bx = (1280 - bw) / 2, by = 720 - 24 - bh;
+        FillRect(bx, by, bw, bh, Alpha(kPanel, 0xCC));
+        FillRect(bx, by, bw, 3, kAccent);
+        DrawPadLineImpl(line, bx + 18, by + 11, kMuted, 13, bw - 30);
+        SetOverlayFade(1.f, 0.f);
+        OverlayEnd();
+        return;
+    }
     const float h = (float)px + 21, x = SnapWhole((1280 - w) / 2 - 18), y = 720 - 24 - h;
     FillRect(x, y, w + 36, h, Alpha(kPanel, 0xCC));
     FillRect(x, y, w + 36, 3, kAccent);
@@ -4997,6 +5190,11 @@ void OnFrame(void* device) {
     const float peek = PeekEased();
     g_openAlpha = MotionProgress(g_openedAt, kFadeSeconds) * (1.f - peek);
     g_openRise = (1.f - MotionProgress(g_openedAt, kFadeSeconds)) * kRiseUnits;
+    if (g_cmp.on) {  // the panel is gone while comparing
+        CompareFrame();
+        OverlayEnd();
+        return;
+    }
     if (peek < 1.f) {  // fully faded it is not drawn at all
         SetOverlayFade(g_openAlpha, g_openRise);
         Draw();

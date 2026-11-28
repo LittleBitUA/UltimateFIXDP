@@ -34,6 +34,7 @@ const wchar_t* LangActive();           // the code in use, "" = the menu's own U
 const wchar_t* LangName();             // what the file in use calls its language
 void LangSelect(const wchar_t* code);  // "" = back to the menu's own; written to [Menu] LanguageFile
 void FillRect(float x, float y, float w, float h, u32 argb);
+void VideoCardName(char* out, int cap);  // the adapter's description, "" when unknown
 // A rectangle with rounded corners of radius r (layout units; at most half the shorter side, so r = h / 2 is a pill). The
 // straight edges lie on whole pixels like FillRect's, the corners are anti-aliased. Without the disk texture it is drawn
 // square by FillRect.
@@ -150,6 +151,9 @@ void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bo
 bool ModsPageBack();  // Esc / B on a mod's view: back to the library (false: the menu takes the key)
 void ScreenshotFrame(void* device);              // saves a PNG when the screenshot key is pressed
 void ReleasePostResources();                     // before the device is reset (also frees the reused state block)
+// "Before / after" (overlay.cpp): keep this frame's picture, then draw it left of the line over the live game.
+bool CompareCapture();
+void CompareDraw(float splitX);
 
 // SMAA 1x (smaa.cpp): the other choice for AntialiasFrame. Returns false when it cannot run (a shader that does not
 // compile, a texture that cannot be made): it says so in the log once, and the caller uses its FXAA-like pass instead.

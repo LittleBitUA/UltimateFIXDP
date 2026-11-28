@@ -52,6 +52,7 @@ struct MenuPadRaw {
     unsigned x, y;       // left stick, 0..65535, centre 32767, up small
     unsigned z;          // the shared trigger axis
     bool zTriggers;      // z really is the trigger axis (not the right stick of a DirectInput pad)
+    unsigned rx = 32767, ry = 32767;  // right stick, up small (the free camera looks with it)
 };
 
 struct MenuPad {
