@@ -104,6 +104,13 @@ void GameNearBeforeBuild() {
     if (g_nearSwapped && v == g_nearWritten) v = g_nearGame;
     g_nearSwapped = false;
     float want = (float)g_cfg.nearPlane / 10.f;
+    // Indoors the game's own plane: 20 units are about two metres, and a wall beside the camera was cut open, a hole at
+    // every wall (issue #4; not seen without the mod). Rooms are small, so the depth precision the raised plane is for
+    // (the far flicker in the town) is not needed there. CGame+834FE0h: 0 = the town.
+    {
+        const u8* game = *(const u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+        if (game && *(volatile u32*)(game + 0x834FE0) != 0) want = 0.f;
+    }
     // Never farther than 30 % of the way to the point the camera looks at (York, mostly): close cameras (the save phone, a
     // wall behind York, a tight room) pull the plane in with them, so nothing near the camera is cut; far away the
     // precision stays.

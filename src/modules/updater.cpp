@@ -2,7 +2,7 @@
 //
 //   Check     some seconds after the start, on its own thread: GET api.github.com/repos/LittleBitUA/UltimateFIXDP/releases/latest
 //             (stable releases only; GitHub leaves pre-releases out of "latest"). A newer tag than ours shows in the start card and
-//             on the About page: F8 updates.
+//             on the About page: F9 updates.
 //   Update    the release zip is downloaded into memory and read with the zip reader of inflate.h (every entry CRC-checked).
 //             X3DAudio1_7.dll: the new one is written next to ours, ours (loaded, so it can be renamed but not overwritten) is
 //             renamed to X3DAudio1_7.dll.old, the new one takes its name. Files of the archive's UltimateFix\ folder are written

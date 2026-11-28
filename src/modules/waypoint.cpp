@@ -316,12 +316,14 @@ void __cdecl TextDrawWorker(void* self, u32 arg) {
     if (c[3] > 0.01f) {
         float sx = (c[0] / c[3]) * W * 0.5f + W * 0.5f, sy = -(c[1] / c[3]) * H * 0.5f + H * 0.5f;
         const char* format = "%d Yards";
+        // Off the screen nothing, as the game's own marks (issue #18); the minimap's chevrons still point the way.
+        if (!g_cfg.waypointEdge && (sx < 0.f || sx > W || sy < 0.f || sy > H)) return;
         if (sx < margin) { sx = margin; format = "< %d Yards"; }
         else if (sx > W - margin) { sx = W - margin; format = "%d Yards >"; }
         if (sy < 40.f) sy = 40.f;
         else if (sy > H - 70.f) sy = H - 70.f;
         Print(sx, sy, colour, format, yards);
-    } else {  // behind the camera: at the side it is on
+    } else if (g_cfg.waypointEdge) {  // behind the camera: at the side it is on
         float ex = F(kRenderCameraVa, 0x04), ez = F(kRenderCameraVa, 0x0C), tx = F(kRenderCameraVa, 0x14), tz = F(kRenderCameraVa, 0x1C);
         float fx = tx - ex, fz = tz - ez, dx = g_x - ex, dz = g_z - ez;
         float right = dz * fx - dx * fz;  // screen right is (-fz, fx) in this right-handed world (as the free camera shows)
@@ -642,6 +644,9 @@ void WaypointFrame(void* dev) {
             g_active = true;
             Log("waypoint: set on the map at %d %d (area %d, floor %d)", (int)g_x, (int)g_z, g_area, g_floor);
         }
+    } else if (inWorld && player && g_active) {  // F7 takes the waypoint away; only without one it sets it here (issue #12)
+        g_active = false;
+        Log("waypoint: removed (world)");
     } else if (inWorld && player) {
         if (g_cfg.photoActive) {
             g_x = F(kRenderCameraVa, 0x04);

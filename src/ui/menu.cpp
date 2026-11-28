@@ -255,6 +255,8 @@ Item g_pageDisplay[] = {
      {L"У кутку: FPS, час кадру, скільки Present чекає (чим більше, тим сильніше впирається відеокарта) і скільки відеокарта витрачає на проходи мода (SSAO, фільтри). Для пошуку, що гальмує.", L"In the corner: FPS, frame time, how long Present waits (the more, the more the video card is the limit) and how much video time the mod's passes take (SSAO, filters). For finding what slows things down."}, {L"Діагностика", L"Diagnostics"}},
     {{L"Де показувати FPS", L"Where the FPS panel sits"}, &g_cfg.perfCorner, kInt, 0, 3, 1, false, L"Debug", L"PerfOverlayCorner", nullptr, kPerfCornerTr,
      {L"Кут екрана для панелі FPS. Угорі ліворуч вона лягає на смуги здоров'я гри; угорі праворуч стає під панель статистики кадру, якщо та ввімкнена.", L"The corner of the screen for the FPS panel. In the top left one it lies over the game's health bars; in the top right one it goes under the frame statistics panel when that is on."}, NOTR},
+    {{L"Лише FPS і час кадру", L"Only FPS and frame time"}, &g_cfg.perfCompact, kBool, 0, 1, 1, false, L"Debug", L"PerfOverlayCompact", nullptr, nullptr,
+     {L"Маленька панель з одним рядком замість трьох.", L"A small panel with one line instead of three."}, NOTR},
     RESET_ITEM
 };
 constexpr int kFilterCountForMenu = 18;  // kFilterCount of the photo page below (14 filters + 4 own presets)
@@ -433,6 +435,8 @@ Item g_pageMapItems[] = {
      {L"Мітка стає точкою цілі в рідному списку мапи гри: на мінімапі з'являються червоні стрілки гри на краю в бік мітки (чим далі, тим їх більше), на мапі паузи іконка цілі. Так само, як гра показує свої завдання. Потрібен перезапуск.",
       L"The waypoint becomes an objective point in the game's own map list: the minimap shows the game's red arrows on its edge towards the waypoint (more of them the farther it is), the pause map shows the objective icon. Just like the game shows its own goals. Needs a restart."},
      NOTR},
+    {{L"Напис мітки за краєм екрана", L"Waypoint label off the screen"}, &g_cfg.waypointEdge, kBool, 0, 1, 1, false, L"Waypoint", L"EdgeLabel", nullptr, nullptr,
+     {L"Коли мітка поза екраном або за спиною, показувати відстань біля краю зі стрілкою. Вимкнено (типово): нічого, як у міток самої гри; напрямок видно на мінімапі.", L"When the waypoint is off the screen or behind you, show the distance at the edge with an arrow. Off (default): nothing, like the game's own marks; the minimap shows the way."}, NOTR},
     {{L"Стрілки гри над міткою", L"The game's arrows over the waypoint"}, &g_cfg.waypointBeacon, kBool, 0, 1, 1, true, L"Waypoint", L"Beacon", nullptr, nullptr,
      {L"Поки місце мітки видно на екрані, над ним стоять рідні червоні стрілки гри з написом «N Yards», як над сюжетними цілями (чим далі, тим стрілок більше; ближче 15 ярдів вони зелені). Напис мода лишається, коли мітка за краєм екрана чи позаду, і поки гра не завантажила картинку стрілок. Вимкнути можна одразу; щоб увімкнути знову, потрібен перезапуск.",
       L"While the waypoint's place is on the screen, the game's own red arrows with \"N Yards\" stand over it, as over story goals (more arrows the farther it is; green within 15 yards). The mod's label stays for a waypoint off the screen or behind you, and while the game has not loaded the arrow picture. Turning it off works at once; turning it back on needs a restart."},
@@ -3527,7 +3531,23 @@ bool SwallowRmb() {
     return g_swallowRmb;
 }
 
+// The game asks for the keys even when another window is in front, and acted on them there (Enter, issue #23): while our
+// process does not own the foreground window it is told nothing is pressed. Looked up at most once per millisecond tick.
+bool GameInFront() {
+    static DWORD at = 0;
+    static bool front = true;
+    const DWORD now = GetTickCount();
+    if (now != at) {
+        at = now;
+        DWORD pid = 0;
+        HWND w = GetForegroundWindow();
+        front = w && GetWindowThreadProcessId(w, &pid) && pid == GetCurrentProcessId();
+    }
+    return front;
+}
+
 SHORT WINAPI H_GetAsyncKeyState(int vk) {
+    if (!GameInFront()) return 0;
     if (g_open || FreeCamBlocksInput() || NetChatBlocksInput()) return 0;
     if (vk == VK_ESCAPE && g_swallowEsc) {
         SwallowEsc();
@@ -3541,7 +3561,7 @@ SHORT WINAPI H_GetAsyncKeyState(int vk) {
 }
 
 BOOL WINAPI H_GetKeyboardState(PBYTE state) {
-    if (!g_open && !FreeCamBlocksInput() && !NetChatBlocksInput()) {
+    if (GameInFront() && !g_open && !FreeCamBlocksInput() && !NetChatBlocksInput()) {
         BOOL ok = r_GetKeyboardState(state);
         if (ok && SwallowEsc()) state[VK_ESCAPE] = 0;
         if (ok && SwallowRmb()) state[VK_RBUTTON] = 0;

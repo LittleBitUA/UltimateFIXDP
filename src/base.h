@@ -122,6 +122,7 @@ struct Config {
     int exposureComp;        // exposure compensation in tenths of a stop (-30..30)
     int fullscreenEdgeFix;   // full-screen 2D quads (fades, item notice) cover the last pixel row and column above 720p
     int gameLook;            // a photo filter applied all the time (0 = none), [Graphics] GameLook
+    int perfCompact;         // 1 = the FPS panel shows only frames per second and frame time
     int perfCorner;          // where the FPS panel sits: 0 top left, 1 top right, 2 bottom left, 3 bottom right
     int smokeTune, smokeDensity, smokeCurve, smokeEdge, smokeGrey, smokeVoid;  // the prologue smoke sheet made by the mod from the game's own (texture_override.cpp)
     int generateMips;        // build the mipmaps of world textures stored without them (far shimmer), at load
@@ -224,7 +225,7 @@ struct Config {
     int waypointKey;         // virtual key that sets the waypoint (F7)
     int waypointMinimap;     // the waypoint is also an objective point of the game's map: red chevrons on the minimap, icon on the pause map
     int waypointBeacon;      // the game's own objective beacon (red arrows with the yards) over the waypoint instead of the bare label
-    int waypointObjectiveKey;  // Ctrl + this virtual key puts the waypoint on the game's current objective (F7), 0 = off
+    int waypointEdge, waypointObjectiveKey;  // Ctrl + this virtual key puts the waypoint on the game's current objective (F7), 0 = off
     int replaceLauncher;     // put the quick-start stub in place of DPLauncher.exe by itself (the ufx_play.exe job)
     int autoRecover;         // (experimental, not proven to help) after a long run of slow frames, hold the game clock and physics for 4 frames
     int physicsSteps;        // most fixed physics steps per frame: 0 = the game's own (up to 4), 1..3 = a cap

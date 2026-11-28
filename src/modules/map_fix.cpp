@@ -14,7 +14,7 @@ extern "C" {
 volatile int g_mapOrient = 1;
 volatile int g_mapFixInstalled = 0;  // 1 once the patches are in: only then does g_mapOrient say how the map is drawn
 extern const float g_mapPi = 3.14159265f;
-extern const float g_mapLimit = 20000.0f;
+volatile float g_mapLimit = 20000.0f;  // the largest half view the pan limit counts with; smaller when zoomed out
 volatile float g_mapMinZoom = 0.2f;
 volatile float g_mapDefaultZoom = 0.2f;
 }
@@ -131,6 +131,10 @@ void __cdecl MapZoomClampWorker(void* map) {
     float lo = g_mapMinZoom;
     if (*zoom < lo) *zoom = lo;
     else if (*zoom > 3.5f) *zoom = 3.5f;
+    // The pan stops where the view would pass the map's edge (center within 40000 - half view). Zoomed out the half view is
+    // most of the map, so the cursor in the middle could not reach what lies near the edges (issue #20). Below the game's own
+    // smallest zoom the limit counts with a small half view: the cursor goes nearly to the edge, the view past it is empty.
+    g_mapLimit = *zoom < 0.99f ? 2000.f : 20000.f;
 }
 
 // Opens the map at the chosen zoom and asks for all 64 tiles.

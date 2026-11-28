@@ -1057,20 +1057,24 @@ void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, d
         boxW = 0.f;
     }
     float need = TextWidth(line1, 16);
-    const float w2 = TextWidth(line2, 13), w3 = TextWidth(line3, 13);
+    const bool compact = g_cfg.perfCompact != 0;  // only the first line (issue #14)
+    const float w2 = compact ? 0.f : TextWidth(line2, 13), w3 = compact ? 0.f : TextWidth(line3, 13);
+    const float boxH = compact ? 30.f : 68.f;
     if (w2 > need) need = w2;
     if (w3 > need) need = w3;
     need = (float)(((int)need + 24 + 7) / 8 * 8);
-    if (need > boxW) boxW = need;
+    if (need > boxW || compact) boxW = need;
     // The corner is the player's choice ([Debug] PerfOverlayCorner): the top left one lies over the game's health bars (issue #9).
     // In the top right corner it goes under the frame statistics panel when that one is shown.
     const int corner = g_cfg.perfCorner < 0 || g_cfg.perfCorner > 3 ? 0 : g_cfg.perfCorner;
     const float bx = (corner & 1) ? 1280.f - boxW - 8.f : 8.f;
-    const float by = corner >= 2 ? 720.f - 68.f - 8.f : (corner == 1 && g_cfg.frameStats ? 8.f + 196.f + 8.f : 8.f);
-    PerfPanelBox(bx, by, boxW, 68.f);
+    const float by = corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats ? 8.f + 196.f + 8.f : 8.f);
+    PerfPanelBox(bx, by, boxW, boxH);
     DrawText(line1, bx + 12, by + 6, theme::kWhite, 16);
-    DrawText(line2, bx + 12, by + 27, theme::kMuted, 13);
-    DrawText(line3, bx + 12, by + 44, theme::kMuted, 13);
+    if (!compact) {
+        DrawText(line2, bx + 12, by + 27, theme::kMuted, 13);
+        DrawText(line3, bx + 12, by + 44, theme::kMuted, 13);
+    }
     OverlayEnd();
 }
 

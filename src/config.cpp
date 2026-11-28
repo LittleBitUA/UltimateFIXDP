@@ -451,7 +451,7 @@ static const char kDefaultIni[] =
     "\r\n"
     "[Waypoint]\r\n"
     "; A waypoint: F7 on the pause map sets it at the middle of the map (the +), F7 in the world sets it where you stand (or where the\r\n"
-    "; free camera is), Shift+F7 removes it. It is drawn like the game's own \"Yards\" label, in the game's font: over the place in the\r\n"
+    "; free camera is); in the world F7 on a set waypoint takes it away, and so does Shift+F7 anywhere. It is drawn like the game's own \"Yards\" label, in the game's font: over the place in the\r\n"
     "; world (on the screen edge with an arrow when it is off the screen; not in cutscenes), and a red X on the map when [Map] Enabled=1\r\n"
     "; and the map does not turn (Orientation 1 or 2). The DualSense touchpad click does the same as F7.\r\n"
     "Enabled=1\r\n"
@@ -469,6 +469,8 @@ static const char kDefaultIni[] =
     "; points of its map), so the distance and the arrow on the screen edge work for story goals. Press again for the next one when\r\n"
     "; there are several. Virtual key code: 118 = F7 (so Ctrl+F7), 0 = off. Changes at once.\r\n"
     "ObjectiveKey=118\r\n"
+    "; 1 = when the waypoint is off the screen or behind you, its distance stays at the screen edge with an arrow.\r\n"
+    "EdgeLabel=0\r\n"
     "\r\n"
     "[Debug]\r\n"
     "; 1 = a run with fewer hooks: no free camera, physics hook, strafe/costume/pose/cheat bridge, alternate 3D, waypoint, icon index fix,\r\n"
@@ -481,6 +483,8 @@ static const char kDefaultIni[] =
     "PerfOverlay=0\r\n"
     "; Where that panel sits: 0 top left (over the game's health bars), 1 top right, 2 bottom left, 3 bottom right.\r\n"
     "PerfOverlayCorner=0\r\n"
+    "; 1 = only frames per second and frame time, a small box.\r\n"
+    "PerfOverlayCompact=0\r\n"
     "; Separate frame statistics panel (top right): total, game, physics, Present, worst frame, graph.\r\n"
     "FrameStats=0\r\n"
     "; 1 = write every texture, render target and depth surface the game creates (and the viewports it\r\n"
@@ -696,6 +700,7 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.alt3dScale < 1) g_cfg.alt3dScale = 1;
     if (g_cfg.alt3dScale > 3) g_cfg.alt3dScale = 3;
     g_cfg.perfOverlay = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlay", 0, ini);
+    g_cfg.perfCompact = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCompact", 0, ini);
     g_cfg.perfCorner = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCorner", 0, ini);
     g_cfg.frameStats = (int)GetPrivateProfileIntW(L"Debug", L"FrameStats", 0, ini);
     g_cfg.triggerFire = (int)GetPrivateProfileIntW(L"Input", L"TriggerFire", 1, ini);
@@ -714,6 +719,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.waypoint = (int)GetPrivateProfileIntW(L"Waypoint", L"Enabled", 1, ini);
     g_cfg.waypointKey = (int)GetPrivateProfileIntW(L"Waypoint", L"Key", 0x76, ini);
     g_cfg.waypointMinimap = (int)GetPrivateProfileIntW(L"Waypoint", L"Minimap", 1, ini);
+    g_cfg.waypointEdge = (int)GetPrivateProfileIntW(L"Waypoint", L"EdgeLabel", 0, ini);
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
     g_cfg.waypointObjectiveKey = (int)GetPrivateProfileIntW(L"Waypoint", L"ObjectiveKey", 0x76, ini);
     if (g_cfg.waypointObjectiveKey < 0 || g_cfg.waypointObjectiveKey > 254) g_cfg.waypointObjectiveKey = 0;
