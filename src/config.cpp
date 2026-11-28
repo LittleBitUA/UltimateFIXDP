@@ -485,6 +485,13 @@ static const char kDefaultIni[] =
     "PerfOverlayCorner=0\r\n"
     "; 1 = only frames per second and frame time, a small box.\r\n"
     "PerfOverlayCompact=0\r\n"
+    "; Size of that panel in percent (70..200) and how opaque its background is in percent (0 = none). With the F10 menu\r\n"
+    "; open the panel is dragged with the mouse; a double click puts it back in its corner (the mod writes the three keys below).\r\n"
+    "PerfOverlayScale=100\r\n"
+    "PerfOverlayOpacity=70\r\n"
+    "PerfOverlayMoved=0\r\n"
+    "PerfOverlayX=0\r\n"
+    "PerfOverlayY=0\r\n"
     "; Separate frame statistics panel (top right): total, game, physics, Present, worst frame, graph.\r\n"
     "FrameStats=0\r\n"
     "; 1 = write every texture, render target and depth surface the game creates (and the viewports it\r\n"
@@ -701,6 +708,15 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.alt3dScale > 3) g_cfg.alt3dScale = 3;
     g_cfg.perfOverlay = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlay", 0, ini);
     g_cfg.perfCompact = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCompact", 0, ini);
+    g_cfg.perfMoved = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayMoved", 0, ini) ? 1 : 0;
+    g_cfg.perfX = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayX", 0, ini);
+    g_cfg.perfY = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayY", 0, ini);
+    g_cfg.perfScale = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayScale", 100, ini);
+    if (g_cfg.perfScale < 70) g_cfg.perfScale = 70;
+    if (g_cfg.perfScale > 200) g_cfg.perfScale = 200;
+    g_cfg.perfOpacity = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayOpacity", 70, ini);
+    if (g_cfg.perfOpacity < 0) g_cfg.perfOpacity = 0;
+    if (g_cfg.perfOpacity > 100) g_cfg.perfOpacity = 100;
     g_cfg.perfCorner = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCorner", 0, ini);
     g_cfg.frameStats = (int)GetPrivateProfileIntW(L"Debug", L"FrameStats", 0, ini);
     g_cfg.triggerFire = (int)GetPrivateProfileIntW(L"Input", L"TriggerFire", 1, ini);

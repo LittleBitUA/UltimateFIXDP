@@ -62,6 +62,10 @@ struct Item {
     int boot = kNoDefault;  // a restart row: the value this run started with, which is what runs (SnapshotBoot); kNoDefault = none
 };
 
+void PerfCornerPicked() {
+    g_cfg.perfMoved = 0;
+    WritePrivateProfileStringW(L"Debug", L"PerfOverlayMoved", L"0", g_paths.iniFile);
+}
 const Tr kPerfCornerTr[4] = {{L"Угорі ліворуч", L"Top left"}, {L"Угорі праворуч", L"Top right"}, {L"Унизу ліворуч", L"Bottom left"}, {L"Унизу праворуч", L"Bottom right"}};
 const Tr kCarTrigTr[4] = {{L"Вимкнено", L"Off"}, {L"Опір", L"Resistance"}, {L"Клік (стінка)", L"Click (a wall)"}, {L"Вібрація", L"Vibration"}};
 const Tr kGlyphTr[4] = {{L"Вимк.", L"Off"}, {L"Авто", L"Auto"}, {L"Xbox", L"Xbox"}, {L"PlayStation", L"PlayStation"}};
@@ -253,10 +257,14 @@ Item g_pageDisplay[] = {
       L"A separate panel top right, like the Windows one: total, game (CPU), of which physics, Present (driver, waiting for the video card and screen), the worst frame of 30, the time of the mod's passes, FPS, screen refresh rate and a graph of the last 120 frames. Red bars: frames clearly longer than average. For finding lag."}, {L"Діагностика", L"Diagnostics"}},
     {{L"Показувати FPS і час кадру", L"Show FPS and frame time"}, &g_cfg.perfOverlay, kBool, 0, 1, 1, false, L"Debug", L"PerfOverlay", nullptr, nullptr,
      {L"У кутку: FPS, час кадру, скільки Present чекає (чим більше, тим сильніше впирається відеокарта) і скільки відеокарта витрачає на проходи мода (SSAO, фільтри). Для пошуку, що гальмує.", L"In the corner: FPS, frame time, how long Present waits (the more, the more the video card is the limit) and how much video time the mod's passes take (SSAO, filters). For finding what slows things down."}, {L"Діагностика", L"Diagnostics"}},
-    {{L"Де показувати FPS", L"Where the FPS panel sits"}, &g_cfg.perfCorner, kInt, 0, 3, 1, false, L"Debug", L"PerfOverlayCorner", nullptr, kPerfCornerTr,
-     {L"Кут екрана для панелі FPS. Угорі ліворуч вона лягає на смуги здоров'я гри; угорі праворуч стає під панель статистики кадру, якщо та ввімкнена.", L"The corner of the screen for the FPS panel. In the top left one it lies over the game's health bars; in the top right one it goes under the frame statistics panel when that is on."}, NOTR},
+    {{L"Де показувати FPS", L"Where the FPS panel sits"}, &g_cfg.perfCorner, kInt, 0, 3, 1, false, L"Debug", L"PerfOverlayCorner", PerfCornerPicked, kPerfCornerTr,
+     {L"Кут екрана для панелі FPS (вибір кута скасовує перетягування). Угорі ліворуч вона лягає на смуги здоров'я гри; угорі праворуч стає під панель статистики кадру, якщо та ввімкнена.", L"The corner of the screen for the FPS panel (picking one forgets a dragged place). In the top left one it lies over the game's health bars; in the top right one it goes under the frame statistics panel when that is on."}, NOTR},
     {{L"Лише FPS і час кадру", L"Only FPS and frame time"}, &g_cfg.perfCompact, kBool, 0, 1, 1, false, L"Debug", L"PerfOverlayCompact", nullptr, nullptr,
      {L"Маленька панель з одним рядком замість трьох.", L"A small panel with one line instead of three."}, NOTR},
+    {{L"Розмір панелі FPS, %", L"Size of the FPS panel, %"}, &g_cfg.perfScale, kInt, 70, 200, 10, false, L"Debug", L"PerfOverlayScale", nullptr, nullptr,
+     {L"Більше значення: більші цифри й панель. Поки меню відкрите, панель можна перетягнути мишею; подвійний клік по ній повертає в кут.", L"More: bigger figures and panel. While the menu is open the panel is dragged with the mouse; a double click on it puts it back in its corner."}, NOTR},
+    {{L"Непрозорість тла панелі FPS, %", L"Opacity of the FPS panel's background, %"}, &g_cfg.perfOpacity, kInt, 0, 100, 5, false, L"Debug", L"PerfOverlayOpacity", nullptr, nullptr,
+     {L"0: лише цифри без тла. Текст завжди непрозорий.", L"0: only the figures, no background. The text is always opaque."}, NOTR},
     RESET_ITEM
 };
 constexpr int kFilterCountForMenu = 18;  // kFilterCount of the photo page below (14 filters + 4 own presets)
@@ -2357,6 +2365,15 @@ void HandleInput(bool foreground) {
         const bool outside = Pressed(VK_LBUTTON) && MousePosition(&mx, &my) && (mx < cx || mx >= cx + cw || my < cy || my >= cy + ch);
         if (Pressed(VK_ESCAPE) || Pressed(VK_F1) || (pad & (kPadBack | kPadDetails)) || outside) g_helpOpen = false;
         return;
+    }
+    {  // the FPS panel is dragged while the menu is open, where the menu's own panel does not cover it
+        float fx = 0, fy = 0;
+        const bool at = MousePosition(&fx, &fy);
+        const bool outside = fx < kPx || fx >= kPx + kPw || fy < kPy || fy >= kPy + kPh;
+        if (at && PerfPanelMouse(fx, fy, outside && Pressed(VK_LBUTTON), Down(VK_LBUTTON))) {
+            g_wheel = 0;
+            return;
+        }
     }
     if (PanelMoveResize()) {
         g_wheel = 0;

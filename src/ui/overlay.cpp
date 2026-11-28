@@ -1018,7 +1018,49 @@ namespace {
 void PerfPanelBox(float x, float y, float w, float h) {
     FillRoundFramed(x, y, w, h, 8.f, theme::Alpha(theme::kBg, 0xB0), theme::Alpha(theme::kLine2, 0x60));
 }
+float g_perfRect[4];       // x, y, w, h of the FPS panel as drawn last
+DWORD g_perfDrawnAt = 0;
 }  // namespace
+
+bool PerfPanelMouse(float mx, float my, bool click, bool held) {
+    static bool moving = false;
+    static float grabX = 0, grabY = 0;
+    static DWORD lastClick = 0;
+    auto save = [] {
+        wchar_t v[16];
+        WritePrivateProfileStringW(L"Debug", L"PerfOverlayMoved", g_cfg.perfMoved ? L"1" : L"0", g_paths.iniFile);
+        wsprintfW(v, L"%d", g_cfg.perfX);
+        WritePrivateProfileStringW(L"Debug", L"PerfOverlayX", v, g_paths.iniFile);
+        wsprintfW(v, L"%d", g_cfg.perfY);
+        WritePrivateProfileStringW(L"Debug", L"PerfOverlayY", v, g_paths.iniFile);
+    };
+    if (moving && !held) {
+        moving = false;
+        save();
+    }
+    if (moving) {
+        float x = mx - grabX, y = my - grabY;
+        if (x > 1280.f - g_perfRect[2]) x = 1280.f - g_perfRect[2];
+        if (y > 720.f - g_perfRect[3]) y = 720.f - g_perfRect[3];
+        g_cfg.perfX = x > 0.f ? (int)x : 0;
+        g_cfg.perfY = y > 0.f ? (int)y : 0;
+        g_cfg.perfMoved = 1;
+        return true;
+    }
+    if (!click || !g_cfg.perfOverlay || GetTickCount() - g_perfDrawnAt > 300) return false;
+    if (mx < g_perfRect[0] || mx >= g_perfRect[0] + g_perfRect[2] || my < g_perfRect[1] || my >= g_perfRect[1] + g_perfRect[3]) return false;
+    const DWORD now = GetTickCount();
+    if (now - lastClick < 450) {  // double click: back to the corner
+        g_cfg.perfMoved = 0;
+        save();
+    } else {
+        moving = true;
+        grabX = mx - g_perfRect[0];
+        grabY = my - g_perfRect[1];
+    }
+    lastClick = now;
+    return true;
+}
 
 void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, double physicsMs) {
     if (!g_cfg.perfOverlay) return;
@@ -1051,29 +1093,47 @@ void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, d
     // The box follows its widest line but only grows (in 8-unit steps), so it does not twitch twice a second as the digits
     // change; a switch of the language starts it over.
     static float boxW = 0.f;
-    static int boxLang = -1;
-    if (boxLang != g_cfg.language) {
+    static int boxLang = -1, boxScale = 0;
+    if (boxLang != g_cfg.language || boxScale != g_cfg.perfScale) {
         boxLang = g_cfg.language;
+        boxScale = g_cfg.perfScale;
         boxW = 0.f;
     }
-    float need = TextWidth(line1, 16);
+    const float k = (float)g_cfg.perfScale / 100.f;
+    const int big = (int)(16.f * k + 0.5f), small = (int)(13.f * k + 0.5f);
     const bool compact = g_cfg.perfCompact != 0;  // only the first line (issue #14)
-    const float w2 = compact ? 0.f : TextWidth(line2, 13), w3 = compact ? 0.f : TextWidth(line3, 13);
-    const float boxH = compact ? 30.f : 68.f;
+    float need = TextWidth(line1, big);
+    const float w2 = compact ? 0.f : TextWidth(line2, small), w3 = compact ? 0.f : TextWidth(line3, small);
     if (w2 > need) need = w2;
     if (w3 > need) need = w3;
-    need = (float)(((int)need + 24 + 7) / 8 * 8);
+    need = (float)(((int)(need + 24.f * k) + 7) / 8 * 8);
     if (need > boxW || compact) boxW = need;
-    // The corner is the player's choice ([Debug] PerfOverlayCorner): the top left one lies over the game's health bars (issue #9).
-    // In the top right corner it goes under the frame statistics panel when that one is shown.
+    const float boxH = SnapWhole((compact ? 30.f : 68.f) * k);
+    // Where: dragged by hand (with the menu open), else the corner ([Debug] PerfOverlayCorner; the top left one lies over the
+    // game's health bars, issue #9; in the top right one it goes under the frame statistics panel when that is shown).
     const int corner = g_cfg.perfCorner < 0 || g_cfg.perfCorner > 3 ? 0 : g_cfg.perfCorner;
-    const float bx = (corner & 1) ? 1280.f - boxW - 8.f : 8.f;
-    const float by = corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats ? 8.f + 196.f + 8.f : 8.f);
-    PerfPanelBox(bx, by, boxW, boxH);
-    DrawText(line1, bx + 12, by + 6, theme::kWhite, 16);
+    float bx = (corner & 1) ? 1280.f - boxW - 8.f : 8.f;
+    float by = corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats ? 8.f + 196.f + 8.f : 8.f);
+    if (g_cfg.perfMoved) {
+        bx = (float)g_cfg.perfX;
+        by = (float)g_cfg.perfY;
+        if (bx > 1280.f - boxW) bx = 1280.f - boxW;  // a bigger panel stays on the screen
+        if (by > 720.f - boxH) by = 720.f - boxH;
+        if (bx < 0.f) bx = 0.f;
+        if (by < 0.f) by = 0.f;
+    }
+    g_perfRect[0] = bx;
+    g_perfRect[1] = by;
+    g_perfRect[2] = boxW;
+    g_perfRect[3] = boxH;
+    g_perfDrawnAt = GetTickCount();
+    const int alpha = g_cfg.perfOpacity * 255 / 100;
+    if (alpha > 0)
+        FillRoundFramed(bx, by, boxW, boxH, 8.f, theme::Alpha(theme::kBg, alpha), theme::Alpha(theme::kLine2, alpha * 0x60 / 0xB0 > 255 ? 255 : alpha * 0x60 / 0xB0));
+    DrawText(line1, SnapWhole(bx + 12.f * k), SnapWhole(by + 6.f * k), theme::kWhite, big);
     if (!compact) {
-        DrawText(line2, bx + 12, by + 27, theme::kMuted, 13);
-        DrawText(line3, bx + 12, by + 44, theme::kMuted, 13);
+        DrawText(line2, SnapWhole(bx + 12.f * k), SnapWhole(by + 27.f * k), theme::kMuted, small);
+        DrawText(line3, SnapWhole(bx + 12.f * k), SnapWhole(by + 44.f * k), theme::kMuted, small);
     }
     OverlayEnd();
 }

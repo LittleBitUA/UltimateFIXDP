@@ -121,6 +121,8 @@ void OpenPhotoPage();                           // opens the menu on the photo m
 void PerfPostBegin(void* device);   // GPU time of the final-image passes (with the performance overlay)
 void PerfPostEnd(void* device);
 void PerfOverlayFrame(void* device, double fps, double frameMs, double presentMs, double physicsMs);
+// The FPS panel moved with the mouse (called while the F10 menu is open; layout units). True while the mouse belongs to it.
+bool PerfPanelMouse(float mx, float my, bool click, bool held);
 void FrameStatsPush(double frameMs);
 void FrameStatsPanel(void* device, double totalMs, double gameMs, double physicsMs, double presentMs, double worstMs, double busyMs);
 bool PhotoPageOpen();                           // the menu is open on that page
