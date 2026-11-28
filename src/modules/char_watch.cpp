@@ -62,7 +62,7 @@ const char* KindName(u32 type) {
 }
 
 void Name(u32 object, char* out, int capacity) {
-    const u32 type = U(object + 0x30);
+    const u32 type = U(object + 0x30) & 0xFF;  // the bits above the id are draw flags
     if (type == 1) lstrcpynA(out, "York", capacity);
     else if (!NpcNameOf(object, out, capacity)) wsprintfA(out, "%s %02X", KindName(type), type);
 }
@@ -84,7 +84,7 @@ void Report(const char* what, int slot, u32 object) {
     u32 record;
     Motion(object, &bones, &frames, &record);
     Log("characters: %s: slot %d %s (%s) at %d %d %d, heading %d, motion %08X (%d bones, %d frames)", what, slot, name,
-        KindName(U(object + 0x30)), (int)F(object + 0x58), (int)F(object + 0x5C), (int)F(object + 0x60), (int)(F(object + 0x7C) * 57.3f), record,
+        KindName(U(object + 0x30) & 0xFF), (int)F(object + 0x58), (int)F(object + 0x5C), (int)F(object + 0x60), (int)(F(object + 0x7C) * 57.3f), record,
         bones, frames);
 }
 
@@ -151,6 +151,13 @@ bool Project(float x, float y, float z, float* sx, float* sy, float* depth) {
 }
 
 }  // namespace
+
+int CharacterObjects(u32* out, int max) {
+    int n = 0;
+    for (int i = 0; i < kSlots && n < max; ++i)
+        if (const u32 p = ActorObject(i)) out[n++] = p;
+    return n;
+}
 
 // Once per shown frame.
 void CharacterWatchFrame(void* device) {

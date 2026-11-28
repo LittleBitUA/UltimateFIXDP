@@ -1388,6 +1388,11 @@ bool InstallCombatStrafe() {
     return true;
 }
 
+void DollRebase(const float* pos, float yaw) {
+    for (int k = 0; k < 3; ++k) g_dollBase[k] = pos[k];
+    g_dollYaw = yaw;
+}
+
 bool DollSpot(float* pos, float* yaw) {
     const u8* doll = DollAlive();
     if (!doll || g_cfg.coopPartner) return false;

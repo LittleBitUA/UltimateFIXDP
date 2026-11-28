@@ -13,6 +13,7 @@
 #include "../stubs.h"
 
 namespace ufx {
+void HideFigures();  // below
 namespace {
 
 bool g_installed = false;
@@ -288,6 +289,7 @@ void __attribute__((cdecl)) CameraWorker() {
         }
         Log("freecam: %s", g_active ? "on" : "off");
     }
+    HideFigures();
     FlyFrame(menuOpen);
     JobCameraRestore();
     GameFovBeforeBuild();
@@ -544,6 +546,37 @@ void __attribute__((cdecl)) FlyPhysicsWorker(void* player) {
 // At the start of the player update (CheatsTick): the update begins from the held position.
 void FlyHold(void* player) {
     if (g_flyOn && player && FlyAllowed((u8*)player)) FlyPut((u8*)player);
+}
+
+// Photo mode: York or the others not drawn. Bit 1000h of the object's word at +30h is the game's own "not drawn" (tested
+// by its scene passes, 006D57B0 and 006DA560). Only bits set here are cleared again: one the game set itself stays.
+void HideFigures() {
+    static u32 hidden[130];
+    static int count = 0;
+    const bool photo = g_cfg.photoActive || g_cfg.photoFreeze;
+    const bool york = photo && g_cfg.photoHideYork, others = photo && g_cfg.photoHideOthers;
+    if (!photo) g_cfg.photoHideYork = g_cfg.photoHideOthers = 0;
+    u32 now[130];
+    int n = 0;
+    const u32 player = PlayerObjectNow();
+    if (player) now[n++] = player;
+    const int firstOther = n;
+    n += CharacterObjects(now + n, 128);
+    for (int i = count - 1; i >= 0; --i) {  // shown again: no longer wanted hidden, or gone from the world
+        bool live = false, want = false;
+        for (int k = 0; k < n; ++k)
+            if (now[k] == hidden[i]) live = true, want = k < firstOther ? york : others;
+        if (live && want) continue;
+        if (live) *(volatile u32*)(uintptr_t)(hidden[i] + 0x30) &= ~0x1000u;
+        hidden[i] = hidden[--count];
+    }
+    for (int k = 0; k < n && count < 130; ++k) {
+        if (!(k < firstOther ? york : others)) continue;
+        volatile u32* flags = (volatile u32*)(uintptr_t)(now[k] + 0x30);
+        if (*flags & 0x1000u) continue;  // ours already, or the game's own
+        *flags |= 0x1000u;
+        hidden[count++] = now[k];
+    }
 }
 
 void PhotoModeLeave() {

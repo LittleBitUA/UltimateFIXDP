@@ -156,6 +156,7 @@ struct Config {
     int photoActive;         // the free camera flies
     int photoFreeze;         // the game's time stands still
     int photoHud;            // the interface is hidden
+    int photoHideYork, photoHideOthers;  // photo mode, not saved: York / the residents and enemies are not drawn
     int photoFovOn;          // 1 = the photo mode sets the field of view itself (freeCamFov degrees)
     int photoRoll;           // camera tilt in degrees
     int photoFilter;         // 0 none, 1 warm, 2 cold, 3 black and white, 4 cinema, 5 vintage
@@ -445,8 +446,11 @@ void GameFovAfterFrame();  // freecam.cpp: gives the game its own field of view 
 // For dragging with the mouse in the photo mode: where the placed character / York stands and the heading their "right" and
 // "forward" offsets are measured from. False when there is none.
 bool DollSpot(float* pos, float* yaw);   // combat_strafe.cpp
+void DollRebase(const float* pos, float yaw);        // the placed character stands here now, with no offsets
+bool MissionPlaceCharacter(const float* pos, float yaw);  // missions.cpp: into the running talk step and its file
 bool YorkSpot(float* pos, float* yaw);   // freecam.cpp
 bool PauseMapOpen();  // waypoint.cpp: the pause menu's map is on the screen (known while the F7 waypoint is on)
+int CharacterObjects(u32* out, int max);  // char_watch.cpp: the live NPCs of the game's registry
 void CharacterWatchFrame(void* device);  // char_watch.cpp: once per shown frame
 void WaypointFrame(void* device);  // once per frame from the Present hook: the waypoint keys and the state its drawing needs
 bool WaypointToObjective();        // the waypoint goes to the game's current objective (the next one when it stands on one already)

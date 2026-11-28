@@ -470,4 +470,33 @@ void MissionTick(void* player) {
     if (timer > 0x10000 && !IsBadReadPtr((void*)(uintptr_t)timer, 0x18) && *(volatile int*)(timer + 0xC) == s.hour) CompleteStep(true);
 }
 
+// The editor's drag: the running step's character stands where it was let go, from now on and in the file.
+bool MissionPlaceCharacter(const float* pos, float yaw) {
+    Mission& mission = g_mission;
+    if (!g_active || g_step < 0 || g_step >= mission.stepCount) return false;
+    MissionStep& step = mission.steps[g_step];
+    if (step.kind > 1) return false;  // only a talk or a line has a character
+    step.placed = 1;
+    step.x = (int)(pos[0] * 1000.f);
+    step.y = (int)(pos[1] * 1000.f);
+    step.z = (int)(pos[2] * 1000.f);
+    step.yaw = (int)(yaw * 1000.f);
+    wchar_t path[MAX_PATH], section[16], value[16];
+    MissionPath(mission.slot, path);
+    wsprintfW(section, L"Step%d", g_step + 1);
+    const struct {
+        const wchar_t* key;
+        int v;
+    } fields[5] = {{L"Placed", 1}, {L"X", step.x}, {L"Y", step.y}, {L"Z", step.z}, {L"Yaw", step.yaw}};
+    for (const auto& field : fields) {
+        wsprintfW(value, L"%d", field.v);
+        if (!WritePrivateProfileStringW(section, field.key, value, path)) {
+            Log("mission: the character's place could not be written (error %u)", GetLastError());
+            return false;
+        }
+    }
+    Log("mission: step %d: the character now stands at %d %d %d", g_step + 1, (int)pos[0], (int)pos[1], (int)pos[2]);
+    return true;
+}
+
 }  // namespace ufx

@@ -944,6 +944,10 @@ Item g_pagePhoto[] = {
      {L"Усе в грі завмирає: персонажі, машини, вода. Камера літає далі.", L"Everything in the game stands still: characters, cars, water. The camera keeps flying."}, NOTR},
     {{L"Сховати інтерфейс", L"Hide the interface"}, &g_cfg.photoHud, kBool, 0, 1, 1, false, nullptr, nullptr, nullptr, nullptr,
      {L"Ховає HUD, радар і підказки. Також клавіша F4.", L"Hides the HUD, radar and prompts. Also the F4 key."}, NOTR},
+    {{L"Приховати Йорка", L"Hide York"}, &g_cfg.photoHideYork, kBool, 0, 1, 1, false, nullptr, nullptr, DollThaw, nullptr,
+     {L"Йорка не видно в кадрі, доки триває фоторежим: для знімків краєвидів та інших персонажів. Експериментально.", L"York is not drawn while the photo mode lasts: for pictures of the scenery and of other characters. Experimental."}, NOTR},
+    {{L"Приховати інших", L"Hide the others"}, &g_cfg.photoHideOthers, kBool, 0, 1, 1, false, nullptr, nullptr, DollThaw, nullptr,
+     {L"Жителів, ворогів і тварин не видно в кадрі, доки триває фоторежим. Персонаж, якого ви поставили самі, лишається. Експериментально.", L"Residents, enemies and animals are not drawn while the photo mode lasts. A character you placed yourself stays. Experimental."}, NOTR},
     {{L"Швидкість камери", L"Camera speed"}, &g_cfg.freeCamSpeed, kInt, 1, 500, 5, false, L"FreeCam", L"Speed", nullptr, nullptr,
      {L"Одиниць світу за секунду. Із Shift утричі швидше.", L"World units per second. Three times faster with Shift."}, NOTR},
     {{L"Гарячі клавіші F5 / F4 / F6", L"Hotkeys F5 / F4 / F6"}, &g_cfg.freeCam, kBool, 0, 1, 1, false, L"FreeCam", L"Enabled", nullptr, nullptr,
@@ -1215,7 +1219,7 @@ Item g_pageDiag[] = {
 bool g_editor = false;
 int g_msSlot = 1, g_msDo[8];
 const int kMsOne[1] = {1};
-const Tr kMsOpenNames[1] = {{L"Відкрити", L"Open"}}, kMsBackNames[1] = {{L"Назад", L"Back"}}, kMsFileNames[1] = {{L"Блокнот", L"Notepad"}},
+const Tr kMsOpenNames[1] = {{L"Відкрити", L"Open"}}, kMsFileNames[1] = {{L"Блокнот", L"Notepad"}},
          kMsReadNames[1] = {{L"Перечитати", L"Read again"}}, kMsHereNames[1] = {{L"Тут", L"Here"}}, kMsRunNames[1] = {{L"Запустити", L"Run"}},
          kMsStopNames[1] = {{L"Зупинити", L"Stop"}}, kMsFrontNames[1] = {{L"Перед Йорком", L"In front of York"}};
 void SelectPage(int page);
@@ -1269,7 +1273,6 @@ Item g_pageMsMission[] = {
     MS_BUTTON(L"Відкрити файл у Блокноті", L"Open the file in Notepad", 2, MsFile, kMsFileNames,
               L"Той самий файл квесту як текст, якщо зручніше правити руками. Порожній слот отримує приклад.", L"The same quest file as text, if editing by hand suits you better. An empty slot gets an example."),
     MS_BUTTON(L"Перечитати файл", L"Read the file again", 3, MsRead, kMsReadNames, L"Бере з файлу те, що ви щойно змінили.", L"Takes what you have just changed from the file."),
-    MS_BUTTON(L"Назад до меню", L"Back to the menu", 1, MsBack, kMsBackNames, L"Закриває редактор місій.", L"Closes the mission editor."),
 };
 Item g_pageMsTest[] = {
     MS_BUTTON(L"Запустити квест", L"Run the quest", 5, MsRun, kMsRunNames,
@@ -1278,7 +1281,6 @@ Item g_pageMsTest[] = {
     MS_BUTTON(L"Запустити з першого кроку", L"Run from the first step", 4, MsRestart, kMsRestartNames, L"Починає квест заново, з банером.", L"Starts the quest over, with its banner."),
     MS_BUTTON(L"Зупинити квест", L"Stop the quest", 6, MsStop, kMsStopNames, L"Прибирає персонажа квесту; крок запам'ятовується.", L"Removes the quest's character; the step is remembered."),
     MS_TEXT(L"Стан", L"State", FormatMsState, L"Що з квестом зараз або чому він не запустився.", L"What the quest is doing now, or why it did not start."),
-    MS_BUTTON(L"Назад до меню", L"Back to the menu", 1, MsBack, kMsBackNames, L"Закриває редактор місій.", L"Closes the mission editor."),
 };
 
 struct Page {
@@ -1336,6 +1338,8 @@ constexpr int kMainPages = kPageCount - kEditorPages - kStudioPages;
 static_assert(kMainPages == kLayoutPages, "g_pages and PageId do not match");
 constexpr int kStudioFirst = kMainPages + kEditorPages;
 bool g_studio = false;  // the photo mode's window is open in place of the menu's sections
+// The photo mode and the mission editor are windows of their own: a narrow panel at the right, the picture in sight.
+inline bool SideWindow() { return g_studio || g_editor; }
 // The sections of the sidebar now: the menu's own, or the mission editor's
 inline int PageLo() { return g_studio ? kStudioFirst : g_editor ? kMainPages : 0; }
 inline int PageN() { return g_studio ? kStudioPages : g_editor ? kEditorPages : kMainPages; }
@@ -1574,8 +1578,8 @@ float StudioBackY() { return kPy + kPh - 82; }
 
 void UpdateLayout() {
     static bool studioLaid = false;
-    static float mainX, mainY, mainW, mainH;  // the main panel's place while the photo window is shown
-    if (g_studio) {
+    static float mainX, mainY, mainW, mainH;  // the main panel's place while a side window is shown
+    if (SideWindow()) {
         if (!studioLaid) {
             studioLaid = true;
             mainX = kPx, mainY = kPy, mainW = kPw, mainH = kPh;
@@ -2136,7 +2140,7 @@ bool MousePosition(float* x, float* y) {
 // Geometry of the controls on a row.
 constexpr float kChipH = 26, kChipGap = 6;  // the switch is ui.h's kSwitchW x kSwitchH
 
-float SliderW(const Item& it) { return g_studio ? kCr - kCx : it.format ? 150.f : 200.f; }
+float SliderW(const Item& it) { return SideWindow() ? kCr - kCx : it.format ? 150.f : 200.f; }
 
 float SliderPosition(const Item& it, float mx) {  // value for a mouse x on the slider
     float t = (mx - kSliderX) / SliderW(it);
@@ -2212,14 +2216,14 @@ void ChipLayout(const Item& it, float* x, float* w, int* n) {
         if (w[i] < 54) w[i] = 54;
         total += w[i] + (i ? kChipGap : 0);
     }
-    if (g_studio) {  // under the label, from its left edge, squeezed when there are many
+    if (SideWindow()) {  // under the label, from its left edge, squeezed when there are many
         const float room = kCr - kCx - kChipGap * (float)(*n - 1);
         const float sum = total - kChipGap * (float)(*n - 1);
         if (sum > room)
             for (int i = 0; i < *n; ++i) w[i] = w[i] * room / sum;
     }
-    if (g_studio && it.presetCount == 1 && !it.key && *n == 1) w[0] = kCr - kCx;  // one button takes the row
-    float cx = g_studio ? kCx : kCr - total;
+    if (SideWindow() && it.presetCount == 1 && !it.key && *n == 1) w[0] = kCr - kCx;  // one button takes the row
+    float cx = SideWindow() ? kCx : kCr - total;
     for (int i = 0; i < *n; ++i) {
         x[i] = cx;
         cx += w[i] + kChipGap;
@@ -2505,7 +2509,6 @@ void DrawSearch() {
 }
 
 bool HeaderClick(float mx, float my) {
-    if (g_editor) return false;
     for (int i = 0; i < g_headerCount; ++i) {
         const Hot& h = g_header[i];
         if (!Inside(h, mx, my)) continue;
@@ -2529,10 +2532,14 @@ float LangButtonY() { return kPy + kPh - 56; }
 
 // Clicks in the sidebar: a section, the restart button or the language. Returns true when the click was used.
 bool SidebarClick(float mx, float my) {
-    if (g_studio) {  // no sidebar: only the way back at the bottom
+    if (SideWindow()) {  // no sidebar: only the way back at the bottom
         if (mx >= kPx + 20 && mx < kPx + kPw - 20 && my >= StudioBackY() && my < StudioBackY() + kStudioBackH) {
-            PhotoModeLeave();
-            StudioBack();
+            if (g_editor) {
+                MsBack();
+            } else {
+                PhotoModeLeave();
+                StudioBack();
+            }
             return true;
         }
         return false;
@@ -2625,7 +2632,7 @@ void MouseFrame() {
 // HandleInput before its settings part, which held this until 0.7.9: there the panel could not be moved). True when the mouse
 // was used for it this frame.
 bool PanelMoveResize() {
-    if (g_studio) return false;
+    if (SideWindow()) return false;
     float mx, my;
     if (!MousePosition(&mx, &my)) return false;
     const bool click = Pressed(VK_LBUTTON);
@@ -2796,7 +2803,7 @@ void HandleInput(bool foreground) {
         if (Down(VK_LBUTTON) && MousePosition(&hx, &hy)) {
             bool onHeader = false;
             for (int i = 0; i < g_headerCount; ++i) onHeader = onHeader || Inside(g_header[i], hx, hy);
-            if (onHeader && !g_editor) {
+            if (onHeader) {
                 if (Pressed(VK_LBUTTON)) HeaderClick(hx, hy);
                 g_wheel = 0;
                 return;
@@ -2989,8 +2996,8 @@ void HandleInput(bool foreground) {
     const bool trying = SelectedTriggerKind() != 0;  // L2 / R2 are for feeling the effect there
     if (!own && (Pressed('E') || (!trying && (pad & kPadPageDown)))) StepTab(1);
     if (!own && (Pressed('Q') || (!trying && (pad & kPadPageUp)))) StepTab(-1);
-    if (g_studio && Pressed('E')) SelectPage(g_page + 1);
-    if (g_studio && Pressed('Q')) SelectPage(g_page - 1);
+    if (SideWindow() && Pressed('E')) SelectPage(g_page + 1);
+    if (SideWindow() && Pressed('Q')) SelectPage(g_page - 1);
     if (g_page != pageBefore) {
         // The mouse code below works on the rows of the new page (SelectPage rebuilt them) but `pg` is still the old page:
         // an item index of one looked up in the other could even run past its end.
@@ -2998,7 +3005,7 @@ void HandleInput(bool foreground) {
         return;
     }
 
-    if (g_studio) {  // a figure in the picture is taken, moved and turned with the mouse
+    if (SideWindow()) {  // a figure in the picture is taken, moved and turned with the mouse
         float dx = 0, dy = 0;
         if (MousePosition(&dx, &dy) && DragFigure(dx, dy)) {
             g_wheel = 0;
@@ -3074,7 +3081,7 @@ void HandleInput(bool foreground) {
                                     else BeginEdit();  // the last one: a value of one's own
                                 }
                         }
-                    } else if (slider && mx >= kSliderX - 14 && mx <= kSliderX + SliderW(it) + 14 && (!g_studio || my >= y + 24 || (held && g_dragging))) {
+                    } else if (slider && mx >= kSliderX - 14 && mx <= kSliderX + SliderW(it) + 14 && (!SideWindow() || my >= y + 24 || (held && g_dragging))) {
                         g_dragging = true;
                         SetValue(it, (int)SliderPosition(it, mx));
                     } else if (slider && click && mx > kSliderX + SliderW(it) + 14) {
@@ -3312,6 +3319,11 @@ void DrawStudioRow(Item& it, float y, bool sel) {
     if (it.format) it.format(*it.value, value);
     else wsprintfW(value, L"%d", *it.value);
     const float vw = TextWidth(value, 14);
+    if (it.hi <= it.lo && vw > w * 0.45f) {  // a row that only shows a text, a long one
+        DrawFitted(Tx(it.label), kCx, y + 6, name, 14, w);
+        DrawFitted(value, kCx, y + 28, kMuted, 14, w);
+        return;
+    }
     DrawFitted(Tx(it.label), kCx, y + 8, name, 14, w - vw - 12);
     DrawText(value, kCr - vw, y + 8, kMuted, 14);
     if (it.hi <= it.lo) return;
@@ -3348,7 +3360,7 @@ bool ToScreen(float x, float y, float z, float* sx, float* sy) {
 int FigureAt(float mx, float my) {
     int best = 0;
     float bestD = 1e9f;
-    for (int who = 1; who <= 2; ++who) {
+    for (int who = g_editor ? 2 : 1; who <= 2; ++who) {  // the editor drags the quest's character only
         float pos[3], yaw, fx, fy, hx, hy;
         if (!(who == 1 ? YorkSpot(pos, &yaw) : DollSpot(pos, &yaw))) continue;
         if (!ToScreen(pos[0], pos[1], pos[2], &fx, &fy) || !ToScreen(pos[0], pos[1] + 18.f, pos[2], &hx, &hy)) continue;
@@ -3379,15 +3391,35 @@ void DragWrite() {
 }
 
 // True while the mouse belongs to a figure (the panel then takes no click).
+// Let go in the mission editor: the place becomes the running step's own, in the quest's file.
+void DragCommit() {
+    if (!g_editor || g_drag.who != 2) return;
+    float pos[3] = {g_drag.pos[0], g_drag.pos[1], g_drag.pos[2]};
+    const float yaw = g_drag.yaw + (float)g_cfg.dollTurn * (3.14159265f / 180.f);
+    if (MissionPlaceCharacter(pos, yaw)) {
+        DollRebase(pos, yaw);
+        g_cfg.dollMoveX = g_cfg.dollMoveY = g_cfg.dollMoveZ = g_cfg.dollTurn = 0;
+        PhotoThaw(3);
+        ShowNotice(L"Місце персонажа збережено в квесті", L"The character's place is saved in the quest", L"Крок тепер ставить його саме тут.",
+                   L"The step puts them exactly here now.", 4);
+    } else {
+        ShowNotice(L"Місце не збережено", L"The place was not saved", L"Спершу запустіть квест на кроці з розмовою.", L"Run the quest up to a step with a talk first.", 4,
+                   kNoticeWarning);
+    }
+}
+
 bool DragFigure(float mx, float my) {
     const bool held = Down(VK_LBUTTON);
-    if (!held) g_drag.who = 0;
+    if (!held) {
+        if (g_drag.who) DragCommit();
+        g_drag.who = 0;
+    }
     g_dragHover = g_drag.who;
     const bool outside = mx < kPx - 8.f || mx > kPx + kPw + 8.f || my < kPy || my > kPy + kPh;
     if (!g_drag.who) {
         if (!outside) return false;
         g_dragHover = FigureAt(mx, my);
-        if (g_dragHover && g_wheel) {  // turn it
+        if (g_dragHover && g_wheel && !g_editor) {  // turn it (in the editor: while it is held)
             int& turn = g_dragHover == 1 ? g_cfg.photoTurn : g_cfg.dollTurn;
             turn += g_wheel * 5;
             while (turn > 180) turn -= 360;
@@ -3409,6 +3441,14 @@ bool DragFigure(float mx, float my) {
                   fy - my};
         Log("photo drag: %s taken", york ? "York" : "the character");
         return true;
+    }
+    if (g_wheel) {  // turned while held
+        int& turn = g_drag.who == 1 ? g_cfg.photoTurn : g_cfg.dollTurn;
+        turn += g_wheel * 5;
+        while (turn > 180) turn -= 360;
+        while (turn < -180) turn += 360;
+        g_wheel = 0;
+        PhotoThaw(3);
     }
     // where the feet are on the screen, and how a step of one unit along x, z and up moves them there
     float fx, fy, ax, ay, bx, by, ux, uy;
@@ -3627,7 +3667,7 @@ int SelectedTriggerKind() {
 }
 
 void DrawItemRow(Item& it, float y, bool sel) {
-    if (g_studio) {
+    if (SideWindow()) {
         DrawStudioRow(it, y, sel);
         return;
     }
@@ -4363,18 +4403,21 @@ void DrawStudio() {
     Page& pg = g_pages[g_page];
     FillRect(kPx, kPy, kPw, kPh, Alpha(kPanel, (Fade(kPanelBg) >> 24) < 0xD8 ? 0xD8 : (Fade(kPanelBg) >> 24)));
     FillRect(kPx, kPy, kPw, 3, kAccent);
-    DrawText(en ? L"Photo mode" : L"Фоторежим", kCx, kPy + 16, kText, 20, kSemibold);
+    DrawText(g_editor ? (en ? L"Quest editor" : L"Редактор квестів") : (en ? L"Photo mode" : L"Фоторежим"), kCx, kPy + 16, kText, 20, kSemibold);
     g_headerCount = 0;
     g_cardCount = 0;
+    static const Tr kEditorTabs[2] = {{L"Квест", L"Quest"}, {L"Перевірка", L"Test"}};
+    const Tr* tabs = g_editor ? kEditorTabs : kStudioTabs;
+    const int count = g_editor ? 2 : 5, first = g_editor ? kMainPages : kStudioFirst;
     float widths[5], total = 0;
-    for (int i = 0; i < 5; ++i) total += widths[i] = TextWidth(Tx(kStudioTabs[i]), 13);
-    const float gap = (kCr - kCx - total) / 4;
+    for (int i = 0; i < count; ++i) total += widths[i] = TextWidth(Tx(tabs[i]), 13);
+    const float gap = g_editor ? 26.f : (kCr - kCx - total) / 4;
     float tx = kCx;
-    for (int i = 0; i < 5; ++i) {
-        const bool cur = kStudioFirst + i == g_page;
-        DrawText(Tx(kStudioTabs[i]), tx, kPy + 54, cur ? kWhite : kMuted, 13);
+    for (int i = 0; i < count; ++i) {
+        const bool cur = first + i == g_page;
+        DrawText(Tx(tabs[i]), tx, kPy + 54, cur ? kWhite : kMuted, 13);
         if (cur) FillRect(tx, kPy + 76, widths[i], 3, kAccent);
-        if (g_headerCount < 12) g_header[g_headerCount++] = {tx - 4, kPy + 48, widths[i] + 8, 32, kActPage, kStudioFirst + i};
+        if (g_headerCount < 12) g_header[g_headerCount++] = {tx - 4, kPy + 48, widths[i] + 8, 32, kActPage, first + i};
         tx += widths[i] + gap;
     }
     FillRect(kCx, kPy + 79, kCr - kCx, 1, kLine2);
@@ -4415,7 +4458,7 @@ void DrawStudio() {
     }
 
     if (g_dragHover) {
-        const wchar_t* who = g_dragHover == 1 ? (en ? L"York" : L"Йорк") : (en ? L"Character" : L"Персонаж");
+        const wchar_t* who = g_dragHover == 1 ? (en ? L"York" : L"Йорк") : g_editor ? (en ? L"Quest character" : L"Персонаж квесту") : (en ? L"Character" : L"Персонаж");
         const wchar_t* how = en ? L"drag: move   Shift: up and down   wheel: turn" : L"тягніть: рухати   Shift: вгору й униз   колесо: повернути";
         const float w = TextWidth(how, 13) + 32, x = SnapWhole((kPx - w) / 2), y = 640;
         FillRoundFramed(x, y, w, 48, 8, Alpha(kPanel, 0xD8), kAccent);
@@ -4424,7 +4467,7 @@ void DrawStudio() {
     }
     const float by = StudioBackY();
     FillRoundFramed(kPx + 20, by, kPw - 40, kStudioBackH, 8, kRaised, kLine2);
-    const wchar_t* back = en ? L"‹ Leave the photo mode" : L"‹ Вийти з фоторежиму";
+    const wchar_t* back = g_editor ? (en ? L"‹ Back to the menu" : L"‹ Назад до меню") : (en ? L"‹ Leave the photo mode" : L"‹ Вийти з фоторежиму");
     DrawText(back, kPx + (kPw - TextWidth(back, 14)) / 2, by + 9, kText, 14);
 
     if (g_helpOpen) {
@@ -4436,6 +4479,11 @@ void DrawStudio() {
         return;
     }
     wchar_t shot[8] = L"", line[200];
+    if (g_editor) {
+        DrawFitted(en ? L"Q E tab   drag the quest's character with the mouse" : L"Q E вкладка   персонажа квесту тягніть мишею", kCx, kPy + kPh - 36, kFaint, 12, kCr - kCx);
+        DrawFitted(en ? L"F1 whole description   Esc back" : L"F1 увесь опис   Esc назад", kCx, kPy + kPh - 20, kFaint, 12, kCr - kCx);
+        return;
+    }
     KeyLabel(g_cfg.screenshotKey, shot);
     if (g_padMode) {
         DrawPadLineImpl(en ? L"{LB} {RB} tab   {OPEN} fly   {B} leave" : L"{LB} {RB} вкладка   {OPEN} політати   {B} вийти",
@@ -4454,7 +4502,7 @@ void Draw() {
     // a dimming on the other pages only made the game's brightness jump when the section changed.
     const bool photo = g_studio;
     SetOverlayFade(g_openAlpha, g_openRise);
-    if (g_studio) {
+    if (SideWindow()) {
         DrawStudio();
         return;
     }
