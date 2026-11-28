@@ -64,6 +64,27 @@ static bool HostIsLauncher() {
     return lstrcmpiW(base, L"DPLauncher.exe") == 0;
 }
 
+// The first line of every log: the mod, the game's edition, the date and the system, so that a log sent in a report says
+// what it comes from without asking.
+static void LogHeader() {
+    HMODULE exe = GetModuleHandleW(nullptr);
+#ifdef UFX_GOG_COPY
+    const char* edition = IsSupportedBuild(exe) ? "GOG" : "unsupported DP.exe";
+#else
+    const char* edition = IsSupportedBuild(exe) ? "Steam" : "unsupported DP.exe";
+#endif
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    // KUSER_SHARED_DATA: the version Windows really is (no manifest needed); the build number exists from Windows 10 on.
+    const u8* shared = (const u8*)(uintptr_t)0x7FFE0000;
+    const u32 major = *(const u32*)(shared + 0x26C), minor = *(const u32*)(shared + 0x270);
+    const u32 build = major >= 10 ? *(const u32*)(shared + 0x260) : 0;
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const bool wine = ntdll && GetProcAddress(ntdll, "wine_get_version");
+    Log("UltimateFIXDP %s | %s | %04d-%02d-%02d %02d:%02d | Windows %u.%u build %u%s", kVersion, edition, t.wYear, t.wMonth, t.wDay,
+        t.wHour, t.wMinute, major, minor, build, wine ? " (Wine or Proton)" : "");
+}
+
 static void Startup() {
     // DPLauncher.exe does not import X3DAudio1_7.dll, so this only happens when something loads the DLL into it by hand: stay a
     // plain proxy there. The launcher is skipped by the quick-start stub (ReplaceLauncher, ufx_play.exe), not from here.
@@ -82,7 +103,7 @@ static void Startup() {
     lstrcatW(prevPath, L"ufx-prev.log");
     MoveFileExW(logPath, prevPath, MOVEFILE_REPLACE_EXISTING);
     LogInit(logPath);
-    Log("UltimateFIXDP %s", kVersion);
+    LogHeader();
     LoadConfig(g_paths.iniFile);
 
     HMODULE exe = GetModuleHandleW(nullptr);

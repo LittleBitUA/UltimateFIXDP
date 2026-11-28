@@ -320,7 +320,15 @@ void ModuleName(const void* address, char* out, int cap) {
 void ReportEnvironment(HANDLE f) {
     HMODULE exe = GetModuleHandleW(nullptr);
     Line(f, "[Environment]");
-    Line(f, "DP.exe: Steam 1.01b; large address aware: %s (user addresses end at %08X)", HasLargeAddressAware(exe) ? "yes" : "no", UserAddressEnd());
+#ifdef UFX_GOG_COPY
+    const char* edition = "GOG";
+#else
+    const char* edition = "Steam";
+#endif
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    Line(f, "Written: %04d-%02d-%02d %02d:%02d", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute);
+    Line(f, "DP.exe: %s 1.01b; large address aware: %s (user addresses end at %08X)", edition, HasLargeAddressAware(exe) ? "yes" : "no", UserAddressEnd());
     // KUSER_SHARED_DATA, mapped at 7FFE0000h in every process: the version Windows really is (no manifest needed). The build
     // number field exists from Windows 10 on.
     const u8* shared = (const u8*)(uintptr_t)0x7FFE0000;
