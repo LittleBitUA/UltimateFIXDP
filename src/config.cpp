@@ -485,8 +485,9 @@ static const char kDefaultIni[] =
     "PerfOverlayCorner=0\r\n"
     "; 1 = only frames per second and frame time, a small box.\r\n"
     "PerfOverlayCompact=0\r\n"
-    "; Size of that panel in percent (70..200) and how opaque its background is in percent (0 = none). With the F10 menu\r\n"
-    "; open the panel is dragged with the mouse; a double click puts it back in its corner (the mod writes the three keys below).\r\n"
+    "; Size of this panel and of the frame statistics panel in percent (70..200), and how opaque their background is in\r\n"
+    "; percent (0 = none). With the F10 menu open either panel is dragged with the mouse; a double click puts it back in its\r\n"
+    "; corner (the mod writes the Moved, X and Y keys; FrameStatsMoved, FrameStatsX and FrameStatsY for the statistics).\r\n"
     "PerfOverlayScale=100\r\n"
     "PerfOverlayOpacity=70\r\n"
     "PerfOverlayMoved=0\r\n"
@@ -711,6 +712,9 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.perfMoved = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayMoved", 0, ini) ? 1 : 0;
     g_cfg.perfX = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayX", 0, ini);
     g_cfg.perfY = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayY", 0, ini);
+    g_cfg.statsMoved = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsMoved", 0, ini) ? 1 : 0;
+    g_cfg.statsX = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsX", 0, ini);
+    g_cfg.statsY = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsY", 0, ini);
     g_cfg.perfScale = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayScale", 100, ini);
     if (g_cfg.perfScale < 70) g_cfg.perfScale = 70;
     if (g_cfg.perfScale > 200) g_cfg.perfScale = 200;

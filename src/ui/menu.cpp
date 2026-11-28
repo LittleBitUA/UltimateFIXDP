@@ -261,9 +261,9 @@ Item g_pageDisplay[] = {
      {L"Кут екрана для панелі FPS (вибір кута скасовує перетягування). Угорі ліворуч вона лягає на смуги здоров'я гри; угорі праворуч стає під панель статистики кадру, якщо та ввімкнена.", L"The corner of the screen for the FPS panel (picking one forgets a dragged place). In the top left one it lies over the game's health bars; in the top right one it goes under the frame statistics panel when that is on."}, NOTR},
     {{L"Лише FPS і час кадру", L"Only FPS and frame time"}, &g_cfg.perfCompact, kBool, 0, 1, 1, false, L"Debug", L"PerfOverlayCompact", nullptr, nullptr,
      {L"Маленька панель з одним рядком замість трьох.", L"A small panel with one line instead of three."}, NOTR},
-    {{L"Розмір панелі FPS, %", L"Size of the FPS panel, %"}, &g_cfg.perfScale, kInt, 70, 200, 10, false, L"Debug", L"PerfOverlayScale", nullptr, nullptr,
-     {L"Більше значення: більші цифри й панель. Поки меню відкрите, панель можна перетягнути мишею; подвійний клік по ній повертає в кут.", L"More: bigger figures and panel. While the menu is open the panel is dragged with the mouse; a double click on it puts it back in its corner."}, NOTR},
-    {{L"Непрозорість тла панелі FPS, %", L"Opacity of the FPS panel's background, %"}, &g_cfg.perfOpacity, kInt, 0, 100, 5, false, L"Debug", L"PerfOverlayOpacity", nullptr, nullptr,
+    {{L"Розмір панелей FPS і статистики, %", L"Size of the FPS and statistics panels, %"}, &g_cfg.perfScale, kInt, 70, 200, 10, false, L"Debug", L"PerfOverlayScale", nullptr, nullptr,
+     {L"Більше значення: більші цифри й панель. Поки меню відкрите, обидві панелі можна перетягнути мишею; подвійний клік по панелі повертає її в кут.", L"More: bigger figures and panel. While the menu is open both panels are dragged with the mouse; a double click on a panel puts it back in its corner."}, NOTR},
+    {{L"Непрозорість тла панелей, %", L"Opacity of the panels' background, %"}, &g_cfg.perfOpacity, kInt, 0, 100, 5, false, L"Debug", L"PerfOverlayOpacity", nullptr, nullptr,
      {L"0: лише цифри без тла. Текст завжди непрозорий.", L"0: only the figures, no background. The text is always opaque."}, NOTR},
     RESET_ITEM
 };

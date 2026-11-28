@@ -1018,48 +1018,91 @@ namespace {
 void PerfPanelBox(float x, float y, float w, float h) {
     FillRoundFramed(x, y, w, h, 8.f, theme::Alpha(theme::kBg, 0xB0), theme::Alpha(theme::kLine2, 0x60));
 }
-float g_perfRect[4];       // x, y, w, h of the FPS panel as drawn last
-DWORD g_perfDrawnAt = 0;
+// The two panels the player can drag (the FPS panel and the frame statistics): where each was drawn last.
+struct PanelPlace {
+    float x, y, w, h;
+    DWORD drawnAt, clickedAt;
+};
+PanelPlace g_perfPlace, g_statsPlace;
+// A panel dragged by hand sits where it was left, kept on the screen when it grew; else where the caller puts it.
+void PlacePanel(PanelPlace& p, int moved, int mx, int my, float x, float y, float w, float h) {
+    if (moved) {
+        x = (float)mx;
+        y = (float)my;
+        if (x > 1280.f - w) x = 1280.f - w;
+        if (y > 720.f - h) y = 720.f - h;
+        if (x < 0.f) x = 0.f;
+        if (y < 0.f) y = 0.f;
+    }
+    p.x = x;
+    p.y = y;
+    p.w = w;
+    p.h = h;
+    p.drawnAt = GetTickCount();
+}
+// The panels' background with the player's opacity ([Debug] PerfOverlayOpacity, percent).
+void PanelBack(float x, float y, float w, float h) {
+    const int alpha = g_cfg.perfOpacity * 255 / 100;
+    if (alpha <= 0) return;
+    const int line = alpha * 0x60 / 0xB0;
+    FillRoundFramed(x, y, w, h, 8.f, theme::Alpha(theme::kBg, alpha), theme::Alpha(theme::kLine2, line > 255 ? 255 : line));
+}
 }  // namespace
 
 bool PerfPanelMouse(float mx, float my, bool click, bool held) {
-    static bool moving = false;
+    static PanelPlace* moving = nullptr;
     static float grabX = 0, grabY = 0;
-    static DWORD lastClick = 0;
-    auto save = [] {
-        wchar_t v[16];
-        WritePrivateProfileStringW(L"Debug", L"PerfOverlayMoved", g_cfg.perfMoved ? L"1" : L"0", g_paths.iniFile);
-        wsprintfW(v, L"%d", g_cfg.perfX);
-        WritePrivateProfileStringW(L"Debug", L"PerfOverlayX", v, g_paths.iniFile);
-        wsprintfW(v, L"%d", g_cfg.perfY);
-        WritePrivateProfileStringW(L"Debug", L"PerfOverlayY", v, g_paths.iniFile);
+    struct Panel {
+        PanelPlace* place;
+        int *on, *moved, *x, *y;
+        const wchar_t *keyMoved, *keyX, *keyY;
     };
-    if (moving && !held) {
-        moving = false;
-        save();
-    }
-    if (moving) {
+    const Panel panels[2] = {{&g_perfPlace, &g_cfg.perfOverlay, &g_cfg.perfMoved, &g_cfg.perfX, &g_cfg.perfY, L"PerfOverlayMoved", L"PerfOverlayX", L"PerfOverlayY"},
+                             {&g_statsPlace, &g_cfg.frameStats, &g_cfg.statsMoved, &g_cfg.statsX, &g_cfg.statsY, L"FrameStatsMoved", L"FrameStatsX", L"FrameStatsY"}};
+    auto save = [](const Panel& n) {
+        wchar_t v[16];
+        WritePrivateProfileStringW(L"Debug", n.keyMoved, *n.moved ? L"1" : L"0", g_paths.iniFile);
+        wsprintfW(v, L"%d", *n.x);
+        WritePrivateProfileStringW(L"Debug", n.keyX, v, g_paths.iniFile);
+        wsprintfW(v, L"%d", *n.y);
+        WritePrivateProfileStringW(L"Debug", n.keyY, v, g_paths.iniFile);
+    };
+    for (const Panel& n : panels) {
+        if (moving != n.place) continue;
+        if (!held) {
+            moving = nullptr;
+            save(n);
+            return false;
+        }
         float x = mx - grabX, y = my - grabY;
-        if (x > 1280.f - g_perfRect[2]) x = 1280.f - g_perfRect[2];
-        if (y > 720.f - g_perfRect[3]) y = 720.f - g_perfRect[3];
-        g_cfg.perfX = x > 0.f ? (int)x : 0;
-        g_cfg.perfY = y > 0.f ? (int)y : 0;
-        g_cfg.perfMoved = 1;
+        if (x > 1280.f - n.place->w) x = 1280.f - n.place->w;
+        if (y > 720.f - n.place->h) y = 720.f - n.place->h;
+        x = x > 0.f ? x : 0.f;
+        y = y > 0.f ? y : 0.f;
+        if ((int)x != (int)n.place->x || (int)y != (int)n.place->y || *n.moved) {
+            *n.x = (int)x;
+            *n.y = (int)y;
+            *n.moved = 1;
+        }
         return true;
     }
-    if (!click || !g_cfg.perfOverlay || GetTickCount() - g_perfDrawnAt > 300) return false;
-    if (mx < g_perfRect[0] || mx >= g_perfRect[0] + g_perfRect[2] || my < g_perfRect[1] || my >= g_perfRect[1] + g_perfRect[3]) return false;
+    if (!click) return false;
     const DWORD now = GetTickCount();
-    if (now - lastClick < 450) {  // double click: back to the corner
-        g_cfg.perfMoved = 0;
-        save();
-    } else {
-        moving = true;
-        grabX = mx - g_perfRect[0];
-        grabY = my - g_perfRect[1];
+    for (const Panel& n : panels) {
+        PanelPlace& p = *n.place;
+        if (!*n.on || now - p.drawnAt > 300 || mx < p.x || mx >= p.x + p.w || my < p.y || my >= p.y + p.h) continue;
+        if (now - p.clickedAt < 450) {  // double click: back to its corner
+            *n.moved = 0;
+            save(n);
+        } else {
+            moving = &p;
+            grabX = mx - p.x;
+            grabY = my - p.y;
+        }
+        p.clickedAt = now;
+        return true;
     }
-    lastClick = now;
-    return true;
+    return false;
 }
 
 void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, double physicsMs) {
@@ -1113,23 +1156,11 @@ void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, d
     // game's health bars, issue #9; in the top right one it goes under the frame statistics panel when that is shown).
     const int corner = g_cfg.perfCorner < 0 || g_cfg.perfCorner > 3 ? 0 : g_cfg.perfCorner;
     float bx = (corner & 1) ? 1280.f - boxW - 8.f : 8.f;
-    float by = corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats ? 8.f + 196.f + 8.f : 8.f);
-    if (g_cfg.perfMoved) {
-        bx = (float)g_cfg.perfX;
-        by = (float)g_cfg.perfY;
-        if (bx > 1280.f - boxW) bx = 1280.f - boxW;  // a bigger panel stays on the screen
-        if (by > 720.f - boxH) by = 720.f - boxH;
-        if (bx < 0.f) bx = 0.f;
-        if (by < 0.f) by = 0.f;
-    }
-    g_perfRect[0] = bx;
-    g_perfRect[1] = by;
-    g_perfRect[2] = boxW;
-    g_perfRect[3] = boxH;
-    g_perfDrawnAt = GetTickCount();
-    const int alpha = g_cfg.perfOpacity * 255 / 100;
-    if (alpha > 0)
-        FillRoundFramed(bx, by, boxW, boxH, 8.f, theme::Alpha(theme::kBg, alpha), theme::Alpha(theme::kLine2, alpha * 0x60 / 0xB0 > 255 ? 255 : alpha * 0x60 / 0xB0));
+    float by = corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats && !g_cfg.statsMoved ? 16.f + SnapWhole(196.f * k) : 8.f);
+    PlacePanel(g_perfPlace, g_cfg.perfMoved, g_cfg.perfX, g_cfg.perfY, bx, by, boxW, boxH);
+    bx = g_perfPlace.x;
+    by = g_perfPlace.y;
+    PanelBack(bx, by, boxW, boxH);
     DrawText(line1, SnapWhole(bx + 12.f * k), SnapWhole(by + 6.f * k), theme::kWhite, big);
     if (!compact) {
         DrawText(line2, SnapWhole(bx + 12.f * k), SnapWhole(by + 27.f * k), theme::kMuted, small);
@@ -1182,27 +1213,31 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
         hz = DisplayRefreshHz();  // the monitor the game window is on, cached by the frame pacer
     }
     if (!OverlayBegin(dev)) return;
-    const float w = 214.f, x = 1280.f - w - 8.f, y = 8.f;
-    PerfPanelBox(x, y, w, 196.f);
+    const float k = (float)g_cfg.perfScale / 100.f;
+    const float w = SnapWhole(214.f * k), h = SnapWhole(196.f * k);
+    const int row = (int)(13.f * k + 0.5f), small = (int)(12.f * k + 0.5f);
+    PlacePanel(g_statsPlace, g_cfg.statsMoved, g_cfg.statsX, g_cfg.statsY, 1280.f - w - 8.f, 8.f, w, h);
+    const float x = g_statsPlace.x, y = g_statsPlace.y;
+    PanelBack(x, y, w, h);
     static const wchar_t* const namesUk[7] = {L"Всього:", L"Гра (CPU):", L"  з них фізика:", L"Present:", L"Найгірший:", L"Проходи мода:", L"Потік гри працює:"};
     static const wchar_t* const namesEn[7] = {L"Total:", L"Game (CPU):", L"  of it physics:", L"Present:", L"Worst:", L"Mod passes:", L"Game thread busy:"};
     const wchar_t* const* names = g_cfg.language == 1 ? namesEn : namesUk;
     for (int i = 0; i < 7; ++i) {
-        DrawText(names[i], x + 8.f, y + 6.f + 17.f * (float)i, i == 2 ? theme::kFaint : theme::kText, 13);
-        float tw = TextWidth(t[i], 13);
-        DrawText(t[i], x + w - 8.f - tw, y + 6.f + 17.f * (float)i, i == 0 ? theme::kWhite : theme::kMuted, 13);
+        DrawText(names[i], x + 8.f * k, y + (6.f + 17.f * (float)i) * k, i == 2 ? theme::kFaint : theme::kText, row);
+        float tw = TextWidth(t[i], row);
+        DrawText(t[i], x + w - 8.f * k - tw, y + (6.f + 17.f * (float)i) * k, i == 0 ? theme::kWhite : theme::kMuted, row);
     }
     wchar_t foot[64];
     const bool en = g_cfg.language == 1;
     const wchar_t* api = g_usingDxvk ? L"DXVK" : g_d3dWrapper ? (en ? L"D3D9 (wrapper)" : L"D3D9 (обгортка)") : L"D3D9";
     wsprintfW(foot, en ? L"%d FPS   %d Hz   %s" : L"%d FPS   %d Гц   %s", totalMs > 0.0 ? (int)(1000.0 / totalMs + 0.5) : 0, hz, api);
-    DrawText(foot, x + 8.f, y + 6.f + 17.f * 7.f, theme::kFaint, 12);
+    DrawText(foot, x + 8.f * k, y + (6.f + 17.f * 7.f) * k, theme::kFaint, small);
     // graph of the last 120 frames: the scale is 2 x 16.7 ms (60 frames/s) or the worst frame; a thin line marks 16.7 ms
     double scale = 33.4;
     for (int i = 0; i < 120; ++i)
         if (g_frameHist[i] * 1.05 > scale) scale = g_frameHist[i] * 1.05;
-    const float gx = x + 8.f, gy = y + 186.f, gh = 38.f, bw = (w - 16.f) / 120.f;
-    FillRound(gx, gy - gh, w - 16.f, gh, 3.f, theme::Alpha(theme::kBg, 0x80));
+    const float gx = x + 8.f * k, gy = y + 186.f * k, gh = 38.f * k, gw = w - 16.f * k, bw = gw / 120.f;
+    FillRound(gx, gy - gh, gw, gh, 3.f, theme::Alpha(theme::kBg, g_cfg.perfOpacity * 0x80 / 70 > 255 ? 255 : g_cfg.perfOpacity * 0x80 / 70));
     for (int i = 0; i < 120; ++i) {
         double v = g_frameHist[(g_frameHistPos + i) % 120];
         float h = (float)(v / scale) * gh;
@@ -1210,7 +1245,7 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
         if (h < 1.f) h = 1.f;
         FillRect(gx + (float)i * bw, gy - h, bw > 1.f ? bw - 0.4f : bw, h, v > totalMs * 1.6 + 2.0 ? theme::kAccentHi : theme::kMuted);
     }
-    FillRect(gx, gy - (float)(16.7 / scale) * gh, w - 16.f, 1.f, theme::Alpha(theme::kText, 0x90));
+    FillRect(gx, gy - (float)(16.7 / scale) * gh, gw, 1.f, theme::Alpha(theme::kText, 0x90));
     OverlayEnd();
 }
 
