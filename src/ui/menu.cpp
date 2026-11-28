@@ -60,6 +60,8 @@ struct Item {
     void (*running)(wchar_t* out) = nullptr;      // what actually runs now, when a setting waits for a restart (empty = same)
     int def = kNoDefault;  // the value of the default ini, read once at the first opening (LoadDefaults); kNoDefault = none
     int boot = kNoDefault;  // a restart row: the value this run started with, which is what runs (SnapshotBoot); kNoDefault = none
+    bool more = false;             // shown only in the "All" view (menu_layout.h)
+    Tr brief = {nullptr, nullptr};  // the line under the name (menu_layout.h)
 };
 
 void PerfCornerPicked() {
@@ -1223,18 +1225,8 @@ int g_msZero = 0;  // the value of the rows that only show a text
 #define MS_TEXT(uk, en, fmt, dUk, dEn) {{uk, en}, &g_msZero, kInt, 0, 0, 1, false, nullptr, nullptr, nullptr, nullptr, {dUk, dEn}, NOTR, nullptr, 0, nullptr, fmt}
 #define MS_BUTTON(uk, en, slot, fn, names, dUk, dEn) {{uk, en}, &g_msDo[slot], kInt, 0, 1, 1, false, nullptr, nullptr, fn, nullptr, {dUk, dEn}, NOTR, kMsOne, 1, names, nullptr, false}
 #define ST_BUTTON(uk, en, slot, fn, names, dUk, dEn) {{uk, en}, &g_studioDo[slot], kInt, 0, 1, 1, false, nullptr, nullptr, fn, nullptr, {dUk, dEn}, NOTR, kMsOne, 1, names, nullptr, false}
-Item g_pageStudioEntry[] = {
-    ST_BUTTON(L"Відкрити фоторежим", L"Open the photo mode", 0, StudioOpen, kMsOpenNames,
-              L"Фоторежим у власному вікні з розділами: камера і знімок, картинка, костюми, анімації, спавнер. Клавіша фоторежиму (F6) відкриває його одразу.",
-              L"The photo mode in a window of its own with sections: camera and picture, picture look, suits, motions, spawner. The photo mode key (F6) opens it at once."),
-};
 Item g_studioBackRow[] = {
     ST_BUTTON(L"Назад до меню", L"Back to the menu", 1, StudioBack, kMsBackNames, L"Закриває вікно фоторежиму; сам фоторежим (камера, час) лишається як є.", L"Closes the photo mode's window; the photo mode itself (camera, time) stays as it is."),
-};
-Item g_pageMsEntry[] = {
-    MS_BUTTON(L"Відкрити редактор місій", L"Open the mission editor", 0, MsOpen, kMsOpenNames,
-              L"Власні квести: кілька кроків по черзі (розмова з вибором, репліка, дійти до місця, дочекатися години), персонажі, нагороди, машина, час і погода. Квест це текстовий файл у теці UltimateFix\\missions, ним можна ділитися. Сам редактор відкривається в браузері, а тут слот, запуск і стан. Потрібен рядок [Debug] MissionLab=1 в UltimateFix.ini. Експериментально.",
-              L"Quests of your own: several steps in turn (a talk with a choice, a line, reach a place, wait for an hour), characters, rewards, a car, the time and the weather. A quest is a text file in UltimateFix\\missions that can be shared. The editor itself opens in the browser; here are the slot, the run and the state. Needs [Debug] MissionLab=1 in UltimateFix.ini. Experimental."),
 };
 const Tr kMsBrowserNames[1] = {{L"Відкрити", L"Open"}}, kMsRestartNames[1] = {{L"Спочатку", L"From the start"}};
 Item g_pageMsMission[] = {
@@ -1269,27 +1261,40 @@ struct Page {
     Tr subtitle;
     Item* items;
     int count;
-    bool about;  // the "About" page has no settings
+    bool about;  // a page without a list of settings
     void (*custom)() = nullptr;  // what draws a page without settings (null: the About text)
     bool residents = false;  // a page without settings that shows the residents' timetable instead (residents.cpp)
     bool mods = false;       // the mod manager (mods_page.cpp)
     bool net = false;        // multiplayer (net_page.cpp)
+    bool hub = false;        // a page of cards: the home page, the tools, the languages
 };
 void DrawStory();
-constexpr int kPhotoPage = 3;  // the photo mode section (the camera keys and the preview of the filters know it)
-// Eight sections, most used first. Some are several pages of settings put together once at start (MergePages), each part under its heading.
+void DrawHome();
+void DrawTools();
+void DrawLanguages();
+#include "menu_layout.h"
+
+#define SETTINGS_PAGE(uk, en, subUk, subEn) {{uk, en}, {subUk, subEn}, nullptr, 0, false}
+#define GFX_PAGE SETTINGS_PAGE(L"Графіка", L"Graphics", L"Екран, чіткість, тіні, колір", L"Screen, sharpness, shadows, colour")
+#define CTL_PAGE SETTINGS_PAGE(L"Керування", L"Controls", L"Ґеймпад, DualSense, миша", L"Gamepad, DualSense, mouse")
+#define WORLD_PAGE SETTINGS_PAGE(L"Гра і світ", L"Game and world", L"Складність, мапа, дальність промальовування", L"Difficulty, map, draw distance")
+#define CHEAT_PAGE SETTINGS_PAGE(L"Читкоди", L"Cheats", L"Інструменти · діють лише цей запуск", L"Tools · for this session only")
+#define SYSTEM_PAGE SETTINGS_PAGE(L"Система", L"System", L"Виправлення, збереження, журнали, вигляд панелі", L"Fixes, saves, logs, look of the panel")
+// In the order of PageId (menu_layout.h); the mission editor's and the photo mode's own pages follow.
 Page g_pages[] = {
-    {{L"Екран і графіка", L"Screen and graphics"}, {L"Вікно, роздільність, тіні, різкість, іконки", L"Window, resolution, shadows, sharpness, icons"}, nullptr, 0, false},
-    {{L"Керування", L"Controls"}, {L"Ґеймпад, стіки, вібрація", L"Gamepad, sticks, vibration"}, g_pageInput, (int)(sizeof(g_pageInput) / sizeof(Item)), false},
-    {{L"Гра і світ", L"Game and world"}, {L"Складність, бій, дальність, мапа", L"Difficulty, combat, distance, map"}, nullptr, 0, false},
-    {{L"Фоторежим і читкоди", L"Photo mode and cheats"}, {L"Камера, фільтри, знімок, гроші, час, погода", L"Camera, filters, picture, money, time, weather"}, nullptr, 0, false},
-    {{L"Виправлення", L"Fixes"}, {L"Час, помилки гри, мова, захист dp.sav, діагностика", L"Time, game bugs, language, protection of dp.sav, diagnostics"}, nullptr, 0, false},
-    {{L"Сюжет", L"Story"}, {L"Епізод, побічні завдання, поточна ціль (лише перегляд)", L"Episode, side quests, current destination (read-only)"}, nullptr, 0, true, DrawStory},
-    {{L"Жителі", L"Residents"}, {L"Де хто зараз за розкладом гри і куди піде далі", L"Where everyone is now by the game's timetable, and where next"}, nullptr, 0, true, nullptr, true},
+    {{L"Головна", L"Home"}, {L"Найважливіше з одного погляду", L"The essentials at a glance"}, nullptr, 0, true, DrawHome, false, false, false, true},
+    GFX_PAGE, GFX_PAGE, GFX_PAGE, GFX_PAGE,
+    CTL_PAGE, CTL_PAGE, CTL_PAGE, CTL_PAGE,
+    WORLD_PAGE, WORLD_PAGE, WORLD_PAGE,
     {{L"Моди", L"Mods"}, {L"Переклади, текстури й інші моди з теки UltimateFix\\mods", L"Translations, textures and other mods from UltimateFix\\mods"}, nullptr, 0, true, nullptr, false, true},
+    {{L"Інструменти", L"Tools"}, {L"Фоторежим, читкоди, квести, мультиплеєр", L"Photo mode, cheats, quests, multiplayer"}, nullptr, 0, true, DrawTools, false, false, false, true},
+    CHEAT_PAGE, CHEAT_PAGE, CHEAT_PAGE,
     {{L"Мультиплеєр", L"Multiplayer"}, {L"Свій сервер, список серверів, підключення за адресою", L"Your own server, the server list, joining by address"}, nullptr, 0, true, nullptr, false, false, true},
-    {{L"Редактор місій", L"Mission editor"}, {L"Власні квести: кроки, персонажі, нагороди", L"Quests of your own: steps, characters, rewards"}, g_pageMsEntry, 1, false},
-    {{L"Про мод", L"About"}, {L"Автор і подяки", L"Author and credits"}, nullptr, 0, true},
+    {{L"Довідник", L"Guide"}, {L"Де хто зараз за розкладом гри і куди піде далі", L"Where everyone is now by the game's timetable, and where next"}, nullptr, 0, true, nullptr, true},
+    {{L"Довідник", L"Guide"}, {L"Епізод, побічні завдання, поточна ціль (лише перегляд)", L"Episode, side quests, current destination (read-only)"}, nullptr, 0, true, DrawStory},
+    SYSTEM_PAGE, SYSTEM_PAGE, SYSTEM_PAGE, SYSTEM_PAGE,
+    {{L"Система", L"System"}, {L"Автор і подяки", L"Author and credits"}, nullptr, 0, true},
+    {{L"Мова інтерфейсу", L"Interface language"}, {L"Власні переклади: файли з теки UltimateFix\\lang", L"Your own translations: files from UltimateFix\\lang"}, nullptr, 0, true, DrawLanguages, false, false, false, true},
     // the editor's own sections (shown instead of the ones above while g_editor is set)
     {{L"Квест", L"Quest"}, {L"Редактор місій · слот, редактор у браузері, файл", L"Mission editor · slot, the editor in the browser, file"}, g_pageMsMission, (int)(sizeof(g_pageMsMission) / sizeof(Item)), false},
     {{L"Перевірка", L"Test"}, {L"Редактор місій · запустити й подивитися", L"Mission editor · run it and see"}, g_pageMsTest, (int)(sizeof(g_pageMsTest) / sizeof(Item)), false},
@@ -1303,55 +1308,103 @@ Page g_pages[] = {
 constexpr int kEditorPages = 2, kStudioPages = 5;
 constexpr int kPageCount = (int)(sizeof(g_pages) / sizeof(Page));
 constexpr int kMainPages = kPageCount - kEditorPages - kStudioPages;
+static_assert(kMainPages == kLayoutPages, "g_pages and PageId do not match");
 constexpr int kStudioFirst = kMainPages + kEditorPages;
 bool g_studio = false;  // the photo mode's window is open in place of the menu's sections
 // The sections of the sidebar now: the menu's own, or the mission editor's
 inline int PageLo() { return g_studio ? kStudioFirst : g_editor ? kMainPages : 0; }
 inline int PageN() { return g_studio ? kStudioPages : g_editor ? kEditorPages : kMainPages; }
 
-// The sidebar has 8 sections instead of 13: some are several pages of settings put together once at start (each part keeps its heading).
-struct PageSource {
-    Item* items;
-    int count;
-    Tr title;
+// The sidebar of the panel: seven sections. A group is a run of pages shown as tabs.
+constexpr int kSections = 7;
+const Tr kSectionNames[kSections] = {{L"Головна", L"Home"}, {L"Графіка", L"Graphics"}, {L"Керування", L"Controls"},
+                                     {L"Гра і світ", L"Game and world"}, {L"Моди", L"Mods"}, {L"Інструменти", L"Tools"}, {L"Система", L"System"}};
+const int kSectionPage[kSections] = {kHome, kGfxScreen, kCtlGeneral, kWorldPlay, kMods, kTools, kSysFixes};
+const Tr kGfxTabs[4] = {{L"Екран", L"Screen"}, {L"Чіткість", L"Sharpness"}, {L"Світло й тіні", L"Light and shadows"}, {L"Колір і стиль", L"Colour and style"}};
+const Tr kCtlTabs[4] = {{L"Загальне", L"General"}, {L"Бій і машина", L"Combat and driving"}, {L"DualSense", L"DualSense"}, {L"Миша", L"Mouse"}};
+const Tr kWorldTabs[3] = {{L"Ґеймплей", L"Gameplay"}, {L"Мапа й мітка", L"Map and marker"}, {L"Дальність", L"Distance"}};
+const Tr kCheatTabs[3] = {{L"Гравець", L"Player"}, {L"Світ", L"World"}, {L"Предмети й машини", L"Items and cars"}};
+const Tr kGuideTabs[2] = {{L"Жителі", L"Residents"}, {L"Сюжет", L"Story"}};
+const Tr kSystemTabs[5] = {{L"Виправлення", L"Fixes"}, {L"Збереження", L"Saves"}, {L"Діагностика", L"Diagnostics"}, {L"Панель", L"Panel"}, {L"Про мод", L"About"}};
+struct Group {
+    int first, count, section;
+    int parent;  // the page Esc / B goes back to, -1 = Esc closes the menu
+    const Tr* tabs;
 };
+const Group kGroups[] = {{kHome, 1, 0, -1, nullptr},          {kGfxScreen, 4, 1, -1, kGfxTabs},
+                         {kCtlGeneral, 4, 2, -1, kCtlTabs},   {kWorldPlay, 3, 3, -1, kWorldTabs},
+                         {kMods, 1, 4, -1, nullptr},          {kTools, 1, 5, -1, nullptr},
+                         {kCheatPlayer, 3, 5, kTools, kCheatTabs}, {kNet, 1, 5, kTools, nullptr},
+                         {kGuideResidents, 2, 5, kTools, kGuideTabs}, {kSysFixes, 5, 6, -1, kSystemTabs},
+                         {kLang, 1, -1, kHome, nullptr}};
+const Group& GroupOf(int page) {
+    for (const Group& g : kGroups)
+        if (page >= g.first && page < g.first + g.count) return g;
+    return kGroups[0];
+}
+
 constexpr int Count(int bytes) { return bytes / (int)sizeof(Item); }
-constexpr int kScreenMax = Count(sizeof(g_pageDisplay)) + Count(sizeof(g_pageGraphics));
-constexpr int kGameMax = Count(sizeof(g_pageWorld)) + Count(sizeof(g_pageGameplay)) + Count(sizeof(g_pageMapItems));
-constexpr int kFixesMax = Count(sizeof(g_pageFixes)) + Count(sizeof(g_pageSave)) + Count(sizeof(g_pageDiag));
-constexpr int kPhotoMax = Count(sizeof(g_pagePhoto)) + Count(sizeof(g_pageCheats));
-alignas(Item) unsigned char g_photoStore[kPhotoMax * sizeof(Item)];
-alignas(Item) unsigned char g_studioStore[(sizeof(g_pagePhoto) / sizeof(Item) + kStudioPages) * sizeof(Item)];
-alignas(Item) unsigned char g_screenStore[kScreenMax * sizeof(Item)];
-alignas(Item) unsigned char g_gameStore[kGameMax * sizeof(Item)];
-alignas(Item) unsigned char g_fixesStore[kFixesMax * sizeof(Item)];
+constexpr int kStoreMax = Count(sizeof(g_pageDisplay)) + Count(sizeof(g_pageGraphics)) + Count(sizeof(g_pageWorld)) +
+                          Count(sizeof(g_pageGameplay)) + Count(sizeof(g_pageMapItems)) + Count(sizeof(g_pageInput)) +
+                          Count(sizeof(g_pageFixes)) + Count(sizeof(g_pageSave)) + Count(sizeof(g_pageDiag)) +
+                          Count(sizeof(g_pageCheats)) + kLayoutPages;
+alignas(Item) unsigned char g_store[kStoreMax * sizeof(Item)];
+alignas(Item) unsigned char g_studioStore[(sizeof(g_pagePhoto) / sizeof(Item) + 5) * sizeof(Item)];
 bool g_pagesMerged = false;
 
-void MergeInto(Page& page, unsigned char* storage, const PageSource* src, int n) {
-    Item* out = (Item*)storage;
-    int cnt = 0;
-    const Item* reset = nullptr;  // only one "Restore defaults" row, at the end
-    for (int s = 0; s < n; ++s) {
-        bool first = true;
-        for (int i = 0; i < src[s].count; ++i) {
-            const Item& it = src[s].items[i];
-            if (it.value == &g_resetPick) { reset = &it; continue; }
-            const unsigned char* from = (const unsigned char*)&it;
-            unsigned char* to = (unsigned char*)&out[cnt];
-            for (unsigned k = 0; k < sizeof(Item); ++k) to[k] = from[k];
-            if (first && !out[cnt].group.uk) out[cnt].group = src[s].title;
-            first = false;
-            ++cnt;
+void CopyItem(Item* to, const Item& from) {
+    const unsigned char* a = (const unsigned char*)&from;
+    unsigned char* b = (unsigned char*)to;
+    for (unsigned k = 0; k < sizeof(Item); ++k) b[k] = a[k];
+}
+
+// Fills the pages of the panel from the arrays above, in the order of menu_layout.h.
+void BuildLayout() {
+    struct Source {
+        const Item* items;
+        int count;
+    };
+    const Source sources[10] = {{g_pageDisplay, Count(sizeof(g_pageDisplay))}, {g_pageGraphics, Count(sizeof(g_pageGraphics))},
+                                {g_pageWorld, Count(sizeof(g_pageWorld))},     {g_pageGameplay, Count(sizeof(g_pageGameplay))},
+                                {g_pageMapItems, Count(sizeof(g_pageMapItems))}, {g_pageInput, Count(sizeof(g_pageInput))},
+                                {g_pageFixes, Count(sizeof(g_pageFixes))},     {g_pageSave, Count(sizeof(g_pageSave))},
+                                {g_pageDiag, Count(sizeof(g_pageDiag))},       {g_pageCheats, Count(sizeof(g_pageCheats))}};
+    const Item* reset = nullptr;
+    for (const Source& src : sources)
+        for (int i = 0; i < src.count && !reset; ++i)
+            if (src.items[i].value == &g_resetPick) reset = &src.items[i];
+    Item* out = (Item*)g_store;
+    for (int p = 0; p < kLayoutPages; ++p) {
+        Page& pg = g_pages[p];
+        if (pg.about) continue;
+        pg.items = out;
+        pg.count = 0;
+        for (const Place& place : kPlaces) {
+            if (place.page != p) continue;
+            const Item* found = nullptr;
+            for (const Source& src : sources)
+                for (int i = 0; i < src.count && !found; ++i)
+                    if (src.items[i].value != &g_resetPick && !lstrcmpW(src.items[i].label.uk, place.label)) found = &src.items[i];
+            if (!found) {
+                Log("menu: a line of the layout names no setting (page %d)", p);
+                continue;
+            }
+            CopyItem(out, *found);
+            out->more = place.more != 0;
+            out->brief = place.brief;
+            out->group = {nullptr, nullptr};
+            ++out;
+            ++pg.count;
+        }
+        if (pg.count && reset && (p < kCheatPlayer || p > kCheatThings)) {  // "Restore defaults", in the "All" view
+            CopyItem(out, *reset);
+            out->more = true;
+            out->brief = {L"Ця сторінка або всі налаштування", L"This page or every setting"};
+            out->group = {nullptr, nullptr};
+            ++out;
+            ++pg.count;
         }
     }
-    if (reset) {
-        const unsigned char* from = (const unsigned char*)reset;
-        unsigned char* to = (unsigned char*)&out[cnt];
-        for (unsigned k = 0; k < sizeof(Item); ++k) to[k] = from[k];
-        ++cnt;
-    }
-    page.items = out;
-    page.count = cnt;
 }
 
 // Rows whose module, once it was installed at the start, reads the value on every use: switching them off (the icons: to
@@ -1392,20 +1445,7 @@ int PendingCount() {
 void MergePages() {
     if (g_pagesMerged) return;
     g_pagesMerged = true;
-    const PageSource screen[2] = {{g_pageDisplay, (int)(sizeof(g_pageDisplay) / sizeof(Item)), {L"Вікно і екран", L"Window and screen"}},
-                                  {g_pageGraphics, (int)(sizeof(g_pageGraphics) / sizeof(Item)), {L"Графіка", L"Graphics"}}};
-    const PageSource game[3] = {{g_pageWorld, (int)(sizeof(g_pageWorld) / sizeof(Item)), {L"Світ", L"World"}},
-                                {g_pageGameplay, (int)(sizeof(g_pageGameplay) / sizeof(Item)), {L"Ґеймплей", L"Gameplay"}},
-                                {g_pageMapItems, (int)(sizeof(g_pageMapItems) / sizeof(Item)), {L"Мапа", L"Map"}}};
-    const PageSource fixes[3] = {{g_pageFixes, (int)(sizeof(g_pageFixes) / sizeof(Item)), {L"Виправлення", L"Fixes"}},
-                                 {g_pageSave, (int)(sizeof(g_pageSave) / sizeof(Item)), {L"Збереження", L"Saves"}},
-                                 {g_pageDiag, (int)(sizeof(g_pageDiag) / sizeof(Item)), {L"Діагностика", L"Diagnostics"}}};
-    const PageSource photo[2] = {{g_pageStudioEntry, 1, {L"Фоторежим", L"Photo mode"}},
-                                 {g_pageCheats, (int)(sizeof(g_pageCheats) / sizeof(Item)), {L"Читкоди", L"Cheats"}}};
-    MergeInto(g_pages[0], g_screenStore, screen, 2);
-    MergeInto(g_pages[2], g_gameStore, game, 3);
-    MergeInto(g_pages[kPhotoPage], g_photoStore, photo, 2);
-    MergeInto(g_pages[4], g_fixesStore, fixes, 3);
+    BuildLayout();
     {   // The photo mode's window: the photo rows cut into its sections at the rows that begin each, a "back" row at the end of every one
         static const wchar_t* const starts[kStudioPages] = {L"Вільна камера", L"Фільтр", L"Костюм", L"Поза Йорка (експериментально)", L"Персонаж (експериментально)"};
         const int total = (int)(sizeof(g_pagePhoto) / sizeof(Item));
@@ -1487,10 +1527,13 @@ float kPx = kPanelX0, kPy = kPanelY0, kPw = kPanelW0, kPh = kPanelH0;  // panel
 constexpr float kSideW = 224;                                           // sidebar width
 float kCx = 352, kCr = 1148;                                            // content left / right edge
 float kListTop = 170, kListBottom = 508;                                // item list area
-constexpr float kRowH = 40, kHeadH = 34;
+float kRowH = 55;  // 40 in the photo mode's and the mission editor's own windows
+constexpr float kHeadH = 34;
 float kNavH = 44;  // sidebar rows: 44, or less when a small panel would put the last one over the language buttons
 float kNavTop = 150;
 float kSliderX = 818, kLangY = 612;
+float kHintBoxTop = 10, kHintBoxBottom = 96;  // the description box, below kListBottom
+bool g_showAll = false;  // [Menu] ShowAll: the rows of the "All" view
 constexpr float kConfirmW = 520, kConfirmH = 170;  // the "restore defaults?" box
 float kConfirmX = 380, kConfirmY = 275;            // centred on the panel, wherever it was moved
 // While settings wait for a restart, the sidebar shows how many over the language buttons, and a button that restarts the
@@ -1510,14 +1553,18 @@ void UpdateLayout() {
     if (kPy + kPh > 720) kPy = 720 - kPh;
     kCx = kPx + kSideW + 28;
     kCr = kPx + kPw - 32;
-    kListTop = kPy + 118;
-    kListBottom = kPy + kPh - 160;
+    const bool own = g_studio || g_editor;  // their windows keep the one-line rows
+    kRowH = own ? 40.f : 55.f;
+    kListTop = own ? kPy + 118 : kPy + 134;
+    kListBottom = own ? kPy + kPh - 160 : kPy + kPh - 144;
+    kHintBoxTop = own ? 18.f : 10.f;
+    kHintBoxBottom = own ? 118.f : 96.f;
     kNavTop = kPy + 98;
     kSliderX = kCr - 330;
     kLangY = kPy + kPh - 56;
     g_restartShown = PendingCount() > 0;
     kRestartY = kLangY - 10 - kRestartH;
-    kNavH = (kLangY - 10 - (g_restartShown ? kRestartRoom : 0.f) - kNavTop) / (float)PageN();
+    kNavH = (kLangY - 10 - (g_restartShown ? kRestartRoom : 0.f) - kNavTop) / (float)(own ? PageN() : kSections);
     if (kNavH > 44) kNavH = 44;
     kConfirmX = SnapWhole(kPx + (kPw - kConfirmW) / 2);  // the panel is at least 820 x 520, so the box is always inside it
     kConfirmY = SnapWhole(kPy + (kPh - kConfirmH) / 2);
@@ -1532,13 +1579,37 @@ struct Row {
 Row g_rows[256];
 int g_rowCount = 0;
 
+// The main panel shows a tab's rows without headings, the less used ones only in the "All" view; the windows of the photo mode
+// and the mission editor show everything under their headings, as before.
 void BuildRows() {
     Page& pg = g_pages[g_page];
+    const bool own = g_studio || g_editor;
     g_rowCount = 0;
+    int first = -1;
+    bool selShown = false;
     for (int i = 0; i < pg.count; ++i) {
-        if (pg.items[i].group.uk && g_rowCount < 254) g_rows[g_rowCount++] = {-1, pg.items[i].group};
+        if (!own && pg.items[i].more && !g_showAll) continue;
+        if (own && pg.items[i].group.uk && g_rowCount < 254) g_rows[g_rowCount++] = {-1, pg.items[i].group};
         if (g_rowCount < 255) g_rows[g_rowCount++] = {i, {nullptr, nullptr}};
+        if (first < 0) first = i;
+        if (i == g_sel) selShown = true;
     }
+    if (!selShown) g_sel = first < 0 ? 0 : first;
+}
+
+// The selection moved by `by` shown rows; `wrap` goes round at the ends.
+void MoveSelection(int by, bool wrap) {
+    int items[256], n = 0, at = 0;
+    for (int r = 0; r < g_rowCount; ++r)
+        if (g_rows[r].item >= 0) {
+            if (g_rows[r].item == g_sel) at = n;
+            items[n++] = g_rows[r].item;
+        }
+    if (!n) return;
+    at += by;
+    if (at < 0) at = wrap ? n - 1 : 0;
+    if (at >= n) at = wrap ? 0 : n - 1;
+    g_sel = items[at];
 }
 
 float RowHeight(const Row& r) { return r.item < 0 ? kHeadH : kRowH; }
@@ -1591,7 +1662,6 @@ bool Scrollable() {
 
 // The description box under the list (Draw), and the card that shows its whole text over the list and the box. The card is
 // as wide as the panel's content with the list's scroll bar, which it hides.
-constexpr float kHintBoxTop = 18, kHintBoxBottom = 118;  // below kListBottom
 bool OnHintBox(float mx, float my) {
     return mx >= kCx - 12 && mx < kCr + 12 && my >= kListBottom + kHintBoxTop && my < kListBottom + kHintBoxBottom;
 }
@@ -1853,13 +1923,6 @@ void PerformRestart() {
 bool Changed(const Item& it) { return it.def != kNoDefault && it.value && *it.value != it.def; }
 
 // How many settings of a page differ from their defaults (the number in the sidebar).
-int ChangedCount(const Page& pg) {
-    if (pg.about || !pg.items) return 0;
-    int n = 0;
-    for (int i = 0; i < pg.count; ++i)
-        if (Changed(pg.items[i])) ++n;
-    return n;
-}
 
 void LoadDefaults() {
     static bool loaded = false;
@@ -1938,23 +2001,52 @@ void Change(Item& it, int direction) {
 }
 
 bool g_editing = false;
+int g_focus = 1;  // the focused card of a hub page (the home page starts on the chosen preset)
+int g_homePreset = 1;  // the preset chosen on the home page: 0 light, 1 balanced, 2 quality
 
 void SelectPage(int page);
 void MsOpen() { g_msDo[0] = 0; g_studio = false; g_editor = true; MissionLoad(g_msSlot); SelectPage(kMainPages); }
 void StudioOpen() { g_studioDo[0] = 0; g_editor = false; g_studio = true; SelectPage(kStudioFirst); }
-void StudioBack() { g_studioDo[1] = 0; g_studio = false; SelectPage(kPhotoPage); }
-void MsBack() { g_msDo[1] = 0; g_editor = false; SelectPage(kMainPages - 2); }
+void StudioBack() { g_studioDo[1] = 0; g_studio = false; SelectPage(kTools); }
+void MsBack() { g_msDo[1] = 0; g_editor = false; SelectPage(kTools); }
 
 void SelectPage(int page) {
-    g_page = PageLo() + (((page - PageLo()) % PageN()) + PageN()) % PageN();
+    if (g_studio || g_editor) g_page = PageLo() + (((page - PageLo()) % PageN()) + PageN()) % PageN();
+    else g_page = page < 0 || page >= kMainPages ? kHome : page;
     g_sel = 0;
+    g_focus = g_page == kHome ? g_homePreset : 0;  // the home page starts on the chosen preset
     g_chipRow = -1;  // the button highlight of the old page does not carry over to row 0 of this one
     g_scroll = 0;
     g_editing = false;
     g_confirm = 0;
     g_helpOpen = false;
     FlushUnsaved();  // a value held on the pad when RB / LB left its page: the About or Mods page never gets to the flush
+    UpdateLayout();
     BuildRows();
+}
+
+// The next or previous section of the sidebar (a page of its own window in the photo mode and the mission editor).
+void StepSection(int by) {
+    if (g_studio || g_editor) {
+        SelectPage(g_page + by);
+        return;
+    }
+    int at = GroupOf(g_page).section;
+    if (at < 0) at = 0;
+    SelectPage(kSectionPage[(at + by + kSections) % kSections]);
+}
+
+// The next or previous tab of the section.
+void StepTab(int by) {
+    if (g_studio || g_editor) return;
+    const Group& g = GroupOf(g_page);
+    if (g.count > 1) SelectPage(g.first + (g_page - g.first + by + g.count) % g.count);
+}
+
+// Esc / B: back from a page that was opened from another one, else the menu closes.
+void Back() {
+    if (!g_studio && !g_editor && GroupOf(g_page).parent >= 0) SelectPage(GroupOf(g_page).parent);
+    else g_open = false;
 }
 
 // Mouse position in the game's 1280x720 picture; false if the picture is not under the cursor.
@@ -2141,10 +2233,6 @@ void HandleEditKeys(Item& it) {
 
 bool g_dragScroll = false;
 void SetLanguage(int language);
-int LangChips();
-float LangChipX(int i);
-float LangChipW();
-void NextTranslation();
 
 // The About page's one button, "Open the log folder": where it was last drawn (x, y, w, h; DrawAbout sets it every frame
 // and HandleInput reads it), so a person looking for help finds the logs where they look, not only in Fixes > Diagnostics.
@@ -2158,29 +2246,63 @@ bool AboutClick(float mx, float my) {
     return true;
 }
 
+// Places drawn this frame that take a click: the tabs and the "Basic | All" toggle of the header, and the cards of a hub page.
+struct Hot {
+    float x, y, w, h;
+    int action, arg;
+};
+enum { kActPreset, kActApply, kActPage, kActPhoto, kActQuests, kActLang, kActAll };
+Hot g_cards[32];
+int g_cardCount = 0;
+Hot g_header[12];
+int g_headerCount = 0;
+bool Inside(const Hot& h, float mx, float my) { return mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h; }
+
+bool HeaderClick(float mx, float my) {
+    if (g_studio || g_editor) return false;
+    for (int i = 0; i < g_headerCount; ++i) {
+        const Hot& h = g_header[i];
+        if (!Inside(h, mx, my)) continue;
+        if (h.action == kActPage) {
+            SelectPage(h.arg);
+        } else {
+            g_showAll = h.arg != 0;
+            WritePrivateProfileStringW(L"Menu", L"ShowAll", g_showAll ? L"1" : L"0", g_paths.iniFile);
+            g_scroll = 0;
+            BuildRows();
+            KeepSelectionVisible();
+        }
+        return true;
+    }
+    return false;
+}
+
+float LangButtonY() { return kPy + kPh - 56; }
+
 // Clicks in the sidebar: a section, the restart button or the language. Returns true when the click was used.
 bool SidebarClick(float mx, float my) {
     if (g_restartShown && mx >= kPx + 24 && mx < kPx + 24 + kRestartW && my >= kRestartY && my < kRestartY + kRestartH) {
         AskRestart();
         return true;
     }
-    for (int p = PageLo(); p < PageLo() + PageN(); ++p) {
-        float y = kNavTop + (p - PageLo()) * kNavH;
+    const bool own = g_studio || g_editor;
+    const int n = own ? PageN() : kSections;
+    for (int i = 0; i < n; ++i) {
+        float y = kNavTop + i * kNavH;
         if (mx >= kPx && mx < kPx + kSideW && my >= y && my < y + kNavH) {
-            SelectPage(p);
+            SelectPage(own ? PageLo() + i : kSectionPage[i]);
             return true;
         }
     }
-    for (int i = 0; i < LangChips(); ++i) {
-        const float x = LangChipX(i);
-        if (mx >= x && mx < x + LangChipW() && my >= kPy + kPh - 56 && my < kPy + kPh - 26) {
-            if (i == 2) NextTranslation();
-            else SetLanguage(i);
-            return true;
-        }
+    if (!own && mx >= kPx + 20 && mx < kPx + kSideW - 20 && my >= LangButtonY() && my < LangButtonY() + 36) {
+        SelectPage(kLang);
+        return true;
     }
     return false;
 }
+
+void SetLanguage(int language);
+void RunCard(const Hot& c);
 
 // The rows a pad trigger moves the selection by: about a screen of the list.
 int PageRows() {
@@ -2381,6 +2503,18 @@ void HandleInput(bool foreground) {
             return;
         }
     }
+    {  // the tabs and the toggle lie on the header, which moves the panel: they come first
+        float hx = 0, hy = 0;
+        if (Down(VK_LBUTTON) && MousePosition(&hx, &hy)) {
+            bool onHeader = false;
+            for (int i = 0; i < g_headerCount; ++i) onHeader = onHeader || Inside(g_header[i], hx, hy);
+            if (onHeader && !g_studio && !g_editor) {
+                if (Pressed(VK_LBUTTON)) HeaderClick(hx, hy);
+                g_wheel = 0;
+                return;
+            }
+        }
+    }
     if (PanelMoveResize()) {
         g_wheel = 0;
         return;
@@ -2393,12 +2527,49 @@ void HandleInput(bool foreground) {
         g_wheel = 0;
         return;
     }
+    const bool own = g_studio || g_editor;
+    if (pg.hub) {  // cards: the arrows move the focus, Enter / A presses, the mouse points and clicks
+        if (Pressed(VK_ESCAPE) || (pad & kPadBack)) Back();
+        if (Pressed('R') || (pad & kPadAction)) AskRestart();
+        if (Pressed(VK_TAB)) StepSection((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
+        if (Pressed(VK_NEXT) || (pad & kPadNextSection)) StepSection(1);
+        if (Pressed(VK_PRIOR) || (pad & kPadPrevSection)) StepSection(-1);
+        if (g_page != pageBefore) {
+            g_wheel = 0;
+            return;
+        }
+        int step = 0;
+        if (Pressed(VK_LEFT) || Pressed(VK_UP) || (pad & (kPadLeft | kPadUp)) || g_wheel > 0) --step;
+        if (Pressed(VK_RIGHT) || Pressed(VK_DOWN) || (pad & (kPadRight | kPadDown)) || g_wheel < 0) ++step;
+        g_wheel = 0;
+        if (g_cardCount) g_focus = (g_focus + step + g_cardCount) % g_cardCount;
+        float mx = 0, my = 0;
+        const bool at = MousePosition(&mx, &my);
+        if (at && g_mouseMoved)
+            for (int i = 0; i < g_cardCount; ++i)
+                if (Inside(g_cards[i], mx, my)) g_focus = i;
+        if (Pressed(VK_LBUTTON) && at && !SidebarClick(mx, my)) {
+            for (int i = 0; i < g_cardCount; ++i)
+                if (Inside(g_cards[i], mx, my)) {
+                    g_focus = i;
+                    RunCard(g_cards[i]);
+                    return;
+                }
+        } else if ((Pressed(VK_RETURN) || Pressed(VK_SPACE) || (pad & kPadAccept)) && g_focus < g_cardCount) {
+            RunCard(g_cards[g_focus]);
+        }
+        return;
+    }
     if (pg.about) {  // nothing to change on this page: keys for the sections, clicks for the sidebar
-        if (Pressed(VK_ESCAPE) || (pad & kPadBack)) g_open = false;
+        if (Pressed(VK_ESCAPE) || (pad & kPadBack)) Back();
         if (!pg.net && (Pressed('R') || (!pg.mods && (pad & kPadAction)))) AskRestart();  // X / Square is the mod's folder on the Mods page
-        if (Pressed(VK_TAB)) SelectPage(g_page + ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? -1 : 1));
-        if (Pressed(VK_NEXT) || (pad & kPadNextSection)) SelectPage(g_page + 1);
-        if (Pressed(VK_PRIOR) || (pad & kPadPrevSection)) SelectPage(g_page - 1);
+        if (Pressed(VK_TAB)) StepSection((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
+        if (Pressed(VK_NEXT) || (pad & kPadNextSection)) StepSection(1);
+        if (Pressed(VK_PRIOR) || (pad & kPadPrevSection)) StepSection(-1);
+        if (!pg.mods && !pg.net) {  // those two pages use the triggers and letters themselves
+            if (Pressed('E') || (!pg.residents && (pad & kPadPageDown))) StepTab(1);
+            if (Pressed('Q') || (!pg.residents && (pad & kPadPageUp))) StepTab(-1);
+        }
         if (g_page != pageBefore) {  // the rest belongs to the page that was left
             g_wheel = 0;
             return;
@@ -2446,22 +2617,20 @@ void HandleInput(bool foreground) {
         g_wheel = 0;
         return;
     }
-    if (Pressed(VK_ESCAPE) || (pad & kPadBack)) g_open = false;
+    if (Pressed(VK_ESCAPE) || (pad & kPadBack)) Back();
+    if (g_page != pageBefore) {
+        g_wheel = 0;
+        return;
+    }
     if (Pressed('R') || (pad & kPadAction)) AskRestart();
     int prevSel = g_sel;
-    if (Pressed(VK_UP)) g_sel = (g_sel + pg.count - 1) % pg.count;
-    if (Pressed(VK_DOWN)) g_sel = (g_sel + 1) % pg.count;
+    if (Pressed(VK_UP)) MoveSelection(-1, true);
+    if (Pressed(VK_DOWN)) MoveSelection(1, true);
     // The pad's Up/Down wrap around at the ends on a press only: a held one stops there instead of running round again.
-    if (pad & kPadUp) {
-        if (g_sel > 0) --g_sel;
-        else if (!(g_padRepeat & kPadUp)) g_sel = pg.count - 1;
-    }
-    if (pad & kPadDown) {
-        if (g_sel < pg.count - 1) ++g_sel;
-        else if (!(g_padRepeat & kPadDown)) g_sel = 0;
-    }
-    if (pad & kPadPageUp) g_sel = g_sel - PageRows() < 0 ? 0 : g_sel - PageRows();
-    if (pad & kPadPageDown) g_sel = g_sel + PageRows() > pg.count - 1 ? pg.count - 1 : g_sel + PageRows();
+    if (pad & kPadUp) MoveSelection(-1, !(g_padRepeat & kPadUp));
+    if (pad & kPadDown) MoveSelection(1, !(g_padRepeat & kPadDown));
+    if (own && (pad & kPadPageUp)) MoveSelection(-PageRows(), false);
+    if (own && (pad & kPadPageDown)) MoveSelection(PageRows(), false);
     if (g_chipRow != g_sel) {
         g_chipRow = g_sel;
         g_chipSel = 0;
@@ -2525,9 +2694,11 @@ void HandleInput(bool foreground) {
         // would take it back.
         if ((Pressed(VK_BACK) || (pad & kPadReset)) && Changed(it) && !g_dragging) SetValue(it, it.def);
     }
-    if (Pressed(VK_TAB)) SelectPage(g_page + ((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? -1 : 1));
-    if (Pressed(VK_NEXT) || (pad & kPadNextSection)) SelectPage(g_page + 1);
-    if (Pressed(VK_PRIOR) || (pad & kPadPrevSection)) SelectPage(g_page - 1);
+    if (Pressed(VK_TAB)) StepSection((GetAsyncKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
+    if (Pressed(VK_NEXT) || (pad & kPadNextSection)) StepSection(1);
+    if (Pressed(VK_PRIOR) || (pad & kPadPrevSection)) StepSection(-1);
+    if (!own && (Pressed('E') || (pad & kPadPageDown))) StepTab(1);
+    if (!own && (Pressed('Q') || (pad & kPadPageUp))) StepTab(-1);
     if (g_page != pageBefore) {
         // The mouse code below works on the rows of the new page (SelectPage rebuilt them) but `pg` is still the old page:
         // an item index of one looked up in the other could even run past its end.
@@ -2813,12 +2984,15 @@ void DrawItemRow(Item& it, float y, bool sel) {
     // changed from the default: a small grey dot right after the label (grey, not red: it only says "yours", nothing is wrong)
     const bool changed = Changed(it);
     const float markRoom = changed ? 12.f : 0.f;
-    float lw = DrawFitted(Tx(it.label), kCx, y + 10, sel ? kWhite : kText, 18, limit - kCx - tagRoom - markRoom);
-    if (changed) FillRound(kCx + lw + 7, y + 22, 5, 5, 2.5f, kMuted);  // on the middle of the lower-case letters
+    const bool two = it.brief.uk && !(g_studio || g_editor);
+    const float ly = two ? y + 7 : y + 10;
+    float lw = DrawFitted(Tx(it.label), kCx, ly, sel ? kWhite : kText, two ? 16 : 18, limit - kCx - tagRoom - markRoom);
+    if (changed) FillRound(kCx + lw + 7, ly + (two ? 11 : 12), 5, 5, 2.5f, kMuted);  // on the middle of the lower-case letters
+    if (two) DrawFitted(Tx(it.brief), kCx, y + 31, kFaint, 13, limit - kCx);
     if (restart) {
         // amber only while the row's value differs from what runs (it waits for the restart); faint, it only says when it applies
         const u32 tagColor = Pending(it) ? kWarn : kFaint;
-        float tw = DrawText(tag, kCx + lw + markRoom + 10, y + 14, tagColor, 12);
+        float tw = DrawText(tag, kCx + lw + markRoom + 10, ly + 4, tagColor, 12);
         if (it.running) {
             wchar_t t[64];
             it.running(t);
@@ -2836,7 +3010,7 @@ void DrawItemRow(Item& it, float y, bool sel) {
                     }
                     if (TextWidth(shown, 12) > room) shown = L"";  // not even that fits: leave it out
                 }
-                DrawText(shown, x0, y + 14, tagColor, 12);  // in the tag's colour
+                DrawText(shown, x0, ly + 4, tagColor, 12);  // in the tag's colour
             }
         }
     }
@@ -2848,14 +3022,14 @@ void DrawItemRow(Item& it, float y, bool sel) {
         return;
     }
     if (sel && g_editing) {
-        DrawEditBox(y);
+        DrawEditBox(y + (kRowH - 40) / 2);
         return;
     }
     wchar_t value[40];
     if (it.names) {
         wsprintfW(value, L"‹  %s  ›", Tx(it.names[*it.value - it.lo]));
         float w = TextWidth(value, 18);
-        DrawText(value, kCr - w, y + 10, sel ? kAccentText : kText, 18);
+        DrawText(value, kCr - w, cy - 10, sel ? kAccentText : kText, 18);
         return;
     }
     if (it.presets) {  // buttons: the presets and one for a value of one's own
@@ -2908,7 +3082,7 @@ void DrawItemRow(Item& it, float y, bool sel) {
     if (it.hi <= it.lo) {  // a row that only shows a text (the mission editor's): no slider
         if (it.format) it.format(*it.value, value);
         else wsprintfW(value, L"%d", *it.value);
-        DrawText(value, kCr - TextWidth(value, 16), y + 11, kMuted, 16);
+        DrawText(value, kCr - TextWidth(value, 16), cy - 9, kMuted, 16);
         return;
     }
     float t = (float)(*it.value - it.lo) / (float)(it.hi - it.lo);
@@ -2922,7 +3096,7 @@ void DrawItemRow(Item& it, float y, bool sel) {
     if (it.format) it.format(*it.value, value);
     else wsprintfW(value, L"%d", *it.value);
     float w = TextWidth(value, 18);
-    DrawText(value, kCr - w, y + 10, kText, 18);
+    DrawText(value, kCr - w, cy - 10, kText, 18);
 }
 
 // Two buttons at the bottom of the sidebar: the language of the menu.
@@ -2934,33 +3108,175 @@ void SetLanguage(int language) {
     Log("menu: language %s", language ? "English" : "Ukrainian");
 }
 
-// Two chips, or three when UltimateFix\lang holds a translation: the third shows its code, a click on it takes the next one.
-int LangChips() { return LangCount() > 0 ? 3 : 2; }
-float LangChipX(int i) { return kPx + 24 + (float)i * (LangChips() == 3 ? 60.f : 92.f); }
-float LangChipW() { return LangChips() == 3 ? 56.f : 84.f; }
-
-void NextTranslation() {
-    const wchar_t* now = LangActive();
-    int next = 0;
-    for (int i = 0; i < LangCount(); ++i)
-        if (now[0] && lstrcmpiW(now, LangCode(i)) == 0) next = (i + 1) % LangCount();
-    LangSelect(LangCode(next));
+const wchar_t* LanguageName() {
+    if (LangActive()[0]) return LangName();
+    return g_cfg.language == 1 ? L"English" : L"Українська";
 }
 
-void DrawLanguageChips() {
-    const wchar_t* names[2] = {L"УКР", L"ENG"};
-    wchar_t third[16];
-    lstrcpynW(third, LangActive()[0] ? LangActive() : LangCode(0), 16);
-    CharUpperW(third);
-    for (int i = 0; i < LangChips(); ++i) {
-        const float x = LangChipX(i), width = LangChipW();
-        bool on = i == 2 ? LangActive()[0] != 0 : !LangActive()[0] && g_cfg.language == i;
-        FillRoundFramed(x, kLangY, width, 30, 6, on ? kHover : kRaised, on ? kLine2 : kLine);  // grey, as on the site
-        const int weight = on ? kSemibold : kRegular;
-        const wchar_t* name = i == 2 ? third : names[i];
-        float tw = TextWidth(name, 15, weight);
-        DrawText(name, x + (width - tw) / 2, kLangY + 6, on ? kWhite : kMuted, 15, weight);
+void DrawLanguageButton() {
+    const float x = kPx + 20, y = LangButtonY(), w = kSideW - 40;
+    FillRoundFramed(x, y, w, 36, 8, g_page == kLang ? kHover : kRaised, kLine2);
+    const wchar_t* more = g_cfg.language == 1 ? L"language ›" : L"мова ›";
+    const float mw = TextWidth(more, 12);
+    DrawFitted(LanguageName(), x + 12, y + 9, kText, 14, w - mw - 32);
+    DrawText(more, x + w - 12 - mw, y + 11, kFaint, 12);
+}
+
+// ---- the pages of cards ------------------------------------------------------------------------------------
+u32 Fade(u32 c);
+void DrawUpdateLine(float x, float y, float width, bool en);
+float g_frameMs = 0;            // the time of a frame, smoothed, for the home page
+int g_frameCount = 0;
+
+void FrameClock() {
+    static u64 last = 0;
+    const u64 now = TickNow();
+    if (last) {
+        const float ms = (float)TickMicros(last, now) / 1000.f;
+        if (ms < 1000.f) g_frameMs = g_frameCount++ ? g_frameMs * 0.95f + ms * 0.05f : ms;
     }
+    last = now;
+}
+
+// One card: raised, the focused one framed in red; remembered for the input of this frame.
+void Card(float x, float y, float w, float h, int action, int arg, bool chosen = false) {
+    const bool focus = g_cardCount == g_focus;
+    FillRoundFramed(x, y, w, h, 10, Fade(chosen ? kSelected : kRaised), focus ? kAccentText : chosen ? kAccent : kLine, focus ? 2.f : 1.f);
+    if (g_cardCount < 32) g_cards[g_cardCount++] = {x, y, w, h, action, arg};
+}
+
+void RunCard(const Hot& c) {
+    if (c.action == kActPreset) {
+        g_homePreset = c.arg;
+    } else if (c.action == kActApply) {
+        g_qualityPick = g_homePreset + 1;
+        ApplyQuality();
+        ShowNotice(L"Якість графіки застосовано", L"Graphics quality applied", L"Роздільність, тіні й розмиття зміняться після перезапуску гри.",
+                   L"Resolution, shadows and blur change after the game is restarted.", 6);
+    } else if (c.action == kActPage) {
+        SelectPage(c.arg);
+    } else if (c.action == kActPhoto) {
+        StudioOpen();
+    } else if (c.action == kActQuests) {
+        MsOpen();
+    } else if (c.action == kActLang) {
+        if (c.arg < 0) {
+            SetLanguage(c.arg == -2 ? 0 : 1);
+        } else {
+            LangSelect(LangCode(c.arg));
+        }
+    }
+}
+
+void DrawHome() {
+    const bool en = g_cfg.language == 1;
+    const float x = kCx, w = kCr - kCx;
+    float y = kListTop;
+    wchar_t line[160];
+    // graphics quality: three presets and one button
+    FillRound(x, y, w, 136, 10, Fade(kRaised));
+    DrawText(en ? L"Graphics quality" : L"Якість графіки", x + 20, y + 14, kText, 18, kSemibold);
+    wsprintfW(line, en ? L"Picture up to %d wide  ·  %d Hz" : L"Картинка до %d по ширині  ·  %d Гц", MonitorFitWidth(), DisplayRefreshHz());
+    DrawText(line, x + w - 20 - TextWidth(line, 12), y + 19, kFaint, 12);
+    const wchar_t* names[3] = {en ? L"Light" : L"Легкий", en ? L"Balanced" : L"Баланс", en ? L"Quality" : L"Якість"};
+    const float pw = (w - 40 - 16) / 3;
+    for (int i = 0; i < 3; ++i) {
+        const float px = x + 20 + i * (pw + 8);
+        Card(px, y + 46, pw, 34, kActPreset, i, i == g_homePreset);
+        DrawText(names[i], px + (pw - TextWidth(names[i], 15)) / 2, y + 53, i == g_homePreset ? kWhite : kMuted, 15);
+    }
+    const wchar_t* const info[3] = {en ? L"3D 1× · shadows 100 % · anisotropy 8×" : L"3D 1× · тіні 100 % · анізотропія 8×",
+                                    en ? L"3D 1.25× · shadows 200 % · ambient occlusion · anisotropy 16×" : L"3D 1,25× · тіні 200 % · затінення · анізотропія 16×",
+                                    en ? L"3D 2× · shadows 200 % · ambient occlusion · anisotropy 16×" : L"3D 2× · тіні 200 % · затінення · анізотропія 16×"};
+    DrawFitted(info[g_homePreset], x + 20, y + 100, kMuted, 13, w - 40 - 150);
+    const bool applyFocus = g_cardCount == g_focus;
+    FillRoundFramed(x + w - 150, y + 90, 130, 34, 8, applyFocus ? kAccentHi : kAccent, applyFocus ? kWhite : kAccent, applyFocus ? 2.f : 1.f);
+    const wchar_t* apply = en ? L"Apply" : L"Застосувати";
+    DrawText(apply, x + w - 85 - TextWidth(apply, 15) / 2, y + 97, kWhite, 15);
+    if (g_cardCount < 32) g_cards[g_cardCount++] = {x + w - 150, y + 90, 130, 34, kActApply, 0};
+    y += 150;
+    // three tiles
+    const float tw = (w - 28) / 3;
+    int on = 0;
+    for (int i = 0; i < ModCount(); ++i)
+        if (ModAt(i)->enabled) ++on;
+    Card(x, y, tw, 90, kActPage, kMods);
+    DrawText(en ? L"Mods" : L"Моди", x + 16, y + 12, kFaint, 12);
+    wsprintfW(line, en ? L"%d on of %d" : L"%d увімкнено з %d", on, ModCount());
+    DrawFitted(line, x + 16, y + 34, kText, 17, tw - 32, kSemibold);
+    DrawFitted(en ? L"Open the library" : L"Відкрити бібліотеку", x + 16, y + 62, kMuted, 13, tw - 32);
+    float tx = x + tw + 14;
+    Card(tx, y, tw, 90, kActPhoto, 0);
+    DrawText(en ? L"Quick access" : L"Швидкий доступ", tx + 16, y + 12, kFaint, 12);
+    DrawFitted(en ? L"Photo mode · F6" : L"Фоторежим · F6", tx + 16, y + 34, kText, 17, tw - 32, kSemibold);
+    DrawFitted(en ? L"Map marker · F7" : L"Мітка на мапі · F7", tx + 16, y + 62, kMuted, 13, tw - 32);
+    tx += tw + 14;
+    Card(tx, y, tw, 90, kActPage, kSysDiag);
+    DrawText(en ? L"The game now" : L"Стан гри · наживо", tx + 16, y + 12, kFaint, 12);
+    if (g_frameMs > 0.1f) {
+        const int tenths = (int)(g_frameMs * 10.f + 0.5f);
+        wsprintfW(line, en ? L"%d fps · %d.%d ms" : L"%d к/с · %d,%d мс", (int)(1000.f / g_frameMs + 0.5f), tenths / 10, tenths % 10);
+        DrawFitted(line, tx + 16, y + 34, kText, 17, tw - 32, kSemibold);
+    }
+    DrawFitted(en ? L"Diagnostics and logs" : L"Діагностика й журнали", tx + 16, y + 62, kMuted, 13, tw - 32);
+    y += 104;
+    // the version, one line, and what is new on the About page
+    Card(x, y, w, 44, kActPage, kSysAbout);
+    wsprintfW(line, en ? L"Version %S · a new settings panel" : L"Версія %S · нова панель налаштувань", kVersion);
+    DrawFitted(line, x + 16, y + 13, kText, 14, w - 180);
+    const wchar_t* news = en ? L"About ›" : L"Про мод ›";
+    DrawText(news, x + w - 16 - TextWidth(news, 13), y + 14, kAccentText, 13);
+    DrawUpdateLine(x, y + 54, w, en);
+}
+
+void DrawTools() {
+    const bool en = g_cfg.language == 1;
+    struct Tile {
+        const wchar_t* title;
+        const wchar_t* text;
+        const wchar_t* meta;
+        int action, arg;
+    };
+    const Tile tiles[5] = {
+        {en ? L"Photo mode" : L"Фоторежим", en ? L"Free camera, filters, suits, poses, characters beside you. Opens in a window of its own." : L"Вільна камера, фільтри, костюми, пози, персонажі поруч. Відкривається окремим вікном.", L"F6", kActPhoto, 0},
+        {en ? L"Cheats" : L"Читкоди", en ? L"Money, health, time, weather, items, cars, flying." : L"Гроші, невразливість, час, погода, предмети, машини, політ.", en ? L"for this session only" : L"діють лише цей запуск", kActPage, kCheatPlayer},
+        {en ? L"Quests" : L"Квести", en ? L"Tasks of your own in the game's world: the mission editor." : L"Власні завдання у світі гри: редактор місій.", en ? L"experimental" : L"експериментально", kActQuests, 0},
+        {en ? L"Multiplayer" : L"Мультиплеєр", en ? L"Your own server, the server list, joining by address." : L"Свій сервер, список серверів, підключення за адресою.", en ? L"experimental" : L"експериментально", kActPage, kNet},
+        {en ? L"Guide" : L"Довідник", en ? L"Where the residents are now by the timetable, the episode and the destination." : L"Де зараз жителі за розкладом гри, епізод і поточна ціль.", en ? L"read-only" : L"лише перегляд", kActPage, kGuideResidents},
+    };
+    const float w = (kCr - kCx - 14) / 2;
+    for (int i = 0; i < 5; ++i) {
+        const float x = kCx + (i % 2) * (w + 14), y = kListTop + (i / 2) * 124.f;
+        Card(x, y, w, 112, tiles[i].action, tiles[i].arg);
+        DrawFitted(tiles[i].title, x + 18, y + 14, kText, 18, w - 36, kSemibold);
+        DrawLines(tiles[i].text, x + 18, y + 44, kMuted, 13, 18, w - 36, 2, true);
+        DrawFitted(tiles[i].meta, x + 18, y + 86, kFaint, 12, w - 36);
+    }
+}
+
+void DrawLanguages() {
+    const bool en = g_cfg.language == 1;
+    const float x = kCx, w = kCr - kCx;
+    const wchar_t* active = LangActive();
+    float y = kListTop - 6;
+    const int files = LangCount() > 6 ? 6 : LangCount();
+    for (int i = -2; i < files; ++i) {
+        const bool chosen = i < 0 ? !active[0] && g_cfg.language == (i == -2 ? 0 : 1) : active[0] && !lstrcmpiW(active, LangCode(i));
+        Card(x, y, w, 36, kActLang, i, chosen);
+        wchar_t file[40];
+        wsprintfW(file, L"lang\\%s.json", i == -2 ? L"uk" : i == -1 ? L"en" : LangCode(i));
+        const wchar_t* name = i == -2 ? L"Українська" : i == -1 ? L"English" : chosen ? LangName() : LangCode(i);
+        FillRound(x + 16, y + 13, 10, 10, 5, chosen ? kAccent : kLine2);
+        DrawFitted(name, x + 40, y + 8, chosen ? kWhite : kText, 16, 250);
+        DrawText(file, x + 310, y + 10, kFaint, 12);
+        const wchar_t* state = i < 0 ? (en ? L"built in" : L"вбудована") : (en ? L"your file" : L"ваш файл");
+        DrawText(state, x + w - 16 - TextWidth(state, 13), y + 9, kMuted, 13);
+        y += 40;
+    }
+    y += 8;
+    DrawLines(en ? L"Put the file of your translation (ja.json, for example) into UltimateFix\\lang and it appears here. A line reads \"Borderless window\": \"…\" and what is not translated shows in English. Approved translations from GitHub ship with the mod."
+                 : L"Покладіть файл свого перекладу (наприклад ja.json) у теку UltimateFix\\lang, і він з'явиться тут. Рядок виглядає так: \"Borderless window\": \"…\", а чого не перекладено, показується англійською. Перевірені переклади з GitHub входять у мод.",
+              x, y, kMuted, 13, 19, w, 4, true);
 }
 
 DWORD g_aboutDrawnAt = 0;  // the About page was drawn in the last frames: F9 there updates
@@ -3352,41 +3668,68 @@ void Draw() {
     FillRect(kPx + kPw - 5, kPy + kPh - 15, 2, 11, kFaint);
     FillRect(kPx, kPy, kSideW, kPh, Fade(kBg));
 
+    const bool own = g_studio || g_editor;
     DrawText(L"UltimateFIXDP", kPx + 24, kPy + 22, kText, 22, kSemibold);
-    wchar_t ver[32];
-    wsprintfW(ver, g_cfg.language == 1 ? L"version %S" : L"версія %S", kVersion);
+    wchar_t ver[48];
+#ifdef UFX_GOG_COPY
+    wsprintfW(ver, g_cfg.language == 1 ? L"version %S · GOG" : L"версія %S · GOG", kVersion);
+#else
+    wsprintfW(ver, g_cfg.language == 1 ? L"version %S · Steam" : L"версія %S · Steam", kVersion);
+#endif
     DrawText(ver, kPx + 24, kPy + 52, kFaint, 13);
     FillRect(kPx + 20, kPy + 84, kSideW - 40, 1, kLine);
     // the section highlight, under the names: it glides from the section before (kept relative to the top of the sidebar)
     static Glide navGlide;
-    const float navY = kNavTop + GlideTo(navGlide, (float)(g_page - PageLo()) * kNavH, g_page, 0);
-    FillRect(kPx, navY, kSideW, kNavH, kSelected);
-    FillRect(kPx, navY, 4, kNavH, kAccent);
-    for (int p = PageLo(); p < PageLo() + PageN(); ++p) {
-        float y = kNavTop + (p - PageLo()) * kNavH;
-        // the content is centred on the row: a small panel with the restart block shrinks the rows below 44, and a name kept
-        // at y + 12 would sink to the next row's highlight (at 44 this is exactly y + 12)
-        const float ty = y + SnapWhole((kNavH - 20.f) / 2.f);
-        bool cur = p == g_page;
-        const float nameW = DrawText(Tx(g_pages[p].title), kPx + 26, ty, cur ? kWhite : kMuted, 17);
-        // how many settings of the section differ from the default, faint at the right; a dot when the number would touch the name
-        const int changed = ChangedCount(g_pages[p]);
-        if (changed) {
-            wchar_t num[8];
-            wsprintfW(num, L"%d", changed);
-            const float right = kPx + kSideW - 16, nw = TextWidth(num, 12);
-            if (kPx + 26 + nameW + 8 <= right - nw) DrawText(num, right - nw, ty + 5, kFaint, 12);  // on the name's baseline
-            else if (kPx + 26 + nameW + 6 <= right - 5) FillRound(right - 5, ty + 11, 5, 5, 2.5f, kFaint);
-        }
+    const int navCount = own ? PageN() : kSections;
+    const int navAt = own ? g_page - PageLo() : GroupOf(g_page).section;
+    if (navAt >= 0) {
+        const float navY = kNavTop + GlideTo(navGlide, (float)navAt * kNavH, navAt, 0);
+        FillRect(kPx, navY, kSideW, kNavH, kSelected);
+        FillRect(kPx, navY, 4, kNavH, kAccent);
+    }
+    for (int i = 0; i < navCount; ++i) {
+        // the content is centred on the row: a small panel with the restart block shrinks the rows below 44
+        const float ty = kNavTop + i * kNavH + SnapWhole((kNavH - 20.f) / 2.f);
+        DrawText(own ? Tx(g_pages[PageLo() + i].title) : Tx(kSectionNames[i]), kPx + 26, ty, i == navAt ? kWhite : kMuted, 17);
     }
     if (g_restartShown) DrawRestartBlock();
+    if (!own) DrawLanguageButton();
 
     Page& pg = g_pages[g_page];
-    DrawText(Tx(pg.title), kCx, kPy + 24, kText, 26, kSemibold);
-    DrawText(Tx(pg.subtitle), kCx, kPy + 62, kMuted, 15);
-    FillRect(kCx, kPy + 100, kCr - kCx, 1, kLine);
-
-    DrawLanguageChips();
+    DrawText(Tx(pg.title), kCx, kPy + 20, kText, 26, kSemibold);
+    DrawFitted(Tx(pg.subtitle), kCx, kPy + (own ? 62 : 56), kMuted, 15, kCr - kCx);
+    g_headerCount = 0;
+    g_cardCount = 0;
+    if (own) {
+        FillRect(kCx, kPy + 100, kCr - kCx, 1, kLine);
+    } else {
+        const Group& group = GroupOf(g_page);
+        float tx = kCx;
+        for (int i = 0; group.tabs && i < group.count; ++i) {
+            const bool cur = group.first + i == g_page;
+            const float w = DrawText(Tx(group.tabs[i]), tx, kPy + 96, cur ? kWhite : kMuted, 15);
+            if (cur) FillRect(tx, kPy + 122, w, 3, kAccent);
+            if (g_headerCount < 12) g_header[g_headerCount++] = {tx - 6, kPy + 88, w + 12, 38, kActPage, group.first + i};
+            tx += w + 26;
+        }
+        FillRect(kCx, kPy + 125, kCr - kCx, 1, kLine);
+        if (!pg.about) {  // "Basic | All"
+            const bool en = g_cfg.language == 1;
+            const wchar_t* names[2] = {en ? L"Basic" : L"Основні", en ? L"All" : L"Усі"};
+            const float w0 = TextWidth(names[0], 13) + 24, w1 = TextWidth(names[1], 13) + 24;
+            float bx = kCr - w0 - w1 - 6;
+            const float by = kPy + 24;
+            FillRoundFramed(bx - 3, by - 3, w0 + w1 + 12, 32, 8, Fade(kRaised), kLine2);
+            for (int i = 0; i < 2; ++i) {
+                const float w = i ? w1 : w0;
+                const bool cur = g_showAll == (i == 1);
+                if (cur) FillRound(bx, by, w, 26, 6, kHover);
+                DrawText(names[i], bx + 12, by + 4, cur ? kWhite : kMuted, 13);
+                if (g_headerCount < 12) g_header[g_headerCount++] = {bx, by, w, 26, kActAll, i};
+                bx += w + 6;
+            }
+        }
+    }
     if (pg.about) {
         if (pg.custom) pg.custom();
         else if (pg.residents) ResidentsPage(kCx, kListTop, kCr, kPy + kPh - 44);
@@ -3440,7 +3783,7 @@ void Draw() {
     }
 
     // the description box: word-wrapped to its width, in a smaller font when the text needs more lines than fit
-    const float hintTop = kListBottom + 24, hintBottom = kListBottom + 116, hintW = kCr - kCx - 8;
+    const float hintTop = kListBottom + kHintBoxTop + 6, hintBottom = kListBottom + kHintBoxBottom - 2, hintW = kCr - kCx - 8;
     FillRound(kCx - 12, kListBottom + kHintBoxTop, kCr - kCx + 24, kHintBoxBottom - kHintBoxTop, 10, Fade(kRaised));  // as the site's hint
     Item& cur = pg.items[g_sel];
     const bool en = g_cfg.language == 1;
@@ -3525,14 +3868,18 @@ void Draw() {
             DrawPadLineImpl(en ? L"{Y} default     {R3} whole description     {L3} hold: the picture without the menu     {LT} {RT} a screen up / down     {OPEN} open / close the menu"
                                : L"{Y} типове     {R3} увесь опис     {L3} тримати: кадр без меню     {LT} {RT} на екран вище / нижче     {OPEN} відкрити / закрити меню",
                             kCx, kPy + kPh - 20, kFaint, 12, kCr + 24 - kCx);
+        else if (!own)
+            DrawPadLineImpl(en ? L"{Y} default     {R3} whole description     {LT} {RT} tab     {OPEN} open / close the menu"
+                               : L"{Y} типове     {R3} увесь опис     {LT} {RT} вкладка     {OPEN} відкрити / закрити меню",
+                            kCx, kPy + kPh - 20, kFaint, 12, kCr + 24 - kCx);
         else
             DrawPadLineImpl(en ? L"{Y} default     {R3} whole description     {LT} {RT} a screen up / down     {OPEN} open / close the menu"
                                : L"{Y} типове     {R3} увесь опис     {LT} {RT} на екран вище / нижче     {OPEN} відкрити / закрити меню",
                             kCx, kPy + kPh - 20, kFaint, 12, kCr + 24 - kCx);
         return;
     }
-    DrawFitted(en ? L"↑ ↓ select     ← → change / pick a button     Enter type a number / press     Tab section     wheel / click     F10 or Esc close"
-                  : L"↑ ↓ вибір     ← → змінити / вибрати кнопку     Enter ввести число / натиснути     Tab розділ     колесо / клік     F10 або Esc закрити",
+    DrawFitted(en ? own ? L"↑ ↓ select     ← → change / pick a button     Enter type a number / press     Tab section     wheel / click     F10 or Esc close" : L"↑ ↓ select     ← → change     Enter press     Tab section     Q E tab     F10 or Esc close"
+                  : own ? L"↑ ↓ вибір     ← → змінити / вибрати кнопку     Enter ввести число / натиснути     Tab розділ     колесо / клік     F10 або Esc закрити" : L"↑ ↓ вибір     ← → змінити     Enter натиснути     Tab розділ     Q E вкладка     F10 або Esc закрити",
                kCx, kPy + kPh - 36, kFaint, 13, kCr + 24 - kCx);
     // the photo page: the peek and the picture key take the place of moving and resizing the panel
     if (photo) {
@@ -4016,6 +4363,7 @@ bool Install() {
     int n = 0;
     MergePages();
     LangRefresh();  // the chosen translation, before anything of the mod is drawn
+    g_showAll = GetPrivateProfileIntW(L"Menu", L"ShowAll", 0, g_paths.iniFile) != 0;
     if (PatchJump(kSiteWheelRead.va, kSiteWheelRead.bytes, kSiteWheelRead.len, (const void*)WheelReadHook)) ++n;
     if (Hook("USER32.dll", "GetAsyncKeyState", &r_GetAsyncKeyState, (void*)H_GetAsyncKeyState)) ++n;
     if (Hook("USER32.dll", "GetKeyboardState", &r_GetKeyboardState, (void*)H_GetKeyboardState)) ++n;
@@ -4303,6 +4651,7 @@ void PhotoKeysStrip(void* device, bool foreground, bool menuJustClosed) {
 
 void OnFrame(void* device) {
     MergePages();
+    FrameClock();
     static bool geometryLoaded = false;
     if (!geometryLoaded) {
         geometryLoaded = true;

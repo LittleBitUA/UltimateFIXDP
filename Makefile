@@ -116,6 +116,7 @@ test: test-l10n
 test-l10n: $(OUT)/test_l10n
 	$(OUT)/test_l10n
 	python3 tools/extract_lang.py --check
+	python3 tools/check_layout.py
 
 # The SMAA shader bodies are written out as files and compiled into the test as C++ (tests/hlsl_host.h), so the test runs
 # the very texts the DLL hands to the HLSL compiler.

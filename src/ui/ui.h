@@ -30,6 +30,7 @@ void LangRefresh();                    // looks for the files again and rereads 
 int LangCount();                       // files besides en.json and uk.json
 const wchar_t* LangCode(int i);        // "ja" for ja.json
 const wchar_t* LangActive();           // the code in use, "" = the menu's own Ukrainian or English
+const wchar_t* LangName();             // what the file in use calls its language
 void LangSelect(const wchar_t* code);  // "" = back to the menu's own; written to [Menu] LanguageFile
 void FillRect(float x, float y, float w, float h, u32 argb);
 // A rectangle with rounded corners of radius r (layout units; at most half the shorter side, so r = h / 2 is a pill). The

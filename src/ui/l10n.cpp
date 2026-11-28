@@ -118,6 +118,7 @@ void LangRefresh() {
 int LangCount() { return g_codeCount; }
 const wchar_t* LangCode(int i) { return i >= 0 && i < g_codeCount ? g_codes[i] : L""; }
 const wchar_t* LangActive() { return g_table ? g_active : L""; }
+const wchar_t* LangName() { return g_table && g_table->name ? g_table->name : g_active; }
 
 void LangSelect(const wchar_t* code) {
     if (code && code[0] && Load(code)) {
