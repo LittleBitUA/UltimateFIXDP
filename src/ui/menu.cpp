@@ -1217,7 +1217,7 @@ Item g_pageDiag[] = {
 
 // ---- The mission editor: its own set of sections in place of the menu's (g_editor), opened from the "Mission editor" section ----
 bool g_editor = false;
-int g_msSlot = 1, g_msDo[8];
+int g_msSlot = 1, g_msDo[9];
 const int kMsOne[1] = {1};
 const Tr kMsOpenNames[1] = {{L"Відкрити", L"Open"}}, kMsFileNames[1] = {{L"Блокнот", L"Notepad"}},
          kMsReadNames[1] = {{L"Перечитати", L"Read again"}}, kMsHereNames[1] = {{L"Тут", L"Here"}}, kMsRunNames[1] = {{L"Запустити", L"Run"}},
@@ -1235,6 +1235,7 @@ void MsRun() { g_msDo[5] = 0; MissionRequest(2, g_msSlot); }
 void MsRestart() { g_msDo[4] = 0; MissionRequest(4, g_msSlot); }
 void MsStop() { g_msDo[6] = 0; MissionRequest(3); }
 void MsBrowser() { g_msDo[7] = 0; EditorOpenBrowser(); }
+void MsStudio() { g_msDo[8] = 0; EditorOpenStudio(); }
 void MsText(const wchar_t* t, wchar_t* out) {  // a text of the file in a row: its first characters
     if (!t[0]) { lstrcpyW(out, g_cfg.language == 1 ? L"(empty)" : L"(порожньо)"); return; }
     lstrcpynW(out, t, 30);  // the rows' value buffers hold 40 characters
@@ -1262,6 +1263,9 @@ Item g_pageMsMission[] = {
     {{L"Слот квесту", L"Quest slot"}, &g_msSlot, kInt, 1, 9, 1, false, nullptr, nullptr, MsSlotChanged, nullptr,
      {L"Дев'ять квестів, кожен у своєму файлі missionN.ini.", L"Nine quests, each in its own file missionN.ini."},
      NOTR, nullptr, 0, nullptr, FormatMsSlot},
+    MS_BUTTON(L"Відкрити DPQuest Studio", L"Open DPQuest Studio", 8, MsStudio, kMsBrowserNames,
+              L"Окрема програма для квестів: блоки на полотні, зв'язки між ними, властивості кроку, гра поруч (де стоїть Йорк, який крок іде), кнопка «Запустити в грі». Зберігає файли .dpquest. Згорніть гру через Alt+Tab. Квест зі студії запускається в слоті 9.",
+              L"A separate program for quests: blocks on a canvas, the links between them, a step's properties, the game beside it (where York stands, which step runs), a \"Run in the game\" button. Saves .dpquest files. Switch away with Alt+Tab. A quest from the studio runs in slot 9."),
     MS_BUTTON(L"Відкрити редактор квестів (браузер)", L"Open the quest editor (browser)", 7, MsBrowser, kMsBrowserNames,
               L"Редактор це сторінка, яку мод показує у вашому браузері (лише на цьому комп'ютері): список кроків, властивості кроку, тексти, і жива гра поруч: де стоїть Йорк, котра година, кнопки «поставити тут», «запустити», «зупинити». Згорніть гру через Alt+Tab. У грі ще не перевірено.",
               L"The editor is a page the mod shows in your browser (this computer only): the list of steps, a step's properties, the texts, and the live game beside them: where York stands, the time, the buttons \"put here\", \"run\", \"stop\". Switch away from the game with Alt+Tab. Not yet checked in the game."),
@@ -3374,6 +3378,37 @@ int FigureAt(float mx, float my) {
     return best;
 }
 
+// The mark of a figure that can be moved: three short axes over its head, as editors draw them (red X, green up, blue Z).
+void DrawGizmo(const float* pos, bool lit) {
+    const float base[3] = {pos[0], pos[1] + 21.f, pos[2]};
+    float cx, cy;
+    if (!ToScreen(base[0], base[1], base[2], &cx, &cy) || cx < 0 || cx > 1280 || cy < 0 || cy > 720) return;
+    static const float axes[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    static const u32 colours[3] = {0xFFE5484D, 0xFF3FB56B, 0xFF4C8DFF};
+    static const wchar_t* const names[3] = {L"X", L"Y", L"Z"};
+    for (int a = 0; a < 3; ++a) {
+        float ex, ey;
+        if (!ToScreen(base[0] + axes[a][0] * 7.f, base[1] + axes[a][1] * 7.f, base[2] + axes[a][2] * 7.f, &ex, &ey)) continue;
+        float dx = ex - cx, dy = ey - cy;
+        const float len2 = dx * dx + dy * dy;
+        if (len2 < 100.f) {  // seen end on: still a stub of 10 units, so that the mark keeps its shape
+            dx = a == 1 ? 0.f : (a == 0 ? 10.f : -7.f);
+            dy = a == 1 ? -10.f : 7.f;
+        } else if (len2 > 70.f * 70.f) {  // near the camera: no longer than 70
+            float k = 70.f * 70.f / len2, r = k;  // k < 1; its square root by two Newton steps
+            r = 0.5f * (r + k / r);
+            r = 0.5f * (r + k / r);
+            dx *= r;
+            dy *= r;
+        }
+        const u32 colour = lit ? colours[a] : Alpha(colours[a], 0xB0);
+        for (int i = 1; i <= 12; ++i) FillRound(cx + dx * (float)i / 12.f - 1.5f, cy + dy * (float)i / 12.f - 1.5f, 3, 3, 1.5f, colour);
+        FillRound(cx + dx - 8, cy + dy - 8, 16, 16, 8, colour);
+        DrawText(names[a], cx + dx - TextWidth(names[a], 11, kSemibold) / 2, cy + dy - 8, kWhite, 11, kSemibold);
+    }
+    FillRound(cx - 4, cy - 4, 8, 8, 4, kWhite);
+}
+
 float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 int Tenths(float v) { return (int)(v * 10.f + (v < 0 ? -0.5f : 0.5f)); }
 
@@ -4457,6 +4492,10 @@ void DrawStudio() {
             DrawLinesEx(hint, kCx, boxY + 8, kMuted, 13, 17, kCr - kCx, 0, 5, true, g_padMode ? L" R3 ›" : L" F1 ›", kFaint);
     }
 
+    for (int who = g_editor ? 2 : 1; who <= 2; ++who) {  // what the mouse can take wears the mark
+        float pos[3], yaw;
+        if (who == 1 ? YorkSpot(pos, &yaw) : DollSpot(pos, &yaw)) DrawGizmo(g_drag.who == who ? g_drag.pos : pos, g_dragHover == who);
+    }
     if (g_dragHover) {
         const wchar_t* who = g_dragHover == 1 ? (en ? L"York" : L"Йорк") : g_editor ? (en ? L"Quest character" : L"Персонаж квесту") : (en ? L"Character" : L"Персонаж");
         const wchar_t* how = en ? L"drag: move   Shift: up and down   wheel: turn" : L"тягніть: рухати   Shift: вгору й униз   колесо: повернути";

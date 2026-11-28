@@ -75,7 +75,7 @@ inline bool AllowedKind(const char* path, int n) {
         "dds", "png", "jpg", "jpeg", "bmp",                              // pictures
         "xpc", "xmd", "xam", "xca", "xnv", "dsb", "mes", "nod", "pkg",   // the game's own formats
         "xwb", "xsb", "xgs", "wav", "ogg", "wmv",                        // sound and video
-        "json", "txt", "md"};                                            // texts and translations
+        "json", "txt", "md", "dpquest"};                                            // texts and translations
     for (const char* e : kExt)
         if (Equal(ext, el, e)) return true;
     return false;

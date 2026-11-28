@@ -1,0 +1,23 @@
+[package]
+name = "dpquest-studio"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Quest editor for UltimateFIXDP (Deadly Premonition: The Director's Cut)"
+
+[[bin]]
+name = "DPQuestStudio"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

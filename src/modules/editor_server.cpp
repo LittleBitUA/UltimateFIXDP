@@ -423,4 +423,31 @@ void EditorOpenBrowser() {
                L"Switch away from the game (Alt+Tab): the editor's page has opened in your browser.", 8);
 }
 
+// DPQuest Studio (UltimateFix\studio\DPQuestStudio.exe, the mod's own program): the interface is started and the program
+// is opened with its port.
+void EditorOpenStudio() {
+    wchar_t exe[MAX_PATH + 64], args[32];
+    lstrcpyW(exe, g_paths.dataDir);
+    lstrcatW(exe, L"studio\\DPQuestStudio.exe");
+    if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
+        ShowNotice(L"DPQuest Studio не знайдено", L"DPQuest Studio was not found", L"Скопіюйте теку UltimateFix\\studio з архіву мода.",
+                   L"Copy the folder UltimateFix\\studio from the mod's archive.", 8, kNoticeWarning);
+        return;
+    }
+    if (!EditorServerStart()) {
+        ShowNotice(L"Студія не відкрилась", L"The studio did not open", L"Мод не зміг відкрити локальний порт 47800..47809. Деталі в ufx.log.",
+                   L"The mod could not open a local port in 47800..47809. See ufx.log.", 8, kNoticeWarning);
+        return;
+    }
+    wsprintfW(args, L"--port %d%s", g_port, g_cfg.language == 1 ? L" --en" : L"");
+    typedef HINSTANCE(WINAPI * ShellFn)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
+    HMODULE shell = LoadLibraryW(L"shell32.dll");
+    ShellFn open = shell ? (ShellFn)(void*)GetProcAddress(shell, "ShellExecuteW") : nullptr;
+    const INT_PTR r = open ? (INT_PTR)open(nullptr, L"open", exe, args, nullptr, SW_SHOWNORMAL) : 0;
+    Log("editor: DPQuest Studio was asked to start (ShellExecute answered %d)", (int)r);
+    if (r > 32)
+        ShowNotice(L"DPQuest Studio відкрито", L"DPQuest Studio is open", L"Згорніть гру (Alt+Tab): студія в окремому вікні.",
+                   L"Switch away from the game (Alt+Tab): the studio is in a window of its own.", 8);
+}
+
 }  // namespace ufx

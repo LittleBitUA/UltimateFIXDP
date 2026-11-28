@@ -24,6 +24,7 @@ int main() {
     CHECK(J("text/mes_all.json") == kOk);
     CHECK(J("FONTWIDE.XPC") == kOk);
     CHECK(J("cover.PNG") == kOk);
+    CHECK(J("quests/pie.dpquest", "{\"format\"") == kOk);
     CHECK(J("textures/") == kOk);
 
     // not a kind a mod may bring

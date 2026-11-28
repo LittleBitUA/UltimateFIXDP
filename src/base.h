@@ -604,6 +604,7 @@ void MissionPath(int slot, wchar_t* out);
 bool EditorServerStart();             // editor_server.cpp: the local page of the quest editor; false = could not listen
 int EditorServerPort();
 void EditorOpenBrowser();
+void EditorOpenStudio();   // DPQuest Studio, the separate program
 int CarNumberOf(int pick);            // menu.cpp: the game's number of the car 1..16 of the spawner's list
 const wchar_t* CarNameOf(int pick);
 bool LabSetText(u32 id, const char* text);  // text_overlay.cpp: one of the lab's message records rewritten in place
