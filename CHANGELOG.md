@@ -2,6 +2,14 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.7.18
+
+**Shorter loading screens and a faster pause map.** For textures the game stores without mipmaps the mod makes them at load (that removes the shimmer far away). Until now a system library made them level by level through the video card, and each step waited for the frame being shown: on a 60 Hz screen about three frames per texture, most of a loading screen (11 of 13 seconds in a player's log). The mod now builds the levels itself in memory and hands the texture over in one call. The pause map gains the most: its 64 tiles are exactly such textures.
+- Found from a player's report ([#3](https://github.com/LittleBitUA/UltimateFIXDP/issues/3)). Checked in the game on that player's save: the reload after the window peek made its 244 textures in 1.7 s (11.3 s in his log), and the pause map showed all 64 tiles in its first frame.
+- If far textures look wrong, F10 → Screen and graphics → "Mipmaps for textures without them" switches the feature off (`[Graphics] GenerateMips=0`).
+
+**A crash on leaving the window peek.** Leaving the peek reloads the level; the mod's waypoint code still read York's place from memory the game had already freed (the same report, from its crash dump). The mod now checks that the object is still there. Checked on the player's save: the peek was entered and left twice without a crash. The same check protects four more places that took the object the same way.
+
 ## What's new in 0.7.17
 
 **The smoke of the prologue is smoke again.** On PC it was a solid black blob with a straight rim and a black wedge next to the door. Now it is a dark smoke with grey wisps, as on the console. Checked in the game.

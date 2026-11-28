@@ -41,7 +41,7 @@ static const char kDefaultIni[] =
     "; still. 1 = such short frames share whole steps as on the console (their time is gathered, a frame gets a step when a whole one\r\n"
     "; has passed): physics, car control, fuel, odometer, the car's timers and its tyre and engine sound ramps keep real time. Cars\r\n"
     "; and props then move 60 times per second however many frames are drawn. Frames of a whole step or longer (60 frames/s and below,\r\n"
-    "; FramePacing=1..3) are not touched at all. 0 = as the game does it. Changes at once. Not tested in the game yet.\r\n"
+    "; FramePacing=1..3) are not touched at all. 0 = as the game does it. Changes at once. Checked in the game at 180 frames/s.\r\n"
     "HighFpsPhysics=1\r\n"
     "; 1 = (experimental, not proven to help) when 60 frames in a row are slow (over 30 ms per frame, about 2 seconds; over 60 ms\r\n"
     "; in the 30 frames/s mode FramePacing=2, about 4 seconds), the game's clock and physics are held for 4 frames. It was made for a lag whose cause\r\n"
