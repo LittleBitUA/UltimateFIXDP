@@ -208,6 +208,7 @@ struct Config {
     int cheatClockStop;      // the in-game clock stands still
     int cheatClockSpeed;     // clock speed in tenths (10 = as the game)
     int frameStats;          // separate panel: frame time split (game, physics, Present), worst frame, graph
+    int layerView;           // diagnostics, not saved: 0 the picture, 1 scene, 2 bloom, 3 blur of the depth of field, 4 depth
     int charWatch;           // [Debug] CharacterWatch: labels over characters, odd movements in the log (char_watch.cpp)
     int perfOverlay;         // FPS, frame time and the GPU time of the mod's passes on the screen
     int triggerDrive;        // behind the wheel: brake on L2, gas on R2 (the car reads the aim and attack bindings)
@@ -441,6 +442,10 @@ bool InstallGameFiles();                // game_files.cpp: game files from the m
 bool GameFileTextures();                // a mod replaces textures of an XPC by name (the texture hook is needed)
 bool GameFileNextTexture(wchar_t* path);  // the file for the next texture the loader creates, if a mod has one (MAX_PATH)
 void GameFovAfterFrame();  // freecam.cpp: gives the game its own field of view back after a frame was shown
+// For dragging with the mouse in the photo mode: where the placed character / York stands and the heading their "right" and
+// "forward" offsets are measured from. False when there is none.
+bool DollSpot(float* pos, float* yaw);   // combat_strafe.cpp
+bool YorkSpot(float* pos, float* yaw);   // freecam.cpp
 bool PauseMapOpen();  // waypoint.cpp: the pause menu's map is on the screen (known while the F7 waypoint is on)
 void CharacterWatchFrame(void* device);  // char_watch.cpp: once per shown frame
 void WaypointFrame(void* device);  // once per frame from the Present hook: the waypoint keys and the state its drawing needs

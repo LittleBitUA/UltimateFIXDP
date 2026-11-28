@@ -626,6 +626,63 @@ void XboxLookEnd(void* dev, const LookSaved* saved) {
     Method<ReleaseFn>(saved->shader, kRelease)(saved->shader);
 }
 
+// "Frame layer" (a diagnostic): the final composite draws one of the pictures it is made of instead of the finished one.
+// s0 the HDR scene, s1 the bloom, s3 the blurred scene of the depth of field, s4 the packed depth (as in the copy above).
+static const char kLayerSource[] =
+    "sampler s0 : register(s0);\n"
+    "sampler s1 : register(s1);\n"
+    "sampler s3 : register(s3);\n"
+    "sampler s4 : register(s4);\n"
+    "float4 mode : register(c31);\n"
+    "float4 main(float2 uv : TEXCOORD0) : COLOR {\n"
+    "  float3 c = tex2D(s0, uv).rgb;\n"
+    "  if (mode.x > 1.5) c = tex2D(s1, uv).rgb;\n"
+    "  if (mode.x > 2.5) c = tex2D(s3, uv).rgb;\n"
+    "  c = c / (1.0 + c) * 1.6;\n"  // the high range of the scene brought into the screen's
+    "  float3 packed = tex2D(s4, uv).rgb;\n"
+    "  float depth = pow(saturate(packed.r + packed.g / 255.0), 0.35);\n"
+    "  if (mode.x > 3.5) c = float3(depth, depth, depth);\n"
+    "  return float4(c, 1.0);\n"
+    "}\n";
+static void* g_layerShader = nullptr;
+
+bool LayerViewBegin(void* dev, LookSaved* saved) {
+    static bool failed = false;
+    if (g_cfg.layerView <= 0 || failed) return false;
+    void* shader = nullptr;
+    if (FAILED(Method<GetShaderFn>(dev, kGetPixelShader)(dev, &shader)) || !shader) return false;
+    if (!CompositeVariant(shader)) {
+        Method<ReleaseFn>(shader, kRelease)(shader);
+        return false;
+    }
+    const char* const profiles[] = {"ps_3_0", nullptr};
+    if (!g_layerShader && !BuildPixelShader(dev, kLayerSource, sizeof(kLayerSource) - 1, &g_layerShader, profiles, "frame layer")) {
+        failed = true;
+        Method<ReleaseFn>(shader, kRelease)(shader);
+        return false;
+    }
+    float before[4];
+    if (FAILED(Method<GetConstFn>(dev, kGetPixelShaderConstantF)(dev, 31, before, 1))) {
+        Method<ReleaseFn>(shader, kRelease)(shader);
+        return false;
+    }
+    const float mode[4] = {(float)g_cfg.layerView, 0.f, 0.f, 0.f};
+    Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, 31, mode, 1);
+    if (FAILED(Method<SetShaderFn>(dev, kSetPixelShader)(dev, g_layerShader))) {
+        Method<ReleaseFn>(shader, kRelease)(shader);
+        return false;
+    }
+    saved->shader = shader;
+    for (int k = 0; k < 4; ++k) saved->constants[k] = before[k];
+    return true;
+}
+
+void LayerViewEnd(void* dev, const LookSaved* saved) {
+    Method<SetShaderFn>(dev, kSetPixelShader)(dev, saved->shader);  // the game's own shader again, as XboxLookEnd
+    Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, 31, saved->constants, 1);
+    Method<ReleaseFn>(saved->shader, kRelease)(saved->shader);
+}
+
 // The game's 4-tap filter without the grading (XboxLook off, or its copy could not run): for this one draw the game's own
 // variant 31 in place of variant 30. Only variant 30 is swapped; the game's state is put back by GameAliasEnd.
 bool GameAliasBegin(void* dev, LookSaved* saved) {

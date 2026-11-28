@@ -71,6 +71,7 @@ void PerfCornerPicked() {
     WritePrivateProfileStringW(L"Debug", L"PerfOverlayMoved", L"0", g_paths.iniFile);
 }
 const Tr kPerfCornerTr[4] = {{L"Угорі ліворуч", L"Top left"}, {L"Угорі праворуч", L"Top right"}, {L"Унизу ліворуч", L"Bottom left"}, {L"Унизу праворуч", L"Bottom right"}};
+const Tr kLayerTr[5] = {{L"Кадр гри", L"The picture"}, {L"Сцена", L"Scene"}, {L"Світіння", L"Bloom"}, {L"Розфокус", L"Depth of field"}, {L"Глибина", L"Depth"}};
 const Tr kCarTrigTr[4] = {{L"Вимкнено", L"Off"}, {L"Опір", L"Resistance"}, {L"Клік (стінка)", L"Click (a wall)"}, {L"Вібрація", L"Vibration"}};
 const Tr kGlyphTr[4] = {{L"Вимк.", L"Off"}, {L"Авто", L"Auto"}, {L"Xbox", L"Xbox"}, {L"PlayStation", L"PlayStation"}};
 const Tr kAntialiasModeTr[2] = {{L"FXAA", L"FXAA"}, {L"SMAA", L"SMAA"}};
@@ -1000,10 +1001,10 @@ Item g_pagePhoto[] = {
      {L"Прибирає поставленого персонажа. Він також зникає сам, коли фоторежим закінчується або починається катсцена.",
       L"Removes the character that was put. It also goes by itself when the photo mode ends or a cutscene begins."},
      NOTR, kDollValues, 1, kDollGoneNames, nullptr, false},
-    {{L"Персонаж: ліворуч / праворуч", L"Character: left / right"}, &g_cfg.dollMoveX, kInt, -300, 300, 1, false, nullptr, nullptr, DollThaw, nullptr,
+    {{L"Персонаж: ліворуч / праворуч", L"Character: left / right"}, &g_cfg.dollMoveX, kInt, -1000, 1000, 1, false, nullptr, nullptr, DollThaw, nullptr,
      {L"Пересуває персонажа вбік від місця, де його поставлено (відносно того, куди він тоді дивився).", L"Moves the character sideways from where it was put (relative to where it faced then)."},
      NOTR, nullptr, 0, nullptr, FormatMove},
-    {{L"Персонаж: назад / вперед", L"Character: back / forward"}, &g_cfg.dollMoveZ, kInt, -300, 300, 1, false, nullptr, nullptr, DollThaw, nullptr,
+    {{L"Персонаж: назад / вперед", L"Character: back / forward"}, &g_cfg.dollMoveZ, kInt, -1000, 1000, 1, false, nullptr, nullptr, DollThaw, nullptr,
      {L"Пересуває персонажа вперед або назад.", L"Moves the character forward or back."}, NOTR, nullptr, 0, nullptr, FormatMove},
     {{L"Персонаж: нижче / вище", L"Character: lower / higher"}, &g_cfg.dollMoveY, kInt, -300, 300, 1, false, nullptr, nullptr, DollThaw, nullptr,
      {L"Піднімає або опускає персонажа. Землі під ним гра не шукає: він стоїть на висоті Йорка, поправте тут.", L"Raises or lowers the character. The game does not find the ground for it: it stands at York's height, adjust it here."},
@@ -1190,6 +1191,9 @@ void DoOpenLogs() { g_diagPick = 0; OpenLogFolder(); }
 void DoReport() { g_diagPick = 0; WriteDiagnosticReport(); }
 
 Item g_pageDiag[] = {
+    {{L"Перегляд шару кадру", L"Frame layer view"}, &g_cfg.layerView, kInt, 0, 4, 1, false, nullptr, nullptr, nullptr, kLayerTr,
+     {L"Замість готової картинки показує одну з тих, з яких гра її складає: сцену до обробки, світіння (bloom), розмиту сцену для глибини різкості або глибину. Щоб зрозуміти, на якому кроці з'являється дефект. Тіней окремим шаром тут немає. Не зберігається: після перезапуску знову звичайна картинка.",
+      L"Instead of the finished picture shows one of those the game builds it from: the scene before post processing, the bloom, the blurred scene of the depth of field, or the depth. To see at which step a fault appears. Shadows are not a layer of their own here. Not saved: after a restart the picture is normal again."}, NOTR},
     {{L"Персонажі: імена, координати, анімація", L"Characters: names, positions, motion"}, &g_cfg.charWatch, kBool, 0, 1, 1, false, L"Debug", L"CharacterWatch", nullptr, nullptr,
      {L"Над кожним персонажем поблизу: ім'я або вид, номер, координати й розмір анімації. Хто робить дивне (стрибає далеко за кадр, повільно злітає чи провалюється), підсвічується червоним і записується в UltimateFix\\ufx.log разом з анімацією. Увімкнення й клавіша Numpad 5 пишуть у журнал повний список. Для повідомлень про персонажів, що «літають».",
       L"Over every character nearby: name or kind, number, position and motion size. One that does something odd (jumps far in a frame, slowly rises or sinks) turns red and goes to UltimateFix\\ufx.log with its motion. Switching it on and Numpad 5 write the full list to the log. For reports of floating characters."}, NOTR},
@@ -2559,6 +2563,7 @@ bool SidebarClick(float mx, float my) {
 void SetLanguage(int language);
 void RunCard(const Hot& c);
 int SelectedTriggerKind();
+bool DragFigure(float mx, float my);  // the photo mode: a character taken with the mouse (further down)
 // before / after (further down)
 struct Comparison {
     bool on, capture, held;
@@ -2993,6 +2998,14 @@ void HandleInput(bool foreground) {
         return;
     }
 
+    if (g_studio) {  // a figure in the picture is taken, moved and turned with the mouse
+        float dx = 0, dy = 0;
+        if (MousePosition(&dx, &dy) && DragFigure(dx, dy)) {
+            g_wheel = 0;
+            return;
+        }
+    }
+
     // the wheel scrolls the list
     int wheel = g_wheel;
     g_wheel = 0;
@@ -3306,6 +3319,141 @@ void DrawStudioRow(Item& it, float y, bool sel) {
     FillRound(kCx, cy - 2, w, 4, 2, kLine2);
     FillRound(kCx, cy - 2, w * t, 4, 2, sel ? kAccent : kFaint);
     FillRound(kCx + w * t - 6, cy - 6, 12, 12, 6, kWhite);
+}
+
+// ---- dragging a character in the photo mode ----------------------------------------------------------------
+// York or the placed character, taken with the mouse in the picture: moved along the ground (Shift: up and down), turned by
+// the wheel. It writes the same offsets as the sliders of the "Motions" and "People" tabs, so they show what was done.
+struct Dragged {
+    int who;        // 0 none, 1 York, 2 the placed character
+    float pos[3];   // where the mod last put it (the game follows a frame later)
+    float yaw;
+    float right, fwd, up;       // the offsets, in world units
+    float grabX, grabY;         // from the mouse to the feet on the screen when taken
+};
+Dragged g_drag = {};
+int g_dragHover = 0;            // what is under the mouse: 0 nothing, 1 York, 2 the character
+
+bool ToScreen(float x, float y, float z, float* sx, float* sy) {
+    const float* m = (const float*)(uintptr_t)0x01481238;  // the view-projection the game draws with
+    float c[4];
+    for (int j = 0; j < 4; ++j) c[j] = x * m[j] + y * m[4 + j] + z * m[8 + j] + m[12 + j];
+    if (!(c[3] > 0.5f)) return false;
+    *sx = (c[0] / c[3] * 0.5f + 0.5f) * 1280.f;
+    *sy = (-c[1] / c[3] * 0.5f + 0.5f) * 720.f;
+    return true;
+}
+
+// 1 York, 2 the character, 0 neither: whose figure the point (mx, my) is on.
+int FigureAt(float mx, float my) {
+    int best = 0;
+    float bestD = 1e9f;
+    for (int who = 1; who <= 2; ++who) {
+        float pos[3], yaw, fx, fy, hx, hy;
+        if (!(who == 1 ? YorkSpot(pos, &yaw) : DollSpot(pos, &yaw))) continue;
+        if (!ToScreen(pos[0], pos[1], pos[2], &fx, &fy) || !ToScreen(pos[0], pos[1] + 18.f, pos[2], &hx, &hy)) continue;
+        const float height = fy - hy;
+        if (height < 8.f) continue;
+        const float half = height * 0.28f + 8.f, cx = (fx + hx) * 0.5f;
+        if (mx < cx - half || mx > cx + half || my < hy - 6.f || my > fy + 10.f) continue;
+        const float d = (mx - cx) * (mx - cx);
+        if (d < bestD) bestD = d, best = who;
+    }
+    return best;
+}
+
+float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+int Tenths(float v) { return (int)(v * 10.f + (v < 0 ? -0.5f : 0.5f)); }
+
+void DragWrite() {
+    if (g_drag.who == 1) {
+        g_cfg.photoMoveX = Tenths(g_drag.right);
+        g_cfg.photoMoveZ = Tenths(g_drag.fwd);
+        g_cfg.photoMoveY = Tenths(g_drag.up);
+    } else {
+        g_cfg.dollMoveX = Tenths(g_drag.right);
+        g_cfg.dollMoveZ = Tenths(g_drag.fwd);
+        g_cfg.dollMoveY = Tenths(g_drag.up);
+    }
+    PhotoThaw(3);  // the frozen game needs a moment to put the figure there
+}
+
+// True while the mouse belongs to a figure (the panel then takes no click).
+bool DragFigure(float mx, float my) {
+    const bool held = Down(VK_LBUTTON);
+    if (!held) g_drag.who = 0;
+    g_dragHover = g_drag.who;
+    const bool outside = mx < kPx - 8.f || mx > kPx + kPw + 8.f || my < kPy || my > kPy + kPh;
+    if (!g_drag.who) {
+        if (!outside) return false;
+        g_dragHover = FigureAt(mx, my);
+        if (g_dragHover && g_wheel) {  // turn it
+            int& turn = g_dragHover == 1 ? g_cfg.photoTurn : g_cfg.dollTurn;
+            turn += g_wheel * 5;
+            while (turn > 180) turn -= 360;
+            while (turn < -180) turn += 360;
+            g_wheel = 0;
+            PhotoThaw(3);
+        }
+        if (!g_dragHover || !Pressed(VK_LBUTTON)) return false;
+        float pos[3], yaw, fx, fy;
+        if (!(g_dragHover == 1 ? YorkSpot(pos, &yaw) : DollSpot(pos, &yaw)) || !ToScreen(pos[0], pos[1], pos[2], &fx, &fy)) return false;
+        const bool york = g_dragHover == 1;
+        g_drag = {g_dragHover,
+                  {pos[0], pos[1], pos[2]},
+                  yaw,
+                  (float)(york ? g_cfg.photoMoveX : g_cfg.dollMoveX) * 0.1f,
+                  (float)(york ? g_cfg.photoMoveZ : g_cfg.dollMoveZ) * 0.1f,
+                  (float)(york ? g_cfg.photoMoveY : g_cfg.dollMoveY) * 0.1f,
+                  fx - mx,
+                  fy - my};
+        Log("photo drag: %s taken", york ? "York" : "the character");
+        return true;
+    }
+    // where the feet are on the screen, and how a step of one unit along x, z and up moves them there
+    float fx, fy, ax, ay, bx, by, ux, uy;
+    const float* p = g_drag.pos;
+    if (!ToScreen(p[0], p[1], p[2], &fx, &fy) || !ToScreen(p[0] + 1.f, p[1], p[2], &ax, &ay) || !ToScreen(p[0], p[1], p[2] + 1.f, &bx, &by) ||
+        !ToScreen(p[0], p[1] + 1.f, p[2], &ux, &uy))
+        return true;
+    const float wantX = mx + g_drag.grabX - fx, wantY = my + g_drag.grabY - fy;
+    if (wantX * wantX + wantY * wantY < 1.f) return true;
+    const float limit = (g_drag.who == 1 ? 30.f : 100.f);
+    if (Down(VK_SHIFT)) {
+        const float perUnit = uy - fy;
+        if (perUnit > -0.05f && perUnit < 0.05f) return true;
+        const float up = Clamp(wantY / perUnit, -3.f, 3.f);
+        const float next = Clamp(g_drag.up + up, -30.f, 30.f);
+        g_drag.pos[1] += next - g_drag.up;
+        g_drag.up = next;
+    } else {
+        const float j00 = ax - fx, j01 = bx - fx, j10 = ay - fy, j11 = by - fy;
+        const float det = j00 * j11 - j01 * j10;
+        if (det > -0.02f && det < 0.02f) return true;  // the ground is seen edge on
+        const float dx = Clamp((wantX * j11 - wantY * j01) / det, -4.f, 4.f);
+        const float dz = Clamp((wantY * j00 - wantX * j10) / det, -4.f, 4.f);
+        // the sine and cosine of the heading, without the C library
+        float a = g_drag.yaw;
+        while (a > 3.14159265f) a -= 6.2831853f;
+        while (a < -3.14159265f) a += 6.2831853f;
+        auto sine = [](float v) {
+            if (v > 1.5707963f) v = 3.14159265f - v;
+            if (v < -1.5707963f) v = -3.14159265f - v;
+            const float v2 = v * v;
+            return v * (1.f - v2 / 6.f * (1.f - v2 / 20.f * (1.f - v2 / 42.f)));
+        };
+        float quarter = a + 1.5707963f;
+        if (quarter > 3.14159265f) quarter -= 6.2831853f;
+        const float sn = sine(a), cs = sine(quarter);
+        const float right = Clamp(g_drag.right + cs * dx - sn * dz, -limit, limit);
+        const float fwd = Clamp(g_drag.fwd + sn * dx + cs * dz, -limit, limit);
+        g_drag.pos[0] += sn * (fwd - g_drag.fwd) + cs * (right - g_drag.right);
+        g_drag.pos[2] += cs * (fwd - g_drag.fwd) - sn * (right - g_drag.right);
+        g_drag.right = right;
+        g_drag.fwd = fwd;
+    }
+    DragWrite();
+    return true;
 }
 
 // ---- before / after -----------------------------------------------------------------------------------------
@@ -4266,6 +4414,14 @@ void DrawStudio() {
             DrawLinesEx(hint, kCx, boxY + 8, kMuted, 13, 17, kCr - kCx, 0, 5, true, g_padMode ? L" R3 ›" : L" F1 ›", kFaint);
     }
 
+    if (g_dragHover) {
+        const wchar_t* who = g_dragHover == 1 ? (en ? L"York" : L"Йорк") : (en ? L"Character" : L"Персонаж");
+        const wchar_t* how = en ? L"drag: move   Shift: up and down   wheel: turn" : L"тягніть: рухати   Shift: вгору й униз   колесо: повернути";
+        const float w = TextWidth(how, 13) + 32, x = SnapWhole((kPx - w) / 2), y = 640;
+        FillRoundFramed(x, y, w, 48, 8, Alpha(kPanel, 0xD8), kAccent);
+        DrawText(who, x + 16, y + 6, kWhite, 14, kSemibold);
+        DrawText(how, x + 16, y + 26, kMuted, 13);
+    }
     const float by = StudioBackY();
     FillRoundFramed(kPx + 20, by, kPw - 40, kStudioBackH, 8, kRaised, kLine2);
     const wchar_t* back = en ? L"‹ Leave the photo mode" : L"‹ Вийти з фоторежиму";

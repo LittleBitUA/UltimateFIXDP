@@ -38,6 +38,13 @@ HRESULT WINAPI CompositeDrawHook(void* dev, DWORD type, UINT start, UINT count) 
     const bool tune = TuneComposite(dev, tuned);
     if (g_cfg.ambientOcclusion > 0 && world) ui::AmbientOcclusionPass(dev, g_cfg.ambientOcclusion, g_cfg.aoRadius);
     ui::LookSaved look;
+    if (ui::LayerViewBegin(dev, &look)) {  // diagnostics: one source picture instead of the finished one, nothing after it
+        void** table = *(void***)dev;
+        const HRESULT drawn = ((HRESULT(WINAPI*)(void*, DWORD, UINT, UINT))table[81])(dev, type, start, count);
+        ui::LayerViewEnd(dev, &look);
+        if (tune) ((SetPsConstFn)table[109])(dev, 9, tuned, 2);
+        return drawn;
+    }
     // the mod's copy of the composite: for the grading, or (with neutral constants) only for the smooth bloom or the dither
     const bool copied = (g_cfg.xboxLook || g_cfg.smoothBloom || g_cfg.dither) && ui::XboxLookBegin(dev, &look);
     const bool aliased = !copied && g_cfg.gameAlias > 0 && ui::GameAliasBegin(dev, &look);

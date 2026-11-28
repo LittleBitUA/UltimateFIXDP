@@ -603,4 +603,12 @@ bool InstallFreeCam() {
     return true;
 }
 
+bool YorkSpot(float* pos, float* yaw) {
+    const u8* p = (const u8*)(uintptr_t)PlayerObjectNow();
+    if (!p) return false;
+    for (int k = 0; k < 3; ++k) pos[k] = *(volatile const float*)(p + 0x58 + 4 * k);
+    *yaw = g_placing ? g_placeYaw : *(volatile const float*)(p + 0x7C);
+    return true;
+}
+
 }  // namespace ufx

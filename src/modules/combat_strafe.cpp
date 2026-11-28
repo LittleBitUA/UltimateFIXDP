@@ -1388,6 +1388,14 @@ bool InstallCombatStrafe() {
     return true;
 }
 
+bool DollSpot(float* pos, float* yaw) {
+    const u8* doll = DollAlive();
+    if (!doll || g_cfg.coopPartner) return false;
+    for (int k = 0; k < 3; ++k) pos[k] = *(volatile const float*)(doll + 0x58 + 4 * k);
+    *yaw = g_dollYaw;
+    return true;
+}
+
 }  // namespace ufx
 
 void ufx::RequestDoll(int what) { g_dollRequest = what; }

@@ -122,6 +122,9 @@ struct LookSaved {
 };
 bool XboxLookBegin(void* device, LookSaved* saved);
 void XboxLookEnd(void* device, const LookSaved* saved);
+// The "frame layer" diagnostic: the same pair, drawing one of the composite's source pictures ([g_cfg.layerView]).
+bool LayerViewBegin(void* device, LookSaved* saved);
+void LayerViewEnd(void* device, const LookSaved* saved);
 // The game's own 4-tap filter without the grading ([Graphics] GameAliasFilter): the same Begin/End pair, for the case where
 // XboxLookBegin did not take the draw. Begin swaps the game's variant 30 for its variant 31; End puts the shader and c17 back.
 bool GameAliasBegin(void* device, LookSaved* saved);
