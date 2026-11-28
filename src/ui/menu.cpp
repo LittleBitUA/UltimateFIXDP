@@ -3540,7 +3540,8 @@ bool CanCompare(const Item& it) {
     const bool graphics = g_page == kGfxScreen || g_page == kGfxSharp || g_page == kGfxLight || g_page == kGfxStyle;
     if (!graphics && g_page != kWorldDistance && it.value != &g_cfg.wetReflections && it.value != &g_cfg.riverWater) return false;
     if (!it.value || !it.key || RestartRow(it) || IsActionRow(it)) return false;
-    return it.value != &g_cfg.borderless && it.value != &g_cfg.scaleToWindow && it.value != &g_cfg.hideCursor;
+    return it.value != &g_cfg.borderless && it.value != &g_cfg.scaleToWindow && it.value != &g_cfg.hideCursor &&
+           it.value != &g_cfg.glyphTheme;  // the pad's icons show only while a pad is played with: nothing to compare with the keys
 }
 
 void CompareStart(const Item& it) {
