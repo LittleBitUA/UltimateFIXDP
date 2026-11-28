@@ -331,6 +331,19 @@ double __cdecl FrameClock(int arg) {
             int k = PacerRoundUpSteps(Sub53(out, g_lastOut) * 60.0);
             if (k >= 0) out = Seconds53(g_lastOut, (double)k, 60.0, kStepEpsilon);  // a hair above k/60, as in the whole-step modes
         }
+        // Without a limit (mode 0) the same rounding made everything run up to twice too fast whenever the frame rate fell to
+        // 61..139 a second (a heavy picture on a 144 or 180 Hz screen). The game rounds such a delta up to a whole step whatever
+        // it is handed, so it is handed exactly that step, and the next delta is measured from there: the time the game was
+        // given too early is taken off the frames that follow. A delta the game does not round is left alone.
+        if (PacingMode() == 0 && g_haveOut) {
+            const double steps = Sub53(out, g_lastOut) * 60.0;
+            if (steps < 0.02) {
+                out = Seconds53(g_lastOut, 0.02, 60.0, 0.0);  // the game is ahead: a sliver of time until the real clock catches up
+            } else if (steps < 7.0) {
+                const int whole = (int)steps;
+                if (steps - (double)whole >= 0.5) out = Seconds53(g_lastOut, (double)(whole + 1), 60.0, kStepEpsilon);
+            }
+        }
         g_lastOut = out;
         g_haveOut = true;
     }

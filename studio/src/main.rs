@@ -91,6 +91,16 @@ fn style(ctx: &egui::Context) {
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE);
     v.widgets.inactive.bg_fill = RAISED;
     v.widgets.inactive.weak_bg_fill = RAISED;
+    v.widgets.noninteractive.bg_fill = PANEL;
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    v.widgets.open.bg_fill = SELECTED;
+    v.widgets.open.weak_bg_fill = SELECTED;
+    v.faint_bg_color = RAISED;
+    v.code_bg_color = BG;
+    v.text_cursor.stroke = Stroke::new(2.0_f32, ACCENT_TEXT);
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE);
     v.widgets.hovered.bg_fill = HOVER;
     v.widgets.hovered.weak_bg_fill = HOVER;
@@ -99,7 +109,10 @@ fn style(ctx: &egui::Context) {
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.noninteractive] {
         w.corner_radius = CornerRadius::same(6);
     }
-    ctx.set_visuals(v);
+    // always the dark look of the mod, whatever theme the system has (a light Windows theme gave white fields)
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.set_visuals_of(egui::Theme::Dark, v.clone());
+    ctx.set_visuals_of(egui::Theme::Light, v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = vec2(8.0, 7.0);
         s.spacing.button_padding = vec2(10.0, 5.0);
@@ -813,7 +826,7 @@ fn main() -> eframe::Result {
         }
     }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("DPQuest Studio").with_inner_size([1440.0, 900.0]).with_min_inner_size([1100.0, 640.0]),
+        viewport: egui::ViewportBuilder::default().with_title("DPQuest Studio").with_inner_size([1240.0, 760.0]).with_min_inner_size([980.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native("DPQuest Studio", options, Box::new(move |cc| Ok(Box::new(Studio::new(cc, port, open, screenshot, english)))))
