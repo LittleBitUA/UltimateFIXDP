@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.7.20.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
+> **Version 0.7.21.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
 > <br>Newest: a posed character next to York in the photo mode, play as other characters, a spawner for cars and items, a partner on the gamepad and a first mission editor — see [What's new](#whats-new-in-0713). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,6 +192,10 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
+### What's new in 0.7.21
+
+- **Siren / boost in a car with gas and brake on the triggers** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). It was lost through the mod's own doing since 0.7.15: the mod keeps the trigger axis away from the game, while two of the game's actions stayed bound to that axis behind the wheel. They are on the shoulder buttons now (siren / boost should be L1). The shoulder brake and gas added in 0.7.20 are gone. Not checked in the game yet.
+
 ### What's new in 0.7.20
 
 More fixes from players' reports. Most of them are not checked in the game yet; if one does not help, please say so.
@@ -201,20 +205,7 @@ More fixes from players' reports. Most of them are not checked in the game yet; 
 - **Waypoint:** in the world F7 takes a set waypoint away instead of moving it to your feet ([#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12)); off the screen its distance is not shown, like the game's own marks, and F10 can bring it back ([#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18)).
 - **Map:** zoomed out, the cursor reaches nearly to the edges ([#20](https://github.com/LittleBitUA/UltimateFIXDP/issues/20)).
 - **Keys while the game is not in front** (Alt+Tab) no longer reach it ([#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23)).
-- **In a car** the shoulder buttons brake and accelerate too when gas and brake are on the triggers ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)).
 - **[Technical documentation](docs/technical/)** in English: how the mod works, an analysis of the game's engine, every fix with its cause, and the open problems.
-
-### What's new in 0.7.19
-
-Fixes from players' reports ([#5](https://github.com/LittleBitUA/UltimateFIXDP/issues/5)–[#11](https://github.com/LittleBitUA/UltimateFIXDP/issues/11)); thank you for the dumps, logs and saves.
-
-- **A hang after the video device was lost** (locking Windows, a driver restart, sometimes Alt+Tab) with the FPS panel on. The game then resets the device and tries again forever when the reset is refused; the mod left its timing queries on the device. They are released now. Checked in the game. The log now also says when a reset is tried and whether something still holds the picture's buffer.
-- **A crash after a long session** (`DP.exe+1E1A3C`): the game asked its navigation table for a node that does not exist. Guarded, like the neighbouring lookup the mod guarded before. From a player's dump; it cannot be reproduced on purpose.
-- **Doors of buildings seen from afar.** The game draws doors, booths and vending machines only up to 500 units, so a building across the street showed an empty doorway. The default is 3000 now, and an old ini that still says 500 or 2000 is moved once. F10 → Game and world → "Doors, booths and vending machines". Checked in the game.
-- **The smoke texture of the Fix mod only in the prologue.** The game uses that small texture in many places of the town, and it was replaced everywhere. It may have been what covered York with a wrong texture while choosing a fishing rod ([#10](https://github.com/LittleBitUA/UltimateFIXDP/issues/10)); that is not confirmed.
-- **Map:** the zoom gauge follows the mod's zoom range (its mark left the track at small zooms). Checked in the game.
-- **Your own waypoint is orange** in the world and on the map, as its chevrons on the minimap are; red stays for the story's objective. Checked in the game.
-- **The FPS panel can sit in any corner:** F10 → Screen and graphics → "Where the FPS panel sits" (the top left one lies over the health bars). Checked in the game.
 
 ### Screenshots
 
@@ -359,7 +350,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.7.20.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.7.21.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: персонаж поруч із Йорком у фоторежимі, гра за інших персонажів, спавнер машин і предметів, напарник із ґеймпада і перший редактор місій — див. [Що нового](#що-нового-в-0713). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -521,6 +512,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
+### Що нового в 0.7.21
+
+- **Сирена / прискорення в машині, коли газ і гальмо на триґерах** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). Їх з 0.7.15 губив сам мод: вісь триґерів він грі не віддає, а дві її дії за кермом лишались прив'язаними саме до осі. Тепер вони на бічних кнопках (сирена / прискорення має бути на L1). Гальмо й газ на L1/R1, додані в 0.7.20, прибрано. У грі ще не перевірено.
+
 ### Що нового в 0.7.20
 
 Нові виправлення за звітами гравців. Більшість із них у грі ще не перевірено; якщо щось не допомогло, напишіть.
@@ -530,20 +525,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Мітка:** у світі F7 прибирає поставлену мітку замість перенесення під ноги ([#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12)); за краєм екрана відстань не показується, як у міток самої гри, і в F10 це можна повернути ([#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18)).
 - **Мапа:** на малому масштабі курсор доходить майже до країв ([#20](https://github.com/LittleBitUA/UltimateFIXDP/issues/20)).
 - **Клавіші в неактивній грі** (Alt+Tab) до неї більше не доходять ([#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23)).
-- **У машині** бічні кнопки теж гальмують і газують, коли газ і гальмо на триґерах ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)).
 - **[Технічна документація](docs/technical/)** англійською: як влаштований мод, аналіз рушія гри, кожне виправлення з причиною та відкриті проблеми.
-
-### Що нового в 0.7.19
-
-Виправлення за звітами гравців ([#5](https://github.com/LittleBitUA/UltimateFIXDP/issues/5)–[#11](https://github.com/LittleBitUA/UltimateFIXDP/issues/11)); дякуємо за дампи, логи та збереження.
-
-- **Зависання після втрати відеопристрою** (блокування Windows, перезапуск драйвера, інколи Alt+Tab) з увімкненою панеллю FPS. Гра тоді скидає пристрій і пробує знову без кінця, якщо скидання відхилено; мод лишав на пристрої свої запити вимірювання часу. Тепер він їх звільняє. Перевірено в грі. У лог тепер також пишеться, коли гра пробує скидання і чи хтось іще тримає буфер кадру.
-- **Виліт після довгої сесії** (`DP.exe+1E1A3C`): гра питала у своєї таблиці навігації вузол, якого немає. Поставлено захист, як на сусідній функції, яку мод захищав і раніше. З дампа гравця; навмисно відтворити не можна.
-- **Двері будівель здалеку.** Гра малює двері, будки й автомати лише до 500 одиниць, тож будівля через дорогу стояла з порожнім отвором. Тепер типово 3000, а старий ini, де ще стоїть 500 чи 2000, один раз переводиться сам. F10 → Гра і світ → «Двері, будки й автомати». Перевірено в грі.
-- **Текстура диму з мода Fix лише в пролозі.** Гра вживає цю маленьку текстуру в багатьох місцях міста, і вона підмінялась усюди. Можливо, саме через це Йорк був укритий чужою текстурою під час вибору вудки ([#10](https://github.com/LittleBitUA/UltimateFIXDP/issues/10)); це не підтверджено.
-- **Мапа:** шкала масштабу рахується від найменшого масштабу мода (її позначка виїжджала за доріжку). Перевірено в грі.
-- **Власна мітка помаранчева** у світі й на мапі, як її шеврони на мінімапі; червоною лишається ціль сюжету. Перевірено в грі.
-- **Панель FPS у будь-якому куті:** F10 → Екран і графіка → «Де показувати FPS» (угорі ліворуч вона лягає на смуги здоров'я). Перевірено в грі.
 
 ### На чиїх плечах стоїмо
 

@@ -161,7 +161,7 @@ None of these is known to be broken. Each was released without a tester reportin
 - **Weed pool crash guard (0.7.16).** Built from one player's crash dump (`DP.exe+55C49` at a level change: an already freed object of the grass pool). Never reproduced. A player, EliParker, wrote that he could enter the building afterwards; the project's own tester did not confirm it. *Missing:* a second case, or the guard's line in a log.
 - **Second navigation lookup guard (0.7.19, issue #11).** FUN_005E19E0 read a navigation node by number without a bounds check and was asked for node FFFFh. The cause is certain from the dump; the crash cannot be produced on purpose. *Missing:* the guard's log line from a long session.
 - **`ZeroFrameMenus` (0.7.9).** A panel that opens in a frame of zero length stayed at zero opacity and the game took it for closed (the toolbox, the side missions list). Not checked in the game. *Next step:* `[Debug] ForceZeroFrame` reproduces the fault on purpose; try with the fix on and off.
-- **L1/R1 as brake and gas with trigger driving.** Unreleased: it is in the repository after 0.7.19 and in one test build. See section 4.3.
+- **Siren / boost on L1 with trigger driving (0.7.21).** Not confirmed in the game. See section 4.3.
 - **Lock-on aims at the chest (`LockOnAim`).** Shipped in 0.7.4 untested.
 
 ### 3.5 Tools and pages
@@ -190,12 +190,11 @@ None of these is known to be broken. Each was released without a tester reportin
 - **Missing.** What exactly is wrong in the reporter's view: the darkness, the mirror, or something else; and whether a clean game looks the same there. One known engine fact may be related: the port reads its building list with a wrong byte-order key, which the mod corrects (`HouseListFix`), and that list controls day and night lighting of interiors. Whether it plays a part here is a hypothesis.
 - **Next step.** The reporter's answer to the question posted on 2026-11-26. The issue stays open for that.
 
-### 4.3 Discord: shoulder buttons do nothing in a vehicle
+### 4.3 Siren / boost with trigger driving (issue #2)
 
-- **Known.** EliParker reported that the shoulder buttons do not work inside a vehicle, also after changing a setting. Reading the code gives a plausible cause. In the game's own pad layout the car's brake is L1 and its gas R1. With `[Input] TriggerDrive=1` (the default) the mod moves them to L2 and R2, as on the console, and L1 and R1 were left with nothing behind the wheel; a player would take them for broken. With `TriggerDrive=0` the game's own bindings should return.
-- **What was done.** An unreleased change makes the pad hook press the trigger buttons along with L1 and R1 while driving, so both pairs drive the car (`CarShoulderButtons`). It is in the repository and in a test build; untested.
-- **Missing.** The reporter's `ufx.log` with the `input: pad layout` lines (they show which layout was applied and when), and what he expects the shoulder buttons to do. The report says a setting was changed without effect, which the explanation above does not fully cover.
-- **Next step.** The log; then the test build.
+- **Known.** EliParker reported missing shoulder button functions in vehicles, and later named it: with gas and brake on the triggers the siren / boost is gone. The cause was the mod's own (run and hold breath left on the pinned trigger axis); 0.7.21 moves them to L1 and R1. The shoulder brake and gas of 0.7.20 are removed. See [04, section 2.3](04-fixes-input-world-gameplay.md#23-siren--boost-lost-with-trigger-driving).
+- **Missing.** Confirmation in the game that the siren is on L1.
+- **Next step.** The reporter's answer.
 
 ### 4.4 Reddit: a black screen after closing the menu on Windows 11
 
@@ -316,7 +315,7 @@ Facts the project does not have, beyond those already named above.
 | Interior visibility bridge, far planes | `src/modules/world_extra.cpp`, `src/modules/world_distance.cpp` |
 | Hook groups for `Bisect`, `SafeMode` | `src/main.cpp`, `src/config.cpp` |
 | World-builder thread turn (the 0.7.14 fix), navigation guards, weed pool guard | `src/modules/stability.cpp`, `src/modules/crash_guards.cpp` |
-| Pad layout, `TriggerDrive`, `CarShoulderButtons`, the figure, the partner, the mission lab | `src/modules/combat_strafe.cpp` |
+| Pad layout, `TriggerDrive`, the figure, the partner, the mission lab | `src/modules/combat_strafe.cpp` |
 | Multiplayer | `src/modules/net_coop.cpp`, `src/modules/net_chat.cpp`, `src/ui/net_page.cpp`, `src/modules/cheats.cpp` |
 | Quest editor | `src/modules/missions.cpp`, `src/modules/editor_server.cpp`, `src/lab_dsb.h`, `src/modules/text_overlay.cpp`, `editor/index.html` |
 | Waypoint and pause map | `src/modules/waypoint.cpp`, `src/modules/map_fix.cpp` |

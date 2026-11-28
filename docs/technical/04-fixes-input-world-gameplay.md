@@ -24,7 +24,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 2. [Trigger layouts](#2-trigger-layouts)
    - [2.1 Aim and fire on the triggers (TriggerFire)](#21-aim-and-fire-on-the-triggers-triggerfire)
    - [2.2 Gas and brake on the triggers (TriggerDrive)](#22-gas-and-brake-on-the-triggers-triggerdrive)
-   - [2.3 The shoulder buttons in the car](#23-the-shoulder-buttons-in-the-car)
+   - [2.3 Siren / boost lost with trigger driving](#23-siren--boost-lost-with-trigger-driving)
    - [2.4 Analog gas and brake (AnalogTriggers)](#24-analog-gas-and-brake-analogtriggers)
    - [2.5 SwapTriggers](#25-swaptriggers)
 3. [Gameplay restored or corrected](#3-gameplay-restored-or-corrected)
@@ -198,17 +198,17 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 
 - **Symptom** — behind the wheel the port brakes with L1 and accelerates with R1; the console used the triggers.
 - **Cause** — the car reads the same two actions as on foot: "aim" (held bit 0x40) is its brake and reverse, "attack" (bit 0x80) its gas (`FUN_0054BFC0` and its two sisters, through the bindings `0xBE5904` and `0xBE58FC`).
-- **Fix** — with TriggerDrive those two bindings stay on L2 and R2 in the car, and run / hold breath go back to the game's own buttons there, so the car's other buttons are where the game has them. With 0 the game's whole layout is used behind the wheel. `[Input] TriggerDrive=1`, at once (0.7.15).
+- **Fix** — with TriggerDrive all four bindings move in the car: aim (brake) to L2, attack (gas) to R2, run to L1, hold breath to R1. With 0 the game's whole layout is used behind the wheel. `[Input] TriggerDrive=1`, at once (0.7.15; run and hold breath since 0.7.21, see 2.3).
 - **Code** — `src/modules/combat_strafe.cpp` (`LayoutTick`).
-- **Status** — confirmed in the game by the tester (0.7.15).
+- **Status** — gas and brake confirmed in the game by the tester (0.7.15).
 
-### 2.3 The shoulder buttons in the car
+### 2.3 Siren / boost lost with trigger driving
 
-- **Symptom** — a player reported that the shoulder buttons do nothing inside a vehicle, also after changing a setting.
-- **Cause** — the mod's own side effect, as the source comment explains it: with TriggerDrive the game asks buttons 10 and 11 for the brake and the gas, and the shoulder buttons, which were the brake and the gas of the game's own layout, were left with nothing. Whether this is all of that player's report is not known: the project notes say the cause was "not found yet" and that his log was asked for.
-- **Fix** — behind the wheel with TriggerDrive the pad hook presses buttons 10 and 11 along with 4 and 5 (L1, R1), so both pairs drive the car.
-- **Code** — `src/ui/menu.cpp` (`CarShoulderButtons` in the hook), `src/modules/combat_strafe.cpp`.
-- **Status** — not confirmed in the game; in the source after 0.7.19 and not part of a release yet.
+- **Symptom** — a player reported that with gas and brake on the triggers the siren / boost is gone (issue #2).
+- **Cause** — the mod's own side effect. In the game's pad configuration run (`0xBE5900`, code `32h`) and hold breath (`0xBE58F8`, code `31h`) are bound to the two directions of the trigger axis. While the trigger layout is on, the mod pins that axis at rest, and from 0.7.15 to 0.7.20 these two actions were left bound to it behind the wheel, where nothing could press them.
+- **Fix** — in the car run moves to L1 and hold breath to R1, as on foot. By the console control table the siren / boost is on the left trigger there, which is the run action, so it should be on L1. 0.7.20 had instead copied brake and gas onto L1/R1, a wrong guess at the report; that is removed.
+- **Code** — `src/modules/combat_strafe.cpp` (`LayoutTick`).
+- **Status** — 0.7.21, not confirmed in the game. That the siren is read from the run action is inferred from the control table and the bindings, not traced in the car's code.
 
 ### 2.4 Analog gas and brake (AnalogTriggers)
 

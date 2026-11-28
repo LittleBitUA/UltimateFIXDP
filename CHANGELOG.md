@@ -2,6 +2,18 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.7.19
+
+Fixes from players' reports ([#5](https://github.com/LittleBitUA/UltimateFIXDP/issues/5)–[#11](https://github.com/LittleBitUA/UltimateFIXDP/issues/11)); thank you for the dumps, logs and saves.
+
+- **A hang after the video device was lost** (locking Windows, a driver restart, sometimes Alt+Tab) with the FPS panel on. The game then resets the device and tries again forever when the reset is refused; the mod left its timing queries on the device. They are released now. Checked in the game. The log now also says when a reset is tried and whether something still holds the picture's buffer.
+- **A crash after a long session** (`DP.exe+1E1A3C`): the game asked its navigation table for a node that does not exist. Guarded, like the neighbouring lookup the mod guarded before. From a player's dump; it cannot be reproduced on purpose.
+- **Doors of buildings seen from afar.** The game draws doors, booths and vending machines only up to 500 units, so a building across the street showed an empty doorway. The default is 3000 now, and an old ini that still says 500 or 2000 is moved once. F10 → Game and world → "Doors, booths and vending machines". Checked in the game.
+- **The smoke texture of the Fix mod only in the prologue.** The game uses that small texture in many places of the town, and it was replaced everywhere. It may have been what covered York with a wrong texture while choosing a fishing rod ([#10](https://github.com/LittleBitUA/UltimateFIXDP/issues/10)); that is not confirmed.
+- **Map:** the zoom gauge follows the mod's zoom range (its mark left the track at small zooms). Checked in the game.
+- **Your own waypoint is orange** in the world and on the map, as its chevrons on the minimap are; red stays for the story's objective. Checked in the game.
+- **The FPS panel can sit in any corner:** F10 → Screen and graphics → "Where the FPS panel sits" (the top left one lies over the health bars). Checked in the game.
+
 ## What's new in 0.7.18
 
 **Shorter loading screens and a faster pause map.** For textures the game stores without mipmaps the mod makes them at load (that removes the shimmer far away). Until now a system library made them level by level through the video card, and each step waited for the frame being shown: on a 60 Hz screen about three frames per texture, most of a loading screen (11 of 13 seconds in a player's log). The mod now builds the levels itself in memory and hands the texture over in one call. The pause map gains the most: its 64 tiles are exactly such textures.
