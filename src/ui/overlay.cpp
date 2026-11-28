@@ -1015,9 +1015,6 @@ namespace {
 // It stays see-through, as the old one was, since it sits over the game all the time. FillRoundFramed lays the inside over
 // the frame's shape, so the frame's alpha adds under the inside too: 0x60 for a hairline that shows over a dark scene, 0xB0
 // for the inside, together a little more cover than the old box's 0.69 (1 - (1 - 0x60/255) * (1 - 0xB0/255), about 0.81).
-void PerfPanelBox(float x, float y, float w, float h) {
-    FillRoundFramed(x, y, w, h, 8.f, theme::Alpha(theme::kBg, 0xB0), theme::Alpha(theme::kLine2, 0x60));
-}
 // The two panels the player can drag (the FPS panel and the frame statistics): where each was drawn last.
 struct PanelPlace {
     float x, y, w, h;

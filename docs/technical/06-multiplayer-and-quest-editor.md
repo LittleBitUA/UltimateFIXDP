@@ -1,0 +1,609 @@
+# 06. Multiplayer and the quest editor
+
+**Summary.** This document describes two experimental features of UltimateFIXDP that add something to *Deadly Premonition: The Director's Cut* (`DP.exe` 1.01b, 32-bit, base 0x400000) instead of repairing it. *Multiplayer for two* lets two running games show each other's player character: each player keeps their own game and story, and the other one appears as a second character object with the player's model, suit, motions, weapon and car, fed by a small UDP protocol. The *quest editor* lets a player write a short quest in a browser page served by the mod and run it in the game through the game's own event script interpreter, message system and talk mode. Both are built from static reverse engineering; the author cannot run the game. Multiplayer was only ever tried by one tester alone, against a delayed copy of himself (the "mirror"), never between two computers; that limit is stated in every status line.
+
+## Contents
+
+**Part A. Multiplayer**
+
+1. [The design decision](#1-the-design-decision)
+2. [The other player's figure](#2-the-other-players-figure)
+3. [Motions by resource id](#3-motions-by-resource-id)
+4. [The upper-body layer: aiming, shooting, reloading](#4-the-upper-body-layer-aiming-shooting-reloading)
+5. [The waist turn](#5-the-waist-turn)
+6. [The weapon object](#6-the-weapon-object)
+7. [The shot flash](#7-the-shot-flash)
+8. [The car](#8-the-car)
+9. [The network protocol](#9-the-network-protocol)
+10. [The mirror test mode](#10-the-mirror-test-mode)
+11. [The F10 page](#11-the-f10-page)
+12. [Chat, name label and map mark](#12-chat-name-label-and-map-mark)
+13. [What is not synchronised and why](#13-what-is-not-synchronised-and-why)
+14. [Risks and switches](#14-risks-and-switches)
+
+**Part B. The quest editor**
+
+15. [Overview](#15-overview)
+16. [The mod's own DSB script](#16-the-mods-own-dsb-script)
+17. [Extra MES text records](#17-extra-mes-text-records)
+18. [The game's talk mode](#18-the-games-talk-mode)
+19. [The step runner](#19-the-step-runner)
+20. [The browser editor and its local HTTP API](#20-the-browser-editor-and-its-local-http-api)
+21. [Map tiles from the game's archives](#21-map-tiles-from-the-games-archives)
+22. [Limits and what is missing](#22-limits-and-what-is-missing)
+23. [Sources in the code](#23-sources-in-the-code)
+
+Status wording, exactly one of:
+
+- **confirmed in the game by the tester**
+- **confirmed only in the one-player mirror test**
+- **not confirmed in the game**
+
+Terms used throughout. *The player object* is the game's object for the player character (class `CPlayer`, vtable 0x7767FC); its handle is at 0x8A9BA4. *CGame* is the game's main state object. *The figure* (called "the doll" in the code) is the second character object the mod creates. *Thiscall* is the calling convention where `ecx` holds the object. Offsets such as `+58h` are hexadecimal offsets into an object.
+
+---
+
+# Part A. Multiplayer
+
+## 1. The design decision
+
+**Goal.** Two people play at the same time and see each other in the town.
+
+**How the game does it.** It does not. The game has no network code at all: its import table has no `ws2_32`, and of Steam it uses only login and achievements. More important, the game is built around one player:
+
+- The player's handle at 0x8A9BA4 is referenced **8390 times** in the code, 275 of them in the enemies' AI. Enemies, the camera, the HUD, events and the clock all take the player from there and nowhere else.
+- The story runs through 8919 script events that set 6190 flags, started by the local player's actions, with cutscenes for one actor.
+- The simulation is not deterministic: one shared random generator used by logic and drawing alike, a variable frame time, PhysX, and objects built on a background thread. Running the same inputs on two machines (lockstep) cannot work.
+- World objects (enemies, residents) exist only in the cells around each machine's own camera.
+
+So a fully shared story, where two players are in one world and the same enemies attack both, is not feasible without rewriting the game.
+
+**What the mod does.** The design agreed with the project owner is "online-first, each in their own game": each player runs their own game with their own story, enemies and clock, and the other player is *shown* there as a second character and his car. Nothing the other game sends changes the local story or save. The plan is layered: position first (done), then cars (the driven car is done), then time and weather, then enemies; the later layers are not built.
+
+The game already shows that a second copy of the player model is safe: its own "smoke and wait" scene creates a plain character object of type 13h with the player's model beside the player, and the wardrobe screen creates ten at once.
+
+**Code.** `src/modules/net_coop.cpp` (session and protocol), `src/modules/combat_strafe.cpp` (the figure), `src/modules/cheats.cpp` (the car), `src/modules/net_chat.cpp`, `src/ui/net_page.cpp`.
+
+**Status.** not confirmed in the game (a session between two computers has never been run; see the sections below for what the mirror test covered).
+
+---
+
+## 2. The other player's figure
+
+**Goal.** A character that looks like the other player, standing where the other game says.
+
+**How the game does it.** The game makes "plain characters" itself: class `CCharacter` (vtable 0x770224), object type 13h, with no AI, no schedule and nothing in the save. At 0x4B04BC it creates one with the object factory FUN_005E7620 (thiscall on 0x0143C078; arguments type and 0), gives it a model with FUN_006BE6E0`(obj, model, textures, nodes, 0)`, sets bits 100400h at `+DCh`, and plays a motion through virtual slot `+54h`.
+
+The player's model depends on his suit. Three tables of 41 rows at 0x008C3380, 0x008C3428 and 0x008C34D0 hold the model, texture and node resource ids of each row. The game computes the row (FUN_005FB4D0) as: the value at CGame + CED48h, plus 10 when the byte at CGame + 8CA12h (the playable character kind) is 4, plus 20 when the byte at CGame + 8C5E4h is not 1, and row 40 for one special combination.
+
+**What the mod does.** The mod's photo mode already made such an object from a resident's model. For multiplayer the same code takes the model from the suit tables instead:
+
+1. Each game sends its own suit row. The receiver asks for a figure in that row.
+2. The three resources are loaded with the game's loader FUN_0040B330`(CGame, id, group, 1)` in the game's own costume group 0Ah, which survives a door (group 0Bh does not everywhere).
+3. The factory makes a type 13h object; the mod checks that its vtable is 0x770224, sets the model, links the model's face set, and plays an idle motion.
+4. Every update the figure's position (`+58h..+60h`) and heading (`+7Ch`) are written from the last state received, eased over a few frames; a jump of more than 40 units is applied at once.
+5. When the other player wears another suit, the figure is deleted (FUN_006C5DA0) and made again in the new row. If a row does not load, the plain suit (row 0) stands in and that row is remembered as failed.
+6. When the other player is in another location or silent, the figure is parked 400 units under the ground rather than deleted.
+
+Type 13h objects die at the end of a scene and at a full reload, not at a door. The mod looks the figure up by its handle before every use and asks for a new one (at most every 3 seconds, in free play only).
+
+The figure is visible only while both games report the same *zone triple*: the three dwords at CGame + 834FE0h, + 834FE4h and + 834FE8h, which identify the place.
+
+The mod's own mistake, fixed in a test build: the byte at CGame + 8C5E4h was first read as four bytes. The comparison "not 1" was then always true, the row was always off by 20, and the figure stood without his jacket. Reading a game byte as a dword gives a wrong result silently; it is listed among the project's lessons.
+
+Before any of the game's functions is called, its first 8 bytes are compared with the bytes of 1.01b. If one differs, the feature does nothing and says so in the log.
+
+**Code.** `DollSpawn`, `DollRemove`, `DollAlive`, `NetPartnerStep`, `PartnerTick` in `src/modules/combat_strafe.cpp`.
+
+**Status.** confirmed only in the one-player mirror test (the figure as the player's model with a name over the head). The suit-row fix (bytes instead of dwords) is not confirmed in the game.
+
+---
+
+## 3. Motions by resource id
+
+**Goal.** The figure plays the very motion the other player's character plays: walking, running, opening a door, sitting at the wheel.
+
+**How the game does it.** An actor keeps its main animator inside itself at `+178h`: the current motion pointer at `+18Ch`, the time in frames at `+194h`. Motions are resources with numbers. FUN_006B2D50`(resourceManager, pointer)` gives the resource id of a motion pointer; FUN_006B2BE0`(resourceManager, id, 1)` gives the pointer for an id, or 0 when that motion is not in memory. A motion is started through the actor's virtual slot `+54h`.
+
+**What the mod does.** A pointer means nothing in another process, but the resource id is the same in both games. Each game sends the id of its player's current motion. The receiver looks the id up; if the motion is in memory there, the figure plays it.
+
+When the id is unknown or the motion is not loaded on the receiving side, a fallback is used: three motions *learnt* from the local player. The mod watches the local player's speed over the ground (under 0.5 units per second = standing, under 9 = walking, otherwise running) and remembers the motion he kept for half a second at each speed, plus his sitting motion at the wheel. The packet carries the sender's kind (0 stands, 1 walks, 2 runs, 3 at the wheel), and the figure plays the learnt motion of that kind. This learning came from the earlier local "partner on the gamepad" experiment, where its first version copied whatever motion the player had every update, so his turns, aiming and door motions became the partner's "standing".
+
+**Code.** `NetPartnerStep` (sending `me.motion`, looking up `g_netMotion`) and `PartnerTick` (learning and playing) in `src/modules/combat_strafe.cpp`.
+
+**Status.** confirmed only in the one-player mirror test (the tester's confirmation covers the figure as a whole; single motions were not itemised, and in the mirror every motion the local player plays is in memory by definition, so the "not loaded on the other side" fallback was not exercised).
+
+---
+
+## 4. The upper-body layer: aiming, shooting, reloading
+
+**Goal.** The figure raises his weapon, fires and reloads when the other player does.
+
+**How the game does it.** Aiming, firing and reloading never reach the main motion. The game plays them on *layer 0* of the actor, over the upper body only (the subtree of the skeleton node `N_BODY1`):
+
+- `obj->vtbl[58h](layer, motion, 0, 0, 1)` starts a motion on the layer (FUN_00416E80 for these classes);
+- `obj->vtbl[5Ch](layer, "N_BODY1", blend)` blends the layer in over that subtree; a negative blend takes it off (FUN_0040FCF0).
+
+The layer's animator is at `obj+280h` (motion at `+14h`, time at `+1Ch`); bit 0 of the word at `obj+288h` says the layer is on.
+
+**What the mod does.**
+
+*Sending* (`NetArmsMine`): when the local player's layer is on, the mod turns its motion pointer into a resource id and sends it with a flag. It also sends a *restart counter*, which goes up when the motion pointer changes or when the layer's time jumps back by more than half a frame. Without the counter, a second shot (the same motion started again) would look like nothing happened.
+
+*Showing* (`NetArmsShow`): when the received id or counter differs from what the figure plays, the mod looks the motion up by id and calls the two virtual functions on the figure, with a blend of 5 the first time and 0 for a restart. When the flag goes off, the layer is blended out with -5.
+
+The whole part runs only if the figure's two virtual slots hold exactly the expected functions and the weapon functions' bytes match 1.01b.
+
+**Code.** `NetArmsOk`, `NetArmsMine`, `NetArmsShow` in `src/modules/combat_strafe.cpp`. Switch: `[Coop] NetWeapons`.
+
+**Status.** confirmed only in the one-player mirror test (aiming).
+
+---
+
+## 5. The waist turn
+
+**Goal.** The figure aims up and down as the other player does.
+
+**How the game does it.** The aim pitch is not part of any motion. The game turns the skeleton node `PM_WAIST` by hand: it writes a quaternion (four floats describing a rotation) into that node's record. The node records are an array at `[obj+1E4h]`, A0h bytes each; the index of the waist node is the 16-bit value at `obj+5FEh`.
+
+**What the mod does.** While the local player's layer is on, the four floats are read from his waist record and sent with a flag. On the other side they are written into the figure's waist record every update while its layer is on. The receiver accepts only finite values within plus or minus 1.01, as a quaternion's components must be, and checks that the node index is in range and the record's memory is readable before writing.
+
+**Code.** `NetArmsMine`, `NetArmsShow` in `src/modules/combat_strafe.cpp`; validation in `Pump` in `src/modules/net_coop.cpp`.
+
+**Status.** confirmed only in the one-player mirror test (aiming; the up and down turn was not itemised separately).
+
+---
+
+## 6. The weapon object
+
+**Goal.** The figure holds the weapon the other player holds.
+
+**How the game does it.** A held weapon is an object of its own (type 14h), made by FUN_004DEDA0`(owner, item, hand, 1)` with hand 1 for the right hand; the game uses the same call for residents (FUN_00479C70). The weapon reads its owner through a **bare pointer** every frame. The player's weapon handle is at `player+864h` and the weapon's item id at `weapon+4A8h`. The item table is a pointer at CGame + 835000h, DCh bytes per item, starting with the item's name.
+
+**What the mod does.** Each game sends the item id of the weapon in its player's hand (0 for none). The receiver:
+
+1. Builds the model and texture names from the item's name (`<name>.XMD`, `<name>.XPC`) and asks the resource manager for them by name (FUN_006B2C30). If they are not in memory in this game, the weapon is not shown and the log says so. It asks again at most every 2 seconds.
+2. Calls FUN_004DEDA0 with the figure as owner.
+3. Deletes the weapon when the item changes, when the figure is hidden, and always **before** the figure is deleted, because of the bare owner pointer. Deletion detaches it first if it is attached, then uses the game's own deferred delete (the object's virtual slot `+30h`).
+
+**Code.** `NetWeaponAlive`, `NetWeaponDrop`, `NetArmsShow` in `src/modules/combat_strafe.cpp`.
+
+**Status.** confirmed only in the one-player mirror test (the weapon in the figure's hand). In the mirror the weapon's model is always in memory; the "not loaded here" case was not exercised.
+
+---
+
+## 7. The shot flash
+
+**Goal.** See and hear the other player's shots, without hurting anything.
+
+**How the game does it.** The muzzle flash and the bang are one effect call: FUN_0044D710`(fx, matrix, 0, mode, 0, 0)`, where `fx` is the 16-bit value at offset CCh of the item's table entry and `matrix` is the world matrix of the weapon's node `PN_MUZZLE` (FUN_006C3B80 gives a node's matrix). Bullets are separate. Every shot takes one round from the clip, a float at CGame + 98E50h + item * 4; the item in hand is at CGame + 98E48h. Even the endless pistol passes through the same decrement.
+
+**What the mod does.** *Sending:* a shot counter goes up whenever the clip of the item in hand went down between two updates (a drop of 50 or more is ignored as a reload or item change). *Showing:* when the received counter is higher than the last one, by fewer than 8, and the figure holds a weapon, the mod calls the effect function at the figure's muzzle node. No bullet is created, so the other player's shots hurt nobody and nothing in the local story.
+
+**Code.** `NetArmsMine` (the counter), `NetArmsShow` (the effect) in `src/modules/combat_strafe.cpp`.
+
+**Status.** confirmed only in the one-player mirror test (flash and sound).
+
+---
+
+## 8. The car
+
+**Goal.** When the other player drives, his car is seen driving, with him at the wheel, and it can be bumped into, without ever harming the local player.
+
+### 8.1 Which game car is used
+
+**How the game does it.** Cars are numbered objects (vtable 0x773F74; the number is the 16-bit value at `car+2Eh`, and can be 0). The mod's car spawner already asks the game for a numbered car with FUN_005F1840`(0x0143C078, number, -1, 1)`. A driver is attached to his car: bit 4 of `player+DCh` is set and the car's handle is at `player+21Ch`. The player state at `+654h` is 87h at the wheel and 88h while getting out.
+
+**What the mod does.** Each game sends the number of the car its player drives. The receiver takes **one of the local game's own numbered cars** with the spawner's call and moves it. Accepted numbers are 7, 8 and 77 to 90; any other number, including 0, falls back to car 7. The car is shown only in free play outdoors in the town: gameplay mode 3, no event running, the world-streaming bit set, zone 0.
+
+### 8.2 Pose
+
+**How the game does it.** FUN_00541760`(car, position, rotation)` writes the car's place (`+58h..+60h`) and its three angles (pitch, heading, roll at `+78h`, `+7Ch`, `+80h`) and rebuilds the picture. It touches no physics. It also raises bit 20000000h at `car+434h`, which the car's own update answers by tearing down its physics actors.
+
+**What the mod does.** The received place and angles are eased (angles the short way round; a jump of more than 60 units at once) and written every update with that function; the teardown bit is cleared again right after.
+
+The mod's own mistake, fixed in a test build: the height first sent was the player's own height in the seat, which a log showed to be 3.3 units under the car's own origin, so the other car drove half sunk in the road. The car's own position is sent now.
+
+### 8.3 The kinematic collision boxes
+
+**How the game does it.** What can be bumped into, for a parked car, is a set of boxes the game builds once (FUN_0054F000) when the player comes within 100 units. They are *static* physics actors and never move. A car moved by the mod would drive away from its own collision.
+
+**What the mod does.** With `NetCarCollision=1`, when the other car comes within 90 units of the local player the mod frees the game's static boxes (FUN_00718F00) and builds them again as *kinematic* ones: actors that are moved by code and push other bodies. It does this by changing one byte for one call: the creation flags at 0x0054F2A8 from 44h to 42h, then back. FUN_00719990`(car, -1, 1)` ties the boxes to the car's bones, and the engine then carries them along every frame, tilt included. `car+12F0h = 1` keeps the game's own box code off. Beyond 110 units the boxes are freed.
+
+### 8.4 The driver's seat
+
+**How the game does it.** Drivers and passengers are attached to a named node of the car's model with FUN_006C2880`(child, parent, parentNode, ...)`; the seat nodes are `PM_SEAT_ML`, `FL`, `MR`, `FR`, `MB`, `FB`. FUN_006C2B70 updates an attached object.
+
+**What the mod does.** The figure is attached to `PM_SEAT_ML`, or `PM_SEAT_FL` when the model has no such node, and then rides with the car by itself; the attach update is called in the same game update so the figure does not lag one frame. A flag at `figure+24h` (8000h) keeps the figure from being deleted with the car. If the model has neither node, the figure is hidden. The figure plays the sitting motion (received by id, or the learnt one).
+
+### 8.5 The rules that avoid throwing the local player
+
+Three rules exist because of things seen in test builds:
+
+1. **Never place the other car within 22 units of the local player.** A car put on top of the player threw him under the ground. Inside that radius the car is simply not moved.
+2. **Never ask the game for the number of the car the local player himself drives.** The game would put that car back at its spawn place, under him. If both players drive the same number, the receiver uses 8 instead of 7 or 7 instead of anything else. If the game still hands back the very object the local player sits in, another number is tried and the object is refused.
+3. **Let go cleanly.** When the other player gets out or leaves the place, the kinematic boxes are freed and the car stays where it is as an ordinary parked car of the local game.
+
+**Code.** `NetCarAt`, `NetCarRelease`, `NetCarBoxesOff` in `src/modules/cheats.cpp`; `DrivenCar`, `NetSeat`, `NetUnseat` and the car branch of `NetPartnerStep` in `src/modules/combat_strafe.cpp`.
+
+**Status.** confirmed only in the one-player mirror test for the car being shown at the right height. Not confirmed in the game: the driver on the seat, the kinematic collision boxes, and rules 1 and 2 after their fixes (the faults were seen; the fixes were not reported on). Note that in the mirror the "same car number" case of rule 2 happens on every frame, so it is the best-exercised path.
+
+---
+
+## 9. The network protocol
+
+**Goal.** A transport simple enough to audit, that never blocks the game and never trusts what it receives.
+
+**What the mod does.** `ws2_32.dll` is loaded at run time, only when a session is started, so a game that never uses multiplayer starts exactly as before. One non-blocking UDP socket is used by both the game's update and the picture's frame, behind one small spin lock. The protocol version is **6**; every datagram carries a four-byte mark and the version, and a datagram of another version is dropped.
+
+### Packets
+
+| Datagram | Mark | Size | Content |
+|---|---|---|---|
+| State | `UFXP` | 144 bytes | sequence number, zone triple, position, heading, flags (bit 0 at the wheel, bit 1 upper-body motion on, bit 2 waist turn given), car number, car position and three angles, main motion id, suit row, upper-body motion id, weapon item, shot counter, restart counter, name (16 characters), waist quaternion |
+| Chat | `UFXC` | 204 bytes | line id, text (96 characters) |
+| Query | `UFXQ` | 8 bytes | "is a server here?" |
+| Info | `UFXI` | 88 bytes | server name (24 characters), host's name (16), players 1 or 2 |
+
+### Rates
+
+- The state goes out at most every 50 ms (about 20 a second), from the game's update, only once a peer is known.
+- Incoming datagrams are read from the game's update and also from the picture's frame, so they are still read while the game is paused or the menu is open. At most 48 are read per call.
+- A peer is "seen" while its last state is under 3 seconds old; after 5 seconds of silence a notice says the player is gone.
+
+### Validation
+
+A state datagram is used only if all of these hold:
+
+- exact size, mark and version;
+- it comes from the one peer's address and port (see below);
+- its sequence number is newer than the last one (a number more than 2000 behind is taken as "the other game was started again");
+- kind 0..3; heading and car angles finite and within 100; positions finite and within 1,000,000; car number under 10000h; motion ids between -1 and FFFFh; suit row 0..40; weapon item 0..16Dh; waist components within 1.01.
+
+Names and chat lines are forcibly terminated and control characters are replaced by spaces. On top of the packet checks, every pointer derived from received numbers (a motion looked up by id, an item table entry, a node record) is checked for readable memory before it is used.
+
+### Host and client
+
+One game is the *server* (host): it binds `[Coop] NetPort` (47900) exactly and waits. The other *joins* by address (`a.b.c.d` or `a.b.c.d:port`); if port 47900 is taken on its machine, it takes any free one, which also lets a second game on the same computer join. The server **takes its first caller** as its peer and ignores everyone else until that peer has been silent for 5 seconds; then the place is free again. There are two players, no more. The last four joined addresses are kept in the ini (`Recent1..4`).
+
+Over the internet the host needs UDP port 47900 reachable, or both players use a virtual network (ZeroTier, Radmin VPN, Hamachi and the like).
+
+### LAN discovery
+
+The list of servers is asked for with a broadcast query on the server port, plus one query to each recent address. Every server answers with an info datagram. A server that has not answered for 9 seconds leaves the list. There is no internet-wide list: that needs a master server somebody hosts, and the project has none.
+
+### Chat reliability
+
+UDP loses packets, and there is no acknowledgement. Each chat line gets an id (from the tick count and a running counter) and is sent **six times**, 150 ms apart. The receiver keeps the last 16 ids and shows a line once. Up to four outgoing lines wait at a time.
+
+**Code.** `Packet`, `ChatPacket`, `QueryPacket`, `InfoPacket`, `Pump`, `NetCoopExchange`, `NetCoopPeer`, `NetDiscover`, `NetHostStart`, `NetJoin` in `src/modules/net_coop.cpp`; the state structure `NetPeerState` in `src/base.h`.
+
+**Status.** not confirmed in the game (no datagram has ever travelled between two games in a test; the mirror does not use the socket).
+
+---
+
+## 10. The mirror test mode
+
+**Goal.** Test the figure, the weapon and the car alone, because the author cannot run the game and the tester had one computer.
+
+**What the mod does.** In mirror mode no socket is opened. Every 50 ms the local player's own state is stored in a ring of 64 entries with the position and car position shifted 30 units along x. "The peer" is the newest entry at least 1.5 seconds old (and not older than 4 seconds), so the figure repeats the player a second and a half late, 30 units aside. A chat line is said back after the same delay. The peer's name is the player's own.
+
+What the mirror does **not** test: the socket, packet validation, host and client roles, discovery, two different sets of loaded resources (a motion or weapon model missing on one side), two different zone triples, two different stories, and real network jitter.
+
+The mirror button is hidden by default: the project owner did not want a "test for one" visible to players. `[Coop] NetTest=1` shows it; `NetPartner=1` with `NetPeer=mirror` starts it with the game.
+
+**Code.** The `kNetMirror` branches of `NetCoopExchange` and `NetCoopPeer`, `NetMirrorStart` in `src/modules/net_coop.cpp`.
+
+**Status.** confirmed in the game by the tester (the mode itself is what the tester used).
+
+---
+
+## 11. The F10 page
+
+**Goal.** Start and join a session without editing the ini.
+
+**What the mod does.** The page "Multiplayer" of the mod's F10 menu has:
+
+- the session's state (off, waiting for a player, who is heard and where);
+- your name (`NetNick`) and your server's name (`ServerName`), typed in the page;
+- "Start a server" and "Leave";
+- joining by a typed address;
+- the list: servers of the local network that answered (asked again every few seconds while the page is shown), then recent addresses that did not answer;
+- this computer's own IPv4 addresses, to tell the other player;
+- with `NetTest=1`, the mirror button.
+
+Mouse and keyboard work; on a pad, up and down walk the list and A joins the chosen server.
+
+**Code.** `src/ui/net_page.cpp`.
+
+**Status.** not confirmed in the game (the page and the LAN list shipped without confirmation).
+
+---
+
+## 12. Chat, name label and map mark
+
+**Goal.** Talk to the other player, know who the figure is, find him on the map.
+
+**What the mod does.** All three are drawn with the mod's own font (so Ukrainian works), once per frame from the Present hook.
+
+- **Chat.** `T` opens a line (in the game window, with the F10 menu closed, in a played world); Enter sends, Esc closes, Tab completes a command. While the line is open the game sees no keys. Letters come from the key state through `ToUnicodeEx` with the game window's keyboard layout, so the Windows layout switch works. Commands: `/nick name`, `/tp` (the local player is moved next to the other one; same location only), `/clear`, `/help`. Lines fade after 12 seconds.
+- **Name label.** The figure's position plus 21 units of height is multiplied by the game's view-projection matrix and drawn as the other player's name when it lies in front of the camera and on screen. The position must be fresher than a quarter of a second.
+- **Map mark.** On the pause map a blue dot with the name is drawn at the other player's place when both are in the same area. The place is converted with the pause map's own centre (`+8ED0h`, `+8ED8h`) and zoom (`+8EE0h`). It is drawn only with the mod's map fix active and the map north-up or south-up; the stock map turns with the player and that turn is not reproduced.
+
+**Code.** `src/modules/net_chat.cpp` (`NetChatFrame`, `NetFigureAt`, `NetMapMark`); the map conversion in `src/modules/waypoint.cpp`.
+
+**Status.** confirmed only in the one-player mirror test for the chat on T and the name over the head. The pause-map mark is not confirmed in the game.
+
+---
+
+## 13. What is not synchronised and why
+
+| Not shared | Why |
+|---|---|
+| The story, cutscenes, quests, flags | Local by design (section 1). Each player has their own. |
+| Enemies and damage | Enemies target only the local player's handle and exist only around the local camera. The other player's shots are an effect without a bullet. |
+| Time of day and weather | Planned as the next layer; the recipe is known (the clock object pointed to by 0xBE1EA0: an accumulator at `+18h`, a rate at `+1Ch`) but not built. Local scripts and sleeping also set the time themselves and would have to be muted on the guest's side. |
+| Parked and other cars | Only the car the other player drives is shown. Each game has its own parked cars, so **the other player's car can stand inside one of yours**. |
+| A passenger seat | No passenger state was found in the game for the player; attaching the figure to another seat node is possible but not built. You cannot ride in the other player's car. |
+| The other car's wheels and steering | Only place and three angles are sent. |
+| Cars whose number is 0 | They fall back to car 7; spawning by model is not built. |
+| Residents | Each game runs its own schedule; they agree only as far as the two clocks agree. |
+| More than two players | One figure, one peer address. |
+| Indoor cars | The car is shown only outdoors in the town, in free play. |
+
+---
+
+## 14. Risks and switches
+
+**Risks.**
+
+- **Untested between two machines.** Everything in section 9 runs for the first time when two players try it.
+- **Different loaded resources.** A motion, suit or weapon model that is not in memory on the receiving side is skipped (fallback motion, plain suit, no weapon); these paths were never exercised.
+- **Calling game functions from outside their usual context.** The weapon, attach, effect and car box functions are called with objects the game did not prepare for them. Each is guarded by a byte check of the function and by memory checks of the arguments, but a guard is not a proof.
+- **The patched byte at 0x0054F2A8** is changed for the duration of one call on the game thread and restored; if another thread built car boxes at that instant it would get kinematic ones. No such thread is known.
+- **Running two games on one computer.** The game creates named mutexes (`Change[Player]`, `CarPhysics`, `ObjectSignal`) that two copies would share, and Steam normally refuses a second copy on one account. A real test needs two computers.
+- **Trust.** The peer is whoever called the server first. Packets are range-checked and nothing received reaches the save, but there is no authentication or encryption.
+
+**Switches** (`[Coop]` in `UltimateFix.ini`):
+
+| Key | Meaning |
+|---|---|
+| `NetNick`, `ServerName` | Names shown to the other player |
+| `NetPort=47900` | UDP port of a server and of the LAN search |
+| `Recent1..4` | Addresses joined last |
+| `NetPartner=1`, `NetPeer=` | Start with the game: an address joins, `mirror` is the test, empty is a server |
+| `NetTest=1` | Show the mirror button on the page |
+| `NetCarCollision=1` | The kinematic boxes of section 8.3; 0 leaves the other car a picture you pass through |
+| `NetWeapons=1` | Weapon, upper-body layer, waist turn and shot flash; 0 leaves a figure that only walks and drives |
+
+The two last switches turn off the two riskiest parts without giving up the rest.
+
+---
+
+# Part B. The quest editor
+
+## 15. Overview
+
+**Goal.** Let a player build a short quest (talk to a character, choose an answer, go somewhere, wait for an hour, get a reward) and play it in the game, without tools outside the mod.
+
+**How the game does it.** Quests and cutscenes are *DSB scripts*: bytecode files (`UPDATA/EVENT/<NN>/0_NNNN.DSB`, 617 files, 8919 events) run by an interpreter inside the game. Each event runs as a "thread" (80 slots, a static array at 0xBDC960, C4h bytes each) inside a "process" (32 slots at 0xBDBEE0, 54h bytes each), under an event core object (pointer at 0xBD9FE8). All text comes from *MES* message files by record id.
+
+**What the mod does.** A hybrid. Bytecode is good at what the game's own scripts do (dialogue windows, choices, banners, fades), and cannot do some things at all (spawn a character at an arbitrary point, trigger on arriving somewhere). So:
+
+- a small DSB script of the mod's own provides the dialogue, choice and banner events (section 16);
+- its texts are extra MES records rewritten for each step (section 17);
+- the character is the mod's figure from Part A's section 2, with a resident's model;
+- everything else (placing, arrival, waiting, rewards, order of steps) is native code in the mod (section 19);
+- the quest is edited in a browser page served by the mod (section 20).
+
+Everything in Part B needs `[Debug] MissionLab=1`.
+
+---
+
+## 16. The mod's own DSB script
+
+**Goal.** Run events of the mod's making through the game's own interpreter.
+
+**How the game does it.** A DSB file starts with the tag `6BSD`, a version (11) at `+08h`, a section table at 80h and an event table at A0h. Each event record (20h bytes) holds the script number, the event id, a code offset and a name. The loader FUN_0070DD40`(core, buffer, 4)` registers a script buffer in a slot table of the event core (0xBE06A0, 10h bytes per slot, 384 slots, at least 35 free) and *relocates it in place*: it adds the buffer's address to a list of dwords (the name pointers). The slot is never cleared by a zone change, the title screen or a load. Scripts are found by the number inside the file, not by file name; numbers from 698 up are free.
+
+Events are started from native code with FUN_0043C140, `RunEvent(0, scriptNumber, eventId, a, actor, flags)`, a thiscall on the event object (pointer at 0xBD9E58) that returns the process slot or -1.
+
+A command in the bytecode is an 8-byte header (block length, parameter length, opcode, group, flags, zero) followed by its parameters. The project's study decoded the opcodes needed here: 80h and 83h for dialogue and choice, 84h for giving an item, calls and conditions, and the wrappers of the game's shared script COMMON 3.
+
+**What the mod does.**
+
+1. *Build time.* A Python script outside the mod (`build900.py` of the project's script tools) assembles script **900** and writes it as a byte array into `src/lab_dsb.h` (2577 bytes, 16 events), with the list of offsets the game will relocate.
+2. *Registration* (`LabRegister`). The first 8 bytes of the loader and of `RunEvent` are checked. The event core must be ready (its slot table pointer at `+AECh` equals 0xBE06A0). The array is copied into a fresh read-write buffer that is **never freed**, because running threads point into it, and because relocation is not idempotent: the same copy must never be given twice. Then the loader is called.
+3. *Running.* `RunEvent(0, 900, event, 0, actor, 0)`. The mod refuses unless the game is in free play: gameplay mode 3, no script event active, no scene, no video, no event block.
+4. *Knowing when it is over* (`LabProcess`). The mod scans the 32 processes for one whose event record pointer (`+48h`) lies inside its buffer.
+
+Events in script 900: test events of the first experiments (a fade, a line with a yes/no choice, a banner with its sound, a talk with a gift), and the quest runner's own: banner (20), talk with a choice and a gift (21), the first answer's branch (22), a plain talk (25), a single line (26).
+
+A dead end worth knowing: the script's own give-item command (opcode 84h) gave nothing when run from the mod's events. The mod therefore watches for the first answer's branch itself (`LabWatchFrame`: an event thread of script 900 running event 22 or 13, or that pair as the event core's last called event) and gives the item with the game's native call FUN_005019B0`(CGame, id, count, 1, 0, 0)` when the event is over. That call answers -2 when the game's item table lets the player own none of an item; several weapons can only be owned in their other version, and the mod says so instead of pretending.
+
+**Code.** `src/lab_dsb.h`; `LabRegister`, `LabRegistered`, `LabProcess`, `LabTick`, `LabWatchFrame` in `src/modules/combat_strafe.cpp`; `GiveItemNow` in `src/modules/cheats.cpp`.
+
+**Status.** confirmed in the game by the tester (the mod's own script running: fade, banner, dialogue with a yes/no choice). The item for the first answer is not confirmed in the game.
+
+---
+
+## 17. Extra MES text records
+
+**Goal.** Show the quest author's own text in the game's dialogue window, banner and choice list.
+
+**How the game does it.** Script commands name texts by MES record id. The loaded message file is a table of offsets and the packed records; text uses the game's own character codes and inline markers. Ids 4413h to 4E1Fh are empty in the game's file.
+
+**What the mod does.** The mod already has a text overlay for translators that builds a merged copy of the message file in memory. With the mission lab on, that copy also gets new records appended behind the last one, with their offsets written into the table:
+
+- 4413h to 4419h: the texts of the first experiments;
+- 4420h to 4426h: the quest runner's seven texts: banner, line, question, first answer, second answer, the line after each answer.
+
+Each record has a **fixed room of 512 bytes** (255 character words at most, plus the end word). That is what lets `LabSetText` rewrite a record in place when a step begins, without moving anything the game holds pointers to. The author's text is taken as UTF-8, braces are removed (they would be read as markers), and it is encoded with the same encoder the overlay uses; a text that cannot be encoded or does not fit is refused and logged.
+
+This works together with a translation mod that ships its own message file as a game file: the lab records are appended to whatever file ends up bound.
+
+**Code.** `WithLabRecords`, `LabSetText`, `LabTextsIn` in `src/modules/text_overlay.cpp`; the encoder in `src/mes.h`; ids in `src/lab_dsb.h`.
+
+**Status.** confirmed in the game by the tester (the mod's texts shown in the game's dialogue and banner).
+
+---
+
+## 18. The game's talk mode
+
+**Goal.** A talk that looks like the game's own: the framed dialogue, the player character turned to the one he talks to, the camera on both.
+
+**How the game does it.** The shared script COMMON 3 has wrapper events for a talk (events 6 and 74 for its start and end). The wrapper takes the talk partner from the process's actor, the fifth argument of `RunEvent`. The actor value 7F64h is the game's own case for "the object whose pointer is in CGame + 8C57Ch" (handled at 0x439A00; the object is read for its position at `+58h`).
+
+**What the mod does.** When the player stands within 12 units of the placed character and presses E:
+
+1. the current value of CGame + 8C57Ch is saved;
+2. the figure's pointer is written there;
+3. the talk event of script 900 is run with actor 7F64h;
+4. when the event's process ends, the saved value is put back. This matters because that field is part of the save.
+
+Two crashes on the way, both the mod's: the first version ran the wrapper with no partner at all, and the wrapper read a null partner (a crash at 0x4BA360); the second gave actor 7F64h without an object in CGame + 8C57Ch (a crash at 0x417F8B). The working order above came from reading the game's code at both places.
+
+One open observation: in this talk the player character is drawn translucent. The guess is that it is the game's own fade when the camera is close; the tester was asked to compare with a native talk and no answer is on record.
+
+**Code.** `DollTalkTick` and the end-of-event restore in `LabTick`, `src/modules/combat_strafe.cpp`.
+
+**Status.** confirmed in the game by the tester (the talk through the game's own talk mode). The translucent player is unexplained.
+
+---
+
+## 19. The step runner
+
+**Goal.** Run a quest of several steps with branches, and keep its progress.
+
+**What the mod does.** A quest is a text file, `UltimateFix\missions\missionN.ini`, UTF-8 or UTF-16, written by the editor or by hand. `[Mission]` holds the name, author, start banner, end text and the number of steps (1 to 16). Each `[StepN]` has:
+
+| Group | Keys |
+|---|---|
+| Kind | 0 a talk with a choice of two answers, 1 a line without a choice, 2 reach a place, 3 wait for an hour |
+| Objective | `Title`, shown when the step begins |
+| Talk or line | `Resident` (1..49), `Placed` and `X Y Z Yaw` (thousandths of a unit) or in front of the player, `MotionSet`, `Motion`, and the texts `Line`, `Question`, `Yes`, `No`, `AfterYes`, `AfterNo` |
+| Reach | `X Y Z`, `Radius` in metres (about 4 units to a metre), `Zone` (-1 for any) |
+| Wait | `Hour` (0..23) |
+| When it begins | `Teleport` with a place, `SetHour`, `Weather`, `Car` with `CarPlace` (behind, well ahead, or at an exact place) |
+| When it is done | `GiveItem`, `GiveCount`, `Money` (for a talk, only with the first answer) |
+| Then | `NextYes`, `NextNo`: 0 the following step, -1 the quest ends, N step N |
+
+`MissionTick` runs from the player's update on the game thread:
+
+- A request from the menu or the editor (run, run from the first step, stop) is picked up there; the server thread never touches the game.
+- If the quest has a banner, the banner event runs first and the first step waits for it.
+- **A step begins** only in free play. A talk or line step also waits while the player is at the wheel (states 87h and 88h): a character would be put under the car. Beginning a step applies its world changes, places the character (the figure, with the resident's model and the chosen pose), rewrites the seven MES records and shows the objective.
+- **A talk or line step** ends when the talk event reports which answer was picked. If one of the game's own scenes took the character away (type 13h objects die at a scene's end), the step begins again after the scene.
+- **A reach step** ends when the player is within the radius in the horizontal plane and, if a zone is given, in that zone.
+- **A wait step** ends when the hour of the game's clock (the object pointed to by 0xBE1EA0, hour at `+0Ch`) equals the wanted hour.
+- **Completing** gives the reward and follows `NextYes` or `NextNo`.
+
+Progress is kept in `missions\progress.ini`, never in the game's save. One character stands at a time: the one of the running step. A file of the first editor version (`[Actor]` and `[Talk]` sections) is read as a quest of one talk.
+
+**Code.** `src/modules/missions.cpp` (`MissionLoad`, `Run`, `BeginStep`, `CompleteStep`, `MissionTick`, `MissionRequest`).
+
+**Status.** confirmed in the game by the tester for a quest of one talk started from the first, in-menu editor (banner, character, talk on E, choice). Not confirmed in the game: multi-step quests, reach and wait steps, world changes at a step's start, rewards, branches and saved progress.
+
+---
+
+## 20. The browser editor and its local HTTP API
+
+**Goal.** A comfortable editor beside the game, in the style of a 3D tool (list of steps, a view, properties), rather than more pages in the F10 menu. That was the project owner's choice.
+
+**What the mod does.** The editor is one web page, `UltimateFix\editor\index.html` (HTML, CSS and plain JavaScript in one file, no libraries). "Open the quest editor (browser)" in the F10 menu starts a tiny HTTP server inside the mod and asks the shell to open the page.
+
+**The server.**
+
+- It listens on **127.0.0.1 only**, on the first free port of 47800 to 47809, and only after that menu row was pressed in this run.
+- Winsock and the shell library are loaded at that moment, not at start.
+- A request that names **another site as its origin is refused**, so a page on the internet cannot drive the game through the player's browser.
+- The server thread never calls into the game. It reads a few values from static memory for the state, and leaves requests that the game thread picks up.
+
+**The API.**
+
+| Request | Answer or effect |
+|---|---|
+| `GET /` | The page |
+| `GET /api/state` | JSON: mod version, whether a game world is played, whether it is free play, the player's place and heading (thousandths), zone, hour and minute, the quest slot, whether a quest runs, the step and step count, the menu language, the runner's state text |
+| `GET /api/lists` | JSON: the 49 residents by name, the items by name with how many the game lets the player own, the 16 cars of the spawner |
+| `GET /api/maptile?n=0..63` | One tile of the game's own map as a DDS file (section 21) |
+| `GET /api/mission?slot=N` | The quest file as it is on disk; 404 for an empty slot |
+| `POST /api/mission?slot=N` | The file written from the request's body |
+| `POST /api/cmd?do=...` | `run`, `restart`, `stop` (with `slot`); `tele` (x, y, z, yaw); `hour`, `weather`, `car`, `item` (with `v` and `n`) |
+
+**The page.** A top bar (quest slot, save, run, run from the first step, stop, export, import, a live "game connected" dot), a left pane with the quest and its steps, a centre with two workspaces, and a right pane with the properties of the selected step.
+
+- *Scene* workspace: a top-view map with the player's arrow live (polled from `/api/state`), a marker for each step's place that can be dragged, and a strip with the quest's flow.
+- *Nodes* workspace: the steps as boxes; a link is made by dragging from an answer to another step.
+- *Check*: a pass over the quest that reports steps no link leads to, links to missing steps and similar faults.
+- Buttons that fill a field from the game: "take the player's place", "go there" (teleport), put a car.
+- Three themes (light by default, dark, and one in the game's colours) and the menu's language (Ukrainian or English); settings live in the browser's local storage.
+
+The page parses and writes the same ini format as section 19, so a quest can still be edited in a text editor.
+
+**Code.** `src/modules/editor_server.cpp` (`Handle`, `State`, `Lists`, `Command`, the map tile reader); `editor/index.html`.
+
+**Status.** not confirmed in the game (the browser editor shipped at the owner's request for players to test). What the tester did see in a browser: the page opens, a first-version mission reads as a quest of one step, the player's arrow shows live on the map, and the position on the map is right. Nodes, the check, marker dragging, the car place and the wait while driving are not confirmed in the game.
+
+---
+
+## 21. Map tiles from the game's archives
+
+**Goal.** The editor's map should be the game's own map of the town, not a drawing.
+
+**How the game does it.** The pause map is 64 tiles: resources 937h + n, each an `XPC2` container with one zlib-packed DDS of 1024x1024 in DXT1. Tile n sits at column `n & 7`, row `n >> 3`; one tile covers 10000 world units; z grows down the screen. The files lie in the game's archives `UPDATA\_FLINK\DPSERIAL.00N`. A resource index inside the executable image (20h bytes per record from 0x008D8D78) says where: `+0` the record's place in the archive (the data starts 104h further), `+8` the size, `+0Ch` the archive number.
+
+**What the mod does.** `/api/maptile` looks the resource up in that index, reads the bytes from the archive file **on the server thread with ordinary file calls**, unpacks the zlib stream with the mod's own inflate (`src/inflate.h`) and returns the DDS. Nothing of the running game is touched. The page decodes DXT1 in JavaScript, tints the tiles to the chosen theme, and maps world to map as `px = (x + 40000) / 80000`, `py = (40000 - z) / 80000`.
+
+How it was checked: with a copy of the game's archive and a mock server in a headless browser on the development machine, then by the tester, who confirmed that the player's position on the map is right.
+
+**Code.** The map tile part of `src/modules/editor_server.cpp`; `ddsImage`, `loadTiles`, `drawMap` in `editor/index.html`; `tests/test_inflate.cpp`.
+
+**Status.** confirmed in the game by the tester (the map shows and the player's place on it is right).
+
+---
+
+## 22. Limits and what is missing
+
+**Limits of what exists.**
+
+- At most 16 steps; one character at a time; a text of at most 255 characters per record.
+- A step with a character begins only in free play and not while driving.
+- The character is a figure: it has no AI, does not walk, and the game finds no ground for it. A character dragged on the map is not snapped to the ground; its height is whatever was taken from the player's place.
+- A teleport works inside one zone only.
+- The town map is shown even when the quest's steps are indoors.
+- The quest's objective is a notice of the mod, not a marker on the game's map or minimap.
+- Progress is not in the game's save, so loading an older save does not rewind a quest.
+- The character disappears when one of the game's scenes runs and the step starts again afterwards.
+
+**Not built.**
+
+- Enemies in a quest. The native spawn call is known (FUN_004AB200 with a record of kind 3) but was never called by the mod.
+- Several characters at once.
+- A "bring an item" step.
+- A marker on the game's map.
+- Cutscenes with sound and camera control, which the project owner asked for; custom sounds and driving the camera from a quest step have not been researched.
+- In-game text input for quest texts.
+
+**Unverified.** See the status lines above: most of the multi-step runner and the whole browser workflow have never been reported on from the running game.
+
+---
+
+## 23. Sources in the code
+
+| File | What it holds |
+|---|---|
+| `src/modules/net_coop.cpp` | Sessions, the UDP socket, the four datagrams, validation, host and client, discovery, chat transport, the mirror |
+| `src/base.h` | `NetPeerState`, `NetServer`, the mode constants |
+| `src/modules/combat_strafe.cpp` | The figure (`DollSpawn`, `DollRemove`), `PartnerTick`, `NetPartnerStep`, `NetArmsMine`, `NetArmsShow`, `NetSeat`, the weapon object; the mission lab (`LabRegister`, `LabTick`, `DollTalkTick`, `LabWatchFrame`) |
+| `src/modules/cheats.cpp` | `NetCarAt`, `NetCarRelease`, the kinematic boxes; `GiveItemNow`; the car and item spawner the editor's commands use |
+| `src/modules/net_chat.cpp` | Chat line and commands, name label, map mark drawing |
+| `src/ui/net_page.cpp` | The F10 "Multiplayer" page |
+| `src/modules/waypoint.cpp` | Pause-map conversion for the other player's mark |
+| `src/lab_dsb.h` | Script 900 as bytes, its event and message ids, relocation offsets |
+| `src/modules/text_overlay.cpp`, `src/mes.h` | Extra MES records (`WithLabRecords`, `LabSetText`), the text encoder |
+| `src/modules/missions.cpp` | Quest file format and the step runner |
+| `src/modules/editor_server.cpp` | The local HTTP server, its API, the map tile reader |
+| `src/inflate.h` | zlib unpacking for map tiles |
+| `editor/index.html` | The editor page |
+| `tests/test_inflate.cpp`, `tests/test_mes.cpp` | Host tests |

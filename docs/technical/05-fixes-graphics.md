@@ -1,0 +1,678 @@
+# 05. Graphics fixes
+
+**Summary.** This document describes every graphics change UltimateFIXDP makes to *Deadly Premonition: The Director's Cut* (Steam, `DP.exe` 1.01b, 32-bit, image base 0x400000): what the player saw, what the cause is in the game's code or data, what the mod does about it, where the code is, and whether the result was ever seen in the running game. The mod is one proxy DLL; it changes the game by patching call sites and operands in `DP.exe` and by replacing slots in the Direct3D 9 device's virtual table. Every fix comes from static reverse engineering and from comparison with the Xbox 360 original. The author cannot run the game; a tester does, so each section ends with an honest status. Two long sections (river water, prologue smoke) tell the whole investigation, dead ends and the mod's own mistakes included.
+
+## Contents
+
+1. [Background: the frame and how the mod reaches it](#1-background-the-frame-and-how-the-mod-reaches-it)
+2. [Output resolution and the sharp 2D layer](#2-output-resolution-and-the-sharp-2d-layer)
+3. [Internal resolution (supersampling)](#3-internal-resolution-supersampling)
+4. [Blur, bloom and depth-of-field size](#4-blur-bloom-and-depth-of-field-size)
+5. [Half-pixel offset of the 2D layer](#5-half-pixel-offset-of-the-2d-layer)
+6. [Fullscreen edge fix](#6-fullscreen-edge-fix)
+7. [Near plane and far-texture flicker](#7-near-plane-and-far-texture-flicker)
+8. [Shadows](#8-shadows)
+9. [Anisotropic filtering](#9-anisotropic-filtering)
+10. [Ambient occlusion (SSAO and HBAO)](#10-ambient-occlusion-ssao-and-hbao)
+11. [Antialiasing (FXAA-like and SMAA)](#11-antialiasing-fxaa-like-and-smaa)
+12. [Sharpening (unsharp mask and RCAS)](#12-sharpening-unsharp-mask-and-rcas)
+13. [The Xbox 360 look](#13-the-xbox-360-look)
+14. [Filters under the HUD](#14-filters-under-the-hud)
+15. [River water](#15-river-water)
+16. [The prologue smoke](#16-the-prologue-smoke)
+17. [Texture replacement by hash](#17-texture-replacement-by-hash)
+18. [Mipmaps for textures without them](#18-mipmaps-for-textures-without-them)
+19. [Device Reset](#19-device-reset)
+20. [Icon atlases for gamepads](#20-icon-atlases-for-gamepads)
+21. [Smaller items: draw distance, reflection bias](#21-smaller-items-draw-distance-reflection-bias)
+22. [Reports that were not a port defect, and one that is the mod's](#22-reports-that-were-not-a-port-defect-and-one-that-is-the-mods)
+23. [Debug tools used in these investigations](#23-debug-tools-used-in-these-investigations)
+24. [Sources in the code](#24-sources-in-the-code)
+
+Status wording used below, exactly one of:
+
+- **confirmed in the game by the tester**
+- **confirmed only in the one-player mirror test** (multiplayer only; not used in this document)
+- **not confirmed in the game**
+
+A feature is "confirmed" only when the tester said so. "Not confirmed" does not mean broken; it means nobody reported seeing it work.
+
+---
+
+## 1. Background: the frame and how the mod reaches it
+
+**How the game draws a frame.** The renderer is a "light pre-pass" deferred renderer (a renderer that first writes depth and normals of the scene into a *G-buffer*, then accumulates lights in screen space, then draws the materials). In order:
+
+1. Shadow maps: three sun cascades of 1024x1024 with 16-bit depth (a *cascade* is one shadow map covering one distance band from the camera), and 512x512 maps for single objects.
+2. The G-buffer pass (depth and normal), drawn by FUN_006D69E0.
+3. The light buffer: full-screen quads, 16 lights per quad (FUN_006DC930).
+4. The material pass and translucent draws (FUN_006D6E70; its mesh draw returns to 0x6D7B53, an address that appears many times below).
+5. Post-processing (FUN_006E9460): bloom, depth of field (DoF, the blur of what is out of focus).
+6. The final composite (FUN_006E9F60): one full-screen quad that tone-maps the HDR scene (high dynamic range, a 16-bit float buffer) into the 8-bit back buffer.
+7. The 2D layer: interface, text, fades, drawn in "logical" 1280x720 pixels.
+8. Present.
+
+The scene buffers are created once at start-up by FUN_006D1610 (scene) and FUN_006E8930 (post-processing). Both size everything from two float globals, the logical width at 0x01480974 and the logical height at 0x01480970, which hold 1280 and 720. The device pointer is at 0x01480984.
+
+**How the mod reaches it.** Three mechanisms, all in the same DLL:
+
+- *Call-site patches.* A `call rel32` in `DP.exe` is redirected to a function or a small generated stub of the mod. Every site is described in `src/sites.h` with its address and expected bytes; nothing is patched unless the bytes match 1.01b (`BytesMatch`), and `make test` checks every site against the real executable.
+- *Operand and literal patches.* An immediate (`push 8`) or the address operand of an `fld` is rewritten.
+- *Device vtable slots.* `Direct3DCreate9` is intercepted through the import table; the device's `CreateTexture`, `SetPixelShader`, `SetPixelShaderConstantF`, `SetVertexShaderConstantF`, `SetTexture` and a few other slots are replaced (`src/d3d/trace.cpp`). The texture loader is hooked at the D3DX import `D3DXCreateTextureFromFileInMemoryEx`.
+
+The mod's own passes (ambient occlusion, antialiasing, sharpening, the menu) save the whole device state in a state block and restore it, so the game never notices them.
+
+---
+
+## 2. Output resolution and the sharp 2D layer
+
+**Symptom.** The game always renders into a 1280x720 back buffer. On a larger monitor the finished picture is stretched, so both the 3D scene and the interface are blurred.
+
+**Cause.** The 2D layer is authored in logical 1280x720 pixels. FUN_0044AD00 turns the current logical rectangle `(x, y, w, h)` into the vertex-shader constant c254 = `{x + w/2, y + h/2, w/2, h/2}`, and the 2D vertex shader maps a pixel to clip space as `(px - c254.xy) / c254.zw`. So the 2D layer fills any viewport, but only while the logical rectangle stays 1280x720. The logical rectangle is the same pair of globals the scene code reads, and the literals 1280 and 720 are read in about 110 places of the code. Simply making the globals larger would shrink the interface to `1280 / W` of the width and break many other things.
+
+**Fix.** The back buffer gets the real output size, and two states are kept apart:
+
+- **H state** (2D, composite, fades): the real Direct3D viewport is the whole `outW x outH` back buffer, the logical rectangle stays 1280x720, so c254 is unchanged and the 2D layer is rasterised at the output resolution.
+- **S state** (scene): untouched; its size belongs to the render-scale module (section 3).
+
+This is done without a Direct3D wrapper, by sixteen patches, all or nothing:
+
+| What | Address | Change |
+|---|---|---|
+| Back buffer size in the device parameters | 0x6CC55A | jump to a thunk that writes `outW`, `outH` (windowed path only; fullscreen flag at 0x0148BBC0, Reset parameters at 0x0148BB70) |
+| Final depth buffer height / width | 0x6D1EBC, 0x6D1EC1 | `push` literals 720 / 1280 replaced; the buffer must be at least as large as the scene buffer it is paired with |
+| Frame begin (two branches) | 0x6CC7E9, 0x6CC8C0 | call FUN_005B49E0, then set the H state |
+| Viewport restore after a render-target pop | 0x6CCC0F | back on the back buffer: H state |
+| HUD start | 0x401733 | stub that sets the H state |
+| Explicit 2D viewports (FUN_0044ADA0) | 0x44A0FF, 0x5F6972, 0x600CF4 | logical rectangle scaled to output pixels while the back buffer is the target |
+| Viewport reset (FUN_005F8430) | 0x5F7304, 0x601B47 | H state on the back buffer |
+| Map screen, four direct `SetViewport` loads | 0x65A1C3, 0x65D378, 0x65DD98, 0x65DEE0 | `mov reg, [reg+0BCh]` becomes `mov reg, imm32` pointing at a scaling `SetViewport` of the mod |
+
+The output is always 16:9 (`height = width * 9 / 16`): the 2D layer scales every coordinate by the width ratio and the game's projection stays 16:9, so another height would stretch the picture. `OutputHeight` is ignored and the log says so. Accepted widths are 640 to 8192; a value wider than the monitor is cut for that run.
+
+Presentation is in `display.cpp`. The game's single `Present` call at 0x6CC9F5 is always replaced by the mod's function. With `Borderless=1` the window becomes a borderless popup over the monitor. A back buffer that already has the window's size is presented as it is; any other size is copied with `StretchRect` (bilinear) into an extra swap chain attached to a child window, keeping 16:9 with black bars. If anything about the extra chain fails, the child window is hidden and the game's own `Present` is used.
+
+An honest limit: the interface textures are atlases drawn for 720p. Geometry, glyph edges and positions become sharp, but the bitmaps are filtered once at the output resolution; truly native text would need new textures.
+
+**Code.** `src/modules/output_resolution.cpp`, `src/modules/display.cpp`, sites `kOut*` in `src/sites.h`. Settings: `[Graphics] OutputWidth`, `[Display] Borderless`, `ScaleToWindow`.
+
+**Status.** confirmed in the game by the tester (output resolution, borderless window and scaling).
+
+---
+
+## 3. Internal resolution (supersampling)
+
+**Goal.** Draw the 3D scene with more pixels than the screen has and let the game average them down. This is *supersampling*: at 200 % each screen pixel is the average of 2x2 scene pixels, which removes most stair-stepping and shimmer.
+
+**How the game does it.** Every scene buffer is created once, by FUN_006D1610 and FUN_006E8930, from the logical width and height. After that each buffer remembers its own size: when a target is bound (FUN_006B5DE0, about 50 call sites) the viewport, c254 and the pixel-size shader constants are derived from the bound buffer itself. This is the opposite of what DPfix has to do: DPfix enlarges targets at the Direct3D boundary and then repairs, by heuristics on size and value, the shader constants the game computed from 1280x720.
+
+**Fix.** The two start-up calls (0x401902 to FUN_006D1610 and 0x401913 to FUN_006E8930) go through thunks that make the logical globals larger only while those two functions run and put 1280x720 back afterwards. Bigger buffers then exist everywhere they matter, and the game's own code keeps viewports and pixel constants right. The game's final pass downsamples the scene into the back buffer; the 2D layer is drawn on top at back-buffer size.
+
+`RenderScale` is a percent of the output resolution when section 2 is active, otherwise of 1280x720. It is never below 100 and the scene is never wider than 7680 pixels (the log names the limit when it applies).
+
+**Buffers that must grow with the scene.**
+
+- *The final depth buffer* (0x6D1EBC / 0x6D1EC1): sized by `output_resolution.cpp` to the larger of scene and output. If it is smaller than the scene buffer, clearing depth in the HUD phase does nothing.
+- *Blur and bloom storage.* Two pairs of buffers are sized by literals, not by the logical resolution: `push 504 / push 896` at 0x6E8A72 / 0x6E8A77 and `push 252 / push 448` at 0x6E8A97 / 0x6E8A9C. `ScalePostBuffers=1` multiplies them by scene width / 1280. It is off by default; section 4 and the smooth upscaling of section 13 cover the default case.
+- *Shadow maps* do not follow the scene; they have their own setting (section 8).
+- *The mod's ambient occlusion* is computed on at most 1080 rows (section 10).
+
+**Memory.** The game is 32-bit. A tester's log showed 647 MB free and a largest free block of 255 MB after a minute at 200 % without the large-address flag; with `AutoLargeAddress` (the mod sets the 4 GB flag on a copy of `DP.exe` for the next start) the log showed 3130 MB free.
+
+**What is not possible.** Real DLSS, DLAA or XeSS: the SDKs are 64-bit only, the game is 32-bit and has no per-object motion vectors. 200 % render scale is 4x supersampling, which is the same class of quality at a higher cost.
+
+**Code.** `src/modules/render_scale.cpp` (`InstallRenderScale`, `RenderScalePercent`), sites `kSiteSceneInitCall`, `kSitePostInitCall`, `kSiteStorage*`.
+
+**Status.** confirmed in the game by the tester (`RenderScale`). `ScalePostBuffers=1` has no separate confirmation on record.
+
+---
+
+## 4. Blur, bloom and depth-of-field size
+
+**Symptom.** With a larger scene the game's blur, bloom (the glow around bright things) and depth of field become smaller on the screen than they were at 720p. At very large scales the depth of field showed doubled edges.
+
+**Cause.** FUN_006EA470`(table, width, height, taps, sigma)` builds the gaussian sample offsets as `tap / buffer size` in UV units. A buffer twice as wide halves the blur on the screen. The number of taps is fixed in the pixel shaders.
+
+**Fix.** With `KeepBlurLook=1` the six calls of FUN_006EA470 (0x6E99D2, 0x6E9A00, 0x6E9C15, 0x6E9C40, 0x6EA6C3, 0x6EA6ED) go through a hook that divides the size by `scene width / 1280`, which gives back the 720p offsets. Storage buffers left at their original size are skipped.
+
+The mod's own mistake, fixed in 0.7.1: the first version compensated without a limit. At 300 % of a 1920 output the scale is 4.5, the fixed taps sat 4.5 texels apart, and the "blur" became a few shifted copies of the picture: the doubled depth-of-field edges. The compensation now stops at twice the spacing, where bilinear filtering of each tap still covers the gaps. On a very large scene the blur is a little narrower than at 1280, never doubled.
+
+**Code.** `src/modules/blur_look.cpp`, sites `kGaussCalls`. Off by default (`KeepBlurLook=0`), needs a restart.
+
+**Status.** not confirmed in the game (no explicit confirmation on record for the option or for the 2x cap).
+
+---
+
+## 5. Half-pixel offset of the 2D layer
+
+**Symptom.** With the 2D layer drawn at the real output resolution, icons showed a thin strip of the neighbouring icon of their atlas.
+
+**Cause.** In Direct3D 9 pixel centres and texel centres are half a unit apart, so 2D code shifts its quads by half a pixel. The game hands its 2D vertex shader that offset in c0 = `{x, y, 0, 0}`, computed for 1280x720. At a larger viewport the offset is no longer half a pixel, and sprites sample across the cell border.
+
+**Fix.** The `SetVertexShaderConstantF` slot is hooked. A one-register write to c0 with zero z and w, made while the current viewport is the whole output, is replaced by `{0.5 / vpW, 0.5 / vpH, 0, 0}`. The setting is read on every call, so the menu switches it at once in both directions.
+
+**Code.** `H_SetVsConstF` in `src/d3d/trace.cpp`. Setting: `[Graphics] FixPixelOffset=1`.
+
+**Status.** not confirmed in the game as a separate item (the output resolution it belongs to is confirmed; nobody reported on the switch itself).
+
+---
+
+## 6. Fullscreen edge fix
+
+**Symptom.** Above 1280x720, fades, loading screens and the item notice left a one-pixel strip uncovered at the right and the bottom of the screen.
+
+**Cause.** FUN_006E3360 (thiscall; the rectangle `{x0, y0, x1, y1}`, or 0 for the whole 2D layer, is the first stack argument; `ret 14h`) moves every corner of a full-screen quad half a unit left and up. Units are 1280x720, so on a 4K back buffer half a unit is 1.5 pixels. The defect and its three callers were found by ZachFix (its issue 10): 0x44A119 and 0x44ACC0 (the fade manager) and 0x61BF43 (the item notice).
+
+**Fix.** The three calls go through a stub. When the rectangle is the whole layer (given as 0 with the logical size 1280x720, or given as `0, 0, 1280, 720`), it is replaced by `0, 0, 1281, 721`. What lies beyond the screen is clipped. Other rectangles pass unchanged. Active only when the output is wider than 1280.
+
+**Code.** `FullQuadStub`, `ApplyEdgeFix` in `src/modules/graphics_tweaks.cpp`; sites `kSiteFullQuad`. Setting: `[Graphics] FullscreenEdgeFix=1`.
+
+**Status.** not confirmed in the game (no explicit confirmation on record).
+
+---
+
+## 7. Near plane and far-texture flicker
+
+**Symptom.** Far away, surfaces that lie on each other (road markings, roofs, decals) flicker as the camera moves. Players called it "flickering far textures".
+
+**Cause.** The *near plane* is the distance at which the camera starts drawing. A depth buffer spends most of its precision close to the near plane, so a very small near distance leaves almost nothing for the distance. The game writes 1.0 (about 10 cm) into the play camera every frame (at 0x5D361A; the value is the float at render camera 0xBD9648 + 64h). With a 24-bit depth buffer and far planes up to 200000 units, two far surfaces a few units apart get the same depth value and fight (*z-fighting*).
+
+**Fix.** Before the render camera is built (the call at 0x401BD1 to FUN_006B62E0) the mod raises the near plane to `NearPlane / 10`, 20.0 by default, and puts the game's value back after the frame. Guards:
+
+- never farther than 30 % of the distance from the camera to the point it looks at, so close cameras (the save phone, a wall behind the player, running through a door) pull the plane in and nothing near the camera is cut;
+- never in cutscenes (event cameras set their own plane) and never in the free camera, which flies close to things on purpose;
+- only when the game's value is sane (above 0, at most 50) and the wanted one is larger.
+
+History: the default of the first test builds was 3.0; the tester then reported that at 20.0 the far textures do not flicker, and 20.0 became the default. An old ini that still holds 30 (tenths) is migrated once. The 30 % guard was added after the first builds cut the player model at the save phone and in doorways.
+
+Two more changes of 0.7.0 belong to the same complaint: mipmaps for textures without them (section 18) and the shadow bias (section 8.3).
+
+**Code.** `GameNearBeforeBuild` in `src/modules/freecam.cpp`; site `kSiteCameraCall`. Setting: `[Graphics] NearPlane=200` (tenths, 10..200), changes at once.
+
+**Status.** confirmed in the game by the tester (the flicker is gone at 20.0). The 30 % guard has no separate confirmation on record.
+
+---
+
+## 8. Shadows
+
+### 8.1 Shadow precision
+
+**Symptom.** Banding (visible steps) on shadow edges.
+
+**Cause.** The shadow passes use 16-bit depth buffers (D3DFMT_D16).
+
+**Fix.** In the `CreateTexture` hook, a square depth-stencil texture of 512 or more in the default pool asked for as D16 is created as 32-bit float (D3DFMT_D32F_LOCKABLE) instead. If the device refuses, the original format is used; one log line says which happened. DPfix and ZachFix do the same.
+
+**Code.** `H_CreateTexture` in `src/d3d/trace.cpp`. Setting: `[Graphics] ShadowPrecision=1`, restart.
+
+**Status.** not confirmed in the game (no explicit confirmation on record).
+
+### 8.2 Shadow map size
+
+**Goal.** Sharper shadows.
+
+**How the game does it.** FUN_006D1610 creates the shadow buffers with twelve `push` literals (four of 200h and eight of 400h: the widths and heights of the 512 and 1024 maps), at 0x6D1E02 to 0x6D1F7B. Viewports come from the buffer itself, but the receiver pixel shader gets the map size separately, as c0 = `{512 or 1024, 0, 0, 0}` (`g_fTexsize`), to place its filter taps.
+
+**What the mod does.** The literals are multiplied by `ShadowScale / 100` (up to 400 %). The `SetPixelShaderConstantF` slot is hooked so that a write of exactly `{512.0, 0, 0, 0}` or `{1024.0, 0, 0, 0}` to c0 becomes the enlarged size; otherwise the filter steps would no longer match the texels.
+
+**Code.** `InstallShadowScale` in `src/modules/render_scale.cpp`, `H_SetPsConstF` in `src/d3d/trace.cpp`, table `kShadowSites`. Setting: `[Graphics] ShadowScale=100`, restart.
+
+**Status.** not confirmed in the game (no explicit confirmation on record).
+
+### 8.3 Cascade bias
+
+**Symptom.** Shadow stripes crawl over far ground as the camera moves.
+
+**Cause.** *Depth bias* pushes the shadow map a little away from the light so that a surface does not shadow itself. The sun's three cascades cover 1 to 50, 50 to 200 and 200 to 1000 units outdoors (distances in FUN_007334C0). The bias table at 0x00A00148 holds a `{constant, slope}` pair per cascade, and the game gives all three the same 2e-5 / 2.0, about one step of D16. In the far cascades one texel covers most of a world unit, and that bias is too small.
+
+**Fix.** The table is in writable data, so it is rewritten in place: the middle cascade gets 6e-5 / 2.5, the far one 1.5e-4 / 3.0; the near one stays. The original 24 bytes are checked first.
+
+**Code.** `ApplyShadowBias` in `src/modules/graphics_tweaks.cpp`. Setting: `[Graphics] ShadowBiasFix=1`, changes at once.
+
+**Status.** not confirmed in the game as a separate item (the far-flicker complaint it was built for is confirmed gone, section 7).
+
+### 8.4 Far shadow filter
+
+**Symptom.** Far sun shadows (from about 200 units out) have hard, stair-stepped edges that crawl.
+
+**Cause.** The 24 sun shadow receiver shaders (`ps_3_0` shaders whose constant table names `g_vCascade` and `g_tDepth2`: 12 plain ones from 0xA17B74 and 12 with a spot light from 0xA1E48C) read the two near cascades (samplers s4, s5) with four projected taps half a texel apart and average them, but the far cascade (s6) with one tap. Averaging several taps is *percentage-closer filtering*; the far cascade simply has none.
+
+**Fix.** A copy of each shader gets the single far fetch replaced by the near cascades' own four taps. The patch is done on the bytecode tokens, with no HLSL round trip: a `def c31, 0.5, -0.5, 0.25, 0` is inserted, three temp registers above the highest used are taken, four `add` / `texldp` pairs sample s6 and the average is written to the register the shader reads. The pattern must match exactly (one projected tap on s6, four on s4 and s5, the fetch outside flow control, c31 unused); a shader that differs in any point is kept as the game's. The game always keeps its own shader object: the copy is bound in `SetPixelShader` while the option is on, so the menu toggles it at once.
+
+The patch was checked offline on all 24 shaders of `DP.exe` 1.01b (`tests/test_farshadow.cpp`): every one matches. It is not a console feature.
+
+**Code.** `src/farshadow.h` (`PatchFarCascade`), the `SetPixelShader` and shader-creation hooks in `src/d3d/trace.cpp`. Setting: `[Graphics] FarShadowFilter=1`.
+
+**Status.** not confirmed in the game (one of the 0.7.8 options shipped without confirmation).
+
+---
+
+## 9. Anisotropic filtering
+
+**Goal.** Sharper textures at grazing angles. *Anisotropic filtering* takes several samples along the direction in which a texture is squeezed on screen.
+
+**How the game does it.** Every frame it sets `MAXANISOTROPY` (sampler state 0Ah) to 8 for 12 samplers: `push 8 / push 0Ah / push <sampler>`, in two copies, one per branch.
+
+**What the mod does.** The immediate of `push 8` at 0x6CC71A and 0x6CC811 is rewritten with the chosen value, 16 by default. The check accepts any current value in that byte, so the patch can be applied again from the menu.
+
+**Code.** `ApplyGraphicsTweaks` in `src/modules/graphics_tweaks.cpp`; sites `kSiteAniso1`, `kSiteAniso2`. Setting: `[Graphics] Anisotropy=16`.
+
+**Status.** not confirmed in the game (no explicit confirmation on record).
+
+---
+
+## 10. Ambient occlusion (SSAO and HBAO)
+
+**Goal.** *Ambient occlusion* darkens creases, corners and contact areas (under a car, where a wall meets the floor) that ambient light reaches less. The port has none. *SSAO* (screen-space ambient occlusion) estimates it from the depth buffer; *HBAO* (horizon-based) is a more accurate variant.
+
+**How the game does it.** The final composite FUN_006E9F60 draws one quad with a single `DrawPrimitive` through the device vtable, at 0x6EA39C. At that moment the HDR scene is bound as texture 0 (a 16-bit float texture) and the game's packed depth as texture 4 (an 8-bit texture: high byte, low byte and fraction of the depth in R, G, B).
+
+**What the mod does.** The `DrawPrimitive` call is redirected to a function with the same signature. Before the game's draw it darkens the HDR scene in place, so the occlusion goes through the game's own tone mapping and lies under the interface. It runs only for the main composite (target as large as the back buffer, scene 16-bit float, depth of the same size) and only while a game world is played, never in the main menu.
+
+- *Plain pass* (`AoMode=0`): 12 taps around the pixel; the depth of each sample is compared with the plane through the pixel, slope corrected, so flat walls and floors stay clean. No blur; radius up to 20 pixels.
+- *Horizon-based pass* (`AoMode=1`, default): 8 directions turned per pixel, 4 steps each. For each direction the highest horizon above the surface's tangent plane counts, faded with distance. The result goes into its own texture and is blurred with depth-aware weights in two passes of 9 taps before it darkens the scene. Radius up to 40.
+
+On a scene of 5760x3240 (render scale 300 %) a full-size horizon pass cost 11 ms, so the occlusion is worked out on at most 1080 rows and stretched over the scene with bilinear filtering; the depth is still read at full size.
+
+Known defect and its repair: 0.7.1 listed "a light strip along some wall corners with HBAO". The surface slope was taken from the nearer one-sided difference, which near a corner of two walls could belong to the other wall; those pixels got a tilted plane and saw no occlusion. The shader now tests each side by how well its two texels extrapolate to the centre and takes the side that continues the surface. Whether the strip is gone in the game is not on record.
+
+**Code.** `src/modules/ssao.cpp` (the hook), `AmbientOcclusionPass` and `HbaoPass` in `src/ui/overlay.cpp`; site `kSiteCompositeDraw`. Settings: `[Graphics] AmbientOcclusion` (0..100, 0 = off, the default), `AoRadius`, `AoMode`.
+
+**Status.** confirmed in the game by the tester (SSAO and HBAO). The corner-strip repair is not confirmed in the game.
+
+---
+
+## 11. Antialiasing (FXAA-like and SMAA)
+
+**Goal.** Smooth stair-stepped edges of the finished picture. The game has no antialiasing that the PC port uses (see the unused 4-tap filter in section 13.6).
+
+**What the mod does.** Two post passes on the finished picture, chosen by `AntialiasMode`:
+
+- *FXAA-like pass* (mode 0): the mod's own implementation of the well-known idea. The blur direction follows the luma gradient of the 2x2 neighbourhood, and the result is kept only if it stays inside the local brightness range.
+- *SMAA 1x* (mode 1): the mod's own implementation of the published technique (Jimenez et al., 2012) without its diagonal patterns. Three full-screen passes per frame: edges (copy of the picture to an edge target), weights (edge target and two lookup tables to a weight target), blend (picture and weights to the back buffer). The two lookup tables are computed at first use by `src/smaa_lut.h`. `SmaaQuality` sets how far along an edge its end is searched: about 8, 16 or 32 pixels.
+
+SMAA needs `ps_3_0` (texture fetches inside loops and branches). The two targets are default-pool textures of back-buffer size, released before a Reset and made again; the tables are managed textures and survive. Anything that fails (the HLSL compiler of `d3dx9_43`, a texture format) switches SMAA off for the run with one log line, and the FXAA-like pass takes over; the ini keeps the player's choice. The shaders could be run as C++ on the development machine (`tests/test_smaa.cpp`) but not through the real HLSL compiler; that happens on the player's machine.
+
+**Code.** `src/ui/smaa.cpp`, `src/ui/smaa_shaders.h`, `src/smaa_lut.h`, `AntialiasFrame` in `src/ui/overlay.cpp`. Settings: `[Graphics] Antialias` (0..100), `AntialiasMode`, `SmaaQuality`.
+
+**Status.** confirmed in the game by the tester (SMAA). The FXAA-like pass has no explicit confirmation on record.
+
+---
+
+## 12. Sharpening (unsharp mask and RCAS)
+
+**Goal.** Give back the crispness that supersampling and antialiasing soften.
+
+**What the mod does.**
+
+- `SharpenMode=0`, the old pass: an *unsharp mask* over the four neighbours, `c + (c - average) * amount`. It pushes every edge by the same amount, so a dark branch against the sky gets a bright rim that clips to white.
+- `SharpenMode=1`, the default: the mod's own HLSL of the RCAS formula AMD published in FidelityFX FSR 1 (*robust contrast-adaptive sharpening*, MIT). It picks one negative lobe weight for the 4-neighbour cross: the largest that, from the ring's minimum and maximum, can never push a channel out of 0..1, capped at -0.1875 and scaled by the setting. A contrasty edge leaves little room and gets a small push; soft detail gets full strength. A denoise term lowers the lobe by up to half where the centre stands alone against its ring, so grain and dither are not sharpened into speckles. Two 1/256 terms are the mod's own: AMD's formula divides by zero on pure black (letterbox bars) and pure white.
+
+AMD's sharpness is in stops; the mod maps 100 % to 0 stops and 50 % (the default) to 1 stop. RCAS is about 55 arithmetic slots, too close to the 64 of `ps_2_0`, so it is built only for the larger 2.x profiles. If its shader cannot be built the old pass takes over and the log says so.
+
+**Code.** `kSharpenSource`, the RCAS source and the final-image passes in `src/ui/overlay.cpp`. Settings: `[Graphics] Sharpen=50`, `SharpenMode=1`.
+
+**Status.** not confirmed in the game (RCAS shipped in 0.7.9 without confirmation; its HLSL was never compiled on the development machine).
+
+---
+
+## 13. The Xbox 360 look
+
+Several separate things share the composite hook of section 10. They are listed one by one because their evidence differs.
+
+### 13.1 Scene grading: the tone-map tail the port lost
+
+**Symptom.** The PC picture has different colours from the console's: no per-hour contrast and colour shift.
+
+**Cause.** *Tone mapping* turns HDR scene values into displayable ones. Every frame FUN_006E9F60 hands the tone-map pixel shader a contrast pair (c11 = k, c12 = 1 - 2k), a chroma value (c13) and a colour offset (c14). They come from the ENV block (CRdPost + 1F8h), filled from a table by hour and weather set (FUN_0066DBA0). No PC shader reads them. The game keeps 32 tone-map variants in a blob at 0xBCEE68; variants n and n + 16 are byte for byte the same, so the fifth switch of the variant index, which the game still sets (FUN_006EA8E0), selects nothing any more.
+
+**Fix.** For the composite draw, the game's shader (variant 30, at 0xBD4638, 1000 bytes, recognised by its bytecode) is swapped for the mod's HLSL copy of it, statement for statement, with a tail put back: contrast, saturation, colour offset. The game's own record of the bound shader is respected: the device holds the game's shader again when its code continues.
+
+What the tail looked like on the console is **not known** from the bytecode the project has. ZachFix describes it as contrast, then a mix with the luma (weights 0.30, 0.59, 0.11) by the chroma value, then the offset. The order and weights are taken from that description, and the two formulas that can be read in more than one way are settings (`XboxContrastFormula` 1..3, `XboxChromaFormula` 1..2). A later RenderDoc capture of the project's Xbox 360 recompilation gave the *structure* of the console's post shader (blend with the blurred scene by a depth-of-field curve from a CPU-baked 256x32 table; exposure and bloom; a saturate-and-scale; a mix with luma; an added colour; no night tint), but not its constants. They are still pending, so the port of that structure has not been made.
+
+Only variant 30 is ported. Another variant, or another mod's shader, is reported once and its bytecode saved as `UltimateFix\composite_<fnv>.bin` for later support.
+
+**Code.** `src/ui/xbox_look.cpp` (`XboxLookBegin`, `XboxLookEnd`), `src/modules/ssao.cpp`. Settings: `[Graphics] XboxLook=0`, `XboxGrade`, `XboxContrastFormula`, `XboxChromaFormula`.
+
+**Status.** confirmed in the game by the tester (the look as a whole runs and was accepted). Which formula matches the console is a hypothesis; the comments in the code and the ini still call the feature experimental.
+
+### 13.2 Exposure factors
+
+**Symptom.** The PC picture is darker than the console's.
+
+**Cause.** The port multiplies the exposure by 0.85 (`fmul` at 0x6EA202) and by 0.75 more in one cutscene state (0x6EA1A7). The console did not, according to the comparison the option was built on.
+
+**Fix.** With `XboxExposure=1` the operand of both multiplies points at a 1.0 of the mod's.
+
+**Code.** `ApplyGraphicsTweaks` in `src/modules/graphics_tweaks.cpp`; sites `kSiteExposure85`, `kSiteExposure75`. Off by default.
+
+**Status.** not confirmed in the game (no explicit confirmation on record).
+
+### 13.3 TV gamma
+
+**Goal.** The console sends its picture to a TV through the BT.709 curve, which gives darker, deeper shadows than a PC monitor's sRGB curve.
+
+**What the mod does.** A pass on the finished picture, interface included: sRGB decoded, BT.709 encoded, by a strength of 0..100 %. This is a general property of the console's video output, **not confirmed for this game**.
+
+**Code.** The gamma pass in `src/ui/xbox_look.cpp`. Setting: `XboxGamma=100` (applies only with `XboxLook=1`).
+
+**Status.** confirmed in the game by the tester only as part of the look; whether it matches the console is a hypothesis.
+
+### 13.4 Bloom strength, exposure correction, soft highlights
+
+**Goal.** Let the player tune the game's own glow and exposure.
+
+**What the mod does.** For the composite draw only, c9.x (bloom force) is scaled by `BloomStrength` and c10.x (the exposure key) by `2^(ExposureComp / 10)`; both are put back after the draw. `XboxShoulder` rolls bright areas off smoothly above a luma of 0.6 instead of clipping. None of the three is a console feature.
+
+**Code.** `TuneComposite` in `src/modules/ssao.cpp`; the shoulder in `src/ui/xbox_look.cpp`.
+
+**Status.** not confirmed in the game (no explicit confirmation on record).
+
+### 13.5 Smooth bloom and dither
+
+**Symptom.** At 1440p and 4K, halos of lamps and out-of-focus edges show the square steps of small buffers; night skies, fog and dark rooms show colour bands.
+
+**Cause.** The composite reads the bloom (s1) and the blurred scene (s3) from small buffers with one bilinear fetch each, and writes the HDR scene into 8 bits per channel in one step.
+
+**Fix.** The mod's copy of the composite reads both buffers with a cubic B-spline built from four bilinear fetches (`SmoothBloom=1`), and adds a fixed noise of plus or minus half an 8-bit level (interleaved gradient noise of the pixel position) right before the write (`Dither=1`). The noise does not move between frames. With `XboxLook` off the copy draws with neutral constants, so the colours stay the PC's. Eight variants of the copy exist (alias, smooth, dither bits), built when first needed; if one cannot be built, the lowest-priority feature is given up first, and the game's own shader draws if nothing builds.
+
+**Code.** `src/ui/xbox_look.cpp`. Both on by default.
+
+**Status.** not confirmed in the game (0.7.8 options shipped without confirmation).
+
+### 13.6 The game's own unused 4-tap filter
+
+**How the game does it.** Variant 31 of the tone-map blob (0xBD4A20, 1264 bytes) is variant 30 plus four diagonal taps of the scene at `uv +- c17` (`g_vAlias`), averaged. The port never selects it, though it still sets c17 every frame (FUN_006EAA40).
+
+**What the mod does.** `GameAliasFilter=1` draws the composite with variant 31's own bytecode (a shader object the mod makes from the game's bytes); `2` also sets c17 to a quarter of an output pixel, which with a render scale above 100 % takes more of the scene's pixels into each screen pixel. Whether the Xbox 360 drew with this filter is **not known**.
+
+**Code.** `GameAliasBegin` / `GameAliasEnd` in `src/ui/xbox_look.cpp`. Off by default.
+
+**Status.** not confirmed in the game.
+
+---
+
+## 14. Filters under the HUD
+
+**Symptom.** Antialiasing softened subtitles and icons; sharpening put halos around letters; a vignette or grain of the picture look landed on the interface.
+
+**Cause.** The mod's post passes ran at Present, on the finished frame with the game's 2D layer already drawn.
+
+**Fix.** The game's composite writes the finished 3D picture into the back buffer and only then draws the 2D layer. With `FiltersUnderHud=1` the smoothing, the sharpening and the in-game picture look run right after the composite draw (from the hook of section 10), so they change the 3D picture alone; Present then leaves out what already ran. A frame without such a composite (title, loading screens, videos), or whose composite drew into another target or on another thread, keeps everything at Present as before. The TV gamma stands for the screen and stays at Present, as do the photo mode's sliders.
+
+Inside the game's frame `BeginScene` fails (the game is already in a scene), so no `EndScene` is sent, and the whole device state returns through the state block.
+
+**Code.** `PostFiltersAfterComposite` and the `g_under*` bookkeeping in `src/ui/overlay.cpp`; called from `src/modules/ssao.cpp`.
+
+**Status.** not confirmed in the game (a 0.7.8 option shipped without confirmation).
+
+---
+
+## 15. River water
+
+**Symptom.** On PC the river is a flat blue strip, as if the water were missing. On the Xbox 360 it is grey-teal and covered with moving ripples and glints.
+
+### What the Xbox 360 does
+
+Read from the decompiled Xbox code: for each water object (object flags & 0x44000), `Function_8251D518` renders an animated 128x128 A8R8G8B8 texture every frame through the game callback `Function_822679C8`, case 0x10. Two UV rectangles are advanced by speeds from the object's *water record* (`rec+14h..+1Ah`, times 1e-4 times the frame time). The source texture is chosen by the record's type, and a mode picks one layer, an opaque layer plus an additive second one, or an unscrolled layer. The result is bound to sampler 1 of the water shader. The Xbox water *pixel shader formula* is not in the decompile.
+
+### What the port lost
+
+- The per-object animated texture is gone. The port replaced it with one global pass, FUN_006DB2C0: three scrolled layers of a height map embedded in the executable, turned into one normal map shared by all water. FUN_006D85F0 only calls the callback; the scroll variables from 0x138A714 on are dead.
+- The water records still exist: resource 3A11h, a pointer at CGame + 835004h, 16 records of 2Ch bytes, matched by name (the name at +4). The port reads only the weight, the mix and the colour from a record (callback FUN_00474F70`(obj, 10h, out)`); the type, mode and speeds are unused.
+- The water pixel shaders (272 of the 544 in the pack at 0xADCE20, the only ones whose constant table names `g_vMirror`) take s0 diffuse, s1 normal map, s5 reflection, s6 refraction, c10 = (distortion, reflection mix, alpha bias, alpha scale) and c13 = an added colour. c10 is written by FUN_006E0D20 from the mesh draw FUN_006D6E70.
+
+### The investigation, dead ends included
+
+1. **Forcing the reflection.** The river's draws arrive with c10.z = 1 (texture only). Forcing -0.75 gave black: the frame's single planar reflection (FUN_006D8B50, chosen at 0x6D44DF) belonged to another surface. A probe showed "no reflection source" at the river in play.
+2. **`RiverReflections` and `RiverReflectionMix`** (a branch patch at 0x4750A7 with a weight floor at 0x4750B7, and a negative c10.z for the diffuse texture): the reflection pass then ran for the river, with no visible change. Both were removed at the project owner's request.
+3. **The special-material slot hypothesis.** A table at 0xA000A0 (three entries of 38h bytes, registered by FUN_006D1610) looked like the lost water and smoke materials. This was **wrong**: the Xbox renderer has no material slots; the table is a Director's Cut addition, and on PC slot 0 already carries the river's textures, slot 1 the road grain, slot 2 the grass grain.
+4. **A frame capture and a log-only build.** The capture showed the river as draws from 0x6D7B53 with water shader 0xB60A04: a 4x4 flat teal diffuse texture, the animated 256x256 normal target in s1. The log then dumped the water records: record 4, `_river`, has mix 100, weight 100 and no animated-texture type; but the river's draws arrive with c10 = (2, 0, 1, 1), the defaults of an object **that has no record at all**. Mix 0 zeroes the reflection, the lighting from the normal map and the specular glints, because the shader multiplies all three by c10.y.
+
+No Xbox capture of the water could be used as a reference: the project's own Xbox recompilation also draws the water wrongly. The reference is the tester's real Xbox 360 screenshots and footage.
+
+### What the mod restores
+
+For a water draw that came with mix 0 and bias 1 (the record-less defaults), the mod writes what the `_river` record gives an object that has it: c10 = (x, mix, 1 - weight, w) and c13 = the record's colour. It also scales the wave map's UV (vertex shader constant c243.xy, the scroll scale) by 1/16: with the game's UV the shared normal map repeats below a pixel on the river and reads as white noise, while on the Xbox the wave cells are tens of pixels wide.
+
+`[Fixes] RiverWater`: 0 off, 1 always, 2 only in the scene by the river (the default since 0.7.11). Mode 2 tests that a scene runs (bit 31 of the dword at 0x008A6074) and that its id at 0x008A6078 is 3. Everywhere else the port's water stays. An ini with the 0.7.10 default (1) is migrated once.
+
+### What is still unknown
+
+- Why the port does not apply the `_river` record by itself.
+- The Xbox pixel shader formula for water.
+- The Xbox's own UV scale: 1/16 was picked by the tester's eye against Xbox pictures. A script exists to read it from an emulator capture, but no usable capture exists.
+- Other water (the lake, puddles, interiors) has not been compared with the console.
+- The river's mesh is absent when the player flies there before its scene; whether that is level of detail or scene binding is not known.
+
+**Code.** The water constant hooks and `RiverWater` logic in `src/d3d/trace.cpp` (around the `WaterTest` and `RiverWater` comments); the diagnostics behind `[Debug] TraceWater`.
+
+**Status.** confirmed in the game by the tester (the river in its scene, and the port's water right after it in mode 2).
+
+---
+
+## 16. The prologue smoke
+
+**Symptom.** In the prologue, the smoke in a doorway is one uniform, opaque black blob with a straight rim, and a black wedge stands beside the door. On the Xbox 360 the smoke is also dark, but wispy, with lighter patches and see-through edges. A player suggested the defect may have begun with the PlayStation 3 version the PC port descends from; that is unverified.
+
+### What the smoke is
+
+Two skinned models of sheets (a *skinned* model is one deformed by bones, like a character), drawn from 0x6D7B53 with the lit particle pixel shader (forward variant at 0xABD8D0, deferred variant at 0xAD75D0). Blended, no depth writes. The textures are DXT3 with **black colour** and the cloud in the alpha channel:
+
+- `d7a18744`: the 256x128 sheet (Xbox texture 11038, identical alpha);
+- `c8c48237`: a 128x64 mask (Xbox 11039 and 11043);
+- a grey 256x128 cloud (Xbox 11042) used by the console's second model is **absent** from the PC data.
+
+On the Xbox each model is drawn once: `colour = (light buffer + lights) * sheet.rgb`, `alpha = sheet.a * mask.a * vertex alpha`, the mask read at a second UV, the sheet scrolled in V. The PC port draws each model as two separate sheets of one texture each: the black sheet without the mask, and the mask alone as a sheet of its own. They add up to a solid black blob.
+
+### Dead ends, in order
+
+1. **The G-buffer volume (`FogFix`).** A draw at 0x6D6E1B writes the smoke volume into the G-buffer like a solid wall (it discards pixels whose cloud alpha is under 0.953, and the 256x256 cloud target has alpha 255 everywhere on PC). Leaving that draw out changed nothing visible.
+2. **Manual bisection** (hide half of the draws with two keys) ended at "draw 0": no half removed the blob. This led to the automatic draw scan (section 23).
+3. **A wrong filter in the mod's own dump.** The first smoke dump matched opaque skinned characters (the same shader family) and its file cap ran out during loading. The second, restricted to blended draws with a DXT3 texture, showed the truth: sheets with UV 0..1 and all-black colour.
+4. **A grey copy of the sheet** (colour = alpha). The colour changed on the right draws, but the tester's reference is a *dark* smoke with a grey streaky cloud over it. Wrong direction; dropped.
+5. **Alpha for the cloud target.** Binding a copy of the noise with alpha = grey for the cloud writer (FUN_006DB2C0, first draw at 0x6DB5D9): no visible change, like `FogFix`.
+6. **The special-material slot** (table at 0xA000A0, setter FUN_006E10F0). Giving the smoke's material slot 0 made the game pick shader 0xAD75D0 with specular, which does not read the cloud; the smoke got hard edges and stayed black. The table is for a normal map, a mask and specular, not for this smoke. A diagnostic of that build also hung the game for seconds by saving 31 MB PNGs of full-size targets; targets above 1024 are skipped since.
+7. **An invented look.** The mod's own HLSL added the grey cloud over the smoke. The owner's verdict: "worked, but not like the Xbox: restore, do not add your own". This became a project rule.
+8. **The game's own shader pair** (vertex shader 0xA36BE8, pixel shader 0xABE804). The smoke turned into hard black blocks: that vertex shader scales the UV by 1.5 and repeats the sheet's solid half.
+9. **A shader restoration from the Xbox capture** (`[Debug] SmokeFix`, several test builds). The mask draws were left out and each sheet was drawn the Xbox way with the mask in s1. It never became right, for three reasons found one after another: the PC vertex data has no second UV (the "tangent" slot is not it and gave hard cut edges; the mask-copy mesh is not it either, its vertices lie 10 to 12 units away); the game sorts translucent draws by distance, so telling the two models apart by draw order failed; and the game picks a shader variant by the lights near the smoke, so a fixed bytecode missed the smoke at some camera places. The code remains, off, and is now redundant.
+
+### The fix that shipped
+
+- **The texture found by Darkanioid1997.** On 2026-11-23 the community author Darkanioid1997 shared the finding that the PC port uses a black texture for the smoke twice, and that replacing `c8c48237` with its Xbox 360 counterpart (256x128, with grey colour) repairs it. With permission, the file ships in the bundled texture mod "Fix" (`UltimateFix\mods\Fix`), together with three sign textures. It works through the ordinary replacement of section 17.
+- **The mod-made sheet.** That texture alone was not enough: the other sheet, `d7a18744`, is still a solid black cloud with the sheet's straight rim showing. When the game loads it, the mod hands back a texture of its own, a plain A8R8G8B8 256x128, built from the game's own 4-bit alpha:
+  - `curve`: thin parts get thinner (0 = the game's alpha, 1 = squared, 2 = to the fourth power, blended between);
+  - `edge`: a smoothstep fade over the first part of the width, so the dense side fades in before the sheet's rim;
+  - `density`: the alpha's scale;
+  - `grey`: the colour.
+
+  The game loads the texture more than once and draws with each copy, so the mod keeps every sheet it made (up to 16, one reference each).
+- **The black shape behind the door.** With a thinner smoke a black wedge appeared: a mesh of 19 triangles with a plain black 8x8 DXT1 texture, drawn blended after the smoke. The console's dense smoke hides it. The tester found it with the draw scan. Every plain black 8x8 DXT1 texture is made again by the mod as a 32-bit texture whose alpha is a setting.
+
+**The values and how they were chosen.** The four smoke values and the opacity of the black shape were live sliders in the F10 menu during testing; the tester tuned them in the game against the Xbox picture and reported the result as right: `SmokeDensity=25`, `SmokeCurve=15`, `SmokeEdge=6`, `SmokeGrey=0`, `SmokeVoid=0`. They became the defaults. The menu now shows only one switch, `[Fixes] SmokeSheet` (restart needed). They are a match by eye, not measured console values.
+
+### Why the replacement is limited to the prologue
+
+Two limits were added after the first version, both because a texture that looked unique was not.
+
+1. *Plain black 8x8 textures* exist all over the game. Making all of them transparent was an open risk. Since 0.7.17 they are transparent only while the game holds one of the smoke sheets the mod made (a reference count above the mod's own, checked twice a second). A log confirmed "holds" on entering the prologue and "let go" a minute after leaving.
+2. *`c8c48237` is not a prologue-only texture.* A reporter's log had the override applied 13 times around the town; the game loads that small black texture in many levels. Issue #10 (a wrong texture over the player while choosing a fishing rod) is suspected to be a result; that is a guess. From 0.7.19 the override for that hash is applied only while the prologue's smoke sheet is held. The game loads the sheet about 40 ms before the mask in the same level batch, an order seen in two players' logs. **If that order ever differs, the prologue smoke loses its grey wisps**; the log line `override c8c48237 (the prologue's smoke) left out here` tells.
+
+The lesson recorded by the project: look at where else a texture loads before replacing it everywhere.
+
+**Code.** `SmokeSheetLoad`, `SmokeFill`, `SmokeSheetHeldNow`, `VoidTextureLoad`, `SmokeLevelFrame` and the `c8c48237` rule in `src/modules/texture_override.cpp`; the old shader experiment (`[Debug] SmokeFix`) and `FogFix` in `src/d3d/trace.cpp`.
+
+**Status.** confirmed in the game by the tester (the smoke, and the prologue-only limit of the black 8x8 textures, 0.7.17). The 0.7.19 rule for `c8c48237` is not confirmed in the game, and the prologue was not re-checked after that change.
+
+---
+
+## 17. Texture replacement by hash
+
+**Goal.** Let players and translators replace any texture without touching the game's archives, in the format existing packs for DPfix and ZachFix already use.
+
+**How the game does it.** Every texture is created through `D3DXCreateTextureFromFileInMemoryEx`.
+
+**What the mod does.** The import is hooked. The name of a replacement is the 8-digit hexadecimal *SuperFastHash* (Paul Hsieh's public algorithm) of the original data and its size. For the DDS images embedded in the executable, whose size is passed as 0x7FFFFFFF, the hash covers `Width * Height / 2` bytes. Files `<hash>.dds` or `<hash>.png` are looked for in the `textures\` folders of the enabled mods, in their order, then in `UltimateFix\textures\override`, `dpfix\tex_override` and `ZachFix\textures\override`. The folders are indexed once at start. Order of preference: the hash, then `.dds` before `.png`, then the folder.
+
+`[Debug] DumpTextures=1` writes the original data of every loaded texture to `UltimateFix\textures\dump\<hash>.dds`, so the hash of any texture can be found. Cube maps are dumped but not replaced. `TextureOverride=0` switches packs off even while the hook stays in for the icon atlases or the dump.
+
+The mod's own mistake, fixed in 0.7.5: a texture inside a mod folder was found but never loaded, because the path was built from the wrong folder table; with such a mod present even the own override folders failed.
+
+The hook also logs what loading costs (one line a second while loads run), which is how the slow mipmap path of section 18 was measured.
+
+**Code.** `src/modules/texture_override.cpp` (`FromMemoryInner`, `ScanDir`, `Find`, `DumpTexture`); `tests/test_hash.cpp`.
+
+**Status.** confirmed in the game by the tester (textures by hash from a mod folder).
+
+---
+
+## 18. Mipmaps for textures without them
+
+**Symptom.** Far world textures shimmer and flicker as the camera moves.
+
+**Cause.** *Mipmaps* are pre-shrunk copies of a texture; the video card picks a smaller copy for a far surface. The game stores most world textures with one level only, so a far surface is drawn from the full-size picture and aliases.
+
+**Fix, first version, and why it was slow.** With `GenerateMips=1` the hook asked D3DX for "all levels" with a box filter. D3DX decodes, filters and re-encodes every level and talks to the device for each one. The game's device is shared between threads: the loader thread also presents during loading, and every Direct3D call from the loader waits while the picture's thread sits in `Present`. A player's log (issue #3, a 60 Hz screen) showed 11.3 of the 13 seconds of a loading screen spent there, about three frames per texture. This was the mod's own doing.
+
+**Fix, current version.** `src/mipgen.h` builds the whole chain in memory, with no video card, and the texture goes to D3DX once with `D3DX_FROM_FILE`, exactly like a file that came with its levels.
+
+- Applies to plain DDS textures with one level, 128 or more on each side, both sides powers of two (the interface atlases are not), not cube maps, usage 0.
+- Formats: DXT1 (with its one-bit transparency), DXT3, DXT5 and plain 32-bit, up to 4096 on a side. Any other format falls back to the D3DX path, with a log line.
+- Each level is the 2x2 box average of the one above.
+- *The DXT packer.* DXT stores each 4x4 block as two 16-bit colours and 2-bit indices. The mod uses the quick method of real-time packers: the two end colours are the corners of the block's colour bounding box, taken along the diagonal the colours really lie on (the sign of the red-green and blue-green covariance tells which corners), moved a sixteenth inwards when the block has no transparent pixels. DXT1 blocks with pixels under alpha 128 use the three-colour mode with a transparent index. DXT3 alpha is rounded to 4 bits; DXT5 alpha takes the block's minimum and maximum as ends. This is good enough for smaller levels, which are seen far away.
+
+**Host test results.** `tests/mipgen_test.cpp` runs on the development machine on real game textures (it is not part of `make test`, because it needs game files). For each DDS it builds the chain, decodes level 1 again and compares it with the 2x2 average of the decoded top level. It fails a file under 27 dB colour or 30 dB alpha (PSNR, a similarity measure where higher is closer); its note records about 29 dB for the hardest case, a sign with sharp letters. Per-file numbers were not kept in the sources.
+
+**In the game.** On the reporter's save, the reload after a level change made its 244 textures in 1.7 s instead of 11.3 s, and the pause map, whose 64 tiles are exactly such textures, showed all tiles in its first frame.
+
+**Code.** `src/mipgen.h` (`BuildChain`, `EncodeColor`, `EncodeAlpha3`, `EncodeAlpha5`), the `GenerateMips` branch of `FromMemoryInner` in `src/modules/texture_override.cpp`, `tests/mipgen_test.cpp`.
+
+**Status.** confirmed in the game by the tester (0.7.18, the timings above).
+
+---
+
+## 19. Device Reset
+
+**Symptom.** After the video device was lost (locking Windows, a driver restart, sometimes Alt+Tab) the game hung forever. In the reported case the FPS panel was on.
+
+**Cause.** The game's loop FUN_006CCEF0 calls `TestCooperativeLevel` before every frame. On "device not reset" it releases its default-pool resources (FUN_006CC030), calls `Reset` with the parameters at 0x0148BB70 and recreates them (FUN_006CBD00). If `Reset` fails it sleeps 50 ms and tries again, forever, without a word to the player. Direct3D 9 refuses a `Reset` while anything created on the device in the default pool, or any query, still exists. A crash dump from issue #7 held the result D3DERR_INVALIDCALL (0x8876086C).
+
+An audit of everything the mod creates on the device found one thing never released: the GPU timing queries of the FPS panels. This is the likely cause, not a proven one.
+
+**Fix.** The call to FUN_006CC030 at 0x6CCF4A is redirected to `PreResetHook`, which releases everything the mod owns on the device before the game releases its own: the extra swap chain, the default-pool targets of the post passes and SMAA, the cached state block, and now the timing queries (`ReleaseGpuTimers`). All are made again at next use. The hook also counts the tries and logs the reference count left on the back buffer (above 0 means somebody still holds it and the Reset will be refused).
+
+Two older related fixes: the game's windowed Reset parameters have width and height 0, meaning "size of the window", which with the mod's enlarged window would build a wrong back buffer, so they are pinned; and a refresh-rate store after `CreateDevice` (0x6CC5BB) made a windowed Reset after Alt+Tab fail (`ResetRefreshFix`).
+
+The extra swap chain is created, used and released under one lock, because the loading-screen thread presents too (FUN_0040A860).
+
+**Code.** `PreResetHook`, `ReleaseChain` in `src/modules/display.cpp`; `ReleasePostResources`, `ReleaseGpuTimers` in `src/ui/overlay.cpp`; sites `kSitePreResetCall`, `kSiteResetRefresh`.
+
+**Status.** confirmed in the game by the tester (device reset after Win+L with the FPS panel on, 0.7.19).
+
+---
+
+## 20. Icon atlases for gamepads
+
+**Symptom.** Switching between keyboard and pad in the middle of the game showed pieces of the wrong button icons. PlayStation pads showed Xbox icons.
+
+**Cause.** The game loads **one** atlas of button icons at start: 1024x1408 for the keyboard, or, when it starts in pad mode, its own pad atlas from the loose file `UPDATA\SOURCE\MESSAGE\BTNWIDE.XPC` (256x256 DXT3, cells of 32 pixels). When the input mode changes it only changes the coordinates, so every pad icon is read from the keyboard atlas at the wrong place.
+
+**Fix.** The mod keeps the pad theme in a texture of its own (`UltimateFix\glyphs\gamepad\xbox.png` or `playstation.png`) and, in the `SetTexture` hook, hands it to the game in place of the atlas whenever pad mode is on. Three faults were found with a tester's DualSense Edge and fixed in 0.7.6:
+
+- Started in pad mode, the game never loads the keyboard atlas, and the mod looked only for that one. The game's pad atlas is now unpacked at start (an XPC2 container with one zlib-packed DDS, read by `src/inflate.h`) and the game's load of that file is recognised by its bytes.
+- A texture pack that replaces the atlas hid it. The atlas is now recognised by the game's original DDS header before any replacement.
+- A DualSense over Bluetooth is found a few seconds after start, and the icon set was chosen once before that. The choice is now made on every use.
+
+**Code.** `NoteAtlas`, `ReadGamePadFile`, `LoadGamePadAtlas`, `GlyphAtlasForImpl` in `src/modules/texture_override.cpp`; `H_SetTexture` in `src/d3d/trace.cpp`. Setting: `[Graphics] GlyphTheme` (0 off, 1 automatic, 2 Xbox, 3 PlayStation).
+
+**Status.** confirmed in the game by the tester (DualSense icons), and by the tester EliParker with a DualSense Edge and an Xbox pad.
+
+---
+
+## 21. Smaller items: draw distance, reflection bias
+
+### Doors, booths and vending machines vanish at 500 units
+
+**Symptom.** A building across the street shows an empty doorway; booths and vending machines pop in.
+
+**Cause.** The camera function builds six far planes, one per visibility class, by loading six constants (200000, 80000, 20000, 5000, 1000, 500) at 0x6B654E to 0x6B658A. Objects that carry no class bit fall into the last class. The Xbox 360 version does not cut them there.
+
+**Fix.** Each `fld` is pointed at a float slot of the mod (the constants are shared with other code and are not changed). `[World] FarClass5` is 3000 by default since 0.7.19, with a one-time migration of an old 500 or 2000.
+
+**Code.** `src/modules/world_distance.cpp`; sites `kFarPlane`.
+
+**Status.** confirmed in the game by the tester (doors drawn from afar, 0.7.19).
+
+### Reflection bias matrix
+
+**Cause.** FUN_006E07D0 asks for the width twice: the second call at 0x6E07F9 should be the height getter. Reflections are shifted slightly vertically.
+
+**Fix.** The call target is corrected. Off by default until checked.
+
+**Code.** `kSiteReflectionBias` and `ApplyGraphicsTweaks` in `src/modules/graphics_tweaks.cpp`. Setting: `[Graphics] ReflectionBiasFix=0`.
+
+**Status.** not confirmed in the game.
+
+---
+
+## 22. Reports that were not a port defect, and one that is the mod's
+
+### Neon green windows in a house interior (issue #8)
+
+**Symptom.** In one house interior the windows glow neon green.
+
+**Cause.** As far as the analysis goes, this is the game's own look: the scene's background colour seen through the glass. The issue arrived together with the `c8c48237` replacement being applied all over the town (section 16), so that was suspected first; nothing in the analysis ties the two.
+
+**Fix.** None. The issue was closed as not the mod's.
+
+**Evidence still missing.** The interior was not checked in a game without the mod.
+
+**Status.** not confirmed in the game.
+
+### Holes in a hotel corridor wall (issue #4)
+
+**Symptom.** A hole in the wall of a hotel corridor.
+
+**Cause.** Unknown, but **caused by the mod, being investigated**. The first suspect was the interior visibility bridge (`[World] InteriorVisibility`: the game's test FUN_006DBE40, called at 0x6D396F and 0x6D3D34, wrongly rejects props near walls and mirrors, and the mod bypasses it at one or both places). The reporter has since found that the holes do not appear without the mod and that the indoor visibility setting changes nothing, which rules that suspect out.
+
+**Fix.** None yet.
+
+**Status.** not confirmed in the game (no fix exists).
+
+---
+
+## 23. Debug tools used in these investigations
+
+All are off by default, under `[Debug]` in `UltimateFix.ini`.
+
+- **`FrameCapture=1`**, Numpad 0: the next frame is written draw by draw to `UltimateFix\capture_<time>\`: a text list of draws with their states, the disassembly of each shader, textures up to 1024 as PNG, and the finished frame. A RenderDoc-like capture for this Direct3D 9 game; it is how the PC smoke meshes and the river draws were read.
+- **`TraceWater=1`**, Numpad 3, the *draw scan*: the game's draws of a frame are grouped by call site and pixel shader. The scan leaves out one group per frame and measures the brightness of the middle 64x64 pixels of the back buffer at Present (every 8th frame leaves out nothing, for the baseline). Groups whose absence brightens the middle are logged, and the three strongest are explained in `hunt_<caller>_<shader>.txt` with their textures. The tester used it to find the black shape behind the prologue door. Its own mistake: a `%+d` in a log format (the Windows `wsprintf` has no `+` flag) crashed the game at the end of a scan once.
+- **`TraceWater=1`** also logs the water records, the constants of each distinct water draw, the frame's reflection source and the scene and event scripts running while the river is on screen.
+- **`DumpTextures=1`**: section 17.
+- **`SafeMode=1`** runs with fewer hooks; **`Bisect`** leaves hook groups out for one run.
+
+Both capture tools shipped without a formal confirmation, though both were used successfully by the tester during the smoke investigation.
+
+---
+
+## 24. Sources in the code
+
+| File | What it holds |
+|---|---|
+| `src/sites.h` | Every patched address with its expected bytes (`kOut*`, `kSiteSceneInitCall`, `kSitePostInitCall`, `kSiteStorage*`, `kShadowSites`, `kSiteAniso*`, `kSiteExposure*`, `kSiteCompositeDraw`, `kGaussCalls`, `kSiteFullQuad`, `kFarPlane`, `kSitePreResetCall`, `kCompositeShader`, `kCompositeAliasShader`) |
+| `src/modules/output_resolution.cpp` | Back buffer of the output size, H and S states |
+| `src/modules/render_scale.cpp` | Internal resolution, post storage buffers, shadow map size |
+| `src/modules/blur_look.cpp` | Blur, bloom and DoF size compensation |
+| `src/modules/graphics_tweaks.cpp` | Anisotropy, exposure factors, reflection bias, fullscreen edge fix, cascade bias |
+| `src/modules/ssao.cpp` | The composite draw hook shared by AO, the Xbox look and the filters under the HUD |
+| `src/modules/display.cpp` | Present hook, borderless window, extra swap chain, `PreResetHook` |
+| `src/modules/texture_override.cpp` | Replacement by hash, dump, in-memory mipmaps call, smoke sheet, black shape, `c8c48237` rule, icon atlases, load timing |
+| `src/mipgen.h` | Mip chain builder and DXT packer |
+| `src/farshadow.h` | Token patch of the 24 sun shadow receivers |
+| `src/modules/freecam.cpp` | Near plane (`GameNearBeforeBuild`) |
+| `src/modules/world_distance.cpp`, `src/modules/world_extra.cpp` | Far planes; interior visibility bridge |
+| `src/ui/overlay.cpp` | State block, post passes, FXAA-like pass, unsharp mask and RCAS, SSAO and HBAO, filters under the HUD, GPU timers, release before Reset |
+| `src/ui/smaa.cpp`, `src/ui/smaa_shaders.h`, `src/smaa_lut.h` | SMAA 1x |
+| `src/ui/xbox_look.cpp` | Composite copy: grading, 4-tap filter, smooth bloom, dither, TV gamma |
+| `src/d3d/trace.cpp` | Device vtable hooks: shadow precision, shadow size constant, half-pixel constant, far shadow filter binding, river water, old smoke shader experiment, `FogFix`, frame capture, draw scan, water diagnostics |
+| `tests/test_farshadow.cpp`, `tests/mipgen_test.cpp`, `tests/test_smaa.cpp`, `tests/test_hash.cpp`, `tests/verify_sites.cpp` | Host tests |
