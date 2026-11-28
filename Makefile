@@ -31,9 +31,22 @@ src/launcher_stub.h: $(OUT)/ufx_play.exe
 	  echo "static const unsigned char kLauncherStub[] = {"; xxd -i < $< ; echo "};" ) > $@
 
 # Every header the sources include (src/ui, src/d3d, src/modules too) and the Makefile itself (a flag change rebuilds).
-$(OUT)/X3DAudio1_7.dll: $(SRC) src/proxy.def src/launcher_stub.h $(wildcard src/*.h src/ui/*.h src/d3d/*.h src/modules/*.h) Makefile
+$(OUT)/X3DAudio1_7.dll: $(SRC) src/proxy.def src/launcher_stub.h $(wildcard src/*.h src/ui/*.h src/d3d/*.h src/modules/*.h) $(OUT)/gog.o Makefile
 	@mkdir -p $(OUT)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(SRC) src/proxy.def $(LIBS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(SRC) $(OUT)/gog.o src/proxy.def $(LIBS)
+
+# The GOG copy of the mod, linked into the same DLL (main.cpp picks one at start): the sources with the GOG addresses
+# (tools/gog_apply.py), compiled into the namespace ufxgog; what is left global (extern "C" names) gets the prefix gog_.
+# rt.cpp (memcpy and such) names no address and is not copied. This rule stands below the last "SRC +=".
+CROSS   = $(patsubst %g++,%,$(CXX))
+GOG_SRC = $(filter-out src/rt.cpp,$(SRC))
+$(OUT)/gog.o: $(GOG_SRC) src/launcher_stub.h $(wildcard src/*.h src/ui/*.h src/d3d/*.h src/modules/*.h) tools/gog_apply.py tools/gog_common.py tools/gog_map.json Makefile
+	@mkdir -p $(OUT)/gog/obj
+	python3 tools/gog_apply.py $(OUT)/gog
+	set -e; for f in $(GOG_SRC); do $(CXX) $(CXXFLAGS) -Dufx=ufxgog -DUFX_GOG_COPY -c -o $(OUT)/gog/obj/$$(basename $$f .cpp).o $(OUT)/gog/$$f; done
+	$(CROSS)ld -r -o $(OUT)/gog/all.o $(patsubst %.cpp,$(OUT)/gog/obj/%.o,$(notdir $(GOG_SRC)))
+	$(CROSS)nm -g --defined-only $(OUT)/gog/all.o | awk '$$3 !~ /ufxgog|^\./ { n = $$3; if (sub(/^_/, "_gog_", n)) print $$3, n }' > $(OUT)/gog/rename.txt
+	$(CROSS)objcopy --redefine-syms=$(OUT)/gog/rename.txt $(OUT)/gog/all.o $@
 
 $(OUT)/ufx_laa.exe: tools/laa_patch.cpp Makefile
 	@mkdir -p $(OUT)
@@ -123,6 +136,7 @@ test: $(OUT)/verify_sites $(OUT)/dump_stub $(OUT)/test_pacer $(OUT)/test_hash $(
 	$(OUT)/test_dsreport
 	$(OUT)/test_mes $(if $(MES),"$(MES)")
 	$(OUT)/verify_sites "$(DPEXE)"
+	@if [ -n "$(GOGEXE)" ]; then python3 tools/gog_apply.py $(OUT)/gogtest && $(HOSTCXX) -std=c++17 -I$(OUT)/gogtest/src -o $(OUT)/verify_sites_gog tests/verify_sites.cpp && $(OUT)/verify_sites_gog "$(GOGEXE)" | tail -n 2; else echo "GOGEXE not given: the GOG sites were not checked"; fi
 	$(OUT)/dump_stub $(OUT)/zero_delta_stub.bin $(OUT)/scale_thunk.bin $(OUT)/backbuffer_thunk.bin $(OUT)/hud_stub.bin $(OUT)/diff_store.bin $(OUT)/title_dialog.bin $(OUT)/aim_h.bin $(OUT)/aim_v.bin $(OUT)/stick_orig.bin $(OUT)/aim_shape.bin $(OUT)/vis_bridge.bin $(OUT)/trig1.bin $(OUT)/trig2.bin $(OUT)/trig3.bin $(OUT)/nav1.bin $(OUT)/nav2.bin $(OUT)/cambridge.bin $(OUT)/strafebridge.bin $(OUT)/entryhook.bin
 
 # The resource read guard's decisions, the unpack loop against the host's zlib (runs before the other tests).

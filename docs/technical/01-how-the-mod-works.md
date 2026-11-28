@@ -39,6 +39,12 @@ What the C path adds to the forwarded calls is described in the header comment o
 
 The DLL entry point is `DllEntry` (`src/main.cpp`), named to the linker with `-e,_DllEntry@12`. On process attach it calls `DisableThreadLibraryCalls` and then `Startup()`.
 
+### Two copies in one DLL: Steam and GOG
+
+GOG's `DP.exe` is the same game built the same day without `steam_api`: `.data` lies at the same addresses, but code and constants moved, so none of the patch sites matches. Since 0.7.22 the DLL holds the mod twice. The first copy is the Steam one, compiled from the sources as they are. The second is compiled from the same sources after `tools/gog_apply.py` has put in the GOG addresses and expected bytes of `tools/gog_map.json`, into the namespace `ufxgog`, with its remaining global names prefixed `gog_`. `DllEntry` reads the time stamp of the exe and runs one of the two; the two X3DAudio exports hand over the same way.
+
+The table is made by `tools/gog_map.py` from both executables: it aligns their instructions, translates every address the sources name and accepts a run of expected bytes only if the GOG bytes differ from the Steam ones in moved addresses and branch targets alone. `make test GOGEXE=...` checks every patch site against the GOG file. A new game address in the sources stops the build until the table is made again.
+
 ## 2. Start-up order
 
 `Startup()` in `src/main.cpp` runs inside the DLL entry, before any game code. Its steps, in order:

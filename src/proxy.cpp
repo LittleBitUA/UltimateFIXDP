@@ -476,8 +476,17 @@ extern "C" __attribute__((used)) void __cdecl UfxInitialize(ufx::u32 speakerMask
     ufx::OnInitialize(speakerMask);
 }
 
+// The one DLL holds two copies of the mod (see main.cpp). The exports the game imports are the Steam copy's; with a GOG DP.exe
+// they hand over to the other copy's, which has its own state and settings.
+#ifdef UFX_GOG_COPY
+#define UFX_TO_GOG(name)
+#else
+#define UFX_TO_GOG(name) "cmpb $0, _UfxGogActive\n\t" "jne _gog_" #name "\n\t"
+#endif
+
 extern "C" __attribute__((naked)) void ProxyCalculate(void) {
     __asm__ volatile(
+        UFX_TO_GOG(ProxyCalculate)
         "cmpb $0, _UfxAudioHost\n\t"
         "jne _UfxCalculate\n\t"
         "push $0\n\t"
@@ -488,6 +497,7 @@ extern "C" __attribute__((naked)) void ProxyCalculate(void) {
 
 extern "C" __attribute__((naked)) void ProxyInitialize(void) {
     __asm__ volatile(
+        UFX_TO_GOG(ProxyInitialize)
         "cmpb $0, _UfxAudioHost\n\t"
         "jne _UfxInitialize\n\t"
         "push $1\n\t"

@@ -87,10 +87,14 @@ static void Startup() {
 
     HMODULE exe = GetModuleHandleW(nullptr);
     if (!IsSupportedBuild(exe)) {
-        Log("DP.exe is not the Steam 1.01b build this version supports: every fix is switched off");
+        Log("DP.exe is not a 1.01b build this version supports (Steam or GOG): every fix is switched off");
         return;
     }
-    Log("DP.exe 1.01b recognised; large address aware: %s", HasLargeAddressAware(exe) ? "yes" : "no");
+#ifdef UFX_GOG_COPY
+    Log("DP.exe 1.01b (GOG) recognised; large address aware: %s", HasLargeAddressAware(exe) ? "yes" : "no");
+#else
+    Log("DP.exe 1.01b (Steam) recognised; large address aware: %s", HasLargeAddressAware(exe) ? "yes" : "no");
+#endif
     EnsureLauncherStub(g_paths.gameDir);
     InstallCpuTweaks();
 
@@ -194,7 +198,27 @@ static void Startup() {
 
 }  // namespace ufx
 
-extern "C" BOOL WINAPI DllEntry(HINSTANCE inst, DWORD reason, LPVOID) {
+// DP.exe of the GOG release: the same game built without steam_api, with its code and constants at other addresses. The DLL
+// therefore holds the mod twice: this copy for Steam, and one compiled from the same sources with the addresses and expected
+// bytes of tools/gog_map.json (namespace and exported names renamed, see the Makefile). The entry picks by the exe's stamp.
+#ifndef UFX_GOG_COPY
+extern "C" BOOL WINAPI gog_DllEntry(HINSTANCE inst, DWORD reason, LPVOID reserved);
+extern "C" { __attribute__((used)) unsigned char UfxGogActive = 0; }
+static bool HostIsGogBuild() {
+    const BYTE* exe = (const BYTE*)GetModuleHandleW(nullptr);
+    const IMAGE_DOS_HEADER* dos = (const IMAGE_DOS_HEADER*)exe;
+    if (!exe || dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+    return ((const IMAGE_NT_HEADERS32*)(exe + dos->e_lfanew))->FileHeader.TimeDateStamp == 0x52970AF6;  // GOG's DP.exe
+}
+#endif
+
+extern "C" BOOL WINAPI DllEntry(HINSTANCE inst, DWORD reason, LPVOID reserved) {
+#ifndef UFX_GOG_COPY
+    if (reason == DLL_PROCESS_ATTACH && HostIsGogBuild()) UfxGogActive = 1;
+    if (UfxGogActive) return gog_DllEntry(inst, reason, reserved);
+#else
+    (void)reserved;
+#endif
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(inst);
         ufx::Startup();

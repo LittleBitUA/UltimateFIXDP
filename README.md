@@ -12,7 +12,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 [![Downloads](https://img.shields.io/github/downloads/LittleBitUA/UltimateFIXDP/total?style=for-the-badge&color=c4192b&label=downloads)](https://github.com/LittleBitUA/UltimateFIXDP/releases)
 [![Website](https://img.shields.io/badge/website-ultimatefixdp.github.io-c4192b?style=for-the-badge)](https://ultimatefixdp.github.io/)
 [![License](https://img.shields.io/badge/license-MIT-c4192b?style=for-the-badge)](LICENSE)
-[![Steam 1.01b](https://img.shields.io/badge/Steam-1.01b-c4192b?style=for-the-badge&logo=steam)](https://store.steampowered.com/app/247660/)
+[![Steam | GOG 1.01b](https://img.shields.io/badge/Steam%20%7C%20GOG-1.01b-c4192b?style=for-the-badge&logo=steam)](https://store.steampowered.com/app/247660/)
 [![Made by Little Bit](https://img.shields.io/badge/by-%C2%ABLittle%20Bit%C2%BB-c4192b?style=for-the-badge)](https://t.me/LittleBitUA)
 
 <img src="docs/screenshots/menu-graphics.jpg" width="92%" alt="UltimateFIXDP settings menu in game"/>
@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.7.21.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
+> **Version 0.7.22.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
 > <br>Newest: a posed character next to York in the photo mode, play as other characters, a spawner for cars and items, a partner on the gamepad and a first mission editor — see [What's new](#whats-new-in-0713). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,20 +192,14 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
+### What's new in 0.7.22
+
+- **The GOG version of the game is supported.** Until now the mod saw another `DP.exe` and switched itself off. The same DLL now works with both the Steam and the GOG release. Every patched place is checked against the GOG file, but the mod has not been played on it yet, so please report what does not work (with `UltimateFix\ufx.log`).
+- **Milk Barn storeroom seen from above** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)), as on the Xbox 360: F10 → Game and world. Experimental, off by default, not checked in the game yet.
+
 ### What's new in 0.7.21
 
 - **Siren / boost in a car with gas and brake on the triggers** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). It was lost through the mod's own doing since 0.7.15: the mod keeps the trigger axis away from the game, while two of the game's actions stayed bound to that axis behind the wheel. They are on the shoulder buttons now (siren / boost on L1, emergency brake on R1). The shoulder brake and gas added in 0.7.20 are gone. Confirmed in the game by the reporter.
-
-### What's new in 0.7.20
-
-More fixes from players' reports. Most of them are not checked in the game yet; if one does not help, please say so.
-
-- **Holes in walls indoors** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)). This was the mod's own doing: to stop far textures from flickering it moves the camera's near plane out to about two metres, and a wall beside the camera was cut open. Indoors the game's own plane is used now. Outdoors it stays raised, so a wall right beside the camera there could still be cut.
-- **The performance panels are yours to arrange:** drag the FPS panel and the frame statistics panel with the mouse while the F10 menu is open (double click puts one back), set their size and how opaque the background is, and switch the FPS panel to a single line ([#14](https://github.com/LittleBitUA/UltimateFIXDP/issues/14)).
-- **Waypoint:** in the world F7 takes a set waypoint away instead of moving it to your feet ([#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12)); off the screen its distance is not shown, like the game's own marks, and F10 can bring it back ([#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18)).
-- **Map:** zoomed out, the cursor reaches nearly to the edges ([#20](https://github.com/LittleBitUA/UltimateFIXDP/issues/20)).
-- **Keys while the game is not in front** (Alt+Tab) no longer reach it ([#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23)).
-- **[Technical documentation](docs/technical/)** in English: how the mod works, an analysis of the game's engine, every fix with its cause, and the open problems.
 
 ### Screenshots
 
@@ -263,7 +257,7 @@ What we hold to: *"tested in game"* in this README means a person tested it in g
 3. Copy `X3DAudio1_7.dll` and the `UltimateFix` folder into the game folder (next to `DP.exe`)
 4. Start the game and press **F10**
 
-> **Requirements:** the Steam version 1.01b of the game. Other builds are detected and the mod stays inactive.
+> **Requirements:** version 1.01b of the game from Steam or GOG. Other builds are detected and the mod stays inactive. GOG support is new in 0.7.22 and has not been played through yet: please report what fails.
 > <br>**DualSense:** turn off Steam Input for the game (Properties → Controller).
 > <br>**Do not combine** with DPfix, ZachFix or DPStabilityFix: UltimateFIXDP replaces them.
 > <br>**Coming from DP1 Launcher?** This is its successor: remove DPfix (`d3d9.dll`, `DPfix.ini`) first.
@@ -350,7 +344,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.7.21.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.7.22.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: персонаж поруч із Йорком у фоторежимі, гра за інших персонажів, спавнер машин і предметів, напарник із ґеймпада і перший редактор місій — див. [Що нового](#що-нового-в-0713). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -512,20 +506,14 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
+### Що нового в 0.7.22
+
+- **Підтримується версія гри з GOG.** Досі мод бачив інший `DP.exe` і вимикався. Тепер той самий DLL працює і зі Steam-, і з GOG-версією. Кожне місце, яке мод змінює, звірене з файлом GOG, але в грі на ньому мод ще не проходили, тож напишіть, якщо щось не працює (разом із `UltimateFix\ufx.log`).
+- **Склад «Мілк-Барн» із видом зверху** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)), як на Xbox 360: F10 → Гра і світ. Експериментально, типово вимкнено, у грі ще не перевірено.
+
 ### Що нового в 0.7.21
 
 - **Сирена / прискорення в машині, коли газ і гальмо на триґерах** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). Їх з 0.7.15 губив сам мод: вісь триґерів він грі не віддає, а дві її дії за кермом лишались прив'язаними саме до осі. Тепер вони на бічних кнопках (сирена / прискорення на L1, аварійне гальмо на R1). Гальмо й газ на L1/R1, додані в 0.7.20, прибрано. Підтверджено в грі автором звіту.
-
-### Що нового в 0.7.20
-
-Нові виправлення за звітами гравців. Більшість із них у грі ще не перевірено; якщо щось не допомогло, напишіть.
-
-- **Дірки в стінах у приміщеннях** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)). Це робив сам мод: щоб далекі текстури не блимали, він відсуває ближню площину камери приблизно на два метри, і стіна поруч із камерою розрізалась. У приміщеннях тепер площина самої гри. Надворі вона лишається відсунутою, тож там стіна впритул до камери ще може розрізатись.
-- **Панелі продуктивності можна розставити:** перетягуйте панель FPS і панель статистики кадру мишею, поки відкрите меню F10 (подвійний клік повертає на місце), задавайте розмір і непрозорість тла, а панель FPS можна згорнути в один рядок ([#14](https://github.com/LittleBitUA/UltimateFIXDP/issues/14)).
-- **Мітка:** у світі F7 прибирає поставлену мітку замість перенесення під ноги ([#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12)); за краєм екрана відстань не показується, як у міток самої гри, і в F10 це можна повернути ([#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18)).
-- **Мапа:** на малому масштабі курсор доходить майже до країв ([#20](https://github.com/LittleBitUA/UltimateFIXDP/issues/20)).
-- **Клавіші в неактивній грі** (Alt+Tab) до неї більше не доходять ([#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23)).
-- **[Технічна документація](docs/technical/)** англійською: як влаштований мод, аналіз рушія гри, кожне виправлення з причиною та відкриті проблеми.
 
 ### На чиїх плечах стоїмо
 
@@ -570,7 +558,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 3. Скопіюйте `X3DAudio1_7.dll` і теку `UltimateFix` у теку гри (поруч із `DP.exe`)
 4. Запустіть гру й натисніть **F10**
 
-> **Вимоги:** Steam-версія гри 1.01b. Інші збірки мод розпізнає і не вмикається.
+> **Вимоги:** гра версії 1.01b зі Steam або GOG. Інші збірки мод розпізнає і не вмикається. Підтримка GOG нова в 0.7.22 і ще не пройдена в грі: напишіть, якщо щось не працює.
 > <br>**DualSense:** вимкніть Steam Input для гри (Властивості → Контролер).
 > <br>**Не поєднуйте** з DPfix, ZachFix і DPStabilityFix: UltimateFIXDP їх замінює.
 > <br>**Користувались DP1 Launcher?** Це його наступник: спершу приберіть DPfix (`d3d9.dll`, `DPfix.ini`).

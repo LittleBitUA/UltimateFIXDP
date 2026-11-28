@@ -2,6 +2,17 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.7.20
+
+More fixes from players' reports. Most of them are not checked in the game yet; if one does not help, please say so.
+
+- **Holes in walls indoors** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)). This was the mod's own doing: to stop far textures from flickering it moves the camera's near plane out to about two metres, and a wall beside the camera was cut open. Indoors the game's own plane is used now. Outdoors it stays raised, so a wall right beside the camera there could still be cut.
+- **The performance panels are yours to arrange:** drag the FPS panel and the frame statistics panel with the mouse while the F10 menu is open (double click puts one back), set their size and how opaque the background is, and switch the FPS panel to a single line ([#14](https://github.com/LittleBitUA/UltimateFIXDP/issues/14)).
+- **Waypoint:** in the world F7 takes a set waypoint away instead of moving it to your feet ([#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12)); off the screen its distance is not shown, like the game's own marks, and F10 can bring it back ([#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18)).
+- **Map:** zoomed out, the cursor reaches nearly to the edges ([#20](https://github.com/LittleBitUA/UltimateFIXDP/issues/20)).
+- **Keys while the game is not in front** (Alt+Tab) no longer reach it ([#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23)).
+- **[Technical documentation](docs/technical/)** in English: how the mod works, an analysis of the game's engine, every fix with its cause, and the open problems.
+
 ## What's new in 0.7.19
 
 Fixes from players' reports ([#5](https://github.com/LittleBitUA/UltimateFIXDP/issues/5)–[#11](https://github.com/LittleBitUA/UltimateFIXDP/issues/11)); thank you for the dumps, logs and saves.
