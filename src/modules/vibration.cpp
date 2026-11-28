@@ -152,6 +152,7 @@ void VibrationFrame() {
         }
         // The car and shot haptics are an option of their own: they work with the game's vibration off as well.
         if (g_cfg.synthHaptics && front) SynthHaptics(strong, weak);
+        if (PauseMapOpen()) strong = weak = 0;  // the game stands still under its map: so does the pad
         DsSetRumble((unsigned char)strong, (unsigned char)weak);
         return;
     }

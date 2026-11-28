@@ -20,7 +20,7 @@ int g_scroll = 0;      // the first row of tiles shown
 bool g_detail = false; // the view of the selected mod instead of the library
 int g_button = 0;      // the focused button of that view
 // geometry of the last frame, for the mouse
-enum Action { kSwitchIt, kUp, kDown, kOpenMod, kOpenAll, kLibrary, kTile };
+enum Action { kSwitchIt, kUp, kDown, kOpenMod, kOpenAll, kLibrary, kTile, kInstall };
 struct Hit {
     float x, y, w, h;
     Action action;
@@ -228,7 +228,43 @@ float ViewButton(float x, float y, const wchar_t* label, Action action, int at, 
     AddHit(x, y, w, kButtonH, action, at, enabled);
     return w + 8;
 }
-constexpr int kViewButtons = 5;  // on / off, higher, lower, folder, back
+constexpr int kViewButtons = 5;  // on / off, higher, lower, folder, back; a sixth: install the update
+
+bool CanInstall(const ModInfo& m) {
+    const ModUpdate* u = ModUpdateOf(m.folder);
+    return u && (u->state == kModUpdateAvailable || u->state == kModUpdateFailed);
+}
+
+// What GitHub says about the mod, and the button that installs a newer release. Returns the height used.
+float UpdateBlock(const ModInfo& m, float left, float y, float width) {
+    const ModUpdate* u = ModUpdateOf(m.folder);
+    if (!u) return 0;
+    wchar_t line[400];
+    u32 color = kMuted;
+    const ModUpdateState state = u->state;
+    if (state == kModUpdateChecking) lstrcpyW(line, T(L"GitHub: перевіряється…", L"GitHub: checking…"));
+    else if (state == kModUpdateUnknown) lstrcpyW(line, T(L"GitHub: відповіді немає (немає мережі або релізу).", L"GitHub: no answer (offline or no release)."));
+    else if (state == kModUpdateCurrent) wsprintfW(line, T(L"Остання версія на GitHub: %s", L"Newest release on GitHub: %s"), u->tag);
+    else if (state == kModUpdateAvailable) wsprintfW(line, T(L"Доступна нова версія: %s", L"A new version is out: %s"), u->tag), color = kWarn;
+    else if (state == kModUpdateDownloading) lstrcpyW(line, T(L"Завантажується…", L"Downloading…")), color = kText;
+    else if (state == kModUpdateInstalled) lstrcpyW(line, T(L"Оновлення встановлено. Діятиме після перезапуску гри.", L"Update installed. Used after the game is restarted.")), color = kWarn;
+    else if (state == kModUpdateFailed) lstrcpyW(line, T(L"Оновити не вдалося. Нічого не змінено; подробиці в ufx.log.", L"The update failed. Nothing changed; details in ufx.log.")), color = kError;
+    else {
+        wsprintfW(line, T(L"Архів не встановлено: у ньому є файли, які не належать грі (%d): ", L"Archive not installed: it holds files that are no game data (%d): "), u->refused);
+        for (int i = 0; i < u->refused && i < 3; ++i) {
+            if (i) lstrcatW(line, L", ");
+            lstrcatW(line, u->bad[i]);
+        }
+        color = kError;
+    }
+    const bool button = state == kModUpdateAvailable || state == kModUpdateFailed;
+    const wchar_t* label = state == kModUpdateFailed ? T(L"Спробувати ще", L"Try again") : T(L"Завантажити й перевірити", L"Download and check");
+    const float bw = button ? TextWidth(label, 14) + 28 : 0;
+    const int lines = DrawLines(line, left, y + 6, color, 14, 19, width - bw - 12, 3, true);
+    if (button) ViewButton(left + width - bw, y, label, kInstall, kViewButtons, true, true);
+    const float used = (float)lines * 19.f + 12;
+    return button && used < kButtonH + 10 ? kButtonH + 10 : used;
+}
 
 void Detail(const ModInfo& m, int index, float left, float top, float right, float bottom) {
     const float width = right - left;
@@ -265,6 +301,10 @@ void Detail(const ModInfo& m, int index, float left, float top, float right, flo
         chip(part);
     }
     if (!HasText(m) && !m.textures && !m.files) chip(T(L"Порожній", L"Empty"));
+    if (m.foreign) {
+        wsprintfW(part, T(L"Сторонні файли: %d", L"Foreign files: %d"), m.foreign);
+        chip(part);
+    }
     y += kChipH + 10;
     if (HasText(m)) {  // which mod's text this run shows, or the next start's
         bool shadowed = false;
@@ -287,7 +327,8 @@ void Detail(const ModInfo& m, int index, float left, float top, float right, flo
     bx += ViewButton(bx, by, T(L"Нижче", L"Down"), kDown, 2, index + 1 < ModCount(), false);
     bx += ViewButton(bx, by, T(L"Тека мода", L"Folder"), kOpenMod, 3, true, false);
     ViewButton(bx, by, T(L"‹ До бібліотеки", L"‹ Library"), kLibrary, 4, true, false);
-    const float dy = by + kButtonH + 18;
+    float dy = by + kButtonH + 18;
+    dy += UpdateBlock(m, left, dy - 6, width);
     if (bottom - dy >= 18) {
         FillRect(left, dy - 9, width, 1, kLine);
         Description(m, left, dy, width, bottom - dy);
@@ -299,7 +340,10 @@ void Library(float left, float top, float right, float bottom) {
     const float width = right - left, gap = 14;
     g_columns = width >= 640 ? 3 : 2;
     const float w = SnapWhole((width - gap * (float)(g_columns - 1)) / (float)g_columns);
-    const float coverH = SnapWhole(w * 0.46f), h = coverH + 52;
+    float coverH = SnapWhole(w * 0.46f);
+    const float two = SnapWhole((bottom - top - gap) * 0.5f) - 52;  // so that two rows are seen even on the small panel
+    if (coverH > two && two >= 56) coverH = two;
+    const float h = coverH + 52;
     int fit = (int)((bottom - top + gap) / (h + gap));
     if (fit < 1) fit = 1;
     const int rows = (tiles + g_columns - 1) / g_columns, row = g_sel / g_columns;
@@ -320,6 +364,13 @@ void Library(float left, float top, float right, float bottom) {
         }
         const ModInfo& m = *ModAt(i);
         WideCover(m, x + 2, y + 2, w - 4, coverH - 2, 8, m.enabled ? 0xFFFFFFFFu : 0x70FFFFFFu);
+        const ModUpdate* u = ModUpdateOf(m.folder);
+        if (u && u->state == kModUpdateAvailable) {
+            const wchar_t* tag = T(L"є оновлення", L"update");
+            const float tw = TextWidth(tag, 12) + 16;
+            FillRound(x + w - tw - 8, y + 8, tw, 22, 6, kAccent);
+            DrawText(tag, x + w - tw, y + 11, kWhite, 12);
+        }
         FillRound(x + 12, y + coverH + 13, 10, 10, 5, m.enabled ? kOn : kOff);
         DrawFitted(m.name, x + 28, y + coverH + 8, sel ? kWhite : m.enabled ? kText : kMuted, 14, w - 40);
         wchar_t sub[160];
@@ -348,6 +399,7 @@ void Run(Action action) {
     else if (action == kDown) Move(1);
     else if (action == kOpenMod) ModOpenFolder(g_sel);
     else if (action == kLibrary) g_detail = false;
+    else if (action == kInstall) ModUpdateInstall(ModAt(g_sel)->folder);
     else OpenModsFolder();
 }
 
@@ -380,9 +432,11 @@ void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bo
         else OpenModsFolder();
     }
     if (g_detail) {
-        if (dx || dy) g_button = (g_button + (dx ? dx : dy) + kViewButtons) % kViewButtons;
+        const int buttons = kViewButtons + (CanInstall(*ModAt(g_sel)) ? 1 : 0);
+        if (g_button >= buttons) g_button = 0;
+        if (dx || dy) g_button = (g_button + (dx ? dx : dy) + buttons) % buttons;
         if (accept) {
-            const Action actions[kViewButtons] = {kSwitchIt, kUp, kDown, kOpenMod, kLibrary};
+            const Action actions[kViewButtons + 1] = {kSwitchIt, kUp, kDown, kOpenMod, kLibrary, kInstall};
             Run(actions[g_button]);
         }
     } else {
@@ -410,10 +464,17 @@ void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bo
 
 void ModsPage(float left, float top, float right, float bottom) {
     const int count = ModCount();
-    if (GetTickCount() - g_drawn > 500) g_detail = false;
+    static DWORD looked = 0;
+    const bool shownAgain = GetTickCount() - g_drawn > 500;
+    if (shownAgain) g_detail = false;
     g_drawn = GetTickCount();
+    if (shownAgain || g_drawn - looked > 2000) {  // a mod copied in (Alt+Tab) appears while the page is open
+        looked = g_drawn;
+        RefreshMods();
+    }
     ClampSelection();
     g_hitCount = 0;
+    ModUpdatesCheck();
     const wchar_t* keys;
     if (g_detail)
         keys = PadHintsShown() ? T(L"← → вибір     {A} натиснути     {B} до бібліотеки     {X} тека мода", L"← → select     {A} press     {B} library     {X} its folder")
@@ -434,8 +495,17 @@ void ModsPage(float left, float top, float right, float bottom) {
         FolderHelp(x + pad, y + pad, w - 2 * pad, level, true);
         return;
     }
-    if (ModsChanged())
-        DrawFitted(T(L"Збережено. Діятиме після перезапуску гри.", L"Saved. Takes effect after the game is restarted."), left, top, kWarn, 14, width);
+    const ModInfo* newer = nullptr;
+    for (int i = 0; i < count && !newer; ++i) {
+        const ModUpdate* u = ModUpdateOf(ModAt(i)->folder);
+        if (u && u->state == kModUpdateAvailable) newer = ModAt(i);
+    }
+    wchar_t banner[160];
+    if (newer && !g_detail) {
+        wsprintfW(banner, T(L"Доступне оновлення для: %s", L"An update is available for: %s"), newer->name);
+        DrawFitted(banner, left, top, kWarn, 14, width);
+    } else if (ModsChanged())
+        DrawFitted(T(L"Збережено. Діятиме після перезапуску: кнопка внизу зліва або R.", L"Saved. Takes effect after a restart: the button bottom left, or R."), left, top, kWarn, 14, width);
     else
         DrawFitted(T(L"Мод, що стоїть раніше, перекриває наступні.", L"An earlier mod wins over the later ones."), left, top, kMuted, 14, width);
     if (g_detail) Detail(*ModAt(g_sel), g_sel, left, top + 30, right, bottom);

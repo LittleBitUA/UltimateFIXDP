@@ -25,6 +25,8 @@ SRC      += src/modules/mods.cpp src/ui/mods_page.cpp src/ui/net_page.cpp src/mo
 SRC      += src/modules/stability.cpp
 # community translations of the interface (src/l10n.h)
 SRC      += src/ui/l10n.cpp
+# updates of mods from GitHub (the rules of what they may hold: src/modcheck.h)
+SRC      += src/modules/mod_update.cpp
 
 all: $(OUT)/X3DAudio1_7.dll $(OUT)/ufx_laa.exe $(OUT)/ufx_play.exe
 
@@ -111,6 +113,14 @@ test: $(OUT)/test_mes
 $(OUT)/test_l10n: tests/test_l10n.cpp src/l10n.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_l10n.cpp
+
+$(OUT)/test_modcheck: tests/test_modcheck.cpp src/modcheck.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_modcheck.cpp
+
+test: test-modcheck
+test-modcheck: $(OUT)/test_modcheck
+	$(OUT)/test_modcheck
 
 test: test-l10n
 test-l10n: $(OUT)/test_l10n

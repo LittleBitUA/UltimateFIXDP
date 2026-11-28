@@ -51,6 +51,8 @@ bool LoadWinHttp() {
            g_http.read && g_http.close;
 }
 
+}  // namespace
+
 // GET https://host/path into a VirtualAlloc'd buffer (redirects followed by WinHTTP). Returns the size, 0 on failure.
 DWORD HttpsGet(const wchar_t* host, const wchar_t* path, u8** out, DWORD cap) {
     *out = nullptr;
@@ -65,10 +67,18 @@ DWORD HttpsGet(const wchar_t* host, const wchar_t* path, u8** out, DWORD cap) {
     if (r && g_http.send(r, headers, (DWORD)-1, nullptr, 0, 0, 0) && g_http.receive(r, nullptr)) {
         DWORD status = 0, len = sizeof(status);
         g_http.query(r, 19 /*STATUS_CODE*/ | 0x20000000 /*FLAG_NUMBER*/, nullptr, &status, &len, nullptr);
-        u8* buf = status == 200 ? (u8*)VirtualAlloc(nullptr, cap, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) : nullptr;
+        // the whole cap is only reserved; pages are committed as the answer arrives
+        u8* buf = status == 200 ? (u8*)VirtualAlloc(nullptr, cap, MEM_RESERVE, PAGE_READWRITE) : nullptr;
+        DWORD committed = 0;
         DWORD avail = 0;
         while (buf && g_http.available(r, &avail) && avail) {
-            if (got + avail > cap) { got = 0; break; }
+            if (avail > cap - got) { got = 0; break; }
+            if (got + avail > committed) {
+                DWORD more = (got + avail - committed + 0xFFFFF) & ~0xFFFFFu;
+                if (more > cap - committed) more = cap - committed;
+                if (!VirtualAlloc(buf + committed, more, MEM_COMMIT, PAGE_READWRITE)) { got = 0; break; }
+                committed += more;
+            }
             DWORD n = 0;
             if (!g_http.read(r, buf + got, avail, &n) || !n) break;
             got += n;
@@ -82,6 +92,26 @@ DWORD HttpsGet(const wchar_t* host, const wchar_t* path, u8** out, DWORD cap) {
     g_http.close(s);
     return *out ? got : 0;
 }
+
+// The string value after "key": in a JSON text (no escapes expected in these values).
+bool JsonString(const char* from, const char* key, char* out, int cap, const char** next) {
+    const int kl = lstrlenA(key);
+    for (const char* p = from; *p; ++p) {
+        if (*p != '"' || CompareStringA(LOCALE_INVARIANT, 0, p + 1, kl, key, kl) != CSTR_EQUAL || p[1 + kl] != '"') continue;
+        const char* q = p + 2 + kl;
+        while (*q == ' ' || *q == ':') ++q;
+        if (*q != '"') return false;
+        ++q;
+        int n = 0;
+        while (*q && *q != '"' && n < cap - 1) out[n++] = *q++;
+        out[n] = 0;
+        if (next) *next = q;
+        return true;
+    }
+    return false;
+}
+
+namespace {
 
 // ---- versions ----
 // "v0.7.2" or "0.7.1-test10" -> three numbers and whether it is a test build
@@ -104,24 +134,6 @@ bool IsNewer(const char* remote, const char* local) {
     for (int i = 0; i < 3; ++i)
         if (a[i] != b[i]) return a[i] > b[i];
     return !ta && tb;  // the release of the same number is newer than its test builds
-}
-
-// The string value after "key": in a JSON text (no escapes expected in these values).
-bool JsonString(const char* from, const char* key, char* out, int cap, const char** next) {
-    const int kl = lstrlenA(key);
-    for (const char* p = from; *p; ++p) {
-        if (*p != '"' || CompareStringA(LOCALE_INVARIANT, 0, p + 1, kl, key, kl) != CSTR_EQUAL || p[1 + kl] != '"') continue;
-        const char* q = p + 2 + kl;
-        while (*q == ' ' || *q == ':') ++q;
-        if (*q != '"') return false;
-        ++q;
-        int n = 0;
-        while (*q && *q != '"' && n < cap - 1) out[n++] = *q++;
-        out[n] = 0;
-        if (next) *next = q;
-        return true;
-    }
-    return false;
 }
 
 // ---- state ----

@@ -18,6 +18,7 @@
 // says so). Without a mods folder nothing changes: the old places (UltimateFix\text\, the texture pack folders) work as before
 // and come after the mods.
 #include "../base.h"
+#include "../modcheck.h"
 
 namespace ufx {
 
@@ -31,7 +32,7 @@ const wchar_t* const kDescriptionFiles[] = {L"description.txt", L"опис.txt"}
 // one of them: game_files.cpp would otherwise take cover.png for the picture inside a COVER.XPC and log it as unknown.
 bool IsModDescription(const wchar_t* name) {
     if (lstrcmpiW(name, L"mod.ini") == 0 || lstrcmpiW(name, L"mod.txt") == 0 || lstrcmpiW(name, L"info.txt") == 0 ||
-        lstrcmpiW(name, L"readme.txt") == 0)
+        lstrcmpiW(name, L"readme.txt") == 0 || lstrcmpiW(name, L"ufx_release.txt") == 0)
         return true;
     for (const wchar_t* cover : kCovers)
         if (lstrcmpiW(name, cover) == 0) return true;
@@ -225,13 +226,47 @@ int CountTree(const wchar_t* dir, int depth) {
     return n;
 }
 
+// Files that are no game data. Nothing of the mod would run them; the page says they are there.
+int CountForeign(const wchar_t* dir, int depth, const wchar_t* modFolder) {
+    wchar_t pattern[MAX_PATH + 4];
+    if (lstrlenW(dir) + 2 >= MAX_PATH) return 0;
+    lstrcpyW(pattern, dir);
+    lstrcatW(pattern, L"*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int n = 0;
+    do {
+        if (fd.cFileName[0] == L'.' && (!fd.cFileName[1] || (fd.cFileName[1] == L'.' && !fd.cFileName[2]))) continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 8 && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && lstrlenW(dir) + lstrlenW(fd.cFileName) + 2 < MAX_PATH) {
+                wchar_t sub[MAX_PATH];
+                lstrcpyW(sub, dir);
+                lstrcatW(sub, fd.cFileName);
+                lstrcatW(sub, L"\\");
+                n += CountForeign(sub, depth + 1, modFolder);
+            }
+            continue;
+        }
+        char name[320];
+        const int len = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, nullptr, nullptr) - 1;
+        if (len > 0 && !modcheck::AllowedKind(name, len)) {
+            if (n == 0) Log("mods: %S holds a file that is no game data and is not used: %S", modFolder, fd.cFileName);
+            ++n;
+        }
+    } while (FindNextFileW(h, &fd) && n < 999);
+    FindClose(h);
+    return n;
+}
+
 void Describe(ModInfo& m) {
     wchar_t base[MAX_PATH], path[MAX_PATH + 16];
     ModsDir(base);
     lstrcatW(base, m.folder);
     lstrcatW(base, L"\\");
     lstrcpyW(m.name, m.folder);
-    m.author[0] = m.version[0] = m.description[0] = m.cover[0] = 0;
+    m.foreign = CountForeign(base, 0, m.folder);
+    m.author[0] = m.version[0] = m.description[0] = m.cover[0] = m.github[0] = 0;
     static const wchar_t* const kDescriptions[] = {L"mod.ini", L"mod.txt", L"info.txt"};  // the first one there is read
     for (const wchar_t* file : kDescriptions) {
         lstrcpyW(path, base);
@@ -247,6 +282,7 @@ void Describe(ModInfo& m) {
         if (Value(ini, "Author", "Автор", v, 48)) lstrcpynW(m.author, v, 48);
         if (Value(ini, "Version", "Версія", v, 24)) lstrcpynW(m.version, v, 24);
         if (Value(ini, "Description", "Опис", m.description, 1024)) TidyDescription(m.description);
+        if (IniValue(ini, "GitHub", m.github, 96) && m.github[0]) Log("mods: this mod takes its updates from GitHub %S", m.github);
         VirtualFree(ini, 0, MEM_RELEASE);
         char a[160], f[64], d[160];
         WideCharToMultiByte(CP_UTF8, 0, m.name, -1, a, sizeof a, nullptr, nullptr);
@@ -434,6 +470,44 @@ void ScanMods() {
     }
     if (tooLong) Log("mods: a folder with a name of 64 or more characters was skipped");
     if (texts > 1) Log("mods: %d mods carry text: only the first of them (%S) is used, text is not mixed from several mods", texts, g_mods[g_textMod].name);
+}
+
+// The mods folder again, while the game runs: a new folder joins the list (switched on), a folder that is gone leaves it.
+// What the game has loaded stays as it is, so ModsChanged says a restart is needed.
+void RefreshMods() {
+    if (!g_scanned) return;
+    bool changed = false;
+    wchar_t dir[MAX_PATH + 96];
+    for (int i = g_count - 1; i >= 0; --i) {
+        ModsDir(dir);
+        lstrcatW(dir, g_mods[i].folder);
+        const DWORD attributes = GetFileAttributesW(dir);
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        Log("mods: %S is gone from UltimateFix\\mods", g_mods[i].folder);
+        for (int k = i; k + 1 < g_count; ++k) g_mods[k] = g_mods[k + 1];
+        --g_count;
+        if (g_textMod == i) g_textMod = -1;
+        else if (g_textMod > i) --g_textMod;
+        changed = true;
+    }
+    ModsDir(dir);
+    lstrcatW(dir, L"*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(dir, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.' || lstrlenW(fd.cFileName) >= 64) continue;
+            if (g_count >= kMaxMods || FindMod(fd.cFileName) >= 0) continue;
+            ModInfo& m = g_mods[g_count++];
+            lstrcpyW(m.folder, fd.cFileName);
+            m.enabled = true;
+            Describe(m);
+            Log("mods: %S added while the game runs: used from the next start", m.folder);
+            changed = true;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (changed) Save();
 }
 
 int ModCount() { return g_count; }

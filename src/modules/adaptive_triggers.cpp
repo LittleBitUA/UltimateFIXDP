@@ -53,8 +53,27 @@ void AdaptiveTriggerFrame() {
         DsSetEffects(useRight, right, useLeft, left);
         return;
     }
+    // A row of the F10 menu that tunes a trigger is selected: its effect is on that trigger now, to be felt while it is set.
+    if (const int felt = ui::TriggerPreview()) {
+        if (felt == 1) right = EffectWeapon(4, 6, Scaled(6));
+        else if (felt == 2) left = EffectFeedback(3, Scaled(2));
+        else if (felt == 3) right = CarEffect(g_cfg.carGasEffect, g_cfg.carGasStrength, g_cfg.carGasStart);
+        else left = CarEffect(g_cfg.carBrakeEffect, g_cfg.carBrakeStrength, g_cfg.carBrakeStart);
+        if (g_cfg.swapTriggers) {
+            const TriggerEffect t = right;
+            right = left;
+            left = t;
+        }
+        DsSetEffects(true, right, true, left);
+        return;
+    }
     if (!g_cfg.adaptiveTriggers) {  // not wanted: leave the triggers to whoever else controls them
         DsSetEffects(false, right, false, left);
+        return;
+    }
+    // The pause map zooms with the triggers: nothing of the wheel or the weapon stays on them while it is up.
+    if (PauseMapOpen() && !ui::IsOpen()) {
+        DsSetEffects(true, right, true, left);
         return;
     }
     if (g_cfg.adaptiveStrength > 0) {

@@ -404,8 +404,26 @@ struct ModInfo {
     int textFiles;   // text\*.txt
     int textures;    // textures\*.dds and *.png
     int files;       // files\ (game files by name, game_files.cpp), counted in all subfolders
+    wchar_t github[96];  // mod.ini "GitHub=owner/repository": where its updates come from, empty = none
+    int foreign;         // files that are no game data (modcheck.h): never used, shown on the mods page
 };
+// mod_update.cpp: updates of mods from GitHub releases
+enum ModUpdateState { kModUpdateChecking, kModUpdateUnknown, kModUpdateCurrent, kModUpdateAvailable, kModUpdateDownloading,
+                      kModUpdateInstalled, kModUpdateRefused, kModUpdateFailed };
+struct ModUpdate {
+    volatile ModUpdateState state;
+    wchar_t repo[96], tag[32];
+    int refused;          // entries of the last archive that were refused; the first three by name
+    wchar_t bad[3][96];
+};
+void ModUpdatesCheck();                            // once per mod and run, from the mods page ([Menu] CheckUpdates)
+const ModUpdate* ModUpdateOf(const wchar_t* folder);  // null: this mod names no repository or was not asked
+void ModUpdateInstall(const wchar_t* folder);      // downloads, checks and installs the release found
+// updater.cpp: what the updates of the mod and of the mods share
+DWORD HttpsGet(const wchar_t* host, const wchar_t* path, u8** out, DWORD cap);  // VirtualFree the buffer; 0 = failed
+bool JsonString(const char* from, const char* key, char* out, int cap, const char** next);
 void ScanMods();                     // once at start, before the text and texture overlays
+void RefreshMods();                  // folders added or removed while the game runs
 int ModCount();
 ModInfo* ModAt(int index);           // in order: 0 wins over the ones after it
 int ModTextSource();                 // the mod the text overlay reads, -1 = UltimateFix\text\ (as before mods)
@@ -421,6 +439,7 @@ bool InstallGameFiles();                // game_files.cpp: game files from the m
 bool GameFileTextures();                // a mod replaces textures of an XPC by name (the texture hook is needed)
 bool GameFileNextTexture(wchar_t* path);  // the file for the next texture the loader creates, if a mod has one (MAX_PATH)
 void GameFovAfterFrame();  // freecam.cpp: gives the game its own field of view back after a frame was shown
+bool PauseMapOpen();  // waypoint.cpp: the pause menu's map is on the screen (known while the F7 waypoint is on)
 void WaypointFrame(void* device);  // once per frame from the Present hook: the waypoint keys and the state its drawing needs
 bool WaypointToObjective();        // the waypoint goes to the game's current objective (the next one when it stands on one already)
 int WaypointObjectives(int* yards);  // objective points on the game's map now and the yards to the first one; -1 = not known
@@ -601,6 +620,7 @@ namespace ui {
 bool Install();                      // input blocking hooks; returns true if the menu is available
 void OnFrame(void* device);          // called once per frame right before Present
 bool IsOpen();
+int TriggerPreview();  // the trigger row selected in the menu: 0 none, 1 shot, 2 aim, 3 gas, 4 brake
 void SharpenFrame(void* device, int percent);
 void AntialiasFrame(void* device, int percent);
 void ColorFrame(void* device);

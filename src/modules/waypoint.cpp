@@ -24,6 +24,7 @@
 
 extern "C" {
 volatile unsigned g_wpMapObj = 0;    // the screen manager object while the map is drawn
+volatile int g_sinceMapDraw = 100;   // frames since the pause map was last drawn
 volatile unsigned g_wpMapDraws = 0;  // counts the draws of the map
 volatile float g_wpPos[3] = {0.f, 0.f, 0.f};  // the waypoint, for the map point accessor stub
 extern volatile int g_mapOrient;
@@ -574,6 +575,8 @@ bool InstallWaypoint() {
 }
 
 // Once per frame from the Present hook: the keys, the frame counter and the state the drawing (in the game's passes) needs.
+bool PauseMapOpen() { return g_sinceMapDraw < 4 && g_wpMapObj; }
+
 void WaypointFrame(void* dev) {
     WaypointSpotUpkeep();  // between frames: the game is not walking the list now (same thread)
     if (!g_installed || !g_cfg.waypoint) { g_showWorld = false; return; }
@@ -589,10 +592,9 @@ void WaypointFrame(void* dev) {
     ++g_frame;
     TrackOwnBeacon();
     static unsigned lastDraws = 0;
-    static int sinceDraw = 100;
     static bool prevKey = false, prevPad = false, prevObjective = false;
-    if (g_wpMapDraws != lastDraws) { lastDraws = g_wpMapDraws; sinceDraw = 0; } else if (sinceDraw < 100) ++sinceDraw;
-    const bool mapOpen = sinceDraw < 4 && g_wpMapObj;
+    if (g_wpMapDraws != lastDraws) { lastDraws = g_wpMapDraws; g_sinceMapDraw = 0; } else if (g_sinceMapDraw < 100) ++g_sinceMapDraw;
+    const bool mapOpen = PauseMapOpen();
     const bool inWorld = WorldActive() && !mapOpen && !ui::IsOpen();
     // the label and the beacon only in the area the waypoint belongs to: a shop or a house has coordinates of its own, where the
     // town's point would hang in a random place (the minimap point is gated the same way, WaypointSpotUpkeep)
