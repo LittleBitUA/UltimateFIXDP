@@ -3,6 +3,7 @@
 // Text is rendered with GDI into small textures (so every language the system fonts cover works,
 // Ukrainian included) and drawn as textured quads with the fixed-function pipeline. The device state is
 // saved with a state block and restored afterwards; the game never notices.
+#include <cpuid.h>
 #include "ui.h"
 #include "d3d9.h"
 #include "theme.h"
@@ -1210,6 +1211,141 @@ void FrameStatsPush(double frameMs) {
     g_frameHistPos = (g_frameHistPos + 1) % 120;
 }
 
+// ---- the computer, for the frame statistics panel -------------------------------------------------------------------------
+// Names are read once: the processor from CPUID, the video card from Direct3D. Temperatures: the video card's from the NVIDIA
+// driver (nvapi.dll, loaded only if it is already on the system); the processor's only when the Core Temp program runs and
+// shares its readings, because Windows gives no processor temperature to an ordinary program. -1 = not known.
+struct Machine {
+    wchar_t cpu[64], gpu[64];
+    int threads, ramGb, ramUsed, cpuTemp, gpuTemp;
+};
+
+// Drops the words that only take room: "(R)", "(TM)", "CPU", "Processor", "@ 3.60GHz", a leading maker's name.
+static void ShortName(const char* in, wchar_t* out, int cap) {
+    static const char* const kDrop[] = {"(R)", "(r)", "(TM)", "(tm)", "CPU ", "Processor", "NVIDIA ", "Intel ", "AMD "};
+    int n = 0;
+    while (*in && n < cap - 1) {
+        if (*in == '@') break;
+        bool dropped = false;
+        for (const char* d : kDrop) {
+            int len = lstrlenA(d), i = 0;
+            while (i < len && in[i] == d[i]) ++i;
+            if (i == len) {
+                in += len;
+                dropped = true;
+                break;
+            }
+        }
+        if (dropped) continue;
+        if (*in == ' ' && (n == 0 || out[n - 1] == L' ')) {
+            ++in;
+            continue;
+        }
+        out[n++] = (wchar_t)(unsigned char)*in++;
+    }
+    while (n > 0 && out[n - 1] == L' ') --n;
+    out[n] = 0;
+}
+
+static int NvidiaTemperature() {
+    typedef void*(__cdecl * QueryFn)(u32);
+    typedef int(__cdecl * InitFn)();
+    typedef int(__cdecl * EnumFn)(void** handles, u32* count);
+    typedef int(__cdecl * ThermalFn)(void* gpu, u32 sensor, void* settings);
+    static int state = 0;  // 0 not tried, 1 ready, -1 not there
+    static ThermalFn thermal = nullptr;
+    static void* gpu = nullptr;
+    if (state == 0) {
+        state = -1;
+        HMODULE lib = LoadLibraryW(L"nvapi.dll");
+        QueryFn query = lib ? (QueryFn)(void*)GetProcAddress(lib, "nvapi_QueryInterface") : nullptr;
+        if (query) {
+            InitFn init = (InitFn)query(0x0150E828);
+            EnumFn list = (EnumFn)query(0xE5AC921F);
+            thermal = (ThermalFn)query(0xE3640A56);
+            static void* handles[64];
+            u32 count = 0;
+            if (init && list && thermal && init() == 0 && list(handles, &count) == 0 && count > 0) {
+                gpu = handles[0];
+                state = 1;
+            }
+        }
+        Log("statistics panel: video card temperature %s", state == 1 ? "from the NVIDIA driver" : "not available (no NVIDIA driver interface)");
+    }
+    if (state != 1) return -1;
+    struct Sensor { int controller, lowest, highest, current, target; };
+    struct { u32 version, count; Sensor sensor[3]; } t;
+    for (u32 i = 0; i < sizeof(t); ++i) ((u8*)&t)[i] = 0;
+    t.version = (u32)sizeof(t) | (2u << 16);
+    if (thermal(gpu, 15, &t) != 0 || t.count == 0) return -1;
+    return t.sensor[0].current > 0 && t.sensor[0].current < 150 ? t.sensor[0].current : -1;
+}
+
+// Core Temp's shared block: u32 load[256], u32 tjMax[128], u32 cores, u32 cpus, float temp[256], ..., at +2684 u8 fahrenheit,
+// +2685 u8 "values are the distance to tjMax". The hottest core is shown.
+static int CoreTempTemperature() {
+    HANDLE map = OpenFileMappingW(FILE_MAP_READ, FALSE, L"CoreTempMappingObject");
+    if (!map) return -1;
+    int best = -1;
+    if (const u8* b = (const u8*)MapViewOfFile(map, FILE_MAP_READ, 0, 0, 2688)) {
+        const u32* tjMax = (const u32*)(b + 1024);
+        u32 cores = *(const u32*)(b + 1536) * *(const u32*)(b + 1540);
+        const float* temp = (const float*)(b + 1544);
+        const bool fahrenheit = b[2684] != 0, delta = b[2685] != 0;
+        if (cores > 256) cores = 0;
+        for (u32 i = 0; i < cores; ++i) {
+            float v = temp[i];
+            if (delta) v = (float)tjMax[0] - v;
+            if (fahrenheit) v = (v - 32.f) * 5.f / 9.f;
+            if (v > 0.f && v < 150.f && (int)(v + 0.5f) > best) best = (int)(v + 0.5f);
+        }
+        UnmapViewOfFile(b);
+    }
+    CloseHandle(map);
+    return best;
+}
+
+static const Machine& ReadMachine(bool refresh) {
+    static Machine m;
+    static bool named = false;
+    if (!named) {
+        named = true;
+        char brand[52];
+        for (char& c : brand) c = 0;
+        unsigned a = 0, b = 0, c = 0, d = 0;
+        if (__get_cpuid(0x80000000u, &a, &b, &c, &d) && a >= 0x80000004u)
+            for (unsigned leaf = 0; leaf < 3; ++leaf) {
+                __get_cpuid(0x80000002u + leaf, &a, &b, &c, &d);
+                const unsigned r[4] = {a, b, c, d};
+                for (int i = 0; i < 16; ++i) brand[leaf * 16 + i] = (char)(r[i / 4] >> (8 * (i % 4)));
+            }
+        ShortName(brand, m.cpu, 64);
+        SYSTEM_INFO si;
+        GetNativeSystemInfo(&si);
+        m.threads = (int)si.dwNumberOfProcessors;
+        m.cpuTemp = m.gpuTemp = -1;
+        m.gpu[0] = 0;
+        refresh = true;
+    }
+    if (!m.gpu[0]) {
+        char card[512];
+        VideoCardName(card, 512);
+        if (card[0]) ShortName(card, m.gpu, 64);
+    }
+    if (refresh) {
+        MEMORYSTATUSEX mem;
+        mem.dwLength = sizeof(mem);
+        if (GlobalMemoryStatusEx(&mem)) {
+            m.ramGb = (int)((mem.ullTotalPhys + (1ull << 29)) >> 30);
+            m.ramUsed = (int)mem.dwMemoryLoad;
+        }
+        m.gpuTemp = NvidiaTemperature();
+        m.cpuTemp = CoreTempTemperature();
+    }
+    return m;
+}
+
+
 // A separate panel (top right): where the frame time goes. Total = from one Present to the next; Game = the CPU work of the game
 // between two Presents (logic, physics and the draw calls it submits); Physics = the PhysX step inside it; Present = the time the
 // call itself took (driver, waiting for the video card and for the screen refresh); mod GPU = our own passes on the video card;
@@ -1220,6 +1356,7 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     static u64 lastUpdate = 0;
     static wchar_t t[7][32];
     static int hz = 0;
+    bool refresh = false;
     LARGE_INTEGER now, freq;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&freq);
@@ -1233,10 +1370,12 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
         FmtMs(t[5], g_timerAo.ms + g_timerPost.ms + g_timerUnder.ms);
         FmtMs(t[6], busyMs);
         hz = DisplayRefreshHz();  // the monitor the game window is on, cached by the frame pacer
+        refresh = true;
     }
+    const Machine& pc = ReadMachine(refresh);
     if (!OverlayBegin(dev)) return;
     const float k = (float)g_cfg.perfScale / 100.f;
-    const float w = SnapWhole(214.f * k), h = SnapWhole(196.f * k);
+    const float w = SnapWhole(214.f * k), h = SnapWhole(246.f * k);
     const int row = (int)(13.f * k + 0.5f), small = (int)(12.f * k + 0.5f);
     PlacePanel(g_statsPlace, g_cfg.statsMoved, g_cfg.statsX, g_cfg.statsY, 1280.f - w - 8.f, 8.f, w, h);
     const float x = g_statsPlace.x, y = g_statsPlace.y;
@@ -1254,11 +1393,30 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     const wchar_t* api = g_usingDxvk ? L"DXVK" : g_d3dWrapper ? (en ? L"D3D9 (wrapper)" : L"D3D9 (обгортка)") : L"D3D9";
     wsprintfW(foot, en ? L"%d FPS   %d Hz   %s" : L"%d FPS   %d Гц   %s", totalMs > 0.0 ? (int)(1000.0 / totalMs + 0.5) : 0, hz, api);
     DrawText(foot, x + 8.f * k, y + (6.f + 17.f * 7.f) * k, theme::kFaint, small);
+    {   // the computer: processor, video card, memory; a temperature at the right when one is known
+        wchar_t line[96], deg[16];
+        const float left = x + 8.f * k, right = x + w - 8.f * k, top = y + (6.f + 17.f * 8.f) * k + 2.f * k, step = 15.f * k;
+        auto put = [&](int i, const wchar_t* text, int temp) {
+            float tw = 0.f;
+            if (temp >= 0) {
+                wsprintfW(deg, L"%d °C", temp);
+                tw = TextWidth(deg, small);
+                DrawText(deg, right - tw, top + step * (float)i, temp >= 85 ? theme::kWarn : theme::kText, small);
+                tw += 6.f * k;
+            }
+            DrawFitted(text, left, top + step * (float)i, theme::kMuted, small, right - left - tw);
+        };
+        wsprintfW(line, en ? L"%s · %d threads" : L"%s · %d потоків", pc.cpu[0] ? pc.cpu : L"CPU", pc.threads);
+        put(0, line, pc.cpuTemp);
+        put(1, pc.gpu[0] ? pc.gpu : L"GPU", pc.gpuTemp);
+        wsprintfW(line, en ? L"Memory %d GB · %d %% in use" : L"Пам'ять %d ГБ · зайнято %d %%", pc.ramGb, pc.ramUsed);
+        put(2, line, -1);
+    }
     // graph of the last 120 frames: the scale is 2 x 16.7 ms (60 frames/s) or the worst frame; a thin line marks 16.7 ms
     double scale = 33.4;
     for (int i = 0; i < 120; ++i)
         if (g_frameHist[i] * 1.05 > scale) scale = g_frameHist[i] * 1.05;
-    const float gx = x + 8.f * k, gy = y + 186.f * k, gh = 38.f * k, gw = w - 16.f * k, bw = gw / 120.f;
+    const float gx = x + 8.f * k, gy = y + 236.f * k, gh = 38.f * k, gw = w - 16.f * k, bw = gw / 120.f;
     FillRound(gx, gy - gh, gw, gh, 3.f, theme::Alpha(theme::kBg, g_cfg.perfOpacity * 0x80 / 70 > 255 ? 255 : g_cfg.perfOpacity * 0x80 / 70));
     for (int i = 0; i < 120; ++i) {
         double v = g_frameHist[(g_frameHistPos + i) % 120];

@@ -306,11 +306,12 @@ static const char kDefaultIni[] =
     "FarClass4=1000\r\n"
     "FarClass5=3000\r\n"
     "; 1 = the Milk Barn's storeroom job (the boxes) is seen from above, as on the Xbox 360; the PC port shows that view only while\r\n"
-    "; asking whether to stop or reset. Walking turns with the view. Experimental. Changes at once.\r\n"
-    "WarehouseTopView=0\r\n"
-    "; Experimental: 1 = in the stage's fixed camera areas the camera takes the place the stage gives it, as on the Xbox 360\r\n"
-    "; (for example at the dog's body in the forest). The areas a player enters are written to ufx.log either way with TraceCamera.\r\n"
-    "SceneCameras=0\r\n"
+    "; asking whether to stop or reset. Walking turns with the view. 0 = the port's camera behind York. Not in the menu.\r\n"
+    "WarehouseTopView=1\r\n"
+    "; 1 = in the stage's fixed camera areas the camera takes the place the stage gives it, as on the Xbox 360 (for example at\r\n"
+    "; the dog's body in the forest). The areas a player enters are written to ufx.log either way with TraceCamera.\r\n"
+    "; 0 = the port's camera everywhere. Not in the menu.\r\n"
+    "SceneCameras=1\r\n"
     "; Radius in which objects are updated (AI, animation) as a multiple of the game's 1000 units: 1..3.\r\n"
     "ActivationScale=1\r\n"
     "; Detailed models stay visible farther away, as a multiple of the game's distance: 1..4.\r\n"
@@ -775,8 +776,19 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.waypointKey = (int)GetPrivateProfileIntW(L"Waypoint", L"Key", 0x76, ini);
     g_cfg.waypointMinimap = (int)GetPrivateProfileIntW(L"Waypoint", L"Minimap", 1, ini);
     g_cfg.waypointEdge = (int)GetPrivateProfileIntW(L"Waypoint", L"EdgeLabel", 0, ini);
-    g_cfg.warehouseTopView = (int)GetPrivateProfileIntW(L"World", L"WarehouseTopView", 0, ini);
-    g_cfg.sceneCameras = GetPrivateProfileIntW(L"World", L"SceneCameras", 0, ini) ? 1 : 0;
+    g_cfg.warehouseTopView = (int)GetPrivateProfileIntW(L"World", L"WarehouseTopView", 1, ini) ? 1 : 0;
+    g_cfg.sceneCameras = GetPrivateProfileIntW(L"World", L"SceneCameras", 1, ini) ? 1 : 0;
+    if (GetPrivateProfileIntW(L"World", L"SceneCamerasDefaultOn", 0, ini) == 0) {  // off was the default of 0.8.1; on since 0.8.2, once
+        WritePrivateProfileStringW(L"World", L"SceneCamerasDefaultOn", L"1", ini);
+        if (!g_cfg.sceneCameras) {
+            g_cfg.sceneCameras = 1;
+            WritePrivateProfileStringW(L"World", L"SceneCameras", L"1", ini);
+        }
+        if (!g_cfg.warehouseTopView) {  // the same for the storeroom view: both were menu rows that are gone now
+            g_cfg.warehouseTopView = 1;
+            WritePrivateProfileStringW(L"World", L"WarehouseTopView", L"1", ini);
+        }
+    }
     {
         auto ranged = [&](const wchar_t* key, int def, int lo, int hi) {
             int v = (int)GetPrivateProfileIntW(L"Experimental", key, def, ini);

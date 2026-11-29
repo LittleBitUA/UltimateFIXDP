@@ -177,6 +177,19 @@ void JobCameraRestore() {
     g_jobSwapped = false;
 }
 
+// In ordinary play (the walking camera, the game's own picture): how CCamera's yaw relates to the direction the picture looks
+// along. The fixed views below set the yaw from it, so the stick keeps meaning "up the screen".
+void MeasureYawOffset(u32 cam) {
+    const float* eye = (const float*)(uintptr_t)(kRenderCameraVa + 0x04);
+    const float* tgt = (const float*)(uintptr_t)(kRenderCameraVa + 0x14);
+    const float dx = tgt[0] - eye[0], dz = tgt[2] - eye[2];
+    if (*(volatile u32*)(uintptr_t)(cam + 0x154) > 1 || dx * dx + dz * dz <= 1.f) return;
+    float d = *(volatile float*)(uintptr_t)(cam + 0x70) - Atan2(dx, dz);
+    while (d > kPi) d -= 2.f * kPi;
+    while (d < -kPi) d += 2.f * kPi;
+    g_jobYawOffset = (d > kPi / 2.f || d < -kPi / 2.f) ? kPi : 0.f;
+}
+
 void JobCamera() {
     if (!g_cfg.warehouseTopView || g_cfg.safeMode || g_active || InCutscene()) return;
     const u32 cam = *(volatile u32*)(uintptr_t)kCameraSingletonVa;
@@ -196,13 +209,7 @@ void JobCamera() {
         if (job) Log("camera: yaw offset %d degrees", (int)(g_jobYawOffset * 180.f / kPi));
     }
     if (!job) {
-        const float dx = tgt[0] - eye[0], dz = tgt[2] - eye[2];
-        if (*(volatile u32*)(uintptr_t)(cam + 0x154) <= 1 && dx * dx + dz * dz > 1.f) {  // the walking camera
-            float d = *camYaw - Atan2(dx, dz);
-            while (d > kPi) d -= 2.f * kPi;
-            while (d < -kPi) d += 2.f * kPi;
-            g_jobYawOffset = (d > kPi / 2.f || d < -kPi / 2.f) ? kPi : 0.f;
-        }
+        MeasureYawOffset(cam);
         return;
     }
     volatile float* fov = (volatile float*)(uintptr_t)(kRenderCameraVa + 0x54);
@@ -256,6 +263,7 @@ void SceneCamera() {
     if (count < 0 || count > 4 || nodes <= 0 || !SceneReadable(table, (u32)nodes * 0x3C)) return;
     static int lastArea = -1;
     int areaNow = -1;
+    if (lastArea < 0 && !g_cfg.warehouseTopView) MeasureYawOffset(cam);
     for (int i = 0; i < count; ++i) {
         const int id = *(const int*)(p + 0x3F4 + i * 4);
         if (id < 0) continue;
@@ -314,6 +322,14 @@ void SceneCamera() {
         *renderFov = fov;
         g_jobWritten = fov;
         g_jobSwapped = true;
+        {   // walking follows CCamera's yaw, not the picture (see the storeroom above): turn it to the fixed view
+            float yaw = Atan2(dx, dz) + g_jobYawOffset;
+            while (yaw > kPi) yaw -= 2.f * kPi;
+            while (yaw < -kPi) yaw += 2.f * kPi;
+            if (fresh) Log("scene camera:   walking turned with the view: yaw %d degrees (the game's %d)", (int)(yaw * 180.f / kPi),
+                           (int)(*(volatile float*)(uintptr_t)(cam + 0x70) * 180.f / kPi));
+            *(volatile float*)(uintptr_t)(cam + 0x70) = yaw;
+        }
         break;
     }
     if (areaNow != lastArea) {

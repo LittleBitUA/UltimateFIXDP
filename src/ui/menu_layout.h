@@ -112,7 +112,6 @@ const Place kPlaces[] = {
     {L"Складність (нова гра і зараз)", kWorldPlay, 0, {L"Нова гра і поточна", L"New game and the current one"}},
     {L"Відбиття на мокрих поверхнях", kWorldPlay, 0, {L"Калюжі й мокрий асфальт", L"Puddles and wet roads"}},
     {L"Вода річки, як на Xbox 360", kWorldPlay, 0, {L"Відбиття й хвилі замість пласкої води", L"Reflections and waves, not flat water"}},
-    {L"Склад «Мілк-Барн»: вид зверху", kWorldPlay, 0, {L"Як на Xbox 360 (експеримент)", L"As on Xbox 360 (experimental)"}},
     {L"QTE на високому FPS", kWorldPlay, 0, {L"Хитання стіком як на 60 к/с", L"Stick wiggling as at 60 fps"}},
     {L"Пропускати заставки", kWorldPlay, 0, {L"Одразу до титульного екрана", L"Straight to the title screen"}},
     {L"Об'ємний звук 5.1 / 7.1", kWorldPlay, 0, {L"Лише з багатоканальним пристроєм", L"Needs a multichannel device"}},
@@ -140,7 +139,6 @@ const Place kPlaces[] = {
     {L"Повна деталізація зовнішніх клітинок", kWorldDistance, 1, {L"Зовнішнє кільце світу з усіма ресурсами", L"The outer ring with all its data"}},
     {L"Видимість в інтер'єрах", kWorldDistance, 1, {L"Якщо зникають речі біля стін", L"If things by walls disappear"}},
     // ---- world: experimental (found against the Xbox 360 code, not yet checked in the game)
-    {L"Камери сцен, як на Xbox 360", kWorldExperimental, 0, {L"Нерухомі ракурси в зонах рівня", L"Fixed views in stage areas"}},
     {L"Дальність світла ліхтарів, %", kWorldExperimental, 0, {L"Ліхтарі світять здалеку", L"Lamps shine from farther away"}},
     {L"Час підказки на екрані, %", kWorldExperimental, 0, {L"Довгі підказки можна дочитати", L"Time to read long tips"}},
     {L"Дальність тіней сонця", kWorldExperimental, 0, {L"Далекі об'єкти не міняють яскравість", L"Far objects keep their brightness"}},
