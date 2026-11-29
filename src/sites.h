@@ -1024,7 +1024,16 @@ constexpr SiteDef kSiteMoreTicks[13] = {
     {"more ticks (manager+834FDCh, 3)", 0x40A90A, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x8D, 0xB0, 0xDC, 0x4F, 0x83}},
 };
 
+// The game's field function FUN_004533C0, while the player stands at a car's door (state 38h) and presses the action button:
+// after the fade it calls FUN_004DDDB0 (get in, as the driver) or, when he sits in a car, FUN_004DE1D0 (get out). Both are
+// thiscall with the player in ECX and no stack argument. Multiplayer wraps the two calls: at the other player's car "get in"
+// becomes the seat beside the driver, and the game's get-out is never run on that car.
+constexpr SiteDef kSiteGetInCall = {"player get-in call", 0x453691, 5, {0xE8, 0x1A, 0xA7, 0x08, 0x00}};
+constexpr SiteDef kSiteGetOutCall = {"player get-out call", 0x4537A7, 5, {0xE8, 0x24, 0xAA, 0x08, 0x00}};
+constexpr uint32_t kGetInFn = 0x4DDDB0, kGetOutFn = 0x4DE1D0;
+
 constexpr const SiteDef* kAllSites[] = {
+    &kSiteGetInCall, &kSiteGetOutCall,
     &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,
     &kSiteNanTrap,

@@ -1067,14 +1067,43 @@ void RideEnd(u8* player, const char* why) {
     RideExit(player, alive, why);
 }
 
+// The game's own "get in" and "get out" (the action button at a car's door, after its fade), wrapped at their one call site
+// each. At the friend's car the game's get-in would make York the DRIVER of a car the mod moves by hand: its driving code then
+// reads things such a car does not have and the game crashes (seen in 0.8.6-test7 and test10). There the call is left out and
+// the seat beside the driver is asked for instead, so the game's own prompt and button (the pad's too) lead to it.
+DWORD g_rideAsked = 0;      // when the game's get-in was turned into a seat request
+bool g_rideOutAsked = false;
+bool g_rideHooks = false;
+void __attribute__((thiscall)) NetGetInHook(void* player) {
+    u8* friendCar = NetCoopOn() ? NetCarObject() : nullptr;
+    if (friendCar && RideFnsOk()) {
+        u8* ev = EventObject();
+        if (ev && ((EventCarFn)(uintptr_t)kEventCarFn)(ev) == friendCar) {
+            g_rideAsked = GetTickCount();
+            if (!g_rideAsked) g_rideAsked = 1;
+            Log("net partner: the game's get-in at the friend's car is turned into the seat beside the driver");
+            return;
+        }
+    }
+    ((PlayerFn)(uintptr_t)kGetInFn)(player);
+}
+void __attribute__((thiscall)) NetGetOutHook(void* player) {
+    if (g_ride.on) {  // (not reached while the ride's mask bit idles the handler; kept in case a script lifts the bit)
+        g_rideOutAsked = true;
+        return;
+    }
+    ((PlayerFn)(uintptr_t)kGetOutFn)(player);
+}
+
 // Each update: the G key, the reasons to end the ride, and what the game needs every frame while it lasts. `car` is the friend's
 // car as shown in this update (null = not shown), already placed.
 void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     static bool wasDown = false, hinted = false;
     const HWND window = *(HWND volatile*)(uintptr_t)kGameWindowVa;
-    // E is the game's own "get in" key: next to the friend's car it means the seat beside him (the game's prompt is held back
-    // there). G does the same, for those who moved the game's key.
-    const bool down = window && GetForegroundWindow() == window && ((GetAsyncKeyState('E') | GetAsyncKeyState('G')) & 0x8000) != 0 && !NetChatBlocksInput();
+    // Getting in is the game's own prompt and button at the car's door (NetGetInHook), or G near the car. Getting out: E or G
+    // (the game's own handler is idle during the ride, so its button does nothing then).
+    const bool front = window && GetForegroundWindow() == window && !NetChatBlocksInput();
+    const bool down = front && ((GetAsyncKeyState('G') | (g_ride.on ? GetAsyncKeyState('E') : 0)) & 0x8000) != 0;
     const bool pressed = down && !wasDown;
     wasDown = down;
     const u32 st = *(volatile u32*)(player + 0x654);
@@ -1089,7 +1118,7 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         else if (st != 0x87) why = "the game changed York's state";
         else if (!(*(volatile u32*)(player + 0xDC) & 4)) why = "York is no longer attached";
         else if (!ev || !gm || ((EventCarFn)(uintptr_t)kEventCarFn)(ev) != car) why = "the game no longer takes the car as York's";
-        else if (pressed) why = "the key";
+        else if (pressed || g_rideOutAsked) why = "the key";
         if (why) {
             RideExit(player, car && car == g_ride.car, why);
             return;
@@ -1111,18 +1140,20 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         }
         return;
     }
-    // On foot (not at a wheel, not getting into a car) near the friend's car: the game's own prompt is held back, the mod's seat
-    // is offered. Everything else lets the mask go.
-    const bool onFoot = st != 0x87 && st != 0x88 && st != 0x38;
+    g_rideOutAsked = false;
+    // The game's get-in at this car (its own prompt and button) was turned into a request a moment ago: York is at the door.
+    const bool asked = g_rideAsked && (int)(GetTickCount() - g_rideAsked) < 1000;
+    if (g_rideAsked && !asked) g_rideAsked = 0;
+    const bool onFoot = st != 0x87 && st != 0x88;
     float d2 = 1.0e12f;
     if (car) {
         const float dx = *(volatile float*)(car + 0x58) - yp[0], dz = *(volatile float*)(car + 0x60) - yp[2];
         d2 = dx * dx + dz * dz;
     }
-    const bool byCar = car && friendDrives && onFoot && d2 < 45.f * 45.f;  // ("near" is a word of the Windows headers)
-    if (byCar && RideFreePlay()) MaskHold(); else MaskRelease();
-    if (!byCar || d2 > 32.f * 32.f) {
+    MaskRelease();  // the mask bit is the ride's only
+    if (!car || !friendDrives || !onFoot || d2 > 32.f * 32.f) {
         hinted = false;
+        if (asked && (!car || !friendDrives)) g_rideAsked = 0;
         return;
     }
     const bool can = RideFnsOk() && RideFreePlay();
@@ -1130,10 +1161,12 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         hinted = true;
         Log("net partner: York stands by the friend's car (state %u, %d units): the seat beside the driver is %s", st, (int)Sqrtf(d2),
             can ? "offered" : "not offered (not free play, or the game's functions differ)");
-        if (can) ShowNotice(L"E — сісти поруч із водієм", L"E: the seat beside the driver", L"E ще раз — вийти з машини.", L"E again to get out.", 4);
+        if (can) ShowNotice(L"Сісти поруч із водієм", L"The seat beside the driver", L"Кнопка гри «сісти в машину» біля дверей, або G. Вийти: E або G.",
+                            L"The game's own \"get in\" button at the door, or G. To get out: E or G.", 5);
     }
-    if (pressed && can) {
-        Log("net partner: the key by the friend's car, York's state %u", st);
+    if ((pressed || asked) && can) {
+        g_rideAsked = 0;
+        Log("net partner: the seat is asked for (%s), York's state %u", asked ? "the game's get-in" : "the G key", st);
         RideEnter(player, car);
     }
 }
@@ -1755,6 +1788,12 @@ bool InstallCombatStrafe() {
             if (PatchJump(kSiteStateEntry.va, kSiteStateEntry.bytes, kSiteStateEntry.len, hook))
                 Log("pose: state change hook ready (tracing %s)", g_cfg.traceStates ? "on" : "off");
         }
+    }
+    {   // multiplayer: the game's get-in and get-out calls (see NetGetInHook)
+        const bool in = PatchCall(kSiteGetInCall.va, kSiteGetInCall.bytes, kSiteGetInCall.len, (const void*)NetGetInHook);
+        const bool out = PatchCall(kSiteGetOutCall.va, kSiteGetOutCall.bytes, kSiteGetOutCall.len, (const void*)NetGetOutHook);
+        g_rideHooks = in && out;
+        Log("net partner: the game's get-in and get-out calls are wrapped (%d%d): at the other player's car York takes the seat beside the driver", in, out);
     }
     Log("strafe: combat strafe bridge ready (%s)", g_cfg.combatStrafe ? "on" : "off, switch on in the menu");
     return true;
