@@ -193,6 +193,7 @@ static void Startup() {
     if (InstallInputExtras()) ++on;
     if (InstallVehicleTriggers()) ++on;
     if (!(bis & 2) && InstallWorldExtra()) ++on;
+    if (!g_cfg.safeMode && InstallExperimental()) ++on;
     if (!g_cfg.safeMode && InstallFreeCam()) ++on;
     if (!(bis & 16) && !g_cfg.safeMode && InstallAlternate3D()) ++on;
     if (!(bis & 64) && !g_cfg.safeMode && InstallPhysicsFreeze()) ++on;

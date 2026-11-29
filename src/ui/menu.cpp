@@ -419,6 +419,27 @@ Item g_pageGraphics[] = {
     RESET_ITEM
 };
 Item g_pageWorld[] = {
+    {{L"Дальність світла ліхтарів, %", L"Lamp light distance, %"}, &g_cfg.expLampLight, kInt, 100, 400, 25, false, L"Experimental", L"LampLightDistance", ApplyExperimental, nullptr,
+     {L"Світло вуличних ліхтарів та інших ламп гасне, коли камера відходить: у місті за 200 одиниць, деінде за 140. Тут ця відстань у відсотках від ігрової: 100 — як у грі, 200 — удвічі далі. Туман усе одно обрізає світло. Змінюється одразу. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"The light of street lamps and other lamps goes out as the camera moves away: at 200 units in the town, 140 elsewhere. This is that distance in % of the game's: 100 is the game, 200 twice as far. The fog still ends the light. Changes at once. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+    {{L"Час підказки на екрані, %", L"Tip time on screen, %"}, &g_cfg.expTipTime, kInt, 100, 400, 50, false, L"Experimental", L"TipTime", ApplyExperimental, nullptr,
+     {L"Вікно підказки гра тримає 2 секунди, хоч який довгий текст. 100 — як у грі, 200 — 4 секунди, 400 — 8 секунд. Змінюється одразу, діє на наступну підказку. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"The game keeps a tip window for 2 seconds whatever the length of its text. 100 is the game, 200 is 4 seconds, 400 is 8 seconds. Changes at once, for the next tip. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+    {{L"Дальність тіней сонця", L"Sun shadow distance"}, &g_cfg.expSunShadow, kInt, 1000, 3000, 250, false, L"Experimental", L"SunShadowDistance", ApplyExperimental, nullptr,
+     {L"Тіні сонця гра малює до 1000 одиниць, а все далі вважає затіненим чи освітленим без тіні, тому далекі об'єкти міняють яскравість, коли перетинають цю межу. Більше значення відсуває межу, але далекі тіні стають м'якшими (та сама мапа тіней на більшу відстань). 1000 — як у грі. Змінюється одразу. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"The game draws sun shadows up to 1000 units and treats everything farther without them, so far objects change brightness as they cross that line. A higher value moves the line away, but far shadows get softer (the same shadow map over a longer range). 1000 is the game. Changes at once. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+    {{L"Ефекти предметів за часом, а не кадрами", L"Item effects by time, not frames"}, &g_cfg.expItemTimers, kBool, 0, 1, 1, true, L"Experimental", L"ItemTimersByTime", nullptr, nullptr,
+     {L"Дія їжі й напоїв на швидкість голоду та сну в порті рахується за кадри: при 60 кадрах/с закінчується удвічі раніше, ніж на Xbox 360, при 180 — ушестеро. З цим параметром триває стільки ж, скільки на Xbox 360, за будь-якої кількості кадрів. Потрібен перезапуск гри. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"The effect of food and drinks on the hunger and sleep rates is counted in frames by the port: at 60 frames/s it ends twice as early as on the Xbox 360, at 180 six times. With this it lasts as long as on the Xbox 360 at any frame rate. Needs a restart of the game. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+    {{L"Повтор розділу: баланс, як на Xbox 360", L"Chapter replay: balance as on the Xbox 360"}, &g_cfg.expReplayBalance, kBool, 0, 1, 1, true, L"Experimental", L"ReplayBalance", nullptr, nullptr,
+     {L"Під час повтору розділу на Xbox 360 сила ворогів і зброї береться за розділом вашого справжнього збереження, а складність — та, яку вибрано в меню повтору. Порт бере розділ, який повторюєте (вороги слабші), і скидає складність. Параметр повертає поведінку Xbox 360: змінює баланс повторів. Потрібен перезапуск гри. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"In a chapter replay on the Xbox 360 the strength of enemies and weapons follows the chapter of your real save, and the difficulty is the one chosen in the replay menu. The port takes the replayed chapter (weaker enemies) and resets the difficulty. This brings the Xbox 360 behaviour back: it changes the balance of replays. Needs a restart of the game. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+    {{L"Згасання звуків після події, с", L"Sound fade after an event, s"}, &g_cfg.expEventFade, kInt, 1, 10, 1, true, L"Experimental", L"EventSoundFade", ApplyExperimental, nullptr,
+     {L"Коли подія закінчується (наприклад, гонка), гра глушить усі її звуки за 1 секунду, тож переможна мелодія обривається. Тут — за скільки секунд вони згасають: 1 — як у грі. Діє на всі події, тож голоси й звуки сцен теж стихатимуть довше. Перший раз (з 1 на більше) потрібен перезапуск гри, далі змінюється одразу. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"When an event ends (a race, for example) the game fades all its sounds in 1 second, so the victory jingle is cut. This is how many seconds the fade takes: 1 is the game. It applies to every event, so voices and scene sounds also fade longer. The first change (from 1 to more) needs a restart of the game, after that it changes at once. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+    {{L"Ще 13 лічильників для високого FPS", L"13 more counters for high FPS"}, &g_cfg.expMoreTicks, kBool, 0, 1, 1, true, L"Experimental", L"MoreTickCounters", nullptr, nullptr,
+     {L"Гра рахує частину таймерів цілими кроками кадру; понад 120 кадрів/с такі лічильники стоять. Мод уже виправляє 88 з них, тут ще 13, знайдених пізніше (серед них лічильник часу гри). Працює разом із «Фізика в реальному часі понад 120 к/с». Потрібен перезапуск гри. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"The game counts some timers in whole frame steps; above 120 frames/s such counters stand still. The mod already fixes 88 of them, these are 13 more found later (the play time counter among them). Works together with \"Real-time physics above 120 fps\". Needs a restart of the game. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
     {{L"Камери сцен, як на Xbox 360", L"Scene cameras, as on the Xbox 360"}, &g_cfg.sceneCameras, kBool, 0, 1, 1, false, L"World", L"SceneCameras", nullptr, nullptr,
      {L"На Xbox 360 у деяких місцях рівнів (наприклад, біля тіла собаки в лісі) камера сама ставала нерухомою й дивилася на Йорка збоку чи згори. У версії для PC гра ці зони ще знаходить, але камеру вже не переставляє. Мод ставить камеру в точку, яку задає рівень. Експеримент, у грі не перевірено: якщо камера стає дивно, вимкніть і напишіть, де це було. Змінюється одразу.",
       L"On the Xbox 360, in some places of the stages (for example at the dog's body in the forest) the camera by itself became a fixed view of York from the side or from above. The PC build still finds those areas but no longer moves the camera. The mod puts the camera at the point the stage gives. Experimental, not checked in the game: if the camera goes somewhere odd, turn this off and tell me where it was. Changes at once."}, NOTR},
@@ -1323,6 +1344,7 @@ Page g_pages[] = {
     GFX_PAGE, GFX_PAGE, GFX_PAGE, GFX_PAGE,
     CTL_PAGE, CTL_PAGE, CTL_PAGE, CTL_PAGE,
     WORLD_PAGE, WORLD_PAGE, WORLD_PAGE,
+    SETTINGS_PAGE(L"Гра і світ", L"Game and world", L"Експериментальне: ще не перевірено в грі, вмикайте по одному й повідомляйте", L"Experimental: not yet checked in the game, turn on one at a time and report"),
     {{L"Моди", L"Mods"}, {L"Переклади, текстури й інші моди з теки UltimateFix\\mods", L"Translations, textures and other mods from UltimateFix\\mods"}, nullptr, 0, true, nullptr, false, true},
     {{L"Інструменти", L"Tools"}, {L"Фоторежим, читкоди, квести, мультиплеєр", L"Photo mode, cheats, quests, multiplayer"}, nullptr, 0, true, DrawTools, false, false, false, true},
     CHEAT_PAGE, CHEAT_PAGE, CHEAT_PAGE,
@@ -1361,7 +1383,7 @@ const Tr kSectionNames[kSections] = {{L"Головна", L"Home"}, {L"Графі
 const int kSectionPage[kSections] = {kHome, kGfxScreen, kCtlGeneral, kWorldPlay, kMods, kTools, kSysFixes};
 const Tr kGfxTabs[4] = {{L"Екран", L"Screen"}, {L"Чіткість", L"Sharpness"}, {L"Світло й тіні", L"Light and shadows"}, {L"Колір і стиль", L"Colour and style"}};
 const Tr kCtlTabs[4] = {{L"Загальне", L"General"}, {L"Бій і машина", L"Combat and driving"}, {L"DualSense", L"DualSense"}, {L"Миша", L"Mouse"}};
-const Tr kWorldTabs[3] = {{L"Ґеймплей", L"Gameplay"}, {L"Мапа й мітка", L"Map and marker"}, {L"Дальність", L"Distance"}};
+const Tr kWorldTabs[4] = {{L"Ґеймплей", L"Gameplay"}, {L"Мапа й мітка", L"Map and marker"}, {L"Дальність", L"Distance"}, {L"Експериментальне", L"Experimental"}};
 const Tr kCheatTabs[3] = {{L"Гравець", L"Player"}, {L"Світ", L"World"}, {L"Предмети й машини", L"Items and cars"}};
 const Tr kGuideTabs[2] = {{L"Жителі", L"Residents"}, {L"Сюжет", L"Story"}};
 const Tr kSystemTabs[5] = {{L"Виправлення", L"Fixes"}, {L"Збереження", L"Saves"}, {L"Діагностика", L"Diagnostics"}, {L"Панель", L"Panel"}, {L"Про мод", L"About"}};
@@ -1371,7 +1393,7 @@ struct Group {
     const Tr* tabs;
 };
 const Group kGroups[] = {{kHome, 1, 0, -1, nullptr},          {kGfxScreen, 4, 1, -1, kGfxTabs},
-                         {kCtlGeneral, 4, 2, -1, kCtlTabs},   {kWorldPlay, 3, 3, -1, kWorldTabs},
+                         {kCtlGeneral, 4, 2, -1, kCtlTabs},   {kWorldPlay, 4, 3, -1, kWorldTabs},
                          {kMods, 1, 4, -1, nullptr},          {kTools, 1, 5, -1, nullptr},
                          {kCheatPlayer, 3, 5, kTools, kCheatTabs}, {kNet, 1, 5, kTools, nullptr},
                          {kGuideResidents, 2, 5, kTools, kGuideTabs}, {kSysFixes, 5, 6, -1, kSystemTabs},

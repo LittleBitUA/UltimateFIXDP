@@ -233,6 +233,12 @@ bool InstallHighFpsPhysics() {
         // the rest of the game's (int)dt counters: each one on its own (one that another mod changed is just left out)
         for (const SiteDef& s : kSiteGameTicks)
             if (PatchCall(s.va, s.bytes, 6, stub)) ++gameTicks;
+        if (g_cfg.expMoreTicks) {  // experimental: the same load a few instructions before _ftol2
+            int more = 0;
+            for (const SiteDef& s : kSiteMoreTicks)
+                if (BytesMatch(s.va, s.bytes, s.len) && PatchCall(s.va, s.bytes, 6, stub)) ++more;
+            Log("physics steps: %d of %d more tick counters (experimental)", more, (int)(sizeof(kSiteMoreTicks) / sizeof(kSiteMoreTicks[0])));
+        }
     }
     if (PointOperand(kSiteCarRamps[0], &g_ramp[0])) ++ramps;
     if (PointOperand(kSiteCarRamps[1], &g_ramp[0])) ++ramps;

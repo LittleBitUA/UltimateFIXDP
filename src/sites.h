@@ -965,7 +965,67 @@ constexpr SiteDef kSiteWeedStop = {"weed pool stop", 0x455BC5, 9, {0x8B, 0x0E, 0
 constexpr SiteDef kSiteWeedDtor = {"weed pool destructor", 0x455C47, 9, {0x8B, 0x0F, 0x8B, 0x11, 0x8B, 0x42, 0x30, 0xFF, 0xD0}};
 constexpr uint32_t kWeedVtable = 0x77E564;
 
+// ---- Experimental (0.8.1): found by comparing with the Xbox 360 code, none of it run in the game yet ----------------
+// Lamp lights (CLight, FUN_007217C0): the light fades out towards a largest camera distance and is dropped beyond it. In the town
+// zones the largest distance is min(fog, 200) and the fade band 50 units; elsewhere 140 and 35. The six operands below read those
+// shared constants; each is pointed at a value of the mod.
+constexpr SiteDef kSiteLampLight[6] = {
+    {"lamp light: fcomp 200 (town)", 0x7217CC, 6, {0xDC, 0x1D, 0x38, 0x15, 0x77, 0x00}},
+    {"lamp light: fld 200 (town)", 0x7217E1, 6, {0xD9, 0x05, 0x6C, 0x31, 0x77, 0x00}},
+    {"lamp light: fsub 50 (town)", 0x7217F3, 6, {0xDC, 0x25, 0x38, 0x22, 0x77, 0x00}},
+    {"lamp light: fcomp 140", 0x721817, 6, {0xDC, 0x1D, 0xA8, 0xF8, 0x77, 0x00}},
+    {"lamp light: fld 140", 0x72182C, 6, {0xD9, 0x05, 0x00, 0x48, 0x77, 0x00}},
+    {"lamp light: fsub 35", 0x72183E, 6, {0xDC, 0x25, 0x50, 0x43, 0x77, 0x00}},
+};
+// A tip window (style 38h) lives 120 delta units (2 s) whatever its length: `fld dword [120.0]` stored into window+120A4h.
+constexpr SiteDef kSiteTipLife = {"tip window life", 0x45B4E3, 6, {0xD9, 0x05, 0x70, 0x03, 0x77, 0x00}};
+// Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
+constexpr SiteDef kSiteItemTimers[2] = {
+    {"item effect timer (hunger rate)", 0x505504, 6, {0xDC, 0x25, 0xA8, 0xFC, 0x76, 0x00}},
+    {"item effect timer (sleep rate)", 0x5064BE, 6, {0xDC, 0x25, 0xA8, 0xFC, 0x76, 0x00}},
+};
+// The far end of the sun shadow (g_vCascade.z, 1000 units): the receivers' cut-off, the receiver frustum and the far split of the
+// three cascades, each a `fld dword [1000.0]`.
+constexpr SiteDef kSiteSunShadowFar[7] = {
+    {"sun shadow far (receiver constant 1)", 0x6D9A4A, 6, {0xD9, 0x05, 0x48, 0x26, 0x77, 0x00}},
+    {"sun shadow far (receiver constant 2)", 0x6D9A76, 6, {0xD9, 0x05, 0x48, 0x26, 0x77, 0x00}},
+    {"sun shadow far (receiver frustum)", 0x6D3440, 6, {0xD9, 0x05, 0x48, 0x26, 0x77, 0x00}},
+    {"sun shadow far (split, mode 0)", 0x7334F4, 6, {0xD9, 0x05, 0x48, 0x26, 0x77, 0x00}},
+    {"sun shadow far (split, mode 1)", 0x733526, 6, {0xD9, 0x05, 0x48, 0x26, 0x77, 0x00}},
+    {"sun shadow far (split, mode 2)", 0x733558, 6, {0xD9, 0x05, 0x48, 0x26, 0x77, 0x00}},
+    {"sun shadow far (caster range)", 0x733616, 6, {0xD9, 0x05, 0x48, 0x26, 0x77, 0x00}},
+};
+// The balance table (BC_PRM.PRM) is read by chapter x 3 + difficulty; FUN_004538D0 takes the chapter of the game being played,
+// `movsx eax, byte [ebx+8C609h]`. In a chapter replay (bit 3 of the word at manager+83500Ch) the Xbox 360 takes the chapter of
+// the real save, kept one save record (45CC0h) lower.
+constexpr SiteDef kSiteBalanceChapter = {"balance: chapter read", 0x4538D9, 7, {0x0F, 0xBE, 0x83, 0x09, 0xC6, 0x08, 0x00}};
+constexpr uint32_t kReplayFlagsOffset = 0x83500C, kLiveChapterOffset = 0x8C609, kSavedChapterOffset = 0x46949;
+constexpr uint32_t kReplayDifficultyOffset = 0x835021;  // what the replay menu chose; the PC build stores it and never reads it
+// Leaving an event (FUN_0046DE00) fades every event sound in 60 units: `push 400h / push 3Ch` before two calls.
+constexpr SiteDef kSiteEventSoundFade[2] = {
+    {"event leave: sound fade 1", 0x46DE82, 7, {0x68, 0x00, 0x04, 0x00, 0x00, 0x6A, 0x3C}},
+    {"event leave: sound fade 2", 0x46DE92, 7, {0x68, 0x00, 0x04, 0x00, 0x00, 0x6A, 0x3C}},
+};
+// More `fld dword [frameDelta]` loads whose value ends in _ftol2 a few instructions later (not the plain pair of kSiteGameTicks):
+// counters that stand still above 120 frames/s. They get the same stub as the car's counters.
+constexpr SiteDef kSiteMoreTicks[13] = {
+    {"more ticks (FUN_006A9260)", 0x6A9261, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x56, 0x8B, 0xF1, 0xE8, 0xF1}},
+    {"more ticks (FUN_006AB150)", 0x6AB150, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x56, 0x8B, 0xF1, 0xE8, 0x02}},
+    {"more ticks (FUN_0052AF40)", 0x52AF43, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x56, 0x8B, 0xF1, 0xE8, 0x0F}},
+    {"more ticks (FUN_005ADB10)", 0x5ADB10, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x56, 0x8B, 0xF1, 0xE8, 0x42}},
+    {"more ticks (FUN_005AAFE0)", 0x5AAFE0, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x81, 0xEC, 0x8C, 0x01, 0x00}},
+    {"more ticks (loop 1)", 0x690B9E, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x33, 0xDB, 0xE8, 0xB5, 0xE1}},
+    {"more ticks (loop 2)", 0x690D84, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x33, 0xDB, 0xE8, 0xCF, 0xDF}},
+    {"more ticks (scaled)", 0x5ACEC0, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x51, 0x8B, 0xC8, 0xD9, 0x1C}},
+    {"more ticks (byte counter 1)", 0x5AE822, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x83, 0xC4, 0x0C, 0xE8, 0x30}},
+    {"more ticks (byte counter 2)", 0x5AE933, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x83, 0xC4, 0x0C, 0xE8, 0x1F}},
+    {"more ticks (manager+834FDCh, 1)", 0x455013, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x8D, 0xB0, 0xDC, 0x4F, 0x83}},
+    {"more ticks (manager+834FDCh, 2)", 0x643DB0, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x8D, 0xB0, 0xDC, 0x4F, 0x83}},
+    {"more ticks (manager+834FDCh, 3)", 0x40A90A, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x8D, 0xB0, 0xDC, 0x4F, 0x83}},
+};
+
 constexpr const SiteDef* kAllSites[] = {
+    &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,
     &kSiteNanTrap,
     &kSiteToolboxHold, &kSiteMenuHold, &kSiteToolboxHoldAround, &kSiteMenuHoldAround, &kSiteSideListClose, &kSiteSideListResume,

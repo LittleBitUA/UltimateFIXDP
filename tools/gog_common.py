@@ -13,6 +13,7 @@ ARRAY = re.compile(r'\b(k[A-Za-z0-9_]+)\[\d*\]\s*=\s*\{(\s*0x[0-9A-Fa-f]{1,2}\b[
 # operands written by the stub builders.
 NOT_ADDRESSES = {0x7A2620,                                          # the size of a save file
                  0x834FE0, 0x834FF4, 0x834FFC, 0x835000, 0x835004,  # CGame offsets
+                 0x83500C, 0x835021,
                  0x800000, 0x7FFFFF, 0x7FFFFE, 0x7FFFF7}            # masks and compared values
 
 

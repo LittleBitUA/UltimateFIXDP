@@ -481,6 +481,29 @@ static const char kDefaultIni[] =
     "; 1 = when the waypoint is off the screen or behind you, its distance stays at the screen edge with an arrow.\r\n"
     "EdgeLabel=0\r\n"
     "\r\n"
+    "[Experimental]\r\n"
+    "; Found by comparing the game's code with the Xbox 360 build. None of this has been checked in the game yet: try, and report\r\n"
+    "; with ufx.log. What proves itself moves to the main sections.\r\n"
+    "; How far the light of street lamps and other lamps reaches, in % of the game's distance (100 = the game, up to 400).\r\n"
+    "; The fog still ends it. Changes at once.\r\n"
+    "LampLightDistance=100\r\n"
+    "; How long a tip window stays on screen, in % of the game's 2 seconds (100..400). Changes at once.\r\n"
+    "TipTime=100\r\n"
+    "; Where the sun's shadows end, in game units (1000 = the game, up to 3000). Farther shadows are softer. Changes at once.\r\n"
+    "SunShadowDistance=1000\r\n"
+    "; 1 = the effects of items on hunger and sleep last by game time, as on the Xbox 360 (at 60 frames/s the port ends them\r\n"
+    "; twice as early). Needs a restart.\r\n"
+    "ItemTimersByTime=0\r\n"
+    "; 1 = in a chapter replay the enemies are as strong as in the chapter of your real save and the difficulty is the one the\r\n"
+    "; replay menu chose, as on the Xbox 360. Needs a restart.\r\n"
+    "ReplayBalance=0\r\n"
+    "; Seconds the sounds of an event take to fade when the event is left (1 = the game, up to 10): lets a jingle play out.\r\n"
+    "; Going from 1 to more needs a restart.\r\n"
+    "EventSoundFade=1\r\n"
+    "; 1 = thirteen more frame counters of the game that stand still above 120 frames/s get whole steps (with HighFpsPhysics).\r\n"
+    "; Needs a restart.\r\n"
+    "MoreTickCounters=0\r\n"
+    "\r\n"
     "[Debug]\r\n"
     "; 1 = a run with fewer hooks: no free camera, physics hook, strafe/costume/pose/cheat bridge, alternate 3D, waypoint, icon index fix,\r\n"
     "; effect fix, SSAO, blur look; the frame limit, physics cap, auto recovery, trigger layout, haptics, pause in menu, FXAA, sharpening\r\n"
@@ -754,6 +777,19 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.waypointEdge = (int)GetPrivateProfileIntW(L"Waypoint", L"EdgeLabel", 0, ini);
     g_cfg.warehouseTopView = (int)GetPrivateProfileIntW(L"World", L"WarehouseTopView", 0, ini);
     g_cfg.sceneCameras = GetPrivateProfileIntW(L"World", L"SceneCameras", 0, ini) ? 1 : 0;
+    {
+        auto ranged = [&](const wchar_t* key, int def, int lo, int hi) {
+            int v = (int)GetPrivateProfileIntW(L"Experimental", key, def, ini);
+            return v < lo ? lo : v > hi ? hi : v;
+        };
+        g_cfg.expLampLight = ranged(L"LampLightDistance", 100, 100, 400);
+        g_cfg.expTipTime = ranged(L"TipTime", 100, 100, 400);
+        g_cfg.expSunShadow = ranged(L"SunShadowDistance", 1000, 1000, 3000);
+        g_cfg.expItemTimers = ranged(L"ItemTimersByTime", 0, 0, 1);
+        g_cfg.expReplayBalance = ranged(L"ReplayBalance", 0, 0, 1);
+        g_cfg.expEventFade = ranged(L"EventSoundFade", 1, 1, 10);
+        g_cfg.expMoreTicks = ranged(L"MoreTickCounters", 0, 0, 1);
+    }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
     g_cfg.waypointObjectiveKey = (int)GetPrivateProfileIntW(L"Waypoint", L"ObjectiveKey", 0x76, ini);
     if (g_cfg.waypointObjectiveKey < 0 || g_cfg.waypointObjectiveKey > 254) g_cfg.waypointObjectiveKey = 0;

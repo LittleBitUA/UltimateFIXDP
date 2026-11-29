@@ -234,6 +234,14 @@ struct Config {
     int waypointKey;         // virtual key that sets the waypoint (F7)
     int waypointMinimap;     // the waypoint is also an objective point of the game's map: red chevrons on the minimap, icon on the pause map
     int waypointBeacon;      // the game's own objective beacon (red arrows with the yards) over the waypoint instead of the bare label
+    // [Experimental]: found by comparing with the Xbox 360 build, not yet checked in the game
+    int expLampLight;      // how far lamp lights reach, % of the game's (100..400)
+    int expTipTime;        // how long a tip window stays, % of the game's 2 s (100..400)
+    int expItemTimers;     // item effects on hunger and sleep count time, not frames (restart)
+    int expSunShadow;      // where the sun shadow ends, game units (1000 = the game, up to 3000)
+    int expReplayBalance;  // chapter replay: enemies by the real save's chapter, difficulty of the replay menu (restart)
+    int expEventFade;      // seconds the sounds of an event take to fade when it is left (1 = the game; restart from 1)
+    int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)
     int sceneCameras;      // the stage's fixed camera areas, as on the Xbox 360 (the PC build finds the areas but no longer moves the camera)
     int warehouseTopView;  // the Milk Barn storeroom job seen from above, as on the Xbox 360
     int waypointEdge, waypointObjectiveKey;  // Ctrl + this virtual key puts the waypoint on the game's current objective (F7), 0 = off
@@ -362,6 +370,9 @@ void TextureLoadFrame();                          // once per frame from the Pre
 void* GlyphAtlasFor(void* device, void* texture);  // SetTexture hook: the pad icons instead of the keyboard atlas
 bool SonyPadActive();
 bool InstallWorldExtra();
+bool InstallExperimental();
+void ApplyExperimental();  // the menu calls it after a change
+const void* ReplayDifficultyStub(bool clearElse);  // null unless ReplayBalance is on
 bool InstallFreeCam();
 bool InstallAmbientOcclusion();
 bool InstallBlurLook();

@@ -1,0 +1,117 @@
+// Experimental ([Experimental], the menu's tab of that name): differences from the Xbox 360 build found by reading both builds'
+// code. None of it has been run in the game yet; everything is off (or the game's own value) until the player asks for it.
+#include "../base.h"
+#include "../sites.h"
+#include "../stubs.h"
+
+namespace ufx {
+namespace {
+
+// what the redirected instructions read; the game's own values until ApplyExperimental changes them
+alignas(8) double g_lampTown = 200.0, g_lampTownBand = 50.0, g_lampElse = 140.0, g_lampElseBand = 35.0;
+float g_lampTownF = 200.f, g_lampElseF = 140.f;
+float g_tipLife = 120.f;
+float g_shadowFar = 1000.f;
+float g_itemScale = 0.5f, g_itemStep = 0.f;  // the Xbox 360 loses 1.0 per frame at 30 frames/s: half a delta unit
+int g_fadeUnits = 60;
+u8 g_replayOn = 1;
+bool g_lampReady = false, g_tipReady = false, g_shadowReady = false, g_fadeReady = false;
+
+bool Matches(const SiteDef& s) {
+    if (BytesMatch(s.va, s.bytes, s.len)) return true;
+    Log("experimental: %s at %08X differs from DP.exe 1.01b, skipped", s.name, s.va);
+    return false;
+}
+
+// Points the address operand (bytes 2..5) of a six-byte instruction at a variable of the mod.
+bool Point(const SiteDef& s, const void* variable) {
+    u32 at = (u32)(uintptr_t)variable;
+    const u8 b[4] = {(u8)at, (u8)(at >> 8), (u8)(at >> 16), (u8)(at >> 24)};
+    return WriteCode(s.va + 2, b, 4);
+}
+
+}  // namespace
+
+void ApplyExperimental() {
+    if (g_lampReady) {
+        const double k = (double)g_cfg.expLampLight / 100.0;
+        g_lampTown = 200.0 * k;
+        g_lampTownBand = 50.0 * k;
+        g_lampElse = 140.0 * k;
+        g_lampElseBand = 35.0 * k;
+        g_lampTownF = (float)g_lampTown;
+        g_lampElseF = (float)g_lampElse;
+    }
+    if (g_tipReady) g_tipLife = 120.f * (float)g_cfg.expTipTime / 100.f;
+    if (g_shadowReady) g_shadowFar = (float)g_cfg.expSunShadow;
+    if (g_fadeReady) g_fadeUnits = g_cfg.expEventFade * 60;
+}
+
+// The stub the difficulty code (gameplay.cpp) puts over the clear after loading a slot, or null when ReplayBalance is off.
+const void* ReplayDifficultyStub(bool clearElse) {
+    if (!g_cfg.expReplayBalance) return nullptr;
+    u8* st = AllocStub(48);
+    if (!st) return nullptr;
+    BuildReplayDifficultyStub(st, (u32)(uintptr_t)&g_replayOn, kReplayFlagsOffset, kReplayDifficultyOffset, kDifficultyOffset, clearElse);
+    return st;
+}
+
+bool InstallExperimental() {
+    int on = 0;
+    {   // lamp lights: all six operands or none
+        bool ok = true;
+        for (const SiteDef& s : kSiteLampLight) ok = ok && Matches(s);
+        const void* slots[6] = {&g_lampTown, &g_lampTownF, &g_lampTownBand, &g_lampElse, &g_lampElseF, &g_lampElseBand};
+        if (ok) {
+            for (int i = 0; i < 6; ++i) ok = Point(kSiteLampLight[i], slots[i]) && ok;
+            g_lampReady = ok;
+        }
+    }
+    if (Matches(kSiteTipLife)) g_tipReady = Point(kSiteTipLife, &g_tipLife);
+    {   // the far end of the sun shadow: all seven or none
+        bool ok = true;
+        for (const SiteDef& s : kSiteSunShadowFar) ok = ok && Matches(s);
+        if (ok) {
+            for (const SiteDef& s : kSiteSunShadowFar) ok = Point(s, &g_shadowFar) && ok;
+            g_shadowReady = ok;
+        }
+    }
+    // The three below put a stub of the mod into the game's code, so they go in only when asked for at start.
+    if (g_cfg.expItemTimers && Matches(kSiteItemTimers[0]) && Matches(kSiteItemTimers[1])) {
+        if (u8* st = AllocStub(32)) {
+            BuildItemTimerStub(st, kFrameDeltaVa, (u32)(uintptr_t)&g_itemScale, (u32)(uintptr_t)&g_itemStep);
+            int n = 0;
+            for (const SiteDef& s : kSiteItemTimers)
+                if (PatchCall(s.va, s.bytes, s.len, st)) ++n;
+            Log("experimental: item effects on hunger and sleep count game time, not frames (%d of 2 timers)", n);
+            on += n ? 1 : 0;
+        }
+    }
+    if (g_cfg.expEventFade > 1 && Matches(kSiteEventSoundFade[0]) && Matches(kSiteEventSoundFade[1])) {
+        if (u8* st = AllocStub(16)) {
+            BuildEventFadeStub(st, (u32)(uintptr_t)&g_fadeUnits);
+            g_fadeReady = PatchCall(kSiteEventSoundFade[0].va, kSiteEventSoundFade[0].bytes, 7, st) &&
+                          PatchCall(kSiteEventSoundFade[1].va, kSiteEventSoundFade[1].bytes, 7, st);
+            if (g_fadeReady) ++on;
+        }
+    }
+    if (g_cfg.expReplayBalance && Matches(kSiteBalanceChapter)) {
+        if (u8* st = AllocStub(48)) {
+            BuildBalanceChapterStub(st, (u32)(uintptr_t)&g_replayOn, kLiveChapterOffset, kReplayFlagsOffset, kSavedChapterOffset);
+            if (PatchCall(kSiteBalanceChapter.va, kSiteBalanceChapter.bytes, kSiteBalanceChapter.len, st)) {
+                Log("experimental: in a chapter replay the balance follows the chapter of the real save");
+                ++on;
+            }
+        }
+    }
+    ApplyExperimental();
+    Log("experimental: lamp light distance %d %% (%s), tip time %d %% (%s), sun shadow reach %d (%s), event sound fade %d s (%s), "
+        "item timers %d, replay balance %d, more tick counters %d",
+        g_cfg.expLampLight, g_lampReady ? "ready" : "not available", g_cfg.expTipTime, g_tipReady ? "ready" : "not available",
+        g_cfg.expSunShadow, g_shadowReady ? "ready" : "not available", g_cfg.expEventFade,
+        g_fadeReady ? "hooked" : g_cfg.expEventFade > 1 ? "not available" : "the game's own", g_cfg.expItemTimers,
+        g_cfg.expReplayBalance, g_cfg.expMoreTicks);
+    return on > 0 || g_lampReady || g_tipReady || g_shadowReady;
+}
+
+}  // namespace ufx

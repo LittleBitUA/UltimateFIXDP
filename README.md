@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.0.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
+> **Version 0.8.1.** Most features are tested in game, the rest are marked _experimental_; everything new in 0.8.1 is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,6 +192,19 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
+### What's new in 0.8.1
+
+**Nothing in this version has been checked in the game.** It comes from comparing the game's code with the Xbox 360 build. Everything is off until you turn it on in a new tab: F10 → Game and world → **Experimental**. Turn things on one at a time; if something misbehaves, turn it off and send `UltimateFix\ufx.log`. What proves itself moves to the main sections.
+
+- **Scene cameras, as on the Xbox 360.** In some places of the stages the Xbox 360 camera becomes a fixed view of York; the PC build still finds those areas but no longer moves the camera.
+- **Lamp light distance** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)): street lamps go out 200 units from the camera in the town and 140 elsewhere; the distance can be raised up to four times.
+- **Tip time** ([#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16)): a tip window stays for 2 seconds whatever its length; now up to 8.
+- **Sun shadow distance** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the shadows end at 1000 units and far objects change brightness as they cross that line; the line can be moved out to 3000.
+- **Item effects by time, not frames:** the effect of food and drinks on hunger and sleep ended twice as early at 60 frames/s as on the Xbox 360.
+- **Chapter replay balance, as on the Xbox 360:** enemies by the chapter of your real save and the difficulty chosen in the replay menu.
+- **Sound fade after an event** ([#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29)): the jingle after a race is cut in one second; the fade can last up to 10.
+- **13 more counters for high FPS** that stand still above 120 frames/s, the play time counter among them.
+
 ### What's new in 0.8.0
 
 A large update. The panel, the languages, the mod library, the before / after view and dragging characters are confirmed in the game; the rest is marked.
@@ -207,11 +220,6 @@ A large update. The panel, the languages, the mod library, the before / after vi
 - **English text corrections** ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)) come with the Fix mod. They apply only while the game still has the original English line, so a translation is never touched.
 - **DualSense:** the car's trigger effects are on by default and can be felt at once while you set them; no vibration or trigger effect while the pause map is open.
 - **The log** starts with the mod's version, Steam or GOG, the date and the Windows build.
-
-### What's new in 0.7.22
-
-- **The GOG version of the game is supported.** Until now the mod saw another `DP.exe` and switched itself off. The same DLL now works with both the Steam and the GOG release. Every patched place is checked against the GOG file, but the mod has not been played on it yet, so please report what does not work (with `UltimateFix\ufx.log`).
-- **Milk Barn storeroom seen from above** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)), as on the Xbox 360: F10 → Game and world. Experimental, off by default, not checked in the game yet.
 
 ### Screenshots
 
@@ -368,7 +376,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.0.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.1.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; усе нове в 0.8.1 не перевірено й типово вимкнено. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -530,6 +538,19 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
+### Що нового в 0.8.1
+
+**Нічого з цієї версії в грі не перевірено.** Усе знайдено порівнянням коду гри з версією для Xbox 360. Усе вимкнено, доки ви самі не ввімкнете в новій вкладці: F10 → Гра і світ → **Експериментальне**. Вмикайте по одному; якщо щось поводиться дивно, вимкніть і надішліть `UltimateFix\ufx.log`. Те, що себе покаже, перейде в основні розділи.
+
+- **Камери сцен, як на Xbox 360.** У деяких місцях рівнів камера Xbox 360 стає нерухомою й дивиться на Йорка збоку чи згори; версія для PC ці зони ще знаходить, але камеру не переставляє.
+- **Дальність світла ліхтарів** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)): вуличні ліхтарі гаснуть за 200 одиниць від камери в місті й за 140 деінде; відстань можна збільшити до чотирьох разів.
+- **Час підказки** ([#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16)): вікно підказки тримається 2 секунди, хоч який довгий текст; тепер до 8.
+- **Дальність тіней сонця** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): тіні закінчуються за 1000 одиниць, і далекі об'єкти міняють яскравість, перетинаючи цю межу; її можна відсунути до 3000.
+- **Ефекти предметів за часом, а не кадрами:** дія їжі й напоїв на голод і сон при 60 кадрах/с закінчувалась удвічі раніше, ніж на Xbox 360.
+- **Баланс повтору розділу, як на Xbox 360:** вороги за розділом вашого справжнього збереження і складність, вибрана в меню повтору.
+- **Згасання звуків після події** ([#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29)): мелодія після гонки обривається за секунду; згасання може тривати до 10.
+- **Ще 13 лічильників для високого FPS**, які стоять понад 120 кадрів/с, серед них лічильник часу гри.
+
 ### Що нового в 0.8.0
 
 Велике оновлення. Панель, мови, бібліотеку модів, порівняння «до / після» і перетягування персонажів підтверджено в грі; решту позначено.
@@ -545,11 +566,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Виправлення англійського тексту** ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)) ідуть із модом Fix. Вони діють, лише поки в грі стоїть оригінальний англійський рядок, тож переклад не зачіпається.
 - **DualSense:** ефекти триґерів у машині ввімкнено типово, і їх відчутно одразу під час налаштування; на мапі паузи немає вібрації й ефектів триґерів.
 - **Журнал** починається з версії мода, Steam чи GOG, дати й збірки Windows.
-
-### Що нового в 0.7.22
-
-- **Підтримується версія гри з GOG.** Досі мод бачив інший `DP.exe` і вимикався. Тепер той самий DLL працює і зі Steam-, і з GOG-версією. Кожне місце, яке мод змінює, звірене з файлом GOG, але в грі на ньому мод ще не проходили, тож напишіть, якщо щось не працює (разом із `UltimateFix\ufx.log`).
-- **Склад «Мілк-Барн» із видом зверху** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)), як на Xbox 360: F10 → Гра і світ. Експериментально, типово вимкнено, у грі ще не перевірено.
 
 ### На чиїх плечах стоїмо
 

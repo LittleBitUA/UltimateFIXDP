@@ -767,4 +767,65 @@ inline size_t BuildMissionViewHold(uint8_t* out, uint32_t va, uint32_t speedOffs
     return (size_t)(p - out);
 }
 
+// Experimental stubs (experimental.cpp). Each is reached by a `call` written over the instruction it stands for.
+// Item effect timers: in place of `fsub qword [1.0]`:  st0 -= frameDelta * scale + step  (scale 0, step 1 = the game's own).
+//     fld dword [frameDelta] / fmul dword [scale] / fadd dword [step] / fsubp st(1),st / ret
+inline size_t BuildItemTimerStub(uint8_t* out, uint32_t frameDeltaVa, uint32_t scaleVa, uint32_t stepVa) {
+    uint8_t* p = out;
+    *p++ = 0xD9; *p++ = 0x05; StubPut32(p, frameDeltaVa);
+    *p++ = 0xD8; *p++ = 0x0D; StubPut32(p, scaleVa);
+    *p++ = 0xD8; *p++ = 0x05; StubPut32(p, stepVa);
+    *p++ = 0xDE; *p++ = 0xE9;
+    *p++ = 0xC3;
+    return (size_t)(p - out);
+}
+
+// Balance chapter: in place of `movsx eax, byte [ebx+live]`. With the switch on and the replay bit set, the saved chapter.
+//     movsx eax, byte [ebx+live] / cmp byte [switch],0 / je end / test byte [ebx+flags],8 / jz end / movsx eax, byte [ebx+saved] / end: ret
+// The flags change; the game's next instructions are `push edi / cmp ecx,28h`, which set them anew.
+inline size_t BuildBalanceChapterStub(uint8_t* out, uint32_t switchVa, uint32_t liveOff, uint32_t flagsOff, uint32_t savedOff) {
+    uint8_t* p = out;
+    *p++ = 0x0F; *p++ = 0xBE; *p++ = 0x83; StubPut32(p, liveOff);
+    *p++ = 0x80; *p++ = 0x3D; StubPut32(p, switchVa); *p++ = 0x00;
+    *p++ = 0x74; *p++ = 0x10;                                   // je end (7 + 2 + 7 bytes ahead)
+    *p++ = 0xF6; *p++ = 0x83; StubPut32(p, flagsOff); *p++ = 0x08;
+    *p++ = 0x74; *p++ = 0x07;                                   // jz end
+    *p++ = 0x0F; *p++ = 0xBE; *p++ = 0x83; StubPut32(p, savedOff);
+    *p++ = 0xC3;
+    return (size_t)(p - out);
+}
+
+// Difficulty after loading a slot: in place of `mov byte [ebp+difficulty], 0`. In a chapter replay with the switch on, the
+// difficulty the replay menu chose (0..2); otherwise the byte is cleared as the game does (clearElse) or left as loaded.
+//     cmp byte [switch],0 / je other / test byte [ebp+flags],8 / jz other / mov al,[ebp+chosen] / cmp al,2 / ja other /
+//     mov [ebp+difficulty],al / ret / other: [mov byte [ebp+difficulty],0] / ret
+// eax is free here: the next instruction of the game is a call that returns in it.
+inline size_t BuildReplayDifficultyStub(uint8_t* out, uint32_t switchVa, uint32_t flagsOff, uint32_t chosenOff, uint32_t difficultyOff,
+                                        bool clearElse) {
+    uint8_t* p = out;
+    *p++ = 0x80; *p++ = 0x3D; StubPut32(p, switchVa); *p++ = 0x00;
+    *p++ = 0x74; *p++ = 0x1A;                                   // je other
+    *p++ = 0xF6; *p++ = 0x85; StubPut32(p, flagsOff); *p++ = 0x08;
+    *p++ = 0x74; *p++ = 0x11;                                   // jz other
+    *p++ = 0x8A; *p++ = 0x85; StubPut32(p, chosenOff);          // mov al, [ebp+chosen]
+    *p++ = 0x3C; *p++ = 0x02;                                   // cmp al, 2
+    *p++ = 0x77; *p++ = 0x07;                                   // ja other
+    *p++ = 0x88; *p++ = 0x85; StubPut32(p, difficultyOff);      // mov [ebp+difficulty], al
+    *p++ = 0xC3;
+    if (clearElse) { *p++ = 0xC6; *p++ = 0x85; StubPut32(p, difficultyOff); *p++ = 0x00; }  // other:
+    *p++ = 0xC3;
+    return (size_t)(p - out);
+}
+
+// Event sound fade: in place of `push 400h / push 3Ch`:  pop eax / push 400h / push dword [units] / jmp eax
+// eax holds nothing the game still reads at either site (a call's unused result).
+inline size_t BuildEventFadeStub(uint8_t* out, uint32_t unitsVa) {
+    uint8_t* p = out;
+    *p++ = 0x58;
+    *p++ = 0x68; StubPut32(p, 0x400);
+    *p++ = 0xFF; *p++ = 0x35; StubPut32(p, unitsVa);
+    *p++ = 0xFF; *p++ = 0xE0;
+    return (size_t)(p - out);
+}
+
 }  // namespace ufx

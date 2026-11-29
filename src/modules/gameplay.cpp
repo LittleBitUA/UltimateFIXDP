@@ -108,7 +108,12 @@ bool InstallDifficulty() {
     BuildDifficultyStore(st, selVa, kDifficultyOffset);
     if (!PatchCall(store.va, store.bytes, store.len, st)) return false;
 
-    if (g_cfg.keepSavedDifficulty) {
+    if (const void* replay = g_cfg.safeMode ? nullptr : ReplayDifficultyStub(!g_cfg.keepSavedDifficulty)) {
+        // experimental: in a chapter replay the difficulty the replay menu chose; otherwise as below
+        const SiteDef& c = kSiteDifficultyLoadClear;
+        if (PatchCall(c.va, c.bytes, c.len, replay)) Log("difficulty: a chapter replay takes the difficulty of the replay menu (experimental)");
+        else Log("difficulty: the clear after loading a slot differs from DP.exe 1.01b, left as is");
+    } else if (g_cfg.keepSavedDifficulty) {
         const SiteDef& c = kSiteDifficultyLoadClear;
         if (BytesMatch(c.va, c.bytes, c.len)) {
             u8 nops[7] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
