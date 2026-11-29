@@ -21,7 +21,7 @@ This document describes how the engine of the PC game "Deadly Premonition: The D
 
 ## Conventions
 
-- Every address, offset and byte count is for `DP.exe` 1.01b only. Addresses are written `0x5E19E0`, functions `FUN_005E19E0` (the function that starts at that address), offsets inside an object `+0x654`, globals `DAT_008A6074` or "the dword at `0x8A6074`".
+- Every address, offset and byte count is for the Steam `DP.exe` 1.01b only. The GOG release is the same game built the same day without `steam_api`: its data (`.data` and above) lies at the same addresses, its code and constants at others (document 01 describes how the mod translates them). Addresses are written `0x5E19E0`, functions `FUN_005E19E0` (the function that starts at that address), offsets inside an object `+0x654`, globals `DAT_008A6074` or "the dword at `0x8A6074`".
 - "Confirmed" means the fact was read in the code or data of the executable. "Guess" means an interpretation that was not verified. "Not stated" means the notes give no confidence. The game was analysed statically; a fact seen in the running game is said to be so.
 - Class names such as `CGame` or `CRdSceneDraw` are the game's own: they survive in the executable as RTTI (run-time type information). Names of functions and fields are the analyst's.
 - The frame delta is the time of one frame in units of 1/60 s (1.0 = 16.67 ms); many formulas below use it as `dt`.
@@ -51,6 +51,16 @@ All confirmed unless marked.
 ### Relation to the console versions
 
 The notes compare the port with the Xbox 360 original. The PC resource table still lists PlayStation 3 system files and motion-controller layouts, so the PC package was most probably made from the PS3 Director's Cut data (guess). The Xbox ran game, physics, map and render threads; on PC all four run on the main thread (confirmed). The Xbox counted frame time in whole vertical blanks, never less than 1, at 30 frames per second; the fractional frame time, its rounding and the NaN trap of section 2 exist only in the port (confirmed).
+
+A function-by-function comparison of 2026-11-29 added further differences, all read from the code of both builds and none observed in a running game except the first. They are described with their addresses in [document 09](09-xbox-360-comparison.md):
+
+- The console's player tick moves the camera to the eye point of a stage's *camera area*; the PC twin `FUN_005026B0` only sets a player flag at `0x5036F4`. The stage data still has the areas (seen in the game at one place). See "Camera" in section 6.
+- The lamp light fade `FUN_007217C0` has a second pair of distances (140 and 35 units, outside the town zones) that the console function lacks, and reads a margin of 0.0 where the console reads 80.
+- The timers of item effects on the hunger and sleep rates lose 1.0 per rendered frame on both; at 60 frames a second the port's run out in half the console's time.
+- In a chapter replay the console reads the balance table by the chapter of the real save and applies the difficulty chosen in the replay menu; the port uses the live chapter (`0x4538D9`) and clears the difficulty (`0x4549C2`).
+- Text appears three glyphs per rendered frame in the port, one glyph per six frame-delta units on the console.
+- The scene depth buffer is 24-bit fixed point with stencil in the port and a 24-bit floating-point format on the console.
+- The same on both: the 2-second life of a tip window (`0x45B4E3`), the 60-unit sound fade when an event is left (`0x46DE82`, `0x46DE92`), and the table by which the toolbox refuses two items (`0x64D7D0`).
 
 ### Start-up order
 
@@ -479,6 +489,8 @@ Per-frame flags: the byte at `0x9D9F04` enables G-buffer normals and the light b
 - The Xbox renders an animated 128x128 water texture per water object; the port cut it. The Xbox pixel-shader formula is unknown.
 - The Xbox multiplies the smoke sheet's alpha by a mask read at a second UV in one draw; the port draws sheet and mask as separate draws, and a grey sheet used by the Xbox is absent from the PC data.
 - The wet-surface branch and the target rebuild `FUN_006D2290` are dead code in the port (confirmed).
+- The sun shadow ends 1000 units from the camera (the z of the cascade vector; seven loads of that constant, among them `0x6D9A4A`, `0x6D3440` and `0x733616`); receivers beyond it count as shadowed (confirmed in the code, not looked at in the game).
+- The lamp fade and the depth format differences are listed in section 1 and in document 09.
 
 ## 6. The player
 
@@ -609,6 +621,12 @@ Type 0x13 is a bare `CCharacter` with no callback and no AI; the game uses it fo
 | 5, 8, 12, 15, 16 | stubs or short handlers | | confirmed |
 
 The aiming handler compares a 32-bit float from memory with an unrounded x87 value for exact equality at three places; when the compare fails the camera stops following at the edge of its range (confirmed).
+
+**Walking steers by the camera's yaw, not by the picture.** The walk state reads `CCamera`+0x70 at `0x523D6A` and `0x524270` (confirmed in the code). Anything that moves only the render camera leaves "stick up" pointing where the game's own camera looks.
+
+**Stage camera areas.** The player object keeps the areas it stands in: a count at +0x3DC and their ids from +0x3F4. `FUN_005026B0` walks them; for the kind of area that is a fixed camera on the console (record byte 0 equal to 1, byte 1 not 5) its case at `0x5036F4`..`0x50374E` sets a player flag and nothing else, and `FUN_00534C60` (`0x534DEE`) tests the flag and discards the result. The camera part of the console's code is absent (confirmed in the code). The areas are nodes of the stage's map object (a static array from `0x1437A20`, 0x232C bytes per map, index at player+0x18): a node is 0x3C bytes in the table at map+0x18, with its position at +4, its child list index at +0x30 and its record in a pool at map+0x20; an area's eye point, focus point and field of view are child nodes. The full layout, as the mod reads it, is in [09, section 4](09-xbox-360-comparison.md#the-stage-node-data-as-the-mod-reads-it). That the PC data still holds an eye point was seen in the running game for one area; rails and the other areas were not looked at.
+
+**The storeroom job's top view** is set by the job's own script (`EVENT/SUBEVENT/0_0086.DSB`, event 32, camera opcodes 2Ah eye, 2Bh target, 2Ch angle) and shown by the port only during one choice; the puzzle's manager object is pointed to by `0x01472254` while the job's room is set up (confirmed in the code).
 
 ### Input
 
@@ -1416,6 +1434,7 @@ These are the points the notes themselves leave unanswered. Nothing here was ver
 - Whether control can reach the null states 0x69..0x79 that FUN_005091D0 can return, and whether anything guards the null call.
 - The original entry condition and direction rule of the sidestep states 9 and 0xA; the lock-on flag (+0x638 bit 0x10) and capability 0x2000 used for it are a guess taken from another mod.
 - The layout of camera resource 0x39FD, and the unread tail of FUN_00537270 (mirror mode).
+- Which stages have fixed camera areas, which of them use rails instead of an eye point, and how the console's rail camera moves.
 - The exact meaning of the hit record fields +0x3C, +0x40, +0x46, +0x48, and whether a type 0x13 object stops the attack ray or collides with the world.
 - Which motor of CInput_Actuator (+0x28, +0x2C) is the left and which the right.
 

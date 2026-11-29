@@ -1,6 +1,6 @@
 # 01. How the mod works
 
-UltimateFIXDP is one 32-bit DLL that the game "Deadly Premonition: The Director's Cut" (Steam, `DP.exe` 1.01b, image base 0x400000) loads in place of a system audio library. The DLL forwards the two audio functions the game needs to the real library and, before any game code runs, rewrites small pieces of the game's code in memory. Every rewrite first compares the bytes it is about to replace with the bytes it expects, and is skipped when they differ. The DLL is freestanding C++17: it links no C runtime and imports only `kernel32`, `user32` and `gdi32`. This document describes how the DLL gets loaded, in what order it starts, how a patch is made and tested, how settings and the log work, what runs every frame, which threads the mod owns, what every module file does, and how the mod is built and released.
+UltimateFIXDP is one 32-bit DLL that the game "Deadly Premonition: The Director's Cut" (`DP.exe` 1.01b of the Steam or the GOG release, image base 0x400000) loads in place of a system audio library. The DLL forwards the two audio functions the game needs to the real library and, before any game code runs, rewrites small pieces of the game's code in memory. Every rewrite first compares the bytes it is about to replace with the bytes it expects, and is skipped when they differ. The DLL is freestanding C++17: it links no C runtime and imports only `kernel32`, `user32` and `gdi32`. This document describes how the DLL gets loaded, in what order it starts, how a patch is made and tested, how settings and the log work, what runs every frame, which threads the mod owns, what every module file does, how the F10 panel is laid out and translated, and how the mod is built and released. The text describes release 0.8.2; addresses are those of the Steam executable unless the GOG one is named.
 
 ## Contents
 
@@ -19,7 +19,8 @@ UltimateFIXDP is one 32-bit DLL that the game "Deadly Premonition: The Director'
 13. [Large-address-aware self-patch](#13-large-address-aware-self-patch)
 14. [Launcher replacement](#14-launcher-replacement)
 15. [Build and release in brief](#15-build-and-release-in-brief)
-16. [Sources in the code](#sources-in-the-code)
+16. [The F10 panel: layout table and interface languages](#16-the-f10-panel-layout-table-and-interface-languages)
+17. [Sources in the code](#sources-in-the-code)
 
 ## 1. How the DLL gets loaded
 
@@ -41,9 +42,19 @@ The DLL entry point is `DllEntry` (`src/main.cpp`), named to the linker with `-e
 
 ### Two copies in one DLL: Steam and GOG
 
-GOG's `DP.exe` is the same game built the same day without `steam_api`: `.data` lies at the same addresses, but code and constants moved, so none of the patch sites matches. Since 0.7.22 the DLL holds the mod twice. The first copy is the Steam one, compiled from the sources as they are. The second is compiled from the same sources after `tools/gog_apply.py` has put in the GOG addresses and expected bytes of `tools/gog_map.json`, into the namespace `ufxgog`, with its remaining global names prefixed `gog_`. `DllEntry` reads the time stamp of the exe and runs one of the two; the two X3DAudio exports hand over the same way.
+GOG's `DP.exe` is the same game built the same day without `steam_api`: `.data` lies at the same addresses, but code and constants moved, so none of the patch sites matches. Since 0.7.22 the DLL holds the mod twice. The first copy is the Steam one, compiled from the sources as they are. The second is compiled from the same sources after `tools/gog_apply.py` has put in the GOG addresses and expected bytes of `tools/gog_map.json`, into the namespace `ufxgog`, with its remaining global names prefixed `gog_`. `DllEntry` reads the time stamp of the exe (0x52970AF6 for GOG's `DP.exe`, 0x529721DC for Steam's) and runs one of the two; the two X3DAudio exports hand over the same way, by a flag (`UfxGogActive`) the entry sets.
 
-The table is made by `tools/gog_map.py` from both executables: it aligns their instructions, translates every address the sources name and accepts a run of expected bytes only if the GOG bytes differ from the Steam ones in moved addresses and branch targets alone. `make test GOGEXE=...` checks every patch site against the GOG file. A new game address in the sources stops the build until the table is made again.
+**The address map.** `tools/gog_map.py` makes the table from both executables (it needs the capstone disassembler and is run by hand, not by the build):
+
+- it aligns the instructions of the two `.text` sections and looks up every address the sources name in that alignment; `.data` and everything above it did not move, so only addresses of code and constants (from 0x401000, below the data) are translated;
+- every run of expected bytes (each `SiteDef` and each byte array of the sources) is read from the GOG file at the translated place and compared with the Steam run: the two may differ only where an address or a relative branch target moved;
+- anything that cannot be proven stops the run. Nothing is guessed.
+
+**The second copy.** The build does not need the executables. The Makefile rule `build/gog.o` runs `tools/gog_apply.py`, which writes a copy of `src/` with the addresses and expected bytes of the table put in, and fails when the sources name an address the table does not have. That copy is compiled with `-Dufx=ufxgog -DUFX_GOG_COPY`, linked into one object, and every global name that is left outside the namespace gets the prefix `gog_` (`objcopy --redefine-syms`). `rt.cpp` is compiled once. A number in the address range that is not an address (an offset into the game's main object, a mask, a file size) is listed in `NOT_ADDRESSES` in `tools/gog_common.py`, so that it is left as written.
+
+**What follows for a developer.** After adding a game address or an expected-byte array, the table has to be made again with both executables at hand; until then the build stops. `make test GOGEXE=/path/to/gog/DP.exe` then checks every patch site of the GOG copy against the GOG file, as `make test DPEXE=...` does for Steam.
+
+**Status.** Every site is verified against GOG's executable on the build host. The GOG copy has not been played: no run of the mod in the GOG game is on record. The log's first line and the line `DP.exe 1.01b (GOG) recognised` tell which copy ran.
 
 ## 2. Start-up order
 
@@ -51,18 +62,18 @@ The table is made by `tools/gog_map.py` from both executables: it aligns their i
 
 1. **Host check.** In `DPLauncher.exe` the DLL stays a plain proxy. It also stays a plain proxy in any program that is neither named `DP.exe` nor recognised by `IsSupportedBuild()`.
 2. **Paths.** `BuildPaths()` derives the game folder from the path of the executable, creates `UltimateFix\` (the mod's data folder), `UltimateFix\savebackups` and `savedata\`, and builds the path of `UltimateFix.ini`, which lies next to `DP.exe`. A game folder too deep for the longest file name the mod builds is refused, and the DLL stays a proxy.
-3. **Log.** `ufx.log` of the previous run is renamed to `ufx-prev.log`, a new `ufx.log` is opened, and the first line is the version. The log is opened before the settings are read so that what the settings loader reports reaches it.
+3. **Log.** `ufx.log` of the previous run is renamed to `ufx-prev.log`, a new `ufx.log` is opened, and the first line names the version, the game's edition, the date and the Windows build (section 8). The log is opened before the settings are read so that what the settings loader reports reaches it.
 4. **Settings.** `LoadConfig()` (section 7).
-5. **Build identity.** `IsSupportedBuild()` (`src/pe.cpp`) checks the PE header of the running image: machine type i386, the link timestamp 0x529721DC, the image size 0x010B5000, and the load address 0x400000. If any differs, the log says that every fix is switched off and start-up ends. The mod then only forwards the audio calls.
+5. **Build identity.** `IsSupportedBuild()` (`src/pe.cpp`) checks the PE header of the running image: machine type i386, the link timestamp 0x529721DC (0x52970AF6 in the GOG copy), the image size 0x010B5000, and the load address 0x400000. If any differs, the log says that every fix is switched off and start-up ends. The mod then only forwards the audio calls.
 6. **Launcher stub and CPU settings.** `EnsureLauncherStub()` (section 14) and `InstallCpuTweaks()`.
 7. **DPfix detection.** If `DPfix.ini` lies next to the game, the window, output resolution, render scale, shadow size and post buffer size are left to DPfix for this run; everything else stays on.
 8. **Timer resolution**, when asked: `timeBeginPeriod(1)` from `winmm.dll`, loaded at run time.
-9. **The modules, one `Install…()` call each.** The order is fixed in the code: crash handler, audio guard, clock (relative performance counter), frame pacer, zero-delta guard, stability fixes, the large-address worker, the updater, save guard, small byte fixes, the display module with the Present hook, world distances, output resolution, render scale, shadows, graphics tweaks, gameplay, stick profile, crash guards, resource guard, map, the mod scanner, game files and textures, controllers, world extras, free camera, alternate 3D, physics, the player bridge, quick turn, waypoint, residents, text tools, effect fixes, ambient occlusion, blur, the Direct3D layer, and last the menu with its input hooks.
+9. **The modules, one `Install…()` call each.** The order is fixed in the code: crash handler, audio guard, clock (relative performance counter), frame pacer, zero-delta guard, stability fixes, the large-address worker, the updater, save guard, small byte fixes, the display module with the Present hook, world distances, output resolution, render scale, shadows, graphics tweaks, gameplay, stick profile, crash guards, resource guard, map, the mod scanner, game files and textures, controllers, world extras, the experimental fixes, free camera, alternate 3D, physics, the player bridge, quick turn, waypoint, residents, text tools, effect fixes, ambient occlusion, blur, the Direct3D layer, and last the menu with its input hooks.
 10. **Summary line.** `startup finished: N fixes active`, where N counts the `Install…()` calls that returned true.
 
 Each `Install…()` function returns true when it installed something. Most are guarded by their setting. Three more gates decide whether a module is installed at all:
 
-- **`[Debug] SafeMode=1`** leaves out the resource guard, free camera, alternate 3D, both physics hooks, the player bridge (`InstallCombatStrafe`), quick turn, waypoint, residents map, the icon index fix, the effect step fix, ambient occlusion and the blur look. `LoadConfig` additionally switches a list of settings off for the run (frame limit, filters, FPS panels and others). The ini file is not changed.
+- **`[Debug] SafeMode=1`** leaves out the resource guard, the experimental fixes, free camera, alternate 3D, both physics hooks, the player bridge (`InstallCombatStrafe`), quick turn, waypoint, residents map, the icon index fix, the effect step fix, ambient occlusion and the blur look. `LoadConfig` additionally switches a list of settings off for the run (frame limit, filters, FPS panels and others). The ini file is not changed.
 - **`[Debug] Bisect=<mask>`** leaves out whole groups by bit: 1 stability, 2 world distance and extras, 4 house list, 8 game files, textures and mods, 16 alternate 3D, 32 crash and resource guards, 64 physics, 128 save guard, 256 map, 512 the player bridge.
 - **DPfix present** (step 7).
 
@@ -169,6 +180,14 @@ The other programs run by `make test` check logic that lives in headers without 
 | `test_resguard` | The resource read guard's decisions (`resguard.h`): the game's unpack loop run against the host's zlib with and without the guard. |
 | `test_schedule` | The residents' timetable lookup (`schedule.h`). |
 | `test_farshadow` | The shader token patch (`farshadow.h`) on the 24 sun shadow shaders of the given `DP.exe`. |
+| `test_l10n` | The interface translation table (`l10n.h`): the JSON reader, template matching, line breaks. |
+| `test_modcheck` | The rules for what a mod may hold (`modcheck.h`): paths, kinds of file, first bytes, repository names, release tags. |
+| `test_recommend` | The preset suggestion from the video card's name (`recommend.h`). |
+| `test_dpquest` | The `.dpquest` reader (`dpquest.h`), built with the address and undefined-behaviour sanitisers. |
+| `tools/extract_lang.py --check` | `lang/en.json` and `lang/uk.json` still match the strings in the sources. |
+| `tools/check_layout.py` | Every setting of the F10 menu has a line in `src/ui/menu_layout.h`, and every line names a setting. |
+
+With `GOGEXE=` given, `verify_sites` is built a second time from the GOG copy of the sources and run against the GOG executable.
 
 Not part of `make test`: `tests/mipgen_test.cpp` (it needs game textures as input), `tests/test_inflate.cpp` and `tests/test_zip.cpp` (they need a game file and a release archive). `make hlslcheck` is an optional syntax check of the SMAA shaders with another compiler.
 
@@ -209,11 +228,33 @@ if (GetPrivateProfileIntW(L"World", L"FarClass5Migrated", 0, ini) == 0) {
 }
 ```
 
-The marker key is written first, so the migration runs once per file; only a value that equals a former default is moved. The markers present in the code are `[Time] PacingMigrated`, `[World] FarClass5Migrated`, `[Input] NativeDualSenseMigrated`, `[Graphics] NearPlaneMigrated`, `[Fixes] RiverWaterMigrated`, `[Debug] TraceCameraMigrated` and `[Save] BackupsMigrated`.
+The marker key is written first, so the migration runs once per file; only a value that equals a former default is moved. The markers present in the code are `[Time] PacingMigrated`, `[World] FarClass5Migrated`, `[Input] NativeDualSenseMigrated`, `[Input] CarEffectMigrated`, `[Graphics] NearPlaneMigrated`, `[Fixes] RiverWaterMigrated`, `[Debug] TraceCameraMigrated`, `[Save] BackupsMigrated` and `[World] SceneCamerasDefaultOn` (0.8.2: the scene cameras and the storeroom view, off by default in the versions before, are turned on once).
 
 **Clean-up of dead keys.** `DropStaleWorldKeysFromGameplay()` and `DropUnreadKeys()` remove keys of old templates that nothing reads, and log how many were removed.
 
 **Run-only overrides.** `SafeMode`, a detected DPfix, and an `OutputWidth` larger than the monitor allows change `g_cfg` for the run and log the fact; the file keeps the player's values.
+
+### The `[Experimental]` section and its install rule
+
+Since 0.8.1 a fix that nobody has run in the game goes into the section `[Experimental]` (in the F10 panel: Game and world → Experimental), switched off or set to the game's own value, and is released with the note "not checked". When someone has tried it and sent the log, it moves to its main section. The first to move was `SceneCameras` (0.8.2).
+
+The keys of 0.8.2:
+
+| Key | Default | Range | Takes effect |
+|---|---|---|---|
+| `TipTime` | 100 | 100..400 (% of the game's 2 seconds) | at once |
+| `SunShadowDistance` | 1000 | 1000..3000 (game units) | at once |
+| `ItemTimersByTime` | 0 | 0 or 1 | after a restart |
+| `ReplayBalance` | 0 | 0 or 1 | after a restart |
+| `EventSoundFade` | 1 | 1..10 (seconds) | at once; from 1 to more after a restart |
+| `MoreTickCounters` | 0 | 0 or 1 | after a restart |
+
+The install rule of `src/modules/experimental.cpp`: **stub-based fixes go in only when asked for at start; operand redirects are always in place with the game's own values.**
+
+- An *operand redirect* rewrites the address operand of an instruction that loads a shared constant, so that it loads a variable of the mod instead. The variable starts with the game's number, so a redirect by itself changes nothing, and the menu can then change the number while the game runs. A group of sites is redirected only when every site of the group has the expected bytes.
+- A *stub* replaces an instruction with a call into code of the mod. That is a real change of what the game executes, so it is written only when its key is on when the game starts; with the key off the game's bytes stay as they are.
+
+One log line, `experimental: …`, reports each key's value and whether its sites were `ready`, `hooked` or `not available`. With `[Debug] SafeMode=1` nothing of the section is installed. What each key does, with addresses, is in [09](09-xbox-360-comparison.md).
 
 ## 8. Logging
 
@@ -225,7 +266,7 @@ The log of the run before is kept as `ufx-prev.log`. A player who restarts the g
 
 Conventions that make the log usable as evidence:
 
-- The first line is `UltimateFIXDP <version>`.
+- The first line is `UltimateFIXDP <version> | Steam` (or `GOG`, or `unsupported DP.exe`) `| <date and time> | Windows <major>.<minor> build <n>`, with `(Wine or Proton)` at the end when the system is one of those (since 0.8.0). A log sent in a report says what it comes from without asking.
 - Every line begins with the name of its module: `display:`, `stability:`, `crash guards:`, `textures:`, `hang:` and so on.
 - A fix that is skipped says why, most often "…differs from DP.exe 1.01b…".
 - Timing helpers (`TickNow`, `TickMicros`) use the real performance counter of `kernel32`, not the hooked one the game sees.
@@ -264,7 +305,8 @@ The game has its own threads (the main thread, a loader thread, SetThread for bu
 | DualSense writer | `modules/dualsense_out.cpp` | When rumble, triggers, haptics or the menu need it | Sends HID output reports when the wanted state changes, and once a second. |
 | Pad poll worker | `ui/menu.cpp` | With `[Input] PadPollThread=1`, after a pad poll first fails | Asks Windows about a missing pad so the game thread does not wait for that answer. |
 | Backup compression | `modules/saves.cpp` | With `[Save] CompressBackups=1` | Marks existing backups as NTFS-compressed. |
-| Editor server | `modules/editor_server.cpp` | After "Open the quest editor" is pressed | Serves the quest editor page on 127.0.0.1. |
+| Editor server | `modules/editor_server.cpp` | After the quest editor or DPQuest Studio is opened from the menu | Serves the quest editor page and the Studio's interface on 127.0.0.1. |
+| Mod update workers | `modules/mod_update.cpp` | While the Mods page asks GitHub about its mods, or installs one release | One worker at a time: the release check, or the download, check and install of an archive. |
 
 Two rules recur in the comments. First, a worker thread never touches the game: it leaves a request that the game thread picks up, or it only reads. Second, nothing that could wait on the Windows loader lock is done in the DLL entry: pinning the sound libraries and the file work of the large-address patch are deferred for that reason.
 
@@ -279,6 +321,7 @@ Every source file under `src/modules`, `src/ui` and `src/d3d`, with what it does
 | `adaptive_triggers.cpp` | DualSense adaptive trigger effects chosen by the class of the weapon in hand. |
 | `blur_look.cpp` | Keeps the on-screen size of the game's blur, bloom and depth of field when the 3D scene is rendered larger. |
 | `camera_trace.cpp` | Diagnostic (`TraceCamera`): logs camera mode, player state, scripted camera requests and camera jumps. |
+| `char_watch.cpp` | Diagnostic (`CharacterWatch`): labels over nearby characters and log lines when one moves in a way people do not; read-only. |
 | `cheats.cpp` | Cheats and world control (money, health, clock, weather, ammunition, spawning), carried out from the player update. |
 | `combat_strafe.cpp` | The bridge at the tail of the player update: restored combat strafe, trigger layouts, costume and pose requests, the second figure, `PlayerObjectNow()`. |
 | `cpu_tweaks.cpp` | Logs the CPU layout; exempts the game from Windows efficiency mode; optionally limits it to performance cores. |
@@ -288,9 +331,10 @@ Every source file under `src/modules`, `src/ui` and `src/d3d`, with what it does
 | `display.cpp` | The Present and pre-Reset hooks, the borderless window and scaled presentation, the per-frame layer. |
 | `dualsense.cpp` | Native DualSense input over HID on a reader thread, handed to the game in the Xbox 360 layout. |
 | `dualsense_out.cpp` | DualSense output over HID: rumble and adaptive triggers on a writer thread. |
-| `editor_server.cpp` | Local HTTP server (127.0.0.1 only) for the browser quest editor and its small API. |
-| `frame_pacer.cpp` | Replaces the game's frame-time call: frame limit and a game clock that does not accumulate rounding. |
-| `freecam.cpp` | Free camera and photo mode camera through a bridge in front of the render camera's matrix build. |
+| `editor_server.cpp` | Local HTTP server (127.0.0.1 only) for the browser quest editor and DPQuest Studio, and its small API. |
+| `experimental.cpp` | The `[Experimental]` section: operand redirects and stubs for the findings of the Xbox 360 comparison (document 09). |
+| `frame_pacer.cpp` | Replaces the game's frame-time call: frame limit, a game clock that does not accumulate rounding, the right speed without a limit. |
+| `freecam.cpp` | Free camera and photo mode camera through a bridge in front of the render camera's matrix build; field of view, near plane, the scene cameras and the storeroom view on the same bridge. |
 | `game_files.cpp` | Lets mods replace game files by name through one jump in the game's loader. |
 | `gameplay.cpp` | Difficulty control, the wet reflection gate, tolerance for exact x87 float compares in the camera limits. |
 | `graphics_tweaks.cpp` | Small graphics settings that are plain byte changes, adjustable while the game runs. |
@@ -299,8 +343,9 @@ Every source file under `src/modules`, `src/ui` and `src/d3d`, with what it does
 | `laa_self.cpp` | Gives `DP.exe` the large-address-aware flag for the next start (section 13). |
 | `launcher_install.cpp` | Puts the quick-start stub in place of `DPLauncher.exe` and back (section 14). |
 | `map_fix.cpp` | The full pause map: all 64 tiles, lower zoom floor, fixed orientation. |
-| `missions.cpp` | Reads quest files of the editor and runs their steps. |
-| `mods.cpp` | The mod manager: scans `UltimateFix\mods\`, order and switches. |
+| `missions.cpp` | Reads quest files (`missionN.ini` and `.dpquest`) and runs their steps. |
+| `mod_update.cpp` | Updates of mods from GitHub releases: check, download, archive check, install with a backup. |
+| `mods.cpp` | The mod manager: scans `UltimateFix\mods\` (again while the game runs), order and switches, files that are no game data. |
 | `net_chat.cpp` | Chat line, the other player's name over the figure and the mark on the pause map. |
 | `net_coop.cpp` | Multiplayer for two over UDP: each game shows the other player's figure and car. |
 | `npc_map.cpp` | Residents on the pause map and the data of the schedule viewer; read-only. |
@@ -316,7 +361,7 @@ Every source file under `src/modules`, `src/ui` and `src/d3d`, with what it does
 | `ssao.cpp` | Hook on the final composite draw: ambient occlusion, the Xbox look's shader swap, smooth bloom, dither. |
 | `stability.cpp` | NaN trap guard, pinned sound libraries, x87 precision, loader wait, SetThread and RouteThread ordering, memory line. |
 | `stick_profile.cpp` | Xbox 360 stick curve in place of the PC port's two-stage dead zone and slew. |
-| `text_overlay.cpp` | Translator tools: text overlay from files, text dump, message ids, glyph log. |
+| `text_overlay.cpp` | Translator tools: text overlay from files, guarded text corrections (`textfix`), text dump, message ids, glyph log; the quests' text records. |
 | `texture_override.cpp` | Texture replacement by content hash, texture dump, in-memory mipmaps, the prologue smoke sheet. |
 | `updater.cpp` | Update check and in-place self-update from GitHub releases (section 12). |
 | `vehicle_triggers.cpp` | Analog gas and brake in vehicles. |
@@ -333,10 +378,12 @@ Every source file under `src/modules`, `src/ui` and `src/d3d`, with what it does
 
 | File | What it does |
 |---|---|
-| `menu.cpp` | The F10 settings menu, its pages, the input hooks that block the game's input while it is open, the pad poll worker. |
-| `mods_page.cpp` | The "Mods" page: list, card, order and switches. |
+| `l10n.cpp` | Community translations of the interface: finds and loads `UltimateFix\lang\<code>.json`, translates at draw time. |
+| `menu.cpp` | The F10 settings panel, its pages and tabs, search, the before / after view, the input hooks that block the game's input while it is open, the pad poll worker. |
+| `menu_layout.h` | Where every setting stands: its tab, whether the "Basic" view shows it, its one-line description (section 16). |
+| `mods_page.cpp` | The "Mods" page: a library of tiles, a mod's own view, order and switches, updates. |
 | `net_page.cpp` | The "Multiplayer" page: name, own server, join by address, server list. |
-| `overlay.cpp` | Drawing on the finished frame: rectangles, GDI-rendered text, post filters, FPS panels with GPU timing queries. |
+| `overlay.cpp` | Drawing on the finished frame: rectangles, GDI-rendered text, post filters, FPS panels with GPU timing queries, the computer's names and temperatures. |
 | `residents.cpp` | The "Residents" page: where each resident is by the game's own timetable. |
 | `smaa.cpp` | SMAA 1x on the finished back buffer in three passes. |
 | `xbox_look.cpp` | The Xbox 360 look: scene grading in the composite and display gamma. |
@@ -394,9 +441,46 @@ The DLL itself does nothing inside the launcher process: `Startup()` returns at 
 
 **Test builds.** The author cannot run the game, so every change that needs the game goes to a tester as a numbered test archive: the previous release archive with the new DLL and a short note of what to check. The tester returns `ufx.log`, dumps and screenshots.
 
-**Release archive.** The previous release archive plus the new DLL, the licence, the short read-me with its version line bumped, the quest editor page (`UltimateFix/editor/index.html`, from `mod/editor/`), the bundled texture mod `UltimateFix/mods/Fix` by Darkanioid1997 (shipped with his permission), and the pad icon files. Nothing else: no sources, documents, saves, ini or logs.
+**Release archive.** The previous release archive plus the new DLL, the licence, the short read-me with its version line bumped, the quest editor page (`UltimateFix/editor/index.html`, from `mod/editor/`), the interface language files (`UltimateFix/lang`), DPQuest Studio (`UltimateFix/studio/DPQuestStudio.exe`, built from `mod/studio/`), the bundled texture mod `UltimateFix/mods/Fix` by Darkanioid1997 (shipped with his permission), and the pad icon files. Nothing else: no sources, documents, saves, ini or logs.
 
 **Release routine.** Update the version lines and the "What's new" sections of the README in both languages (only the two newest versions stay there; older ones move to the changelog files). Commit, push first, and compare the pushed head with the remote before tagging; the notes record that a failed push once led to a tag on an older commit. Then create the GitHub release from that commit with notes in Ukrainian and English. The project site is updated by hand afterwards.
+
+## 16. The F10 panel: layout table and interface languages
+
+Release 0.8.0 replaced the flat list of pages with a panel of sections and tabs: a home page with ready presets, a "Basic / All" switch, a search (Ctrl+F), one line of description under every setting, and tools (photo mode, free camera, quest editor) that open as windows of their own. The new panel, the language list and the mod library were confirmed in the game by the project owner. Two pieces of its construction matter to anyone who adds a setting.
+
+### The layout table
+
+A setting is still one `Item` in one of the arrays of `src/ui/menu.cpp` (label in Ukrainian and English, the `Config` field, kind, range, ini section and key, long description). Where it appears is not decided there. `src/ui/menu_layout.h` holds one line per setting:
+
+```cpp
+struct Place {
+    const wchar_t* label;  // the row's Ukrainian label
+    PageId page;           // the tab it stands on
+    int more;              // 1 = only in the "All" view
+    Tr brief;              // the one line under its name, in both languages
+};
+```
+
+`PageId` lists the tabs in screen order: the home page; four tabs of Graphics (screen, sharpness, light and shadows, colour and style); four of Controls; four of Game and world (gameplay, map and marker, distance, experimental); Mods; Tools with the cheats, multiplayer and guide pages under it; five of System (fixes, saves, diagnostics, panel, about); and the language list. The order of the lines is the order of the rows on the screen.
+
+`tools/check_layout.py`, run by `make test`, reads both files and fails on a setting without a line, a line that names no setting, a setting placed twice, or two settings with one label. Adding a setting therefore means adding its `Item` and its line; forgetting the second stops the tests.
+
+The home page suggests one of three graphics presets from the name of the video card and the width of the monitor (`src/recommend.h`, host-tested): integrated graphics get the light one, recent cards the quality one at up to 1920 pixels of width and the balanced one above, an unrecognised card gets no suggestion. Nothing changes until the player presses Apply.
+
+### Interface languages
+
+Ukrainian and English are built into the code: every text is written as a pair. Since 0.8.0 any further language is a file, `UltimateFix\lang\<code>.json`: a flat JSON object that maps the English text to its translation, with `"_name"` as the language's own name.
+
+- **Where the lookup happens.** Not in the menu's code. When a language file is chosen, the code writes its English texts as always and the overlay translates the finished string at the moment it is drawn (`src/ui/l10n.cpp`, with a small cache). The texts in the code stay as they are.
+- **Formatted texts.** A text made with a format ("Default: %s") is matched against the English template, and the values found are put into the translation by the mod's own code. A translator's string is never handed to `wsprintf`, so no language file can crash the game or write past a buffer. A line made of parts joined by a separator is translated part by part. A missing or unchanged line shows in English.
+- **Loading.** `[Menu] LanguageFile=<code>` names the file in use (written by the language list of the panel). The folder is read again every time the menu opens, so a new or edited file is used without a restart. `en.json` and `uk.json` in that folder are the template and a reference; editing them does not change the built-in languages. The log line `lang: <code>.json in use, N lines` tells what was read, and a line the reader does not understand is reported by its number, with everything before it kept.
+- **Limits.** A file of at most 1 MB, 3000 entries, 12 characters of language code, 16 files. Right-to-left scripts are not supported. Text is drawn with the fonts installed on the system; lines in Chinese, Japanese and Korean may break between any two characters.
+- **Keeping the template current.** `tools/extract_lang.py` writes `lang/en.json` and `lang/uk.json` from every place in the sources where a Ukrainian and an English string stand side by side; with `--check` (part of `make test`) it fails when the files no longer match the sources.
+
+The reader and the template matching are in `src/l10n.h`, which includes no Windows headers and is tested on the host (`tests/test_l10n.cpp`). The guide for translators is `lang/README.md`.
+
+**Status.** The language list and Japanese glyphs were seen in the game by the project owner. No community translation has been played through; Chinese and Korean text has not been looked at in the game.
 
 ## Sources in the code
 
@@ -414,6 +498,10 @@ The DLL itself does nothing inside the launcher process: `Startup()` returns at 
 - `src/modules/display.cpp`: the Present and pre-Reset hooks and the per-frame layer.
 - `src/modules/crash_handler.cpp`, `diagnostics.cpp`, `stability.cpp`, `crash_guards.cpp`: examples used above and the watchdog thread.
 - `src/modules/updater.cpp`, `laa_self.cpp`, `launcher_install.cpp`, `cpu_tweaks.cpp`.
+- `src/modules/experimental.cpp`: the `[Experimental]` install rule.
+- `src/ui/menu.cpp`, `src/ui/menu_layout.h`, `tools/check_layout.py`, `src/recommend.h`: the panel and its layout table.
+- `src/l10n.h`, `src/ui/l10n.cpp`, `tools/extract_lang.py`, `lang/README.md`: interface languages.
+- `tools/gog_map.py`, `tools/gog_apply.py`, `tools/gog_common.py`, `tools/gog_map.json`: the GOG copy.
 - `src/d3d/trace.cpp`: the Direct3D layer.
 - The header comment of every file under `src/modules`, `src/ui` and `src/d3d` (the module map).
 - `tests/verify_sites.cpp`, `tests/dump_stub.cpp` and the other files under `tests/`.

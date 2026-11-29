@@ -40,13 +40,18 @@ Every line starts with the name of the module that wrote it. The lines that matt
 
 | Line (beginning) | What it tells |
 |---|---|
-| `UltimateFIXDP <version>` | The first line. Which build really ran. |
-| `DP.exe 1.01b recognised; large address aware: yes/no` | The game build is the supported one; whether the process has 4 GB of address space. |
-| `DP.exe is not the Steam 1.01b build…` | Every fix is off; nothing else in the log applies. |
+| `UltimateFIXDP <version> \| Steam \| <date> \| Windows … build …` | The first line (this form since 0.8.0). Which build really ran, on which edition of the game (`Steam`, `GOG` or `unsupported DP.exe`), when, and on which Windows; `(Wine or Proton)` is added when it is one. |
+| `DP.exe 1.01b (Steam) recognised; large address aware: yes/no` | The game build is a supported one (`(GOG)` for the GOG release: the second copy of the mod runs); whether the process has 4 GB of address space. |
+| `DP.exe is not a 1.01b build this version supports (Steam or GOG)…` | Every fix is off; nothing else in the log applies. |
 | `DPfix found next to the game…` | The window and resolution features are left to DPfix for this run. |
 | `config: SafeMode…`, `bisect: mask N…` | The run had fewer hooks than usual (section 6). |
 | `…differs from DP.exe 1.01b…` | One patch found unexpected bytes and was skipped. Another mod may have patched the place. |
 | `patch: the stub arena is full…` | Fixes installed after this point were skipped. |
+| `experimental: lamp light distance … (ready), …` | The state of the `[Experimental]` section: each value, and whether its sites were `ready` (operands redirected), `hooked` (a stub written) or `not available` (document 09). |
+| `scene camera: area node N …` | The player entered one of the stage's camera areas; the lines after it list the area's child nodes and what the mod did (document 09, section 4). |
+| `text: corrections (textfix): N used, …` | How many guarded text corrections applied and why the others did not. |
+| `mod update: <repo>: …`, `mods: … holds a file that is no game data…` | The mod library: release checks, refused archive entries, foreign files in a mod folder. |
+| `lang: <code>.json in use, N lines` | A community translation of the interface is loaded. |
 | `startup finished: N fixes active` | Start-up reached its end. A log without it stopped inside start-up. |
 | `d3d: CreateDevice FAILED with …` | The game could not create its Direct3D device. |
 | `memory: X MB of Y MB address space free, largest block Z MB` | Once a minute. Shows whether a crash late in a session was address space. `memory: running low` follows below 300 MB free or a largest block under 64 MB. |
@@ -159,6 +164,10 @@ A trace changes nothing in the game and writes what it sees to the log.
 **`TraceResources=1`** (`d3d/trace.cpp`). Logs the device creation parameters and every render target, depth surface and non-ordinary texture the game creates, every distinct viewport and every distinct `StretchRect`, each with the address in `DP.exe` the call came from. Ordinary textures are only counted. The budget is 900 lines. This trace is how the scene buffers and their creators were mapped; the caller addresses are the way from "a 512x512 depth texture" to the function that makes it.
 
 **`TraceCamera=1`** (`modules/camera_trace.cpp`). Logs changes of the camera mode, changes of the player state with the player position, scripted camera requests, sudden jumps of the render camera within one frame, the cutscene flag with each of these, and once a second while driving what the game sees from the pad. Numpad 2 writes a "camera mark" line with the whole camera at that moment, so the tester can mark the instant something goes wrong. The budget is 600 lines; every line is a synchronous write on the game thread, which is why it is off by default. It only reads memory; its one game call is an object lookup the camera code itself makes every frame. A related key, `TraceStates=1`, logs every change of the player state (`modules/combat_strafe.cpp`).
+
+With the trace on, the scene camera code also reports every camera area the player enters (`scene camera:` lines with the area's node, its child nodes with kind, type, position and record bytes), whether or not `[World] SceneCameras` is on. That is the log to ask for when a place is suspected of having a console camera the mod does not show, or shows wrongly.
+
+**`CharacterWatch`** (`modules/char_watch.cpp`, a `[Debug]` key, read-only). Labels every character near the camera with its name or number, kind and position, writes a full list to the log when switched on and on Numpad 5, and logs a line whenever a character moves in a way people do not: far in one frame, or steadily upwards while hardly moving over the ground. Made for reports of residents that float or sink. Shipped in 0.8.0 without a check in the game.
 
 **`TraceWater=1`** (`d3d/trace.cpp`). The name is historical: it began as the water diagnostic and grew into the switch for the draw-level tools. With it on:
 
@@ -364,7 +373,8 @@ The evidence that settled it was a player's hang dump. The game has a thread, Se
 - `src/modules/world_stream.cpp`: the build queue watch (case f).
 - `src/modules/crash_guards.cpp`, `src/sites.h` (`kSiteNavLookup`, `kSiteNavPosLookup`), `src/stubs.h` (`BuildNavPosGuard`) (case d).
 - `src/modules/resource_guard.cpp`: its log lines.
-- `src/modules/camera_trace.cpp`: TraceCamera.
+- `src/modules/camera_trace.cpp`: TraceCamera; `src/modules/freecam.cpp`: the `scene camera:` lines; `src/modules/char_watch.cpp`: CharacterWatch.
+- `src/modules/experimental.cpp`: the `experimental:` line.
 - `src/d3d/trace.cpp`: TraceResources, TraceWater, FrameCapture, the draw scan.
 - `src/modules/texture_override.cpp`: DumpTextures, load timing lines, in-memory mipmaps, the smoke sheet and the black 8x8 textures (cases b and e).
 - `src/mipgen.h`, `tests/mipgen_test.cpp` (case b).

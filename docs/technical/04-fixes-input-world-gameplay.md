@@ -21,6 +21,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
    - [1.12 Low-latency polling](#112-low-latency-polling)
    - [1.13 Mouse speed and inversion](#113-mouse-speed-and-inversion)
    - [1.14 Button icons](#114-button-icons)
+   - [1.15 Keys while the game is not in front (0.7.20)](#115-keys-while-the-game-is-not-in-front-0720)
 2. [Trigger layouts](#2-trigger-layouts)
    - [2.1 Aim and fire on the triggers (TriggerFire)](#21-aim-and-fire-on-the-triggers-triggerfire)
    - [2.2 Gas and brake on the triggers (TriggerDrive)](#22-gas-and-brake-on-the-triggers-triggerdrive)
@@ -56,11 +57,14 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
    - [6.3 Cheats](#63-cheats)
    - [6.4 Spawner](#64-spawner)
    - [6.5 Play as](#65-play-as)
+   - [6.6 Scene cameras of the stages (0.8.1, 0.8.2)](#66-scene-cameras-of-the-stages-081-082)
+   - [6.7 The storeroom seen from above (0.7.22)](#67-the-storeroom-seen-from-above-0722)
 7. [Text, mods and game files](#7-text-mods-and-game-files)
    - [7.1 The Cyrillic byte-text fix](#71-the-cyrillic-byte-text-fix)
    - [7.2 Text overlay and translator tools](#72-text-overlay-and-translator-tools)
    - [7.3 Mod manager](#73-mod-manager)
    - [7.4 Game files by name](#74-game-files-by-name)
+   - [7.5 What a mod may hold, and updates from GitHub (0.8.0)](#75-what-a-mod-may-hold-and-updates-from-github-080)
 8. [Launcher and updater](#8-launcher-and-updater)
    - [8.1 Launcher replacement](#81-launcher-replacement)
    - [8.2 Updater](#82-updater)
@@ -182,6 +186,14 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Code** — `src/modules/small_fixes.cpp` (`GlyphIndexHook`), `src/modules/texture_override.cpp`.
 - **Status** — confirmed in the game by the tester (DualSense icons) and by a credited tester (EliParker, automatic icons on both pads).
 
+### 1.15 Keys while the game is not in front (0.7.20)
+
+- **Symptom** — with another window in front (after Alt+Tab) the game still acts on keys: Enter pressed elsewhere confirms things in the game ([#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23)).
+- **Cause** — the game asks Windows for the state of the keys with `GetAsyncKeyState`, which answers for the whole system, and does not look whether its window is in front.
+- **Fix** — the mod already replaces that import for its menu. Its hook now answers "nothing is pressed" while the foreground window does not belong to the game's process; the foreground window is looked up at most once per millisecond tick. No setting.
+- **Code** — `GameInFront` and `H_GetAsyncKeyState` in `src/ui/menu.cpp`.
+- **Status** — not confirmed in the game by the tester; the issue was closed after the release.
+
 ---
 
 ## 2. Trigger layouts
@@ -269,6 +281,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Fix** — the store of a new game goes through a stub that writes the chosen difficulty; the clear after loading a slot is removed, so a saved difficulty survives; both title places jump to the selection screen with the cursor on the chosen difficulty. The menu changes the difficulty at once, also in a running game, and keeps bit 7. `[Gameplay] DifficultyControl=1`, `[Gameplay] Difficulty=1`.
 - **Code** — `src/modules/gameplay.cpp`, stubs in `src/stubs.h`.
 - **Status** — confirmed in the game by the tester.
+- **Chapter replay (0.8.1, experimental)** — with `[Experimental] ReplayBalance=1` the place of the removed clear gets a stub that, in a chapter replay, writes the difficulty chosen in the replay menu, as the console does, and the balance table is read by the chapter of the real save. Off by default, not confirmed in the game; see [09, section 10](09-xbox-360-comparison.md#10-chapter-replay-balance-and-difficulty).
 
 ### 3.6 Flash effects at console speed
 
@@ -370,9 +383,9 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 
 - **Symptom** — the game has no player-set waypoint.
 - **Cause** — an addition.
-- **Fix** — F7 (or the DualSense touchpad) on the pause map sets a waypoint at the map centre, in the world at the player or the free camera; Shift+F7 removes it; Ctrl+F7 puts it on the game's current objective. In the world the distance is drawn like the game's own "%d Yards" label: projected with the game's view-projection matrix and printed through the game's text function in the game's font, with the game's own factor for yards. Off the screen it sits on the edge with an arrow. It is drawn from the entry of the game's 2D sprite draw (`0x459520`; the text draw `0x45B820` is only a fallback), at most once a frame, only into the back buffer, not in cutscenes, and only in the area the waypoint belongs to. On the pause map (draw call at `0x6541FC`) a + marks the centre and an X the waypoint; the X needs a fixed map orientation. `[Waypoint] Enabled=1`, `Key=118`, `ObjectiveKey=118`.
+- **Fix** — F7 (or the DualSense touchpad) on the pause map sets a waypoint at the map centre, in the world at the player or the free camera; Shift+F7 removes it; Ctrl+F7 puts it on the game's current objective. In the world the distance is drawn like the game's own "%d Yards" label: projected with the game's view-projection matrix and printed through the game's text function in the game's font, with the game's own factor for yards. Since 0.7.20 F7 in the world takes a set waypoint away instead of moving it to the player's feet ([#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12)), and off the screen or behind the camera nothing is drawn, like the game's own marks ([#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18)); `[Waypoint] EdgeLabel=1` brings back the label on the screen edge with an arrow. It is drawn from the entry of the game's 2D sprite draw (`0x459520`; the text draw `0x45B820` is only a fallback), at most once a frame, only into the back buffer, not in cutscenes, and only in the area the waypoint belongs to. On the pause map (draw call at `0x6541FC`) a + marks the centre and an X the waypoint; the X needs a fixed map orientation. `[Waypoint] Enabled=1`, `Key=118`, `ObjectiveKey=118`.
 - **Code** — `src/modules/waypoint.cpp`.
-- **Status** — confirmed in the game by the tester (the label and the beacon); a known issue of 0.7.1 was that the X drifts while the map pans.
+- **Status** — confirmed in the game by the tester (the label and the beacon); a known issue of 0.7.1 was that the X drifts while the map pans. The two changes of 0.7.20 are not confirmed in the game.
 
 ### 5.4 The map point list and its limits
 
@@ -416,7 +429,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Cause** — an addition.
 - **Fix** — F6 opens a window of its own (since 0.7.14) with the free camera, frozen time (clock and physics, see document 03), filters, and control of the scene: the player character moved and turned by hand from where he stood (held by the fly cheat's means and landed by the game's own teleport sync), any suit through the engine's own costume function `FUN_0044E730`, any body motion held on a frame or played (`FUN_006C0480`; the game's own "play" requests are left out meanwhile, because the idle state put its motion back every frame), the face composed from weights through the actor's virtual slot +0x68, and one resident placed as a still figure, made the way the game itself makes plain characters (object type 0x13: no AI, no schedule, nothing in the save).
 - **Code** — `src/modules/freecam.cpp`, `src/modules/combat_strafe.cpp` (motions, face, the figure, costume), `src/ui/menu.cpp`.
-- **Status** — confirmed in the game by the tester for the face and the placed figure; the window of 0.7.14 and the body motions (marked experimental) are not confirmed.
+- **Status** — confirmed in the game by the tester for the face and the placed figure; the window of 0.7.14 and the body motions (marked experimental) are not confirmed. Since 0.8.0 the photo mode works from a gamepad, and York and the placed character can be dragged with the mouse, by the body or by axis handles over the head, with "Hide York" and "Hide the others" rows: dragging a character is confirmed in the game by the project owner; the axis handles, the gamepad control and the two hide rows are not.
 
 ### 6.3 Cheats
 
@@ -442,6 +455,22 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Code** — `src/modules/combat_strafe.cpp`.
 - **Status** — confirmed in the game by the tester (0.7.12).
 
+### 6.6 Scene cameras of the stages (0.8.1, 0.8.2)
+
+- **Symptom** — in some places of the stages the Xbox 360 shows a fixed view of York from above or from the side while play goes on (the first is on the forest path of the prologue); on PC the camera stays behind him.
+- **Cause** — the stages define camera areas with an eye point, an optional focus point and a field of view as child nodes. The console's player tick reads them and moves the camera; the PC twin (`FUN_005026B0`, the case at `0x5036F4`) only sets a player flag. The stage data is still there.
+- **Fix** — once per frame, on the bridge in front of the render camera's matrix build (6.1), the mod reads the player's current areas from the stage's node table and, for an area with an eye point, writes eye, target, up and field of view into the render camera (`0xBD9648`). The game's camera object is left alone except for one float: the yaw at `CCamera`+0x70, which the walk state steers by, is turned to the fixed view (0.8.2), so "stick up" walks up the screen. Not while aiming, in cutscenes or in the free camera. Rails are not followed. Nothing in `DP.exe` is patched. `[World] SceneCameras=1` (0 in 0.8.1, where it was a row of the Experimental tab; on for everyone and without a menu row since 0.8.2). The data layout, the yaw measurement and the log lines are in [09, section 4](09-xbox-360-comparison.md#4-fixed-scene-camera-areas).
+- **Code** — `SceneCamera`, `MeasureYawOffset` in `src/modules/freecam.cpp`.
+- **Status** — the picture at the first area is confirmed in the game by the project owner. Walking turned with the view is not confirmed in the game, nor is any other area.
+
+### 6.7 The storeroom seen from above (0.7.22)
+
+- **Symptom** — the box job in the Milk Barn's storeroom is played from above on the Xbox 360 and from behind York on PC ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)).
+- **Cause** — the port shows the top view of the job's own script (`EVENT/SUBEVENT/0_0086.DSB`, event 32) only while the "stop or reset" choice is up.
+- **Fix** — while the puzzle's manager object exists (pointer at `0x01472254`) and the script's flag for the job is set (bit 0x20000000 at CGame+0x8C5C8), the mod writes that script's eye, target and angle into the render camera every frame and sets the walking yaw to the view, as in 6.6. `[World] WarehouseTopView=1` (0 and a menu row from 0.7.22 to 0.8.1). Details in [09, section 5](09-xbox-360-comparison.md#5-the-storeroom-seen-from-above).
+- **Code** — `JobCamera` in `src/modules/freecam.cpp`.
+- **Status** — not confirmed in the game.
+
 ---
 
 ## 7. Text, mods and game files
@@ -463,6 +492,12 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
   - `TextDump=0`: writes the loaded file as JSON.
   - `ShowMessageId=0`: the drawer's entry is wrapped and the id of each record is printed over it.
   - `GlyphLog=0`: the function every glyph quad goes through (`FUN_0045A760`) is watched for cells that are empty in the atlas and for draws that overflow the batch of 768 quads. Its worker is integer-only code, because the callers keep values on the x87 stack across the call.
+- **Guarded corrections of the game's own text (`textfix`, 0.8.0)** — a mod may hold `textfix\*.txt`. A correction is two lines:
+  ```
+  0x1234 ? the text the record has in the original game
+  0x1234 = the corrected text
+  ```
+  `ReadTextFixes` applies the second line only when the loaded record says **exactly** the first one: the expected text is encoded with the same encoder and compared with the record. A record a translation has already replaced is skipped, a record that says something else (a translated file, another edition of the text) is skipped, and a `=` line without its `?` line is never used. So a correction of an English typo cannot land in a translated game, whatever order the mods are in. Unlike a `text\` folder, `textfix` does not make its mod the source of the translation. The files of all enabled mods together may be 4 MB. The log reports `text: corrections (textfix): N used, N left out because a translation has the record, N because the loaded text is not the one they correct`. The bundled Fix mod carries the first corrections (`textfix\english.txt`) for two reported typos and one mismatched set of titles ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)). They were checked on the build host against the game's real message file: each expected line matches its record and each corrected line encodes. They have not been seen in the game.
 - **Code** — `src/modules/text_overlay.cpp`, `src/mes.h`. The guide is `docs/TEXT_OVERLAY.md`.
 - **Status** — not confirmed in the game for the overlay path; the tester's own translation is loaded as game files by name (7.4).
 
@@ -470,9 +505,9 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 
 - **Symptom** — every kind of replacement (text, textures, game files) needed its own folder and tool.
 - **Cause** — an addition.
-- **Fix** — each folder in `UltimateFix\mods\` is a mod: `text\` (a translation), `textures\` (`<hash>.dds` or `.png`), and any other file as a game file by name. `mod.txt`, `info.txt` or `mod.ini` describe it (English or Ukrainian keys, any encoding Notepad saves), with an optional long description file and a cover picture. `mods.txt`, written by the F10 page, keeps the order and the switches; the first mod wins. Everything is read once at start. Two bugs of the mod's own are on record: until 0.7.5 a texture in a mod folder was found but looked for in the wrong folder and never loaded, and with such a mod present the own override folders failed the same way; and until 0.7.19 a small texture of the bundled Fix mod was replaced everywhere in the town because the game uses it in many places, so it is now applied only in the prologue.
+- **Fix** — each folder in `UltimateFix\mods\` is a mod: `text\` (a translation), `textures\` (`<hash>.dds` or `.png`), `textfix\` (guarded corrections, 7.2), `quests\` (`.dpquest` files, document 06), and any other file as a game file by name. `mod.txt`, `info.txt` or `mod.ini` describe it (English or Ukrainian keys, any encoding Notepad saves), with an optional long description file and a cover picture. `mods.txt`, written by the F10 page, keeps the order and the switches; the first mod wins. Everything is read once at start. Since 0.8.0 the F10 page is a library: tiles with the mod's cover and a green dot while it is on (grey while off), and a view of one mod with its cover, what it brings, its whole description and its buttons. The mods folder is read again while the page is shown, so a new folder appears without a restart (switched on); what the game has already loaded stays, and the page says that a restart is needed. A mod may give its description per language (`Description_uk=`, `Description_en=`). Two bugs of the mod's own are on record: until 0.7.5 a texture in a mod folder was found but looked for in the wrong folder and never loaded, and with such a mod present the own override folders failed the same way; and until 0.7.19 a small texture of the bundled Fix mod was replaced everywhere in the town because the game uses it in many places, so it is now applied only in the prologue.
 - **Code** — `src/modules/mods.cpp`, `src/ui/mods_page.cpp`, `src/modules/texture_override.cpp`.
-- **Status** — confirmed in the game by the tester (game files by name and textures by hash). That the 0.7.19 limit of the smoke texture explains a player's wrong-texture report is a guess and is not confirmed.
+- **Status** — confirmed in the game by the tester (game files by name and textures by hash; the library's tiles, the view of a mod, and new mods appearing, 0.8.0). That the 0.7.19 limit of the smoke texture explains a player's wrong-texture report is a guess and is not confirmed.
 
 ### 7.4 Game files by name
 
@@ -481,6 +516,21 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Fix** — that branch is replaced by one jump to a stub: with no DLC path the mod's worker may hand over the data of a file from a mod, stored where both readers store theirs. The data is read whole into memory from the game's own `malloc` (`0x73A8DC`), because the game frees it with its `free`. A file right in the mod folder is found by its name alone when that name is unique among the game's 18340 resources; otherwise it needs the game's path. A `.dds` or `.png` named like an `.XPC` replaces the texture inside it. Not taken: an XZP1-packed file and empty files.
 - **Code** — `src/modules/game_files.cpp`, the stub in `src/stubs.h`.
 - **Status** — confirmed in the game by the tester (a font container and the text file loaded from a mod folder).
+
+### 7.5 What a mod may hold, and updates from GitHub (0.8.0)
+
+- **Symptom** — a mod had to be updated by hand, and nothing said what a mod folder is allowed to contain.
+- **Cause** — an addition.
+- **The rule** — a mod is **game data only**. The mod itself never runs anything from a mod folder; the rules below keep other programs from arriving on the disk through it. They are one header, `src/modcheck.h`, without Windows headers, used both for an archive about to be installed and for a folder that is already there, and tested on the host (`tests/test_modcheck.cpp`):
+  - **Paths.** Relative, at most 200 characters and 10 parts, each part at most 100 characters; no drive letters, no `..`, no backslash, no control characters, no trailing dot or space (Windows would drop them: two names for one file), no device names (`con`, `nul`, `com1`…).
+  - **Kinds.** A list of what is allowed; anything else is refused: `mod.ini`; pictures (`dds`, `png`, `jpg`, `jpeg`, `bmp`); the game's own formats (`xpc`, `xmd`, `xam`, `xca`, `xnv`, `dsb`, `mes`, `nod`, `pkg`); sound and video (`xwb`, `xsb`, `xgs`, `wav`, `ogg`, `wmv`); texts (`json`, `txt`, `md`, `dpquest`).
+  - **Content.** The first bytes are looked at whatever the name is: a Windows program or library (`MZ`), a Linux program, a script that starts with `#!`, an archive (zip, rar, 7z, cabinet) or an installer package is refused.
+  A folder that is already installed is only reported: files that are no game data are counted, named in the log (`mods: <folder> holds a file that is no game data and is not used`) and shown on the mod's view as "Foreign files".
+- **Updates** — a mod names its repository in `mod.ini` (`GitHub=owner/repository`; the name is checked against the characters GitHub allows). While the Mods page is shown, once per run, a worker thread asks `api.github.com` for the latest release of each such mod. A release counts as newer when its tag differs from the installed version and, where both are dotted numbers, is the larger one (a leading `v` is ignored); it must have a `.zip` attached under that repository's own download address. The page then says so, and the player decides.
+- **Install** — on the player's word the archive is downloaded into memory (at most 256 MB) and read with the mod's own zip reader. Two passes: the first judges **every** entry by path, kind, size (at most 128 MB per file, 600 MB in all), a checksum-verified unpack and its first bytes; one refused entry refuses the whole archive, and each is named in the log (`mod update: <repo>: refused "<name>": <why>`). Only then the second pass writes the files into a new folder under `UltimateFix\mods_incoming\`. A single top folder of the archive is left out; a folder the mod manager knows (`text`, `textures`, `files`, `updata`, `quests`, `textfix`) is kept. The old mod folder is moved to `UltimateFix\mods_backup\` (nothing is deleted) and the new one takes its place; if that fails the old one is moved back. The new files are used from the next start.
+- **Where updates come from** — `ufx_release.txt` in the mod's folder records the repository and tag it was installed from, so an archive whose `mod.ini` names another repository cannot move the mod's updates somewhere else.
+- **Code** — `src/modcheck.h`, `src/modules/mod_update.cpp`, `src/modules/mods.cpp` (`CountForeign`), `src/ui/mods_page.cpp`. The guide for mod authors is `docs/MODS.md`.
+- **Status** — the rules are host-tested. The check against GitHub and the download and install of a release are not confirmed in the game.
 
 ---
 
@@ -524,9 +574,10 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 | 1.12 Low-latency polling | `[Input] LowLatencyInput` | 0 | not confirmed |
 | 1.13 Mouse speed and inversion | `[Input] MouseSensitivity`, `InvertMouseX/Y` | 100, 0, 0 | confirmed |
 | 1.14 Button icons | `[Graphics] GlyphTheme` | 1 | confirmed |
+| 1.15 Keys while the game is not in front (0.7.20) | none | on | not confirmed |
 | 2.1 Aim and fire on the triggers | `[Input] TriggerFire` | 1 | not confirmed |
 | 2.2 Gas and brake on the triggers | `[Input] TriggerDrive` | 1 | confirmed (0.7.15) |
-| 2.3 Shoulder buttons in the car | with `TriggerDrive` | on | not confirmed; not released yet |
+| 2.3 Siren / boost on L1, emergency brake on R1 (0.7.21) | with `TriggerDrive` | on | confirmed by the reporter |
 | 2.4 Analog gas and brake | `[Input] AnalogTriggers`, `TriggerDeadzone` | 0, 30 | not confirmed |
 | 2.5 Swap triggers | `[Input] SwapTriggers` | 0 | not confirmed |
 | 3.1 Combat strafe | `[Input] CombatStrafe` | 0 | not confirmed |
@@ -545,7 +596,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 | 4.8 Far full models | `[World] Alternate3DScale` | 1 | not confirmed |
 | 5.1 Full pause map | `[Map] Enabled`, `Orientation`, `MinZoom`, `DefaultZoom` | 1, 1, 20, 20 | confirmed |
 | 5.2 Zoom gauge (0.7.19) | with `[Map] Enabled` | on | confirmed |
-| 5.3 Waypoints | `[Waypoint] Enabled`, `Key`, `ObjectiveKey` | 1, 118, 118 | confirmed |
+| 5.3 Waypoints | `[Waypoint] Enabled`, `Key`, `ObjectiveKey`, `EdgeLabel` | 1, 118, 118, 0 | confirmed (0.7.20 changes not confirmed) |
 | 5.4 Map point list entry | `[Waypoint] Minimap` | 1 | not confirmed (experimental) |
 | 5.5 Objective beacon, orange colour | `[Waypoint] Beacon` | 1 | confirmed |
 | 5.6 Residents | none | on | confirmed (Residents page) |
@@ -554,9 +605,13 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 | 6.3 Cheats | `[Cheats] FlyKey`, `FlySpeed` | 114, 120 | not confirmed |
 | 6.4 Spawner | menu only | — | confirmed |
 | 6.5 Play as | menu only | — | confirmed |
+| 6.6 Scene cameras (0.8.1, 0.8.2) | `[World] SceneCameras` | 1 | picture confirmed (one area); walking turn not confirmed |
+| 6.7 Storeroom seen from above (0.7.22) | `[World] WarehouseTopView` | 1 | not confirmed |
 | 7.1 Cyrillic byte text | `[Fixes] ByteTextCyrillic` | 0 | not confirmed |
 | 7.2 Text overlay and tools | `[Language] TextOverlay`, `ShowMessageId`, `GlyphLog`, `TextDump` | 1, 0, 0, 0 | not confirmed |
-| 7.3 Mod manager | `UltimateFix\mods\mods.txt` | on | confirmed |
+| 7.2 Text corrections (`textfix`, 0.8.0) | with `TextOverlay` | on | not confirmed (checked against the message file on the host) |
+| 7.3 Mod manager and library | `UltimateFix\mods\mods.txt` | on | confirmed |
 | 7.4 Game files by name | none | on | confirmed |
+| 7.5 Mod rules, updates from GitHub (0.8.0) | `GitHub=` in a mod's `mod.ini` | — | host-tested; update path not confirmed |
 | 8.1 Launcher replacement | `[General] ReplaceLauncher` | 1 | not confirmed |
 | 8.2 Updater | `[Menu] CheckUpdates` | 1 | confirmed |

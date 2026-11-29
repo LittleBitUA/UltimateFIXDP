@@ -1,6 +1,6 @@
 # 06. Multiplayer and the quest editor
 
-**Summary.** This document describes two experimental features of UltimateFIXDP that add something to *Deadly Premonition: The Director's Cut* (`DP.exe` 1.01b, 32-bit, base 0x400000) instead of repairing it. *Multiplayer for two* lets two running games show each other's player character: each player keeps their own game and story, and the other one appears as a second character object with the player's model, suit, motions, weapon and car, fed by a small UDP protocol. The *quest editor* lets a player write a short quest in a browser page served by the mod and run it in the game through the game's own event script interpreter, message system and talk mode. Both are built from static reverse engineering; the author cannot run the game. Multiplayer was only ever tried by one tester alone, against a delayed copy of himself (the "mirror"), never between two computers; that limit is stated in every status line.
+**Summary.** This document describes two experimental features of UltimateFIXDP that add something to *Deadly Premonition: The Director's Cut* (`DP.exe` 1.01b, 32-bit, base 0x400000) instead of repairing it. *Multiplayer for two* lets two running games show each other's player character: each player keeps their own game and story, and the other one appears as a second character object with the player's model, suit, motions, weapon and car, fed by a small UDP protocol. The *quest editor* lets a player write a short quest in a browser page served by the mod and run it in the game through the game's own event script interpreter, message system and talk mode. Since 0.8.0 a quest can also be made in a separate program, DPQuest Studio, and kept as a `.dpquest` file that a mod can carry. Both are built from static reverse engineering; the author cannot run the game. Multiplayer was only ever tried by one tester alone, against a delayed copy of himself (the "mirror"), never between two computers; that limit is stated in every status line.
 
 ## Contents
 
@@ -31,7 +31,8 @@
 20. [The browser editor and its local HTTP API](#20-the-browser-editor-and-its-local-http-api)
 21. [Map tiles from the game's archives](#21-map-tiles-from-the-games-archives)
 22. [Limits and what is missing](#22-limits-and-what-is-missing)
-23. [Sources in the code](#23-sources-in-the-code)
+23. [DPQuest Studio and `.dpquest` files (0.8.0)](#23-dpquest-studio-and-dpquest-files-080)
+24. [Sources in the code](#24-sources-in-the-code)
 
 Status wording, exactly one of:
 
@@ -394,9 +395,9 @@ The two last switches turn off the two riskiest parts without giving up the rest
 - its texts are extra MES records rewritten for each step (section 17);
 - the character is the mod's figure from Part A's section 2, with a resident's model;
 - everything else (placing, arrival, waiting, rewards, order of steps) is native code in the mod (section 19);
-- the quest is edited in a browser page served by the mod (section 20).
+- the quest is edited in a browser page served by the mod (section 20) or in DPQuest Studio (section 23).
 
-Everything in Part B needs `[Debug] MissionLab=1`.
+Until 0.7.22 everything in Part B needed `[Debug] MissionLab=1`. Since 0.8.0 the quests' text records are added with `[Debug] QuestTexts=1`, which is the default, so quests run without the lab switch; `MissionLab=1` now only turns on the lab's own experiment keys (Numpad 7 and its neighbours). That quests run this way without the lab switch has not been confirmed in the game.
 
 ---
 
@@ -433,7 +434,7 @@ A dead end worth knowing: the script's own give-item command (opcode 84h) gave n
 
 **How the game does it.** Script commands name texts by MES record id. The loaded message file is a table of offsets and the packed records; text uses the game's own character codes and inline markers. Ids 4413h to 4E1Fh are empty in the game's file.
 
-**What the mod does.** The mod already has a text overlay for translators that builds a merged copy of the message file in memory. With the mission lab on, that copy also gets new records appended behind the last one, with their offsets written into the table:
+**What the mod does.** The mod already has a text overlay for translators that builds a merged copy of the message file in memory. With `[Debug] QuestTexts=1` (the default since 0.8.0) or the mission lab on, that copy also gets new records appended behind the last one, with their offsets written into the table:
 
 - 4413h to 4419h: the texts of the first experiments;
 - 4420h to 4426h: the quest runner's seven texts: banner, line, question, first answer, second answer, the line after each answer.
@@ -475,7 +476,7 @@ One open observation: in this talk the player character is drawn translucent. Th
 
 **Goal.** Run a quest of several steps with branches, and keep its progress.
 
-**What the mod does.** A quest is a text file, `UltimateFix\missions\missionN.ini`, UTF-8 or UTF-16, written by the editor or by hand. `[Mission]` holds the name, author, start banner, end text and the number of steps (1 to 16). Each `[StepN]` has:
+**What the mod does.** A quest in slots 1 to 9 is a text file, `UltimateFix\missions\missionN.ini`, UTF-8 or UTF-16, written by the editor or by hand. Slots from 10 up are `.dpquest` files (section 23); the runner holds both forms in the same structure, so everything below applies to both. `[Mission]` holds the name, author, start banner, end text and the number of steps (1 to 16). Each `[StepN]` has:
 
 | Group | Keys |
 |---|---|
@@ -585,11 +586,77 @@ How it was checked: with a copy of the game's archive and a mock server in a hea
 - Cutscenes with sound and camera control, which the project owner asked for; custom sounds and driving the camera from a quest step have not been researched.
 - In-game text input for quest texts.
 
-**Unverified.** See the status lines above: most of the multi-step runner and the whole browser workflow have never been reported on from the running game.
+**Unverified.** See the status lines above: most of the multi-step runner and the whole browser workflow have never been reported on from the running game. The same holds for quests from `.dpquest` files and for DPQuest Studio (section 23).
 
 ---
 
-## 23. Sources in the code
+## 23. DPQuest Studio and `.dpquest` files (0.8.0)
+
+**Goal.** A quest editor that is a program of its own, with a canvas of blocks, and quests as files that can be shared and shipped inside a mod. The project owner wanted the editor as a program of its own beside the game.
+
+### The program
+
+DPQuest Studio is a separate Windows program written in Rust (`mod/studio/`, the `eframe` / `egui` user interface library; built with `cargo build --release --target x86_64-pc-windows-gnu`), shipped in the release archive as `UltimateFix\studio\DPQuestStudio.exe`. It is not part of the DLL and does not touch the game's memory. It shows a quest as blocks on a canvas with the links between them, the properties of the selected step, and the game's own map of the town.
+
+"Open DPQuest Studio" in the F10 panel (Tools → quest editor) starts the local HTTP interface of section 20 if it is not running, then starts the program with `--port <n>` (and `--en` when the menu is in English). Started by hand, the program looks for the interface on the ports 47800 to 47809 by itself. Everything it does with the game goes through the same API the browser page uses:
+
+| What the Studio does | Request |
+|---|---|
+| Shows where York stands, the zone, the clock, the runner's state | `GET /api/state`, polled on a worker thread so the window never waits for the game |
+| Fills its lists of residents, items and cars | `GET /api/lists` |
+| Draws the map | `GET /api/maptile?n=0..63`; each tile is reduced to 256x256 from the DXT1 data |
+| "Run in the game" | `POST /api/mission?slot=9` with the quest in the runner's ini form, then `POST /api/cmd?do=restart&slot=9` |
+| Stop | `POST /api/cmd?do=stop&slot=9` |
+
+So a quest sent from the Studio lives in **slot 9** of the mod, as `missions\mission9.ini`, and runs like any other. The server reads and writes the slots 1 to 9 only (any other slot number is taken as 1), so a quest file of slot 10 or above cannot be written through the API.
+
+### The `.dpquest` format
+
+A `.dpquest` file is JSON, UTF-8, and **data only: texts and numbers**. There is nothing in it that could be executed, and the mod does nothing with it but copy the values into the runner's structure. The format is defined in `studio/src/model.rs` (what the program writes) and read by `src/dpquest.h` (what the mod reads).
+
+| Key | Meaning |
+|---|---|
+| `format` | must be the text `dpquest` |
+| `version` | must be 1 |
+| `name`, `author`, `banner`, `end_text` | the quest's texts |
+| `steps` | an array of at most 16 steps; further ones are read and dropped |
+
+A step:
+
+| Key | Meaning |
+|---|---|
+| `kind` | `talk`, `line`, `reach` or `wait` |
+| `title`, `line`, `question`, `yes`, `no`, `after_yes`, `after_no` | the step's texts |
+| `resident`, `motion_set`, `motion` | the character of a talk or line and its pose |
+| `character_at` | `{x, y, z, yaw}` in world units and radians, or `null` for "in front of York" |
+| `target`, `radius`, `zone` | the place of a reach step |
+| `hour` | the hour of a wait step |
+| `teleport`, `set_hour`, `weather`, `car`, `car_place`, `car_at` | what happens when the step begins |
+| `give_item`, `give_count`, `money` | the reward |
+| `next_yes`, `next_no` | the step after it |
+
+The reader in `src/dpquest.h` is written for hostile input, since such a file may come from anyone:
+
+- it is a small JSON reader of its own, without Windows headers and without the C library; it takes the keys it knows and skips the others, so a file of a later Studio still loads;
+- no length in the file is trusted: every text is cut to the room of its field, a line break or a tab inside a text becomes a space, the nesting depth is limited;
+- a file without the right `format` and `version`, or one that is broken, is refused as a whole and the slot is logged as unreadable (`mission: the quest file of slot N could not be read (not a .dpquest of version 1, or broken)`);
+- the mod refuses a file of 400 000 bytes or more.
+
+`tests/test_dpquest.cpp` runs the reader on the host with the address and undefined-behaviour sanitisers; `cargo test` in `studio/` checks the program's two file forms.
+
+### Quest files in the game and in mods
+
+`MissionFilesRefresh` collects `*.dpquest` from `UltimateFix\quests\` and from the `quests\` folder of every enabled mod, 32 files at most, in the order they are found. They become the quest **slots 10 and up** of the F10 panel's quest editor. Such a slot can be run and stopped; it cannot be edited in Notepad from the panel and is never written to (a place taken from the game for it holds for the run only): the file belongs to its mod.
+
+For mods, `dpquest` is one of the allowed kinds of file and `quests` one of the known folders of a mod archive, so a quest pack passes the archive check and can be updated from GitHub like any other mod ([04, section 7.5](04-fixes-input-world-gameplay.md#75-what-a-mod-may-hold-and-updates-from-github-080)).
+
+**Code.** `src/dpquest.h` (`Mission`, `MissionStep`, `DpquestParse`); `MissionFilesRefresh`, `LoadQuestFile`, `MissionLoad` in `src/modules/missions.cpp`; `EditorOpenStudio` and the slot limit in `src/modules/editor_server.cpp`; `studio/src/main.rs` (the window), `studio/src/model.rs` (the two file forms), `studio/src/game.rs` (the link to the game).
+
+**Status.** not confirmed in the game. A quest from a `.dpquest` file, a quest pack inside a mod, "Run in the game" from the Studio and the Studio's map have not been reported on, and the program has not been tried on a second machine.
+
+---
+
+## 24. Sources in the code
 
 | File | What it holds |
 |---|---|
@@ -602,8 +669,10 @@ How it was checked: with a copy of the game's archive and a mock server in a hea
 | `src/modules/waypoint.cpp` | Pause-map conversion for the other player's mark |
 | `src/lab_dsb.h` | Script 900 as bytes, its event and message ids, relocation offsets |
 | `src/modules/text_overlay.cpp`, `src/mes.h` | Extra MES records (`WithLabRecords`, `LabSetText`), the text encoder |
-| `src/modules/missions.cpp` | Quest file format and the step runner |
+| `src/modules/missions.cpp` | Quest file format and the step runner; quest files of slots 10 and up |
+| `src/dpquest.h` | The quest structure and the `.dpquest` reader |
+| `studio/` | DPQuest Studio (Rust): `src/main.rs`, `src/model.rs`, `src/game.rs` |
 | `src/modules/editor_server.cpp` | The local HTTP server, its API, the map tile reader |
 | `src/inflate.h` | zlib unpacking for map tiles |
 | `editor/index.html` | The editor page |
-| `tests/test_inflate.cpp`, `tests/test_mes.cpp` | Host tests |
+| `tests/test_inflate.cpp`, `tests/test_mes.cpp`, `tests/test_dpquest.cpp` | Host tests |

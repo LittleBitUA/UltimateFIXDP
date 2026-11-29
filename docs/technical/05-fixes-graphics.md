@@ -24,7 +24,7 @@
 18. [Mipmaps for textures without them](#18-mipmaps-for-textures-without-them)
 19. [Device Reset](#19-device-reset)
 20. [Icon atlases for gamepads](#20-icon-atlases-for-gamepads)
-21. [Smaller items: draw distance, reflection bias](#21-smaller-items-draw-distance-reflection-bias)
+21. [Smaller items: draw distance, reflection bias, the objective's light pillar](#21-smaller-items-draw-distance-reflection-bias-the-objectives-light-pillar)
 22. [Reports that were not a port defect, and one that is the mod's](#22-reports-that-were-not-a-port-defect-and-one-that-is-the-mods)
 23. [Debug tools used in these investigations](#23-debug-tools-used-in-these-investigations)
 24. [Sources in the code](#24-sources-in-the-code)
@@ -181,7 +181,8 @@ The mod's own mistake, fixed in 0.7.1: the first version compensated without a l
 
 - never farther than 30 % of the distance from the camera to the point it looks at, so close cameras (the save phone, a wall behind the player, running through a door) pull the plane in and nothing near the camera is cut;
 - never in cutscenes (event cameras set their own plane) and never in the free camera, which flies close to things on purpose;
-- only when the game's value is sane (above 0, at most 50) and the wanted one is larger.
+- only when the game's value is sane (above 0, at most 50) and the wanted one is larger;
+- **never indoors (since 0.7.20).** When the value at CGame+0x834FE0 is not 0 (0 is the town), the game's own plane is used. Twenty units are about two metres: in a room or a corridor a wall beside the camera fell inside the raised plane and was cut open, which players saw as a hole in the wall ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4), section 22). Rooms are small, so the depth precision the raised plane buys is not needed there. Outdoors the plane stays raised, so a wall right beside the camera there can still be cut.
 
 History: the default of the first test builds was 3.0; the tester then reported that at 20.0 the far textures do not flicker, and 20.0 became the default. An old ini that still holds 30 (tenths) is migrated once. The 30 % guard was added after the first builds cut the player model at the save phone and in doorways.
 
@@ -189,7 +190,9 @@ Two more changes of 0.7.0 belong to the same complaint: mipmaps for textures wit
 
 **Code.** `GameNearBeforeBuild` in `src/modules/freecam.cpp`; site `kSiteCameraCall`. Setting: `[Graphics] NearPlane=200` (tenths, 10..200), changes at once.
 
-**Status.** confirmed in the game by the tester (the flicker is gone at 20.0). The 30 % guard has no separate confirmation on record.
+**Status.** confirmed in the game by the tester (the flicker is gone at 20.0). The 30 % guard has no separate confirmation on record. The indoor rule of 0.7.20 is not confirmed in the game: the reporter of #4 has not answered yet.
+
+A near plane that follows the nearest geometry from the depth buffer, and reversed depth, were considered after the comparison with the Xbox 360 and not built ([09, section 13.1](09-xbox-360-comparison.md#131-the-near-plane-and-depth-precision)).
 
 ---
 
@@ -244,6 +247,15 @@ The patch was checked offline on all 24 shaders of `DP.exe` 1.01b (`tests/test_f
 **Code.** `src/farshadow.h` (`PatchFarCascade`), the `SetPixelShader` and shader-creation hooks in `src/d3d/trace.cpp`. Setting: `[Graphics] FarShadowFilter=1`.
 
 **Status.** not confirmed in the game (one of the 0.7.8 options shipped without confirmation).
+
+### 8.5 Experimental: the far end of the sun shadow, and the reach of lamp light
+
+Two settings of 0.8.1 touch lighting distances. Both came out of the comparison with the Xbox 360 code, both are operand redirects that start with the game's own numbers, and neither has been run in the game. They are described with their addresses in document 09 and only named here:
+
+- `[Experimental] SunShadowDistance=1000` (up to 3000): the distance at which the sun shadow ends, 1000 units in the game. Far objects change brightness as they cross that line ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)); the mod's longer draw distance for doors and booths (section 21) makes more objects cross it. [09, section 8](09-xbox-360-comparison.md#8-the-far-end-of-the-sun-shadow).
+- `[Graphics] LampLightDistance=200` (100 is the game, up to 400 %; out of the Experimental section since 0.8.4, confirmed by the reporter): the camera distance at which the light of lamps fades out, 200 units in the town and 140 elsewhere ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)). [09, section 6](09-xbox-360-comparison.md#6-lamp-light-fade).
+
+**Status.** not confirmed in the game.
 
 ---
 
@@ -589,7 +601,7 @@ The extra swap chain is created, used and released under one lock, because the l
 
 ---
 
-## 21. Smaller items: draw distance, reflection bias
+## 21. Smaller items: draw distance, reflection bias, the objective's light pillar
 
 ### Doors, booths and vending machines vanish at 500 units
 
@@ -602,6 +614,27 @@ The extra swap chain is created, used and released under one lock, because the l
 **Code.** `src/modules/world_distance.cpp`; sites `kFarPlane`.
 
 **Status.** confirmed in the game by the tester (doors drawn from afar, 0.7.19).
+
+### The objective's light pillar is a solid white block up close (issue #28)
+
+**Symptom.** The pillar of light that marks an objective is half transparent from afar and turns into a solid, single-coloured block when the player stands near it ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)).
+
+**Cause.** Read from a frame capture a player sent. The marker's model has two parts that share one 128x128 DXT5 texture; the upper half of the texture, the pillar's colour, has alpha about 0.46. The pillar itself (90 triangles) is drawn in the **opaque** pass: a mesh draw from the call site 0x6D7B53 of section 1 with depth write on and blending off, and before that in the depth pre-pass (the draw at 0x6D6E1B). The small part (8 triangles) is drawn in the transparent pass, also with blending off. So the pillar's colour is written as it is, and it hides what stands behind it.
+
+**The first fix was wrong (0.8.0).** It blended any draw from 0x6D7B53 that had an alpha texture, depth write off and blending off. That matched only the 8-triangle part, so nothing changed on screen; the reporter's next screenshot showed the same white cylinder.
+
+**Fix (0.8.3).** In the `DrawIndexedPrimitive` hook of the Direct3D layer, for draws whose first texture is the marker's (recognised by content: 128x128, DXT5, alpha near 117 in four blocks of the upper half and 0 in the lower left corner; the answer is kept per texture pointer for three seconds):
+
+- in the depth pre-pass the draw is left out, so the pillar is not a wall for the scene behind it;
+- in the opaque pass the draw is not made: its parameters and the whole device state (a state block, `D3DSBT_ALL`) are put aside, up to four per frame;
+- when the transparent pass begins (the first draw from 0x6D7B53 with depth write off), or a draw comes from another call site, or render target 0 changes, the put-aside draws are made with source alpha / inverse source alpha blending, no depth write and a less-or-equal depth test, and the device state is put back from a second state block;
+- the small part in the transparent pass is blended the same way.
+
+Where the game blends the model itself, nothing is changed. The log says once: `marker: the objective's light pillar (N triangles) is taken out of the opaque pass and blended by its alpha`. Nothing in `DP.exe` is patched.
+
+**Code.** `MarkerDrawHook`, `MarkerFlush`, `IsMarkerTexture` in `src/d3d/trace.cpp`; the render target hook `H_SetRt` is installed always for it. Setting: `[Fixes] MarkerLightFix=1`, in the panel under Graphics → Light and shadows; changes at once.
+
+**Status.** not run in the game (0.8.3). Why the port puts this model into the opaque pass was not looked for; the console presumably takes the pass from the material.
 
 ### Reflection bias matrix
 
@@ -633,11 +666,13 @@ The extra swap chain is created, used and released under one lock, because the l
 
 **Symptom.** A hole in the wall of a hotel corridor.
 
-**Cause.** Unknown, but **caused by the mod, being investigated**. The first suspect was the interior visibility bridge (`[World] InteriorVisibility`: the game's test FUN_006DBE40, called at 0x6D396F and 0x6D3D34, wrongly rejects props near walls and mirrors, and the mod bypasses it at one or both places). The reporter has since found that the holes do not appear without the mod and that the indoor visibility setting changes nothing, which rules that suspect out.
+**Cause.** The mod's own doing. The first suspect was the interior visibility bridge (`[World] InteriorVisibility`: the game's test FUN_006DBE40, called at 0x6D396F and 0x6D3D34, wrongly rejects props near walls and mirrors, and the mod bypasses it at one or both places). The reporter then found that the holes do not appear without the mod and that the indoor visibility setting changes nothing, which ruled that suspect out and pointed at the mod itself. The cause read from the code is the raised near plane of section 7: at 20 units a wall beside the camera in a narrow corridor lies in front of the plane and is not drawn.
 
-**Fix.** None yet.
+**Fix.** Since 0.7.20 the game's own near plane is used indoors (section 7).
 
-**Status.** not confirmed in the game (no fix exists).
+**Lesson.** The raised plane had been approved in the game for the far view it fixes; nobody had looked at it in a tight room. A global rendering change needs a check in the places it was not made for.
+
+**Status.** not confirmed in the game: the issue stays open until the reporter says the holes are gone.
 
 ---
 
@@ -674,5 +709,6 @@ Both capture tools shipped without a formal confirmation, though both were used 
 | `src/ui/overlay.cpp` | State block, post passes, FXAA-like pass, unsharp mask and RCAS, SSAO and HBAO, filters under the HUD, GPU timers, release before Reset |
 | `src/ui/smaa.cpp`, `src/ui/smaa_shaders.h`, `src/smaa_lut.h` | SMAA 1x |
 | `src/ui/xbox_look.cpp` | Composite copy: grading, 4-tap filter, smooth bloom, dither, TV gamma |
-| `src/d3d/trace.cpp` | Device vtable hooks: shadow precision, shadow size constant, half-pixel constant, far shadow filter binding, river water, old smoke shader experiment, `FogFix`, frame capture, draw scan, water diagnostics |
+| `src/d3d/trace.cpp` | Device vtable hooks: shadow precision, shadow size constant, half-pixel constant, far shadow filter binding, river water, the objective's light pillar (`MarkerLightFix`), old smoke shader experiment, `FogFix`, frame capture, draw scan, water diagnostics |
+| `src/modules/experimental.cpp` | Lamp light distance and the far end of the sun shadow (experimental; described in document 09) |
 | `tests/test_farshadow.cpp`, `tests/mipgen_test.cpp`, `tests/test_smaa.cpp`, `tests/test_hash.cpp`, `tests/verify_sites.cpp` | Host tests |

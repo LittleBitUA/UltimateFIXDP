@@ -1,6 +1,6 @@
 # 08. Known issues and open questions
 
-**Summary.** This document lists everything in UltimateFIXDP (a fix mod for *Deadly Premonition: The Director's Cut*, `DP.exe` 1.01b) that is still broken, unverified or unknown, as of 2026-11-26, with release 0.7.19 current. It is grouped into: defects of the game the mod does not fix; mod features that shipped without anyone confirming them in the running game; open reports from players; research dead ends; and ideas the project owner rejected, with the reason. Each entry says what is known, what evidence is missing, and what the next step would be. The author of the code cannot run the game, so "confirmed" always means that a tester said so, and a large part of this list exists only because nobody has yet looked.
+**Summary.** This document lists everything in UltimateFIXDP (a fix mod for *Deadly Premonition: The Director's Cut*, `DP.exe` 1.01b) that is still broken, unverified or unknown, as of 2026-11-29, with release 0.8.2 current. It is grouped into: defects of the game the mod does not fix; mod features that shipped without anyone confirming them in the running game; open reports from players; research dead ends; and ideas the project owner rejected, with the reason. Each entry says what is known, what evidence is missing, and what the next step would be. The author of the code cannot run the game, so "confirmed" always means that a tester said so, and a large part of this list exists only because nobody has yet looked.
 
 ## Contents
 
@@ -78,9 +78,9 @@ Two rules of the project shape many entries. First: do not guess from screenshot
 
 ### 2.9 A missing camera mode in scripted events
 
-- **Known.** In some scripted events the PC camera behaves differently from the Xbox 360's.
-- **Missing.** Which scenes, and what the camera does there: marks made with `[Debug] TraceCamera=1` and Numpad 2 at the moment in question.
-- **Next step.** Marks from the tester in one named scene.
+- **Known.** In some scripted events the PC camera behaves differently from the Xbox 360's. One whole class of such places is now explained and restored: the stages' fixed camera areas (2.11). Whether that class covers every place players have in mind is not known.
+- **Missing.** Which scenes, and what the camera does there: marks made with `[Debug] TraceCamera=1` and Numpad 2 at the moment in question, together with the `scene camera:` lines the same trace writes.
+- **Next step.** Marks from a player in one named scene.
 
 ### 2.10 The waypoint X drifts on the pause map
 
@@ -88,11 +88,15 @@ Two rules of the project shape many entries. First: do not guess from screenshot
 - **Missing.** The exact pan mapping of the map object beyond its centre and zoom.
 - **Next step.** Static reading of the map's draw function for the pan terms.
 
-### 2.11 One camera fault at an examine spot
+### 2.11 The camera at an examine spot was the stage's scene camera (restored)
 
-- **Known.** Only a backlog entry exists ("dog-corpse camera"); no description, log or screenshot is recorded.
-- **Missing.** Everything.
-- **Next step.** A report with the place and a `TraceCamera` mark, or removal from the backlog.
+- **Known.** The old backlog entry about a camera at one examine spot on the forest path of the prologue is resolved. On the Xbox 360 the camera there becomes a high fixed view while play goes on. It is not part of the examine flow at all: the stage defines a *camera area* with an eye point, and the console's player tick moves the camera to it; the PC twin of that code only sets a flag. The mod reads the area from the stage data and sets the render camera (`[World] SceneCameras`, 0.8.1; on by default since 0.8.2). The picture at that spot is confirmed in the game by the project owner. The whole account is in [09, section 4](09-xbox-360-comparison.md#4-fixed-scene-camera-areas).
+- **Still open.**
+  - Walking under the fixed view. In the first build only the picture moved and the controls stayed turned to the port's hidden camera; 0.8.2 sets the yaw the walk state reads. That has not been run in the game.
+  - Areas that use rails instead of an eye point are not followed; they are logged and left to the port's camera.
+  - Which other places of the game are such areas is not known. Nobody has surveyed them.
+  - The console's exception for the examine state is not reproduced; only aiming keeps the game's camera.
+- **Next step.** `ufx.log` from any place where the fixed view appears or should appear (the `scene camera:` lines tell which case it is), and a word on how walking feels under it.
 
 ### 2.12 Older items never researched
 
@@ -172,22 +176,44 @@ None of these is known to be broken. Each was released without a tester reportin
 - **Whether the F9 self-updater unpacks the `mods\Fix` folder from a release archive.** Unknown; waiting on the tester.
 - **A mod description file with Ukrainian keys.** On an older build it showed only part of the text; not re-checked after the fix.
 
+### 3.6 Releases 0.7.20 to 0.8.4
+
+These six releases came within a few days, and most of what they contain went out without a run in the game. What **was** confirmed:
+
+- **0.7.21:** the siren / boost on L1 and the emergency brake on R1 with trigger driving, by the reporter.
+- **0.8.0:** the new F10 panel (home page, tabs, tools, the language list), interface languages, the mod library's tiles and the view of a mod with new mods appearing, the before / after view, and dragging a character with the mouse; by the project owner.
+- **0.8.1 / 0.8.2:** the picture of the scene camera on the forest path of the prologue; by the project owner.
+- **0.8.4:** the lamp light distance ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)); by the reporter, after which the setting left the Experimental tab.
+
+Everything else, by release:
+
+| Release | Shipped without confirmation |
+|---|---|
+| 0.7.20 | The game's own near plane indoors ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)); F7 removing a waypoint ([#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12)); no label off the screen ([#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18)); the map pan limit that follows the zoom ([#20](https://github.com/LittleBitUA/UltimateFIXDP/issues/20)); keys ignored while the game is not in front ([#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23)); dragging, size and opacity of the two performance panels ([#14](https://github.com/LittleBitUA/UltimateFIXDP/issues/14); the owner saw the new sliders, not more) |
+| 0.7.22 | The GOG copy of the mod in play: every site is verified against GOG's executable on the build host, and nobody has reported a session on GOG. The DLL with its two copies was not re-checked on Steam either as a separate item. The storeroom view from above ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) |
+| 0.8.0 | The speed fix for 61..139 frames a second without a limit; quest texts without the lab switch; quests from `.dpquest` files and from mods; DPQuest Studio's map, its "Run in the game", and the program on a second machine; the axis handles for dragging; `MarkerLightFix` ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)); the `textfix` corrections in the game ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22); they were checked against the real message file on the build host); the settings search; `CharacterWatch`; "Hide York" and "Hide the others"; the download and install path of mod updates from GitHub; the F9 self-update writing the new `lang` and `studio` folders |
+| 0.8.1 | Every option of the Experimental tab: lamp light distance, tip time, sun shadow distance, item timers by time, chapter replay balance, event sound fade, thirteen more tick counters. All are off or at the game's value by default |
+| 0.8.2 | Walking turned with the fixed scene view; the storeroom view now on by default; the computer's names and temperatures in the frame statistics panel |
+| 0.8.3 | The rewritten objective light pillar ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28); [05, 21](05-fixes-graphics.md#21-smaller-items-draw-distance-reflection-bias-the-objectives-light-pillar)) |
+
+All findings behind 0.8.1 are static analysis of the PC and Xbox 360 code ([09](09-xbox-360-comparison.md)). For the chapter replay option one fact is missing that only a run can give: whether the replay flag is already set when the save slot is loaded.
+
 ---
 
 ## 4. Open player reports
 
 ### 4.1 GitHub issue #4: holes in a hotel corridor wall
 
-- **Status.** **Caused by the mod, being investigated.**
-- **Known.** The reporter sees a hole in a wall of a hotel corridor. The first suspect was the mod's interior visibility bridge. The reporter has since established two things: the holes do not appear in a game without the mod, and changing the indoor visibility setting (0, 1, 2) changes nothing. So the mod is the cause and the visibility bridge is not.
-- **Missing.** Which part of the mod. Nothing in the static analysis points at one yet.
-- **Next step.** Narrow it down with `[Debug] Bisect` (a bit mask that leaves groups of the mod's hooks out for one run; the group numbers are in `src/main.cpp`) and `SafeMode=1`, on the reporter's save, at that spot. This is the method that found the cause of the missing buildings in 0.7.14. Other settings that change what is drawn at a distance or indoors (the far planes of `[World]`, level-of-detail and detail scales, the near plane) are candidates to switch off one at a time; that they are involved is a hypothesis.
+- **Status.** **Caused by the mod; a fix shipped in 0.7.20 and waits for the reporter's word.**
+- **Known.** The reporter sees a hole in a wall of a hotel corridor. The first suspect was the mod's interior visibility bridge. The reporter then established two things: the holes do not appear in a game without the mod, and changing the indoor visibility setting (0, 1, 2) changes nothing. So the mod was the cause and the visibility bridge was not. The cause read from the code is the near plane the mod raises to 20 units (about two metres) against far-texture flicker: a wall beside the camera in a narrow corridor lies in front of that plane and is cut open. Since 0.7.20 the game's own plane is used indoors ([05, section 7](05-fixes-graphics.md#7-near-plane-and-far-texture-flicker)).
+- **Missing.** The reporter's confirmation at that spot. Outdoors the plane is still raised, so a wall right beside the camera there could still be cut; no such report exists.
+- **Next step.** If the hole is still there on 0.7.20 or later: `[Graphics] NearPlane=10` at that spot tells whether the plane is involved at all, and `[Debug] Bisect` narrows it down otherwise. A plane that follows the nearest geometry was considered and not built ([09, section 13.1](09-xbox-360-comparison.md#131-the-near-plane-and-depth-precision)).
 
 ### 4.2 GitHub issue #2: "lighting"
 
 - **Known.** The report, from the tester EliParker, named four things: a DualSense Edge, the prologue fog, the river and "lighting". The first three are done (0.7.4 to 0.7.7, 0.7.17, 0.7.10) and the reply said so. For the lighting, the only material is a screenshot of a hotel room: a dark room and a mirror without the player in it.
 - **Missing.** What exactly is wrong in the reporter's view: the darkness, the mirror, or something else; and whether a clean game looks the same there. One known engine fact may be related: the port reads its building list with a wrong byte-order key, which the mod corrects (`HouseListFix`), and that list controls day and night lighting of interiors. Whether it plays a part here is a hypothesis.
-- **Next step.** The reporter's answer to the question posted on 2026-11-26. The issue stays open for that.
+- **Next step.** The reporter's answer to the question posted on 2026-11-26. The issue has since been closed on GitHub, after the siren fix of 4.3; the lighting question itself is not settled by that.
 
 ### 4.3 Siren / boost with trigger driving (issue #2)
 
@@ -201,9 +227,34 @@ None of these is known to be broken. Each was released without a tester reportin
 - **Hypothesis, untested.** 0.7.19 fixed an endless device-reset loop that also presents as a picture that never returns (issue #7); whether this report is the same fault is not established, and the self-closing game is not explained by it.
 - **Next step.** The log.
 
-### 4.5 GitHub issues #12 to #30
+### 4.5 GitHub issues #12 to #31
 
-Nineteen issues were opened on 2026-11-26, after the 0.7.19 release. They are being analysed and are not described here.
+Nineteen issues were opened on 2026-11-26, after the 0.7.19 release; one more followed. Their state with release 0.8.2, in the order of their numbers. "Open" means the issue is open on GitHub; where a change shipped, it stays open until the reporter says whether it helped. None of the changes named here was confirmed in the game by the project owner.
+
+| Issue | What was reported | State |
+|---|---|---|
+| [#12](https://github.com/LittleBitUA/UltimateFIXDP/issues/12) | F7 in the world should take a set waypoint away instead of moving it | Changed in 0.7.20 ([04, 5.3](04-fixes-input-world-gameplay.md#53-waypoints)). Closed; not confirmed |
+| [#13](https://github.com/LittleBitUA/UltimateFIXDP/issues/13) | A resident floating above the ground | Looks like the game's own; not proven. The reporter was asked to look at the same spot without the mod. `[Debug] CharacterWatch` (0.8.0) logs such movement. Open |
+| [#14](https://github.com/LittleBitUA/UltimateFIXDP/issues/14) | The performance panel is too large and shows too much | Changed in 0.7.20: both panels can be dragged, sized, made more transparent, and the FPS panel can be one line ([03, 10.6](03-fixes-stability-timing-saves.md#106-the-fps-panel-and-the-frame-statistics-panel)). Closed |
+| [#15](https://github.com/LittleBitUA/UltimateFIXDP/issues/15) | The map should default to south up | The setting exists (`[Map] Orientation=2`); the default stays north up by the owner's choice. Closed |
+| [#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16) | Tips of a minigame leave before they can be read | The game's own 2 seconds, the same on the console. `[Experimental] TipTime` since 0.8.1 ([09, 7](09-xbox-360-comparison.md#7-tip-window-life)). Open; not run in the game |
+| [#17](https://github.com/LittleBitUA/UltimateFIXDP/issues/17) | A side mission's markers stay after it is cleared | Read from the scripts: the clear events never switch them off; probably by design ([09, 13.5](09-xbox-360-comparison.md#135-a-side-missions-markers-stay-after-it-is-cleared-issue-17)). No change. Closed |
+| [#18](https://github.com/LittleBitUA/UltimateFIXDP/issues/18) | The waypoint's distance shows even when it is off the screen | Changed in 0.7.20; `[Waypoint] EdgeLabel=1` brings the old label back. Closed; not confirmed |
+| [#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19) | A bridge can be seen through from underneath | The reporter found the same without the mod: the game's own model. Not compared with the console. No change. Closed |
+| [#20](https://github.com/LittleBitUA/UltimateFIXDP/issues/20) | With the new zoom the map cursor does not reach the edges | Changed in 0.7.20: the pan limit follows the zoom. Closed |
+| [#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21) | A large far area changes brightness as the camera moves | Read as the sun shadow's cut-off at 1000 units. `[Experimental] SunShadowDistance` since 0.8.1 ([09, 8](09-xbox-360-comparison.md#8-the-far-end-of-the-sun-shadow)). Open; not run in the game |
+| [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22) | The titles in a memo do not match the plates they refer to | Corrected by a guarded text correction of the bundled Fix mod, 0.8.0 ([04, 7.2](04-fixes-input-world-gameplay.md#72-text-overlay-and-translator-tools)). Checked against the message file, not seen in the game. Closed |
+| [#23](https://github.com/LittleBitUA/UltimateFIXDP/issues/23) | The game acts on Enter while another window is in front | Fixed in 0.7.20 ([04, 1.15](04-fixes-input-world-gameplay.md#115-keys-while-the-game-is-not-in-front-0720)). Closed |
+| [#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24) | York speaks gibberish part way through the third storeroom job | Cause not found; not a script defect; the reporter recalls it from the game before the mod ([09, 13.4](09-xbox-360-comparison.md#134-garbled-speech-in-a-storeroom-job-issue-24)). Missing: a log of the voices from a save before the job. Open |
+| [#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25) | An overhead camera for the part-time jobs, as on the console | The storeroom view from above: 0.7.22 as an option, on by default since 0.8.2 ([09, 5](09-xbox-360-comparison.md#5-the-storeroom-seen-from-above)). Open; not run in the game |
+| [#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26) | The light of street lamps on the pavement shows only from very near | The game's fade distances (200 and 140 units). `LampLightDistance` since 0.8.1, confirmed by the reporter and a normal setting since 0.8.4 ([09, 6](09-xbox-360-comparison.md#6-lamp-light-fade)). Closed |
+| [#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27) | Two typos in English lines | Corrected like #22, 0.8.0. Closed; not seen in the game |
+| [#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28) | The objective's light pillar is one solid colour | `[Fixes] MarkerLightFix`: the 0.8.0 version blended the wrong part of the model and changed nothing; rewritten in 0.8.3 from the same frame capture ([05, 21](05-fixes-graphics.md#21-smaller-items-draw-distance-reflection-bias-the-objectives-light-pillar)). Open; not confirmed |
+| [#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29) | The jingle after a racing minigame is cut off | The game's own one-second fade, the same on the console. `[Experimental] EventSoundFade` since 0.8.1 ([09, 11](09-xbox-360-comparison.md#11-event-sound-fade)). Open; not run in the game |
+| [#30](https://github.com/LittleBitUA/UltimateFIXDP/issues/30) | Let the infinite handgun be stored in the toolbox | The game's own rule, the same on the console; not patched by the owner's decision ([09, 13.3](09-xbox-360-comparison.md#133-the-toolbox-refuses-two-items-issue-30)). Closed |
+| [#31](https://github.com/LittleBitUA/UltimateFIXDP/issues/31) | Two voice lines of a minigame are barely audible | Reported as the original game's own mixing, with a save. Not analysed yet. Open |
+
+For the experimental options the project owner has said he will not test them himself: their confirmation has to come from players, and the reporter was asked in the issues to try them.
 
 ### 4.6 Closed, but not proven
 
@@ -248,7 +299,11 @@ Recorded so that nobody walks them again.
 
 ### 5.5 Upscalers
 
-Real DLSS, DLAA or XeSS cannot be added: the game is 32-bit, the SDKs are 64-bit only, and there are no per-object motion vectors. API wrappers do not help. An own temporal antialiasing or an FSR 1 upscaler was noted as "later" and never started.
+Real DLSS, DLAA or XeSS cannot be added: the game is a 32-bit Direct3D 9 program, the SDKs are 64-bit only, and there are no per-object motion vectors. FSR 3 needs the same vectors. RTX Remix needs a fixed-function game, and this one draws everything with its own shaders. API wrappers do not help. An own temporal antialiasing or an FSR 1 upscaler was noted as "later" and never started. The reasoning is in [09, section 14](09-xbox-360-comparison.md#14-why-dlss-fsr-3-and-rtx-remix-are-not-feasible).
+
+### 5.5a Leads of the Xbox 360 comparison that were not built
+
+Recorded in [09, section 13](09-xbox-360-comparison.md#13-findings-without-a-fix): a near plane that follows the depth buffer, the typewriter speed of text (three glyphs per rendered frame on PC), the console's 80-unit margin of the lamp fade, a tip life that grows with the text's length, the fourteenth tick counter site, and the cut items.
 
 ### 5.6 A shared story in multiplayer
 
@@ -270,7 +325,10 @@ The player's handle is referenced 8390 times, the simulation is not deterministi
 | Shipping guesses for the river | Same rule; the fix waited until the cause (the unapplied record) was read from a log |
 | The `RiverReflections` experiments | No visible change in the game; removed rather than kept as options |
 | A separate "facial expressions" section in the menu | It belongs inside the photo mode page; small features live inside their page |
-| The quest editor as more F10 pages | The owner wanted a separate program beside the game in the style of a 3D tool, hence the browser page |
+| The quest editor as more F10 pages | The owner wanted a separate program beside the game in the style of a 3D tool, hence the browser page and, since 0.8.0, DPQuest Studio |
+| A patch that lets the toolbox take the infinite handgun (issue #30) | It is the game's own rule, the same on the console, and other code assumes the item is owned |
+| The quality presets repeated on the Screen tab | They live on the home page; the same row twice is clutter (removed in 0.8.2) |
+| Presenting unchecked findings as working | What nobody has run in the game goes into the Experimental tab, off by default, with a note; it moves out only after a check |
 | The red game palette as the editor's default theme | "Not my colour"; light by default, themes in settings |
 | The "test for one" mirror button visible to everyone | A developer's test should not sit in a player's menu; it is behind `[Coop] NetTest=1` |
 | An internet-wide server list now | It needs a master server somebody hosts; the owner chose "local network and direct address for now" |
@@ -298,6 +356,10 @@ Facts the project does not have, beyond those already named above.
 - **A passenger state for the player.** None was found in the game; attaching the figure to another seat node is possible, riding as a passenger is not designed.
 - **Custom sounds and camera control from a quest step.** Not researched.
 - **The pause map's sprite rectangles and the menu's word rectangles** matter for texture translations and are known only for a few words.
+- **Which stages have fixed camera areas, and which of them use rails.** Only the first area was looked at in the game. The log lines of `SceneCameras` will tell as players meet them.
+- **Whether the chapter replay flag is set when the save slot is loaded.** The difficulty half of `ReplayBalance` depends on it.
+- **Why the game switches blending off for the objective's light pillar at close range.** The mod repairs the draw without knowing.
+- **What each of the thirteen extra tick counters drives.** They were found by their code pattern, not traced.
 
 ---
 
@@ -318,3 +380,8 @@ Facts the project does not have, beyond those already named above.
 | Quest editor | `src/modules/missions.cpp`, `src/modules/editor_server.cpp`, `src/lab_dsb.h`, `src/modules/text_overlay.cpp`, `editor/index.html` |
 | Waypoint and pause map | `src/modules/waypoint.cpp`, `src/modules/map_fix.cpp` |
 | Zero-frame menus | `src/modules/small_fixes.cpp`, `src/modules/frame_pacer.cpp`, `src/sites.h` |
+| Scene cameras, storeroom view, near plane indoors | `src/modules/freecam.cpp` |
+| The Experimental options | `src/modules/experimental.cpp`, `src/stubs.h`, `src/sites.h` |
+| Text corrections, the objective's light pillar | `src/modules/text_overlay.cpp`, `src/d3d/trace.cpp` |
+| Mod library and updates, quest files, DPQuest Studio | `src/modcheck.h`, `src/modules/mod_update.cpp`, `src/dpquest.h`, `src/modules/missions.cpp`, `studio/` |
+| The GOG copy | `tools/gog_map.py`, `tools/gog_apply.py`, `tools/gog_common.py` |

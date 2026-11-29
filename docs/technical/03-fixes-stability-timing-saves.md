@@ -10,6 +10,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x5E19E
    - [1.1 The "only a reboot helps" slowdown](#11-the-only-a-reboot-helps-slowdown)
    - [1.2 Timer resolution](#12-timer-resolution)
    - [1.3 Frame pacing and the frame-time rounding](#13-frame-pacing-and-the-frame-time-rounding)
+   - [1.3a Game speed without a limit at 61..139 frames a second (0.8.0)](#13a-game-speed-without-a-limit-at-61139-frames-a-second-080)
    - [1.4 The game clock and the mode switch](#14-the-game-clock-and-the-mode-switch)
    - [1.5 Time stands still in the F10 menu and the photo mode](#15-time-stands-still-in-the-f10-menu-and-the-photo-mode)
    - [1.6 High-FPS physics: whole steps](#16-high-fps-physics-whole-steps)
@@ -36,7 +37,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x5E19E
    - [3.8 The stale player pointer (0.7.18)](#38-the-stale-player-pointer-0718)
 4. [Threads](#4-threads)
    - [4.1 The loader wait (FasterLoading)](#41-the-loader-wait-fasterloading)
-   - [4.2 SerialSetThread, the bug it caused in 0.7.1–0.7.13, and its repair in 0.7.14](#42-serialsetthread-the-bug-it-caused-in-071-0713-and-its-repair-in-0714)
+   - [4.2 SerialSetThread, the bug it caused in 0.7.1–0.7.13, and its repair in 0.7.14](#42-serialsetthread-the-bug-it-caused-in-0710713-and-its-repair-in-0714)
    - [4.3 The world-building queue watch](#43-the-world-building-queue-watch)
    - [4.4 RouteFlushWait](#44-routeflushwait)
    - [4.5 No "not responding" ghost window](#45-no-not-responding-ghost-window)
@@ -64,6 +65,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x5E19E
     - [10.3 Sampling profiler](#103-sampling-profiler)
     - [10.4 Long-session hint and the sound request pool](#104-long-session-hint-and-the-sound-request-pool)
     - [10.5 Failed CreateDevice, SafeMode and Bisect](#105-failed-createdevice-safemode-and-bisect)
+    - [10.6 The FPS panel and the frame statistics panel](#106-the-fps-panel-and-the-frame-statistics-panel)
 11. [Summary table](#11-summary-table)
 
 ---
@@ -99,6 +101,14 @@ Background for the whole section. The game measures a frame with `QueryPerforman
   The wait uses a high-resolution waitable timer when Windows has one and spins only the last 0.7 ms (1.5 ms without one). The refresh rate is that of the monitor the game window is on.
 - **Code** — `src/modules/frame_pacer.cpp`, `src/pacer.h` (the arithmetic, tested on the host by `tests/test_pacer.cpp`).
 - **Status** — not confirmed in the game for the limit itself; the unlocked default together with HighFpsPhysics was confirmed by the tester at 180 FPS. History: the default was 1 in the 0.5.x builds (an old ini was migrated once) and became 0 again in 0.7.0, when the automatic limit for 61..139 Hz made "no limit" safe. An earlier rule of mode 1 handed out real time below a fraction of 0.49; on a 75 Hz screen a third of the frames then got a fractional step and the game's whole-tick counters ran at 0.88 of real time. That was the mod's own shortcoming and is the reason every frame now gets a whole number of steps.
+
+### 1.3a Game speed without a limit at 61..139 frames a second (0.8.0)
+
+- **Symptom** — with no frame limit on a 144 or 180 Hz screen, the game runs too fast whenever a heavy picture pulls the frame rate down into 61..139 frames a second: up to twice at 120, and less the nearer the rate is to 60 or 140.
+- **Cause** — the same rounding as in 1.3. The automatic limit of mode 0 looks at the screen's refresh rate, so on a screen of 140 Hz or more it leaves the game unlimited; but the game rounds by the length of each frame, not by the screen. A frame of 0.5..0.99 steps is counted as a whole step whatever the screen is, and one of 1.5..1.99 as two.
+- **Fix** — in mode 0 `FrameClock` looks at the delta it is about to hand out. A delta the game would round up (a fraction of half a step or more, below seven steps) is handed out already as that whole number of steps, and the next delta is measured from the value handed out, so the time the game was given too early is taken off the frames that follow instead of being added again. When the game is ahead of the real clock by a whole frame, it gets a sliver (0.02 of a step) until the clock catches up. A delta the game does not round is left alone, so above 140 frames a second and at 60 and below nothing changes. No setting; part of the unlimited mode.
+- **Code** — `FrameClock` in `src/modules/frame_pacer.cpp`.
+- **Status** — not confirmed in the game (0.8.0).
 
 ### 1.4 The game clock and the mode switch
 
@@ -137,6 +147,7 @@ Background for the whole section. The game measures a frame with `QueryPerforman
 - **Fix** — in 88 of them the 6-byte `fld` becomes a call of one stub that loads the ticks of the frame's plan (1.6) while a plan is in force and the frame delta itself otherwise: 10 in the car code outside its control function (`kSiteCarTicks`, for example `0x558F11`, `0x559067`, `0x557F9D`) and 78 in the rest of the game (`kSiteGameTicks`). The remaining four are inside the car control functions (`0x556638`, `0x5571A1`, `0x5571D8`, `0x551380`), which already run with a delta of exactly one step under the plan. Each of the 78 is patched on its own, so one that another mod changed is simply left out. Nothing changes at 60 FPS and below. Part of `[Time] HighFpsPhysics=1`.
 - **Code** — `src/modules/phys_freeze.cpp`, `src/sites.h` (`kSiteCarTicks`, `kSiteGameTicks`), `src/stubs.h` (`BuildCarTicksStub`).
 - **Status** — confirmed in the game by the tester together with 1.6 (the car, doors, animations and timers at their normal speed at 180 FPS); the 78 sites were not checked one by one.
+- **Thirteen more (0.8.1, experimental)** — a later search found the same load where `_ftol2` follows a few instructions further on, which the first search had missed: 13 sites (`kSiteMoreTicks`), the play time counter among them by the release notes. With `[Experimental] MoreTickCounters=1` (default 0, restart needed) each gets the same stub, checked on eleven bytes and patched on its own; the log line is `physics steps: N of 13 more tick counters (experimental)`. A fourteenth candidate at `0x4DDCB5` uses `fadd` and is left out. Not confirmed in the game. The list of sites is in [09, section 12](09-xbox-360-comparison.md#12-thirteen-more-tick-counters).
 
 ### 1.8 Physics step cap (PhysicsSteps)
 
@@ -518,6 +529,21 @@ These change no game behaviour. They are listed because they are how several fix
 - **Code** — `src/d3d/trace.cpp`, `src/config.cpp`, `src/main.cpp`.
 - **Status** — not confirmed in the game for the CreateDevice message; Bisect was used to find the fault of 4.2.
 
+### 10.6 The FPS panel and the frame statistics panel
+
+- **Symptom** — no way to see in the game where the frame time goes, or to tell a slow processor from a slow video card in a player's report.
+- **Cause** — an addition.
+- **Fix** — two optional panels drawn on the finished frame. The FPS panel (`[Debug] PerfOverlay=0`) shows frames per second, the frame time and the GPU time of the mod's own passes, in a corner of the player's choice (`PerfOverlayCorner`, 0.7.19) or as one line (`PerfOverlayCompact`). The frame statistics panel (`[Debug] FrameStats=0`) splits the frame: total (one Present to the next), game (the CPU work between two Presents), physics (the PhysX step inside it), Present (the call itself: driver, waiting for the video card and the screen refresh), the worst frame, a graph, and the CPU time the game thread really used, which tells "the processor is the limit" from "the thread waits". Since 0.7.20 either panel can be dragged with the mouse while the F10 menu is open (a double click puts it back), and both have a size (`PerfOverlayScale`, 70..200 %) and a background opacity (`PerfOverlayOpacity`).
+  Since 0.8.2 the statistics panel also names the computer, so that a screenshot of it is a usable report:
+  - the processor, from CPUID (the brand string, shortened), with the number of logical processors;
+  - the video card, from Direct3D's adapter name;
+  - the memory installed and the share in use, from `GlobalMemoryStatusEx`;
+  - the video card's temperature, on NVIDIA only: `nvapi.dll` is loaded if the driver has put it on the system, and its thermal query is asked for the first card. The log says once whether that interface was found (`statistics panel: video card temperature …`);
+  - the processor's temperature, only while the Core Temp program runs: Windows gives no processor temperature to an ordinary program, so the mod reads the block Core Temp shares (the named mapping `CoreTempMappingObject`) and shows the hottest core, converting from Fahrenheit or from "distance to the maximum" when the block says so.
+  A value that cannot be read is simply not shown. The mod only reads: it installs nothing and writes nothing for this.
+- **Code** — `src/ui/overlay.cpp` (`FrameStatsPanel`, `ReadMachine`, `NvidiaTemperature`, `CoreTempTemperature`).
+- **Status** — the FPS panel and its corners were confirmed in the game by the tester (0.7.19). Dragging, size and opacity (0.7.20) and the computer's names and temperatures (0.8.2) are not confirmed in the game.
+
 ---
 
 ## 11. Summary table
@@ -529,10 +555,12 @@ These change no game behaviour. They are listed because they are how several fix
 | 1.1 Relative performance counter | `[Time] RelativeQpc` | 1 | confirmed |
 | 1.2 Timer resolution 1 ms | `[Time] TimerResolution` | 1 | not confirmed |
 | 1.3 Frame pacing, frame-time rounding | `[Time] FramePacing` | 0 (limit kept at 61..139 Hz) | not confirmed (limit); unlocked with 1.6 confirmed |
+| 1.3a Game speed without a limit, 61..139 frames/s (0.8.0) | none (mode 0) | on | not confirmed |
 | 1.4 Clock continuity at a mode change | none | on | not confirmed |
 | 1.5 Pause in the F10 menu, physics freeze | `[Time] PauseInMenu` | 0 | not confirmed |
 | 1.6 High-FPS physics, whole steps | `[Time] HighFpsPhysics` | 1 | confirmed (180 FPS) |
 | 1.7 Tick counters above 120 FPS | `[Time] HighFpsPhysics` | 1 | confirmed with 1.6 |
+| 1.7 Thirteen more tick counters (0.8.1) | `[Experimental] MoreTickCounters` | 0 | not confirmed (experimental) |
 | 1.8 Physics step cap | `[Time] PhysicsSteps` | 0 | not confirmed (hypothesis) |
 | 1.9 AutoRecover | `[Time] AutoRecover` | 0 | not confirmed (experiment) |
 | 1.10 Zero frame delta | `[Fixes] ZeroDeltaGuard` | 1 (always installed) | not confirmed |
@@ -575,3 +603,4 @@ These change no game behaviour. They are listed because they are how several fix
 | 10.3 Sampling profiler | `[Debug] AutoProfile` | 1 | used in practice |
 | 10.4 Long-session hint | `[General] SessionReminderHours` | 3 | not confirmed |
 | 10.5 CreateDevice report, SafeMode, Bisect | `[Debug] SafeMode`, `[Debug] Bisect` | 0, 0 | not confirmed |
+| 10.6 FPS panel, frame statistics panel | `[Debug] PerfOverlay`, `[Debug] FrameStats` | 0, 0 | panels confirmed (0.7.19 corners); names and temperatures of 0.8.2 not confirmed |
