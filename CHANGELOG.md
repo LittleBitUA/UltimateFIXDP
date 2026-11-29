@@ -2,6 +2,18 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.8.1
+
+**Nothing in this list has been checked in the game** (the scene cameras that came with it are confirmed and moved out of the tab in 0.8.2). It comes from comparing the game's code with the Xbox 360 build. Everything is off until you turn it on in a new tab: F10 → Game and world → **Experimental**. Turn things on one at a time; if something misbehaves, turn it off and send `UltimateFix\ufx.log`. What proves itself moves to the main sections.
+
+- **Lamp light distance** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)): street lamps go out 200 units from the camera in the town and 140 elsewhere; the distance can be raised up to four times.
+- **Tip time** ([#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16)): a tip window stays for 2 seconds whatever its length; now up to 8.
+- **Sun shadow distance** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the shadows end at 1000 units and far objects change brightness as they cross that line; the line can be moved out to 3000.
+- **Item effects by time, not frames:** the effect of food and drinks on hunger and sleep ended twice as early at 60 frames/s as on the Xbox 360.
+- **Chapter replay balance, as on the Xbox 360:** enemies by the chapter of your real save and the difficulty chosen in the replay menu.
+- **Sound fade after an event** ([#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29)): the jingle after a race is cut in one second; the fade can last up to 10.
+- **13 more counters for high FPS** that stand still above 120 frames/s, the play time counter among them.
+
 ## What's new in 0.8.0
 
 A large update. The panel, the languages, the mod library, the before / after view and dragging characters are confirmed in the game; the rest is marked.

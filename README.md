@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.2.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.3.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,6 +192,10 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
+### What's new in 0.8.3
+
+- **The objective's light pillar, second try** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). The fix of 0.8.0 blended the wrong part of the model and changed nothing on screen. The pillar itself is drawn by the game among the solid objects; the mod now takes it out of there and draws it half transparent with the other transparent things. Not checked in the game yet.
+
 ### What's new in 0.8.2
 
 ![The Xbox 360 scene camera on PC](docs/screenshots/scene-camera-prologue.jpg)
@@ -200,18 +204,6 @@ port with the Xbox 360 original:
 - **Milk Barn storeroom seen from above** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) is on by default too (`[World] WarehouseTopView=0` turns it off). Not checked in the game yet.
 - **The frame statistics panel names your computer:** processor, video card, memory, and temperatures where they can be read (the video card on NVIDIA; the processor only while the Core Temp program runs, since Windows does not give it to ordinary programs).
 - The quality presets are on the home page only; the Screen tab no longer repeats them.
-
-### What's new in 0.8.1
-
-**Nothing in this list has been checked in the game** (the scene cameras that came with it are confirmed and moved out of the tab in 0.8.2). It comes from comparing the game's code with the Xbox 360 build. Everything is off until you turn it on in a new tab: F10 → Game and world → **Experimental**. Turn things on one at a time; if something misbehaves, turn it off and send `UltimateFix\ufx.log`. What proves itself moves to the main sections.
-
-- **Lamp light distance** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)): street lamps go out 200 units from the camera in the town and 140 elsewhere; the distance can be raised up to four times.
-- **Tip time** ([#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16)): a tip window stays for 2 seconds whatever its length; now up to 8.
-- **Sun shadow distance** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the shadows end at 1000 units and far objects change brightness as they cross that line; the line can be moved out to 3000.
-- **Item effects by time, not frames:** the effect of food and drinks on hunger and sleep ended twice as early at 60 frames/s as on the Xbox 360.
-- **Chapter replay balance, as on the Xbox 360:** enemies by the chapter of your real save and the difficulty chosen in the replay menu.
-- **Sound fade after an event** ([#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29)): the jingle after a race is cut in one second; the fade can last up to 10.
-- **13 more counters for high FPS** that stand still above 120 frames/s, the play time counter among them.
 
 ### Screenshots
 
@@ -368,7 +360,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.2.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.3.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -530,6 +522,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
+### Що нового в 0.8.3
+
+- **Світловий стовп цілі, друга спроба** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). Фікс із 0.8.0 змішував не ту частину моделі й на екрані нічого не міняв. Сам стовп гра малює серед суцільних об'єктів; тепер мод забирає його звідти й малює напівпрозорим разом з іншими прозорими речами. У грі ще не перевірено.
+
 ### Що нового в 0.8.2
 
 ![Камера сцени з Xbox 360 на PC](docs/screenshots/scene-camera-prologue.jpg)
@@ -538,18 +534,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Склад «Мілк-Барн» із видом зверху** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) теж увімкнено типово (`[World] WarehouseTopView=0` вимикає). У грі ще не перевірено.
 - **Панель статистики кадру показує ваш комп'ютер:** процесор, відеокарту, пам'ять і температури, де їх можна прочитати (відеокарта — на NVIDIA; процесор — лише коли запущена програма Core Temp, бо Windows звичайним програмам її не дає).
 - Пресети якості лишилися тільки на головній сторінці; вкладка «Екран» їх більше не повторює.
-
-### Що нового в 0.8.1
-
-**Нічого з цього списку в грі не перевірено** (камери сцен, що з'явилися разом із ним, підтверджено й у 0.8.2 винесено з вкладки). Усе знайдено порівнянням коду гри з версією для Xbox 360. Усе вимкнено, доки ви самі не ввімкнете в новій вкладці: F10 → Гра і світ → **Експериментальне**. Вмикайте по одному; якщо щось поводиться дивно, вимкніть і надішліть `UltimateFix\ufx.log`. Те, що себе покаже, перейде в основні розділи.
-
-- **Дальність світла ліхтарів** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)): вуличні ліхтарі гаснуть за 200 одиниць від камери в місті й за 140 деінде; відстань можна збільшити до чотирьох разів.
-- **Час підказки** ([#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16)): вікно підказки тримається 2 секунди, хоч який довгий текст; тепер до 8.
-- **Дальність тіней сонця** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): тіні закінчуються за 1000 одиниць, і далекі об'єкти міняють яскравість, перетинаючи цю межу; її можна відсунути до 3000.
-- **Ефекти предметів за часом, а не кадрами:** дія їжі й напоїв на голод і сон при 60 кадрах/с закінчувалась удвічі раніше, ніж на Xbox 360.
-- **Баланс повтору розділу, як на Xbox 360:** вороги за розділом вашого справжнього збереження і складність, вибрана в меню повтору.
-- **Згасання звуків після події** ([#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29)): мелодія після гонки обривається за секунду; згасання може тривати до 10.
-- **Ще 13 лічильників для високого FPS**, які стоять понад 120 кадрів/с, серед них лічильник часу гри.
 
 ### На чиїх плечах стоїмо
 
