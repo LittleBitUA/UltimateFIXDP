@@ -1097,12 +1097,24 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         }
     }
     if (gm && !me.inCar && NetArmsOk(doll)) NetArmsMine(player, gm, res, &me);
+    NetWorldMine(&me);
     NetCoopExchange(me);
+    // The figure as a character of the scene (read in the game's code, not yet seen in play):
+    //  - shots pass through it (objects with bit 10h of +DCh are left out of the hit test; without it this York's bullets stop
+    //    on the friend);
+    //  - its shadow bits are York's own (he rewrites his every update; the figure kept the constructor's);
+    //  - the sound, voice and effect events of its motions run (bit 10000000h of +5D0h: the game's own clone in the smoking
+    //    scene sets it; without it a character of type 13h is silent).
+    *(volatile u32*)(doll + 0xDC) |= 0x10u;
+    *(volatile u8*)(doll + 0x2E3) = *(volatile u8*)(player + 0x2E3);
+    if (g_cfg.netFigureSounds) *(volatile u32*)(doll + 0x5D0) |= 0x10000000u;
     // ---- the friend
     NetPeerState peer = {};
     static bool shown = false, carShown = false;
     static float carAt[3], carRot[3];
-    const bool see = NetCoopPeer(&peer) && peer.zone[0] == me.zone[0] && peer.zone[1] == me.zone[1] && peer.zone[2] == me.zone[2];
+    const bool heardPeer = NetCoopPeer(&peer);
+    if (heardPeer) NetWorldFollow(peer);
+    const bool see = heardPeer && peer.zone[0] == me.zone[0] && peer.zone[1] == me.zone[1] && peer.zone[2] == me.zone[2];
     const int suitWanted = see ? (peer.suit == g_netSuitFailed ? 0 : peer.suit) : g_netSuitRow;
     if (suitWanted != g_netSuitRow) {  // another suit: the figure is made again in it (DollTick asks for a new one)
         Log("net partner: the friend wears suit row %d, the figure is made again", suitWanted);

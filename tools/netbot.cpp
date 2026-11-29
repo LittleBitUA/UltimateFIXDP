@@ -6,7 +6,10 @@
 //       does (his motions, weapon, shots, suit, car) is sent back a second and a half later, 30 units aside, so the figure shows
 //       exactly what a second player would send. --circle: it walks, runs and stands on a circle around him instead (motions as
 //       far as it has learnt them from him); --car: it drives a circle in car number 7.
-//   netbot --host [port] [--seconds N]                          waits like a server (for another bot)
+//   netbot --host [port] [--clock HH:MM] [--weather N] [--seconds N]
+//       waits like a server: for another bot, or for a game that joins it (F10 -> Multiplayer -> join 127.0.0.1). With --clock it
+//       has a day of its own that starts at HH:MM and runs as the game's does (3 game seconds a second), and with --weather a
+//       weather profile 0..15: the game that joined should follow both.
 //
 // --car: it drives a circle in car number 7 instead of walking; --loss N: N per cent of datagrams are dropped both ways;
 // It prints what it hears once a second: the other player's place, the ping and the loss, and the chat lines.
@@ -54,12 +57,14 @@ int main(int argc, char** argv) {
     WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
     bool host = false, car = false, circle = false;
-    int loss = 0, seconds = 0, port = 47900;
+    int loss = 0, seconds = 0, port = 47900, clockStart = -1, weather = 0xFF;
     const char* address = nullptr;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--host")) { host = true; if (i + 1 < argc && argv[i + 1][0] != '-') port = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--car")) car = circle = true;
         else if (!strcmp(argv[i], "--circle")) circle = true;
+        else if (!strcmp(argv[i], "--clock") && i + 1 < argc) { int h = 0, m = 0; if (sscanf(argv[++i], "%d:%d", &h, &m) >= 1) clockStart = (h % 24) * 3600 + (m % 60) * 60; }
+        else if (!strcmp(argv[i], "--weather") && i + 1 < argc) weather = atoi(argv[++i]) & 15;
         else if (!strcmp(argv[i], "--loss") && i + 1 < argc) loss = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atoi(argv[++i]);
         else address = argv[i];
@@ -183,6 +188,10 @@ int main(int argc, char** argv) {
             lastHeard = now;
             ++taken;
         }
+        if (!host && !heard && now - (lastHeard ? lastHeard : start) > 30000) {
+            printf("netbot: nothing from the server for 30 s, leaving\n");
+            break;
+        }
         if (heard && now - lastHeard > 5000) {
             printf("netbot: nothing for 5 s\n");
             heard = false;
@@ -217,15 +226,26 @@ int main(int argc, char** argv) {
             mine.carSpeed = car ? speed : 0.f;
             mine.carSteer = car ? 0.25f : 0.f;
             mine.carLamps = car ? 0x10u : 0u;  // headlights
+            mine.clock = clockStart >= 0 ? (uint32_t)((clockStart + (now - start) * 3u / 1000u) % 86400u) : 0xFFFFFFFFu;
+            mine.weather = (uint8_t)weather;
             if (!circle && !host) {  // the double: his own state of a second and a half ago, 30 units aside
                 const Past* best = nullptr;
                 for (const Past& p : ring)
                     if (p.at && now - p.at >= 1500 && (!best || p.at > best->at)) best = &p;
-                if (!best) continue;  // nothing old enough yet
+                if (!best) {
+                    // Nothing of his is old enough yet, and a server sends nothing until it has heard its caller: a first state
+                    // that only says "here I am" (no place of the game, marked paused) opens the session.
+                    mine = NetPeerState();
+                    mine.motion = mine.layerMotion = -1;
+                    mine.paused = true;
+                } else {
                 mine = best->s;
                 mine.paused = false;
+                mine.clock = 0xFFFFFFFFu;  // the double has no day of its own
+                mine.weather = 0xFF;
                 mine.pos[0] += 30.f;
                 mine.carPos[0] += 30.f;
+                }
             }
             WireState p = {};
             ToWire(mine, &p);

@@ -334,8 +334,20 @@ static void NetCarBoxesOff(u8* car) {
     g_netCarBoxes = false;
 }
 // The friend left the car (or the place): the car stays where it is, as a parked one of the game's own again.
+constexpr u32 kCarSoundStartFn = 0x54E480, kCarSoundUpdateFn = 0x54BFC0, kCarSoundStopFn = 0x541990;
+bool NetCarSoundFnsOk() {
+    static const u8 kStart[8] = {0x83, 0xEC, 0x24, 0x53, 0x56, 0x8B, 0xF1, 0xF7}, kUpdate[8] = {0x83, 0xEC, 0x10, 0x56, 0x8B, 0xF1, 0x83, 0xBE},
+                    kStop[8] = {0x56, 0x8B, 0xF1, 0x83, 0xBE, 0x5C, 0x14, 0x00};
+    static int ok = -1;
+    if (ok < 0) ok = BytesMatch(kCarSoundStartFn, kStart, 8) && BytesMatch(kCarSoundUpdateFn, kUpdate, 8) && BytesMatch(kCarSoundStopFn, kStop, 8);
+    return ok == 1;
+}
 void NetCarRelease(const char* why) {
     if (!NetCarAlive()) return;
+    if (g_cfg.netCarSound && NetCarSoundFnsOk() && *(volatile u32*)(g_netCar + 0x145C)) {
+        typedef void(__thiscall* CarFn)(void*);
+        ((CarFn)(uintptr_t)kCarSoundStopFn)(g_netCar);  // the engine is switched off with the car
+    }
     NetCarBoxesOff(g_netCar);
     *(volatile u8*)(g_netCar + 0x12F0) = 0;
     Log("net partner: the friend's car is let go (%s)", why);
@@ -352,6 +364,24 @@ void NetCarDrive(float speed, float steer, u32 lamps) {
     *(volatile float*)(car + 0x4E0) = steer;
     volatile u32* flags = (volatile u32*)(car + 0x434);
     *flags = (*flags & ~net::kCarLampBits) | (lamps & net::kCarLampBits);
+    // The engine: the game's own two voices on the car (idle and engine), driven by the speed written above. FUN_0054E480 starts
+    // them once (car+145Ch tells), FUN_0054BFC0 sets gear, revs and pitch each update; flag 10000h is held only around that call
+    // so its tyre part, whose voices a parked car never made, is left out. Read in the game's code; not yet heard.
+    if (g_cfg.netCarSound && NetCarSoundFnsOk()) {
+        typedef void(__thiscall* CarFn)(void*);
+        typedef void(__thiscall* CarSoundFn)(void*, int);
+        if (!*(volatile u32*)(car + 0x145C)) {
+            *flags &= ~0x18000u;
+            ((CarFn)(uintptr_t)kCarSoundStartFn)(car);
+            Log("net partner: the engine of the friend's car is started (%s)", *(volatile u32*)(car + 0x145C) ? "voices made" : "the game made none");
+        }
+        if (*(volatile u32*)(car + 0x145C)) {
+            const u32 had = *flags & 0x10000u;
+            *flags |= 0x10000u;
+            ((CarSoundFn)(uintptr_t)kCarSoundUpdateFn)(car, 0);
+            *flags = (*flags & ~0x10000u) | had;
+        }
+    }
 }
 
 u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]) {

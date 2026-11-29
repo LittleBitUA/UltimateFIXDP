@@ -27,6 +27,8 @@ struct NetPeerState {
     float carSpeed;         // the car's signed speed as the game keeps it (car+13E4h): turns the wheels and drives the engine's sound
     float carSteer;         // the steering angle in radians (car+4E0h): front wheels and the steering wheel
     uint32_t carLamps;      // the lamp bits of the car's flags (car+434h), see kCarLampBits
+    uint32_t clock;         // his game's clock in seconds of the day; FFFFFFFFh = it does not run now (an interior, a scene, a script)
+    uint8_t weather;        // his weather profile of the day (0..15), bit 7 = forced by his story; FFh = not known
 };
 
 namespace net {
@@ -65,6 +67,9 @@ struct WireState {
     uint16_t spare;
     float carSpeed, carSteer;
     uint32_t carLamps;
+    uint32_t clock;
+    uint8_t weather;
+    uint8_t pad[3];
 };
 struct WireChat {
     uint32_t mark;     // 'UFXC'
@@ -110,6 +115,8 @@ inline bool ValidState(const WireState& p) {
     for (int k = 0; k < 4; ++k)
         if (!Finite(p.waist[k], 1.01f)) return false;
     if (!Finite(p.carSpeed, 2000.f) || !Finite(p.carSteer, 4.f)) return false;
+    if (p.clock != 0xFFFFFFFFu && p.clock >= 86400u) return false;
+    if (p.weather != 0xFF && (p.weather & 0x7F) >= 16) return false;
     return true;
 }
 
@@ -137,6 +144,8 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->carSpeed = p.carSpeed;
     s->carSteer = p.carSteer;
     s->carLamps = p.carLamps & kCarLampBits;
+    s->clock = p.clock;
+    s->weather = p.weather;
 }
 
 inline void ToWire(const NetPeerState& s, WireState* p) {
@@ -162,6 +171,8 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     p->carSpeed = s.carSpeed;
     p->carSteer = s.carSteer;
     p->carLamps = s.carLamps & kCarLampBits;
+    p->clock = s.clock;
+    p->weather = s.weather;
 }
 
 // Is `seq` newer than the last one taken? A number far behind is the other game started again, and is taken too.

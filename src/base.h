@@ -177,6 +177,7 @@ struct Config {
     int photoMoveX, photoMoveY, photoMoveZ, photoTurn;  // photo mode: York moved right / up / forward (tenths of a unit) and turned (degrees) from where he stood
     int photoPlay;           // 1 = the motion runs instead of holding the frame
     int photoFaceOn;         // 1 = the face page drives York's face
+    int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
     int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
     wchar_t netServerName[24]; // the name of this game's server in the other players' lists
     wchar_t netNick[16];       // the name the friend sees over this York and in the chat
@@ -564,7 +565,9 @@ bool NetChatBlocksInput();                       // net_chat.cpp: the chat line 
 void NetChatFrame(void* device);                 // once per frame from the Present hook
 u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]);  // cheats.cpp
 void NetCarRelease(const char* why);
-void NetCarDrive(float speed, float steer, u32 lamps);  // wheels, steering and lamps of the friend's car (after NetCarAt)
+void NetCarDrive(float speed, float steer, u32 lamps);
+void NetWorldMine(NetPeerState* me);              // net_world.cpp: this game's clock and weather for the state that goes out
+void NetWorldFollow(const NetPeerState& host);   // the game that joined follows the server's day  // wheels, steering and lamps of the friend's car (after NetCarAt)
 bool PartnerPad(float* x, float* y, u32* buttons);  // menu.cpp: the pad's left stick (-1..1, up positive) and buttons for the partner
 void DollTick(void* player);   // combat_strafe.cpp, from the player update
 void RequestDoll(int what);    // photo mode: 1 = put the chosen resident next to York as a doll, 2 = remove it (at the next player update)

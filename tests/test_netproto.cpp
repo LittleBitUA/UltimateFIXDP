@@ -18,6 +18,8 @@ static NetPeerState At(float x, float z, float yaw = 0.f) {
     s.yaw = yaw;
     s.motion = -1;
     s.layerMotion = -1;
+    s.clock = 0xFFFFFFFFu;
+    s.weather = 0xFF;
     return s;
 }
 
@@ -27,7 +29,7 @@ static uint32_t Rnd() { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 
 int main() {
     // ---- sizes are part of the protocol
     CHECK(sizeof(WireQuery) == 8 && sizeof(WireBye) == 8);
-    CHECK(sizeof(WireState) == 168 && sizeof(WireChat) == 204 && sizeof(WireInfo) == 88);
+    CHECK(sizeof(WireState) == 176 && sizeof(WireChat) == 204 && sizeof(WireInfo) == 88);
     CHECK(OurMark(kStateMark) && OurMark(kByeMark) && !OurMark(0x12345678u));
 
     // ---- a state survives the wire
@@ -63,6 +65,10 @@ int main() {
         b = w; b.layerMotion = -2; CHECK(!ValidState(b));
         b = w; b.carSpeed = NAN; CHECK(!ValidState(b));
         b = w; b.carSteer = 9.f; CHECK(!ValidState(b));
+        b = w; b.clock = 86400; CHECK(!ValidState(b));
+        b = w; b.clock = 43200; CHECK(ValidState(b));
+        b = w; b.weather = 16; CHECK(!ValidState(b));
+        b = w; b.weather = 0x85; CHECK(ValidState(b));
     }
 
     // ---- numbers of the states

@@ -1,0 +1,121 @@
+// Multiplayer: one day for both players. The server's clock and weather are sent with its state; the game that joined follows
+// them. Nothing is set by force: the client's own clock is only pushed or held through the accumulator the game itself advances
+// (CTimer+18h, 60.0 = one game second), so every second, minute and hour still passes through the game's own handlers (timed
+// story events, shop hours, the parts of the day, the new day) in order. The weather follows by copying the server's "profile
+// of the day": with the same clock the game's own table then gives the same weather. Read from the game's code, not yet run.
+//
+// Never while the game is not in free play, a cutscene runs, the clock is stopped by the game (interiors, events, a script
+// running the clock), or the client's own story forces its weather.
+#include "../base.h"
+#include "../sites.h"
+
+namespace ufx {
+namespace {
+
+constexpr u32 kTimerPtrVa = 0xBE1EA0, kWeatherPtrVa = 0xBDA0F4;
+constexpr u32 kClockGateFn = 0x470B10;     // thiscall(timer): 1 when the clock may run now (reads only)
+constexpr u32 kWeatherApplyFn = 0x472D00;  // thiscall(weather, slot, instant), ret 8; slot -1 = the part of the day by the hour
+typedef int(__thiscall* ClockGateFn)(void*);
+typedef void(__thiscall* WeatherApplyFn)(void*, int, int);
+
+bool FnsOk() {
+    static const u8 kGate[8] = {0xA1, 0x88, 0x76, 0xBD, 0x00, 0x56, 0x57, 0x33}, kApply[8] = {0x8B, 0x44, 0x24, 0x04, 0x83, 0xEC, 0x34, 0x53};
+    static int ok = -1;
+    if (ok < 0) {
+        ok = BytesMatch(kClockGateFn, kGate, 8) && BytesMatch(kWeatherApplyFn, kApply, 8);
+        if (!ok) Log("multiplayer: the game's clock and weather functions differ from DP.exe 1.01b: no shared time");
+    }
+    return ok == 1;
+}
+
+bool FreePlay() {
+    return *(volatile u32*)(uintptr_t)kGameplayModeVa == 3 && *(volatile int*)(uintptr_t)kEventModeVa >= 0 &&
+           (*(volatile u32*)(uintptr_t)kActionGateVa & 0x268u) == 0;
+}
+
+u8* Object(u32 ptrVa, u32 size) {
+    u8* o = *(u8* volatile*)(uintptr_t)ptrVa;
+    return o && (uintptr_t)o >= 0x10000 && !IsBadReadPtr(o, size) ? o : nullptr;
+}
+
+// The clock as seconds of the day, or false while it does not run.
+bool ClockNow(u8* timer, u32* seconds) {
+    if (!timer || (*(volatile u32*)(timer + 4) & 0x10u)) return false;  // a script is running the clock to a target
+    if (((ClockGateFn)(uintptr_t)kClockGateFn)(timer) != 1) return false;
+    const int h = *(volatile int*)(timer + 0xC), m = *(volatile int*)(timer + 0x10), s = *(volatile int*)(timer + 0x14);
+    if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return false;
+    *seconds = (u32)(h * 3600 + m * 60 + s);
+    return true;
+}
+
+}  // namespace
+
+// What this game's day is, for the state that goes out.
+void NetWorldMine(NetPeerState* me) {
+    me->clock = 0xFFFFFFFFu;
+    me->weather = 0xFF;
+    if (!FnsOk() || !FreePlay()) return;
+    u32 seconds = 0;
+    if (ClockNow(Object(kTimerPtrVa, 0x24), &seconds)) me->clock = seconds;
+    if (const u8* weather = Object(kWeatherPtrVa, 0x1320)) {
+        const u8 profile = *(volatile u8*)(weather + 0x1271);
+        if (profile < 16) me->weather = (u8)(profile | ((*(volatile u32*)(weather + 4) & 2u) ? 0x80 : 0));  // bit 7: forced by his story
+    }
+}
+
+// The game that joined follows the server's day. Every update of the game thread.
+void NetWorldFollow(const NetPeerState& host) {
+    if (!g_cfg.netWorldSync || NetMode() != kNetClient || host.paused || !FnsOk() || !FreePlay()) return;
+    static DWORD said = 0;
+    const DWORD now = GetTickCount();
+    // ---- the clock
+    u8* timer = Object(kTimerPtrVa, 0x24);
+    u32 mine = 0;
+    if (host.clock < 86400u && ClockNow(timer, &mine)) {
+        volatile float* acc = (volatile float*)(timer + 0x18);
+        const float rate = *(volatile float*)(timer + 0x1C);
+        float delta = *(volatile float*)(uintptr_t)kFrameDeltaVa;
+        if (!(delta > 0.f && delta < 8.f)) delta = 0.f;
+        const float a = *acc;
+        int err = (int)host.clock - (int)mine;  // seconds the client is behind
+        if (err > 43200) err -= 86400;
+        if (err < -43200) err += 86400;
+        // ahead by more than half an hour: holding the clock would take ten real minutes or more, so the long way round, forwards
+        if (err < -1800) err += 86400;
+        if (a >= -120.f && a < 60.f && delta > 0.f && rate > 0.f && rate < 1000.f) {  // the game took last frame's seconds: its chain runs
+            if (err > 3) {
+                const float k = err > 7200 ? 300.f : 60.f;  // the game's own fast-forward adds 300 x delta a frame
+                float push = (float)err * 60.f;
+                if (push > k * delta) push = k * delta;
+                *acc = a + push;
+            } else if (err < -3) {
+                *acc = a - delta * 3.f * rate;  // what the game is about to add: the clock stands
+            }
+        }
+        if ((err > 60 || err < -60) && now - said > 15000) {
+            said = now;
+            Log("multiplayer: this game's clock is %02u:%02u, the server's %02u:%02u: %s", mine / 3600, mine / 60 % 60, host.clock / 3600,
+                host.clock / 60 % 60, err > 0 ? "running fast to catch up" : "standing until the server's catches up");
+        }
+    }
+    // ---- the weather: the server's profile of the day, unless either story forces its own
+    static DWORD lastWeather = 0;
+    u8* weather = Object(kWeatherPtrVa, 0x1320);
+    u8* game = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    if (weather && game && host.weather < 16 && now - lastWeather > 10000 && !(*(volatile u32*)(weather + 4) & 2u) &&
+        *(volatile u32*)(game + 0x834FE0) != 0x23 && *(volatile u8*)(weather + 0x1271) != host.weather) {
+        lastWeather = now;
+        const u8* table = *(const u8* volatile*)(weather + 0x1310);
+        if (table && !IsBadReadPtr(table, 16 * 8)) {
+            Log("multiplayer: the weather of the day follows the server's (profile %d -> %d)", (int)*(volatile u8*)(weather + 0x1271), (int)host.weather);
+            *(volatile u8*)(weather + 0x1271) = host.weather;
+            *(volatile u8*)(game + 0xCDD69) = host.weather;
+            volatile u32* flags = (volatile u32*)(weather + 4);
+            *flags = table[host.weather * 8 + 4] ? (*flags | 0x100u) : (*flags & ~0x100u);
+            *(volatile signed char*)(game + 0xCFF3C) = -1;
+            ((WeatherApplyFn)(uintptr_t)kWeatherApplyFn)(weather, -1, 0);
+        }
+    }
+}
+
+}  // namespace ufx

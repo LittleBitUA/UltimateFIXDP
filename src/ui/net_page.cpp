@@ -11,7 +11,7 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost };
 struct Hit { float x, y, w, h; int action, row; };
 Hit g_hits[40];
 int g_hitCount = 0;
@@ -62,6 +62,47 @@ void Join(const wchar_t* address) {
 
 // The stand-in player (UltimateFix\\tools\\netbot.exe): this game becomes a server and the bot joins it from this computer, walking
 // or driving a circle around York. Its console window opens minimised; stopping the server sends it home.
+// One bot at a time: the process started last is remembered and sent home before another one starts or the session ends.
+HANDLE g_botProcess = nullptr;
+void StopBot() {
+    if (!g_botProcess) return;
+    if (WaitForSingleObject(g_botProcess, 0) == WAIT_TIMEOUT) TerminateProcess(g_botProcess, 0);
+    CloseHandle(g_botProcess);
+    g_botProcess = nullptr;
+}
+
+// The bot as a SERVER with a day of its own (22:00, weather profile 5): this game joins it, and its clock and weather should
+// follow the bot's. The way to try the shared day with one game.
+void StartBotHost() {
+    wchar_t exe[MAX_PATH + 32], cmd[MAX_PATH + 96], address[32];
+    wsprintfW(exe, L"%stools\\netbot.exe", g_paths.dataDir);
+    if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
+        Error(L"Немає файлу UltimateFix\\tools\\netbot.exe.", L"The file UltimateFix\\tools\\netbot.exe is missing.");
+        return;
+    }
+    if (NetMode() != kNetOff) {
+        Error(L"Спершу вийдіть із поточної сесії.", L"Leave the current session first.");
+        return;
+    }
+    StopBot();
+    const int port = (g_cfg.netPort >= 1024 && g_cfg.netPort <= 65000 ? g_cfg.netPort : 47900) + 1;
+    wsprintfW(cmd, L"\"%s\" --host %d --clock 22:00 --weather 5", exe, port);
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_SHOWMINNOACTIVE;
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) {
+        Error(L"Бота не вдалося запустити.", L"The bot could not be started.");
+        return;
+    }
+    CloseHandle(pi.hThread);
+    g_botProcess = pi.hProcess;
+    wsprintfW(address, L"127.0.0.1:%d", port);
+    Log("multiplayer: the stand-in server was started on port %d (clock 22:00, weather profile 5); joining it", port);
+    Join(address);
+}
+
 void StartBot(bool car) {
     wchar_t exe[MAX_PATH + 32], cmd[MAX_PATH + 96];
     wsprintfW(exe, L"%stools\\netbot.exe", g_paths.dataDir);
@@ -77,6 +118,7 @@ void StartBot(bool car) {
         Error(L"Бот підключається лише до вашого вільного сервера.", L"The bot joins only your own server while it is free.");
         return;
     }
+    StopBot();
     const int port = g_cfg.netPort >= 1024 && g_cfg.netPort <= 65535 ? g_cfg.netPort : 47900;
     wsprintfW(cmd, L"\"%s\" 127.0.0.1:%d%s", exe, port, car ? L" --car" : L"");
     STARTUPINFOW si = {};
@@ -90,8 +132,8 @@ void StartBot(bool car) {
         return;
     }
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    Log("multiplayer: the stand-in player was started (%s)", car ? "driving" : "walking");
+    g_botProcess = pi.hProcess;
+    Log("multiplayer: the stand-in player was started (%s)", car ? "driving a circle" : "the double");
 }
 
 void Do(int action, int row) {
@@ -104,11 +146,12 @@ void Do(int action, int row) {
             if (!NetHostStart()) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
             break;
         case kJoinAddress: Join(g_address); break;
-        case kLeave: Focus(-1); NetLeave(); break;
+        case kLeave: Focus(-1); NetLeave(); StopBot(); break;
         case kRefresh: NetDiscover(); g_askedAt = GetTickCount(); break;
         case kMirror: Focus(-1); if (g_cfg.netTest) NetMirrorStart(); break;
         case kBotWalk: Focus(-1); StartBot(false); break;
         case kBotCar: Focus(-1); StartBot(true); break;
+        case kBotHost: Focus(-1); StartBotHost(); break;
         case kRow:
             Focus(-1);
             if (row == g_sel && row < g_rowCount) Join(g_rows[row].address);  // a second click on the chosen row joins
@@ -332,13 +375,15 @@ void NetPage(float left, float top, float right, float bottom) {
     const wchar_t* botWalk = T(L"Бот-двійник", L"Bot: your double");
     const wchar_t* botCar = T(L"Бот у машині", L"Bot in a car");
     const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
-    const float bw1 = TextWidth(botWalk, 14, kSemibold) + 28, bw2 = TextWidth(botCar, 14, kSemibold) + 28;
+    const wchar_t* botHost = T(L"Бот-сервер (22:00)", L"Bot server (22:00)");
+    const float bw1 = TextWidth(botWalk, 14, kSemibold) + 28, bw2 = TextWidth(botCar, 14, kSemibold) + 28, bw3 = TextWidth(botHost, 14, kSemibold) + 28;
+    if (mode == kNetOff) Button(botHost, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8 - bw3 - 8, ny + 6, kBotHost);
     if (bot) {
         Button(botCar, right - mw - bw2 - (mw > 0 ? 8 : 0), ny + 6, kBotCar);
         Button(botWalk, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8, ny + 6, kBotWalk);
     }
     const float mirrorW = mw;
-    if (bot) mw += bw1 + bw2 + 16 + (mw > 0 ? 8 : 0);
+    if (bot) mw += bw1 + bw2 + 16 + (mw > 0 ? 8 : 0) + (mode == kNetOff ? bw3 + 8 : 0);
     DrawLines(T(L"Список показує сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса того, хто створив сервер, і відкритий у нього UDP-порт 47900. Грають двоє.",
                 L"The list shows the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the address of whoever runs the server, with UDP port 47900 open there. Two players."),
               left, ny, kFaint, 12, 16, w - mw - 16, 3, true);
