@@ -102,20 +102,38 @@ namespace {
 // R2 only on the shared Z axis (LT above the centre, RT below), never as buttons 10 and 11, and aim and fire of the trigger layout
 // are bound to those buttons (combat_strafe.cpp). They are made here. Z alone cannot carry both triggers: L2 + R2 together read
 // as the centre, which would drop the aim the moment York fires. So the two separate values of the XInput pad are used when they
-// agree with Z (the same pad, or an idle one); otherwise Z. XInput is asked only for a Microsoft pad (an Xbox pad, or the virtual
-// Xbox pad of Steam Input / DS4Windows): other pads have no XInput values, and asking empty XInput slots is slow. The buttons are
-// added only while the trigger layout uses them; on a pad with real buttons 10 and 11 they would otherwise press those too.
+// agree with Z (the same pad, or an idle one); otherwise Z. Up to 0.8.5 XInput was asked only for a pad with Microsoft's vendor
+// number; pads of other makers in the Xbox mode (Logitech, 8BitDo, PowerA, Razer, ...) carry their own number, were left with Z
+// alone, and R2 did nothing while L2 was held (issue #32). Now every pad with the shared axis is asked: an empty XInput slot is
+// searched at most once a second (xinput_input.cpp). The buttons are added only while the trigger layout uses them; on a pad
+// with real buttons 10 and 11 they would otherwise press those too.
 void TriggerButtonsFromAxis(JOYINFOEX* j) {
     if (!PadZCarriesTriggers(0)) return;
     const int z = (int)j->dwZpos - 32767;
     int lt = z > 0 ? z / 128 : 0, rt = z < 0 ? -z / 128 : 0;  // 0..255
     unsigned char xl = 0, xr = 0;
-    if (PadIsMicrosoft(0) && XInputTriggers(&xl, &xr)) {
+    int source = 0;  // 1 = Z alone, 2 = the XInput pair
+    if (XInputTriggers(&xl, &xr)) {
         int d = ((int)xl - (int)xr) * 128 - z;
         if (d < 0) d = -d;
         if (d < 12000) {
             lt = xl;
             rt = xr;
+            source = 2;
+        } else {
+            source = 1;
+        }
+    } else {
+        source = 1;
+    }
+    static int s_said = 0;
+    if (source != s_said && (lt > 64 || rt > 64)) {  // on a trigger press, each time the source changes
+        static int s_lines = 0;
+        s_said = source;
+        if (s_lines < 8) {
+            ++s_lines;
+            Log("input: L2 / R2 of pad 0 (%s) come from %s", PadIsMicrosoft(0) ? "Microsoft" : "another maker",
+                source == 2 ? "XInput, each on its own" : "the shared Z axis alone: L2 and R2 together cannot be told apart");
         }
     }
     if (g_cfg.swapTriggers) {  // as on the other sources: the buttons and the axis the game reads as LT/RT
