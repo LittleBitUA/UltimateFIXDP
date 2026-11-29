@@ -99,6 +99,11 @@ int main(int argc, char** argv) {
     const unsigned start = NowMs();
     unsigned lastSend = 0, lastPrint = start, lastChat = start, lastHeard = 0;
     unsigned rng = 99;
+    // What the bot wears and how it moves is copied from the other York: his suit, and the motions he plays while he stands,
+    // walks, runs and sits at the wheel (learnt as he does each; until then the game falls back on its own).
+    int motionFor[4] = {-1, -1, -1, -1};
+    float angle = 0.f;
+    unsigned lastStep = start;
     auto drop = [&]() { rng = rng * 1664525u + 1013904223u; return loss > 0 && (int)((rng >> 8) % 100u) < loss; };
     for (;;) {
         const unsigned now = NowMs();
@@ -149,6 +154,10 @@ int main(int argc, char** argv) {
             if (heard && !NewerSeq(u.st.seq, seqIn)) continue;
             seqIn = u.st.seq;
             FromWire(u.st, &last);
+            if (!last.paused && last.motion > 0 && last.kind >= 0 && last.kind <= 3 && motionFor[last.kind] != last.motion) {
+                if (motionFor[last.kind] < 0) printf("netbot: learnt his %s motion (%d)\n", last.kind == 0 ? "standing" : last.kind == 1 ? "walking" : last.kind == 2 ? "running" : "driving", last.motion);
+                motionFor[last.kind] = last.motion;
+            }
             snaps.Push(u.st.time, now, last);
             meter.Took(u.st.seq);
             peerTime = u.st.time ? u.st.time : 1;
@@ -172,20 +181,28 @@ int main(int argc, char** argv) {
             if (host) havePeer = false;
         }
         // ---- this bot's York: a circle around the other one, in his location
-        if (havePeer && now - lastSend >= 50) {
+        if (havePeer && now - lastSend >= 45) {
             lastSend = now;
-            const float t = (float)(now - start) / 1000.f;
+            const float dt = (float)(now - lastStep) / 1000.f;
+            lastStep = now;
             NetPeerState mine = {};
             mine.motion = mine.layerMotion = -1;
             const float cx = heard ? last.pos[0] : 0.f, cy = heard ? last.pos[1] : 0.f, cz = heard ? last.pos[2] : 0.f;
-            const float r = car ? 45.f : 9.f, w = car ? 0.5f : 0.6f;  // radians a second
-            mine.pos[0] = cx + r * cosf(t * w);
+            // on foot: 8 s walking, 8 s running, 4 s standing, and again; in a car: always driving
+            const unsigned phase = ((now - start) / 1000u) % 20u;
+            const int kind = car ? 3 : phase < 8 ? 1 : phase < 16 ? 2 : 0;
+            const float speed = car ? 22.f : kind == 1 ? 5.5f : kind == 2 ? 15.f : 0.f;  // units a second, as York's own
+            const float r = car ? 45.f : 12.f;
+            angle += speed / r * dt;
+            mine.pos[0] = cx + r * cosf(angle);
             mine.pos[1] = cy;
-            mine.pos[2] = cz + r * sinf(t * w);
-            mine.yaw = atan2f(-sinf(t * w), cosf(t * w));  // forward = (sin, cos) of the heading: the tangent of the circle
+            mine.pos[2] = cz + r * sinf(angle);
+            mine.yaw = atan2f(-sinf(angle), cosf(angle));  // forward = (sin, cos) of the heading: the tangent of the circle
             for (int i = 0; i < 3; ++i) { mine.zone[i] = last.zone[i]; mine.carPos[i] = mine.pos[i]; }
             mine.carRot[1] = mine.yaw;
-            mine.kind = car ? 3 : 1;
+            mine.kind = kind;
+            mine.motion = motionFor[kind];
+            mine.suit = heard ? last.suit : 0;
             mine.inCar = car;
             mine.car = car ? 7 : 0;
             WireState p = {};

@@ -595,7 +595,8 @@ void NetCoopExchange(const NetPeerState& mine) {
     g_mineLast = mine;
     g_haveMine = true;
     g_lastGameSend = now;
-    if (g_havePeer && now - g_lastSend >= 50) SendState(now, mine);
+    // 45, not 50: the system clock steps by 15.6 ms, so "50" came out as 62.5 ms (16 states a second in the first test log)
+    if (g_havePeer && now - g_lastSend >= 45) SendState(now, mine);
     Pump(now);
 }
 
