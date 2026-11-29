@@ -15,8 +15,6 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 [![Steam | GOG 1.01b](https://img.shields.io/badge/Steam%20%7C%20GOG-1.01b-c4192b?style=for-the-badge&logo=steam)](https://store.steampowered.com/app/247660/)
 [![Made by Little Bit](https://img.shields.io/badge/by-%C2%ABLittle%20Bit%C2%BB-c4192b?style=for-the-badge)](https://t.me/LittleBitUA)
 
-<img src="docs/screenshots/menu-graphics.jpg" width="92%" alt="UltimateFIXDP settings menu in game"/>
-
 <img src="docs/screenshots/photo-emily.jpg" width="92%" alt="A picture made in the mod's photo mode"/>
 
 </div>
