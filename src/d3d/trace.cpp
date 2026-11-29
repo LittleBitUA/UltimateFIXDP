@@ -1277,10 +1277,12 @@ static int Dxt5Alpha(const u8* block) {
     return ((6 - code) * a0 + (code - 1) * a1) / 5;
 }
 
+// The first lines of what the fix sees go to the log (a player's log is the only way to tell why it does nothing somewhere).
+int g_markerSaid = 0;
 bool IsMarkerTexture(void* tex) {
     if (!tex) return false;
     struct Seen { void* tex; u32 when; bool marker; };
-    static Seen seen[16];
+    static Seen seen[64];
     static int next = 0;
     const u32 now = GetTickCount();
     for (Seen& e : seen)
@@ -1292,20 +1294,33 @@ bool IsMarkerTexture(void* tex) {
     typedef HRESULT(WINAPI * LockFn)(void*, UINT, void*, const RECT*, DWORD);
     typedef HRESULT(WINAPI * UnlockFn)(void*, UINT);
     u32 desc[8] = {0};
-    if (((TypeFn)vt[10])(tex) == 3 && SUCCEEDED(((DescFn)vt[17])(tex, 0, desc)) && desc[0] == 0x35545844 && desc[6] == 128 && desc[7] == 128 &&
-        !(desc[2] & 1)) {
+    // 128x128, DXT5 as the game ships it, or A8R8G8B8 / DXT3 if something re-made the texture
+    if (((TypeFn)vt[10])(tex) == 3 && SUCCEEDED(((DescFn)vt[17])(tex, 0, desc)) && desc[6] == 128 && desc[7] == 128 && !(desc[2] & 1) &&
+        (desc[0] == 0x35545844 || desc[0] == 0x34545844 || desc[0] == 21)) {
         struct { INT pitch; void* bits; } lock = {0, nullptr};
-        if (SUCCEEDED(((LockFn)vt[19])(tex, 0, &lock, nullptr, 0x10 /*READONLY*/)) && lock.bits && lock.pitch >= 512) {
+        const HRESULT hr = ((LockFn)vt[19])(tex, 0, &lock, nullptr, 0x10 /*READONLY*/);
+        int a[6] = {-1, -1, -1, -1, -1, -1};
+        if (SUCCEEDED(hr) && lock.bits && lock.pitch > 0) {
             const u8* b = (const u8*)lock.bits;
-            auto alpha = [&](int bx, int by) { return Dxt5Alpha(b + by * lock.pitch + bx * 16); };
-            auto pale = [&](int bx, int by) { const int a = alpha(bx, by); return a >= 108 && a <= 128; };
-            // the upper half is the pillar's flat colour at alpha 117; the lower left corner is empty
-            marker = pale(0, 0) && pale(15, 7) && pale(31, 0) && pale(8, 14) && alpha(0, 20) < 16 && alpha(0, 30) < 16;
+            static const int at[6][2] = {{0, 0}, {15, 7}, {31, 0}, {8, 14}, {0, 20}, {0, 30}};  // in 4x4 blocks
+            for (int k = 0; k < 6; ++k) {
+                if (desc[0] == 21) a[k] = b[at[k][1] * 4 * lock.pitch + at[k][0] * 16 + 3];
+                else if (desc[0] == 0x35545844) a[k] = Dxt5Alpha(b + at[k][1] * lock.pitch + at[k][0] * 16);
+                else a[k] = (b[at[k][1] * lock.pitch + at[k][0] * 16] & 0xF) * 17;  // DXT3: explicit 4-bit alpha
+            }
             ((UnlockFn)vt[20])(tex, 0);
+            // the upper half is the pillar's flat colour at alpha 117; the lower left corner is empty
+            marker = a[4] < 24 && a[5] < 24;
+            for (int k = 0; k < 4; ++k) marker = marker && a[k] >= 96 && a[k] <= 140;
+        }
+        if (g_markerSaid < 24) {
+            ++g_markerSaid;
+            Log("marker: a 128x128 texture %08X format %08X: lock %08X pitch %d, alpha %d %d %d %d | %d %d -> %s", (u32)(uintptr_t)tex, desc[0],
+                (u32)hr, lock.pitch, a[0], a[1], a[2], a[3], a[4], a[5], marker ? "the objective's marker" : "not the marker");
         }
     }
     seen[next] = {tex, now, marker};
-    next = (next + 1) % 16;
+    next = (next + 1) % 64;
     return marker;
 }
 
@@ -1320,6 +1335,13 @@ void MarkerFlush(void* dev) {
     const SetRsFn set = (SetRsFn)dvt[57];
     void* current = nullptr;
     const bool saved = SUCCEEDED(((BlockFn)dvt[59])(dev, 1 /*D3DSBT_ALL*/, &current)) && current;
+    {
+        static int said = 0;
+        if (said < 3) {
+            ++said;
+            Log("marker: %d put-aside draw(s) made blended (device state kept: %d)", g_markerCount, (int)saved);
+        }
+    }
     for (int i = 0; i < g_markerCount; ++i) {
         MarkerDraw& m = g_markerDraws[i];
         if (saved && SUCCEEDED(((ApplyFn)(*(void***)m.state)[5])(m.state))) {
@@ -1358,6 +1380,13 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
         return false;
     }
     static int told = 0;
+    if (g_markerSaid < 40) {
+        DWORD zw = 9, bl = 9;
+        get(dev, 14, &zw);
+        get(dev, 27, &bl);
+        ++g_markerSaid;
+        Log("marker: draw from %08X, %u primitives, depth write %u, blending %u", from, count, zw, bl);
+    }
     if (from == 0x6D6E1Bu) {  // the depth pre-pass: a light pillar is not a wall
         *result = 0;
         return true;
@@ -1372,7 +1401,12 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
     if (zWrite) {  // the opaque pass: put aside
         typedef HRESULT(WINAPI * BlockFn)(void*, DWORD, void**);
         void* state = nullptr;
-        if (g_markerCount < 4 && SUCCEEDED(((BlockFn)dvt[59])(dev, 1 /*D3DSBT_ALL*/, &state)) && state) {
+        const HRESULT made = g_markerCount < 4 ? ((BlockFn)dvt[59])(dev, 1 /*D3DSBT_ALL*/, &state) : (HRESULT)-1;
+        if (FAILED(made) && g_markerSaid < 48) {
+            ++g_markerSaid;
+            Log("marker: no state block (%08X, %d put aside): the game's own draw", (u32)made, g_markerCount);
+        }
+        if (SUCCEEDED(made) && state) {
             g_markerDraws[g_markerCount++] = {state, prim, base, minIdx, verts, start, count};
             if (!told++) Log("marker: the objective's light pillar (%u triangles) is taken out of the opaque pass and blended by its alpha", count);
             *result = 0;
