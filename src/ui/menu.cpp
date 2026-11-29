@@ -176,8 +176,6 @@ const Tr kScaleNames[4] = {{L"1×", L"1x"}, {L"1,5×", L"1.5x"}, {L"2×", L"2x"}
 // ---- Quick quality presets: one click sets the whole picture block (some of it applies after a restart).
 int g_qualityPick = 0;
 const Tr kRiverTr[3] = {{L"Вимкнено", L"Off"}, {L"Завжди", L"Always"}, {L"Лише в сцені біля річки", L"Only in the river scene"}};
-const int kQualityValues[3] = {1, 2, 3};
-const Tr kQualityNames[3] = {{L"Легкий", L"Light"}, {L"Баланс", L"Balanced"}, {L"Якість", L"Quality"}};
 
 void PutValue(int* field, const wchar_t* section, const wchar_t* key, int v) {
     *field = v;
@@ -295,10 +293,6 @@ constexpr int kFilterCountForMenu = 18;  // kFilterCount of the photo page below
 void FormatFilterForMenu(int v, wchar_t* out);
 
 Item g_pageGraphics[] = {
-    {{L"Швидкий вибір якості", L"Quick quality preset"}, &g_qualityPick, kInt, 0, 3, 1, false, nullptr, nullptr, ApplyQuality, nullptr,
-     {L"Клік по кнопці (або вибір стрілками й Enter) виставляє весь блок картинки під ваш монітор: вихід стає найбільшою роздільністю 16:9, що вміщується в монітор (до 3840), а «Крок часу і ліміт кадрів» стає «Ліміт 60 к/с». Легкий: слабкі відеокарти; Баланс: суперсемплінг 125%; Якість: 200% (на моніторі 1920×1080 це точно 2×2, на 1440p і 4K набагато важче). Роздільність, тіні й розмиття підхопляться після перезапуску; різкість, згладжування, SSAO й анізотропія працюють одразу. Потім усе можна підправити нижче.",
-      L"A click on a button (or picking one with the arrows and Enter) sets the whole picture block for your monitor: the output becomes the largest 16:9 resolution that fits the monitor (up to 3840) and 'Time step and frame limit' becomes 'Limit 60 fps'. Light: weak video cards; Balanced: 125% supersampling; Quality: 200% (exactly 2×2 on a 1920×1080 monitor, much heavier at 1440p and 4K). Resolution, shadows and blur apply after a restart; sharpening, smoothing, SSAO and anisotropy work at once. Then fine-tune below."},
-     {L"Швидкий вибір", L"Quick choice"}, kQualityValues, 3, kQualityNames, nullptr, false},
     {{L"Вихідна роздільність", L"Output resolution"}, &g_cfg.outputWidth, kInt, 0, 3840, 320, true, L"Graphics", L"OutputWidth", ApplyOutputLimit, nullptr,
      {L"Реальна роздільність картинки й чіткого інтерфейсу: типово розмір вашого монітора, і більше за монітор не дозволено (інакше під час завантаження внизу біла смужка). Якщо хочете чіткішу картинку, обирайте «Роздільність 3D» (множник): сцена рахується більшою й стискається до монітора.\nЩоб ввести своє значення, натисніть Enter на цьому пункті й введіть ширину (або висоту, наприклад 1080). Вимк. = як у грі (1280×720).",
       L"The real resolution of the picture and the sharp interface: by default the size of your monitor, and more than the monitor is not allowed (otherwise a white strip appears at the bottom in loading screens). For a sharper picture choose the 3D resolution (multiple): the scene is computed bigger and shrunk to the monitor.\nTo type your own value, press Enter on this row and type a width (or a height, e.g. 1080). Off = as the game (1280×720)."},

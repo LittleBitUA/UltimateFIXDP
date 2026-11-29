@@ -27,7 +27,6 @@ struct Place {
 
 const Place kPlaces[] = {
     // ---- graphics: screen
-    {L"Швидкий вибір якості", kGfxScreen, 0, {L"Весь блок картинки одним натисканням", L"The whole picture block in one press"}},
     {L"Вихідна роздільність", kGfxScreen, 0, {L"Розмір картинки й чіткого інтерфейсу", L"Size of the picture and the sharp interface"}},
     {L"Режим без рамки", kGfxScreen, 0, {L"Миттєвий Alt+Tab без зміни режиму екрана", L"Instant Alt+Tab, no screen mode change"}},
     {L"Розтягувати картинку на весь екран", kGfxScreen, 0, {L"Зі збереженням пропорцій", L"Keeping its proportions"}},
