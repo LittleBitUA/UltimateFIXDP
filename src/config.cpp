@@ -619,9 +619,11 @@ static const char kDefaultIni[] =
     "; 1 = the game that joined follows the server's clock and weather (its own clock runs faster or stands until they agree;\r\n"
     "; never in scenes, interiors or while its own story sets the weather). 0 = each game keeps its own day.\r\n"
     "NetWorldSync=1\r\n"
-    "; 1 = the other player's car has its engine sound; the sounds and effects of his York's motions are played.\r\n"
+    "; 1 = the other player's car has its engine sound.\r\n"
     "NetCarSound=1\r\n"
-    "NetFigureSounds=1\r\n";
+    "; 1 = the sound events of the other York's motions run. The same switch of the game also runs the motions' item events\r\n"
+    "; (things put into his hands), which may clash with the weapon the mod shows: off until it has been seen in the game.\r\n"
+    "NetFigureSounds=0\r\n";
 
 int g_clampedOutput = 0;
 
@@ -1141,7 +1143,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.netWeapons = (int)GetPrivateProfileIntW(L"Coop", L"NetWeapons", 1, ini);
     g_cfg.netWorldSync = (int)GetPrivateProfileIntW(L"Coop", L"NetWorldSync", 1, ini) ? 1 : 0;
     g_cfg.netCarSound = (int)GetPrivateProfileIntW(L"Coop", L"NetCarSound", 1, ini) ? 1 : 0;
-    g_cfg.netFigureSounds = (int)GetPrivateProfileIntW(L"Coop", L"NetFigureSounds", 1, ini) ? 1 : 0;
+    g_cfg.netFigureSounds = (int)GetPrivateProfileIntW(L"Coop", L"NetFigureSounds", 0, ini) ? 1 : 0;
     g_cfg.netTest = (int)GetPrivateProfileIntW(L"Coop", L"NetTest", 0, ini);  // the "test for one" button of the multiplayer page
     GetPrivateProfileStringW(L"Coop", L"NetPeer", L"", g_cfg.netPeer, 48, ini);
     GetPrivateProfileStringW(L"Coop", L"NetNick", L"York", g_cfg.netNick, 16, ini);

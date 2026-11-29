@@ -29,6 +29,8 @@ struct NetPeerState {
     uint32_t carLamps;      // the lamp bits of the car's flags (car+434h), see kCarLampBits
     uint32_t clock;         // his game's clock in seconds of the day; FFFFFFFFh = it does not run now (an interior, a scene, a script)
     uint8_t weather;        // his weather profile of the day (0..15), bit 7 = forced by his story; FFh = not known
+    float motionFrame;      // where his motion stands (animator +194h), in frames; below 0 = not known (no keeping in step)
+    float motionRate;       // the rate his motion plays at (obj+1F8h); the game sets it every update while he walks
 };
 
 namespace net {
@@ -70,6 +72,7 @@ struct WireState {
     uint32_t clock;
     uint8_t weather;
     uint8_t pad[3];
+    float motionFrame, motionRate;
 };
 struct WireChat {
     uint32_t mark;     // 'UFXC'
@@ -96,6 +99,12 @@ struct WireBye {
     uint16_t reason;   // ByeReason
 };
 #pragma pack(pop)
+// The datagrams are told apart by their size as well as by their mark: the sizes are part of the protocol.
+static_assert(sizeof(WireState) == 184 && sizeof(WireChat) == 204 && sizeof(WireQuery) == 8 && sizeof(WireInfo) == 88 && sizeof(WireBye) == 8, "wire sizes");
+
+// Motion numbers a character may be asked to play: the range the game keeps characters' motions in, without the few numbers
+// in it that belong to car models (29D0h..29DFh: doors). Anything else that came over the wire is not played.
+inline bool CharacterMotion(int id) { return id >= 0x2400 && id <= 0x2BFF && !(id >= 0x29D0 && id <= 0x29DF); }
 
 // The first eight bytes of every datagram: whose it is and which version wrote it.
 inline bool OurMark(uint32_t mark) {
@@ -117,6 +126,7 @@ inline bool ValidState(const WireState& p) {
     if (!Finite(p.carSpeed, 2000.f) || !Finite(p.carSteer, 4.f)) return false;
     if (p.clock != 0xFFFFFFFFu && p.clock >= 86400u) return false;
     if (p.weather != 0xFF && (p.weather & 0x7F) >= 16) return false;
+    if (!Finite(p.motionFrame, 1.0e6f) || !Finite(p.motionRate, 100.f)) return false;
     return true;
 }
 
@@ -146,6 +156,10 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->carLamps = p.carLamps & kCarLampBits;
     s->clock = p.clock;
     s->weather = p.weather;
+    s->motionFrame = p.motionFrame;
+    s->motionRate = p.motionRate;
+    if (!CharacterMotion(s->motion)) s->motion = -1;
+    if (!CharacterMotion(s->layerMotion)) { s->layerMotion = -1; s->layerOn = false; }
 }
 
 inline void ToWire(const NetPeerState& s, WireState* p) {
@@ -173,6 +187,8 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     p->carLamps = s.carLamps & kCarLampBits;
     p->clock = s.clock;
     p->weather = s.weather;
+    p->motionFrame = s.motionFrame;
+    p->motionRate = s.motionRate;
 }
 
 // Is `seq` newer than the last one taken? A number far behind is the other game started again, and is taken too.
@@ -203,8 +219,8 @@ public:
         count_ = 0;
         head_ = 0;
         haveDelta_ = false;
-        delta_ = 0;
-        pushes_ = 0;
+        delta_ = windowMin_ = 0;
+        windowStart_ = 0;
     }
 
     // `sent` is the sender's clock, `received` ours. Out of order or repeated states are dropped.
@@ -215,10 +231,22 @@ public:
         }
         // how far his clock is from ours: the smallest difference seen is the one with the least delay on the way. It creeps
         // up by a millisecond now and then, so a clock that drifts or a route that got longer is followed.
+        // The smallest difference of each 2.5 s is taken, so a route that got longer for good is followed within seconds, and a
+        // smaller one at once.
         const int32_t d = (int32_t)(received - sent);
-        if (!haveDelta_ || d < delta_) delta_ = d;
-        else if ((++pushes_ & 15) == 0) ++delta_;
-        haveDelta_ = true;
+        if (!haveDelta_) {
+            delta_ = windowMin_ = d;
+            windowStart_ = received;
+            haveDelta_ = true;
+        } else {
+            if ((int32_t)((uint32_t)d - (uint32_t)delta_) < 0) delta_ = d;  // compared as wrapped differences, like the clocks
+            if ((int32_t)((uint32_t)d - (uint32_t)windowMin_) < 0) windowMin_ = d;
+            if (received - windowStart_ >= 2500u) {
+                delta_ = windowMin_;
+                windowMin_ = d;
+                windowStart_ = received;
+            }
+        }
         Snap& n = snaps_[(head_ + count_) % kCount];
         if (count_ == kCount) head_ = (head_ + 1) % kCount; else ++count_;
         n.t = sent;
@@ -252,7 +280,7 @@ public:
             const uint32_t span = A.t - P.t;
             uint32_t ahead = t - A.t;
             if (ahead > kCarryMs) ahead = kCarryMs;
-            if (span && span <= 500u && !Jump(P.s, A.s) && !A.s.paused) Blend(P.s, A.s, 1.f + (float)ahead / (float)span, out, true);
+            if (span >= 20u && span <= 500u && !Jump(P.s, A.s) && !A.s.paused) Blend(P.s, A.s, 1.f + (float)ahead / (float)span, out, true);
         }
         return true;
     }
@@ -296,9 +324,9 @@ private:
     }
     Snap snaps_[kCount];
     int count_ = 0, head_ = 0;
-    int32_t delta_ = 0;
+    int32_t delta_ = 0, windowMin_ = 0;
+    uint32_t windowStart_ = 0;
     bool haveDelta_ = false;
-    uint32_t pushes_ = 0;
 };
 
 // How many of the other game's states never arrived, counted from the gaps in their numbers over the last hundred or so.

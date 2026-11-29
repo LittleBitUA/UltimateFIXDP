@@ -850,6 +850,7 @@ typedef void(__attribute__((thiscall)) * AttachUpdateFn)(void* obj, int);
 typedef int(__attribute__((thiscall)) * ResIdOfFn)(void* res, void* ptr);
 bool g_netSeated = false;   // the figure is attached to the driver's seat of the friend's car
 void* g_netMotion = nullptr;  // the friend's motion, found here by its number; nullptr = by the three learnt ones
+float g_netFrame = -1.f, g_netRate = 1.f;  // where his motion stands and how fast it plays (frame below 0 = not known)
 bool CarReadable(const void* p) {
     MEMORY_BASIC_INFORMATION mbi;
     if ((uintptr_t)p < 0x10000 || ((uintptr_t)p & 3) || !VirtualQuery(p, &mbi, sizeof(mbi))) return false;
@@ -1066,6 +1067,30 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     void* playing = *(void* volatile*)(player + 0x18C);
     if (res && playing && NetFnsOk()) me.motion = ((ResIdOfFn)(uintptr_t)kResIdOfFn)(res, playing);
     if (me.motion < -1 || me.motion > 0xFFFF) me.motion = -1;
+    // where the motion stands and how fast it plays: the game sets the rate every update while York walks (its parameter table),
+    // and the frame keeps the other game's copy of the cycle in step with this one
+    me.motionFrame = *(volatile float*)(player + 0x194);
+    me.motionRate = *(volatile float*)(player + 0x1F8);
+    if (!(me.motionFrame >= 0.f && me.motionFrame < 1.0e6f)) me.motionFrame = -1.f;
+    if (!(me.motionRate > 0.f && me.motionRate < 100.f)) me.motionRate = 1.f;
+    // While this York drives, the figure has no bodies of the physics: tied to its bones, they shove his real car (the figure of
+    // a friend who walks up to it), and the pushed car's place is what gets sent. On foot they are given back.
+    {
+        static const u8 kFree[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x44, 0x89, 0x4D};
+        static bool taken = false;
+        volatile u32* bits = (volatile u32*)(doll + 0xDC);
+        const bool driving = st == 0x87 || st == 0x88;
+        if (driving && (*bits & 0x100000u) && BytesMatch(0x718F00, kFree, 8)) {
+            *bits &= ~0x100000u;
+            typedef void(__thiscall* FreeFn)(void*);
+            if (*(void* volatile*)(doll + 0x264)) ((FreeFn)(uintptr_t)0x718F00)(doll);
+            if (!taken) Log("net partner: the figure's physics bodies are put away while York drives");
+            taken = true;
+        } else if (!driving && taken) {
+            *bits |= 0x100000u;
+            taken = false;
+        }
+    }
     // the suit: the row the game itself takes for York's costume (FUN_005FB4D0)
     if (gm) {
         int row = *(volatile int*)(gm + 0xCED48);
@@ -1126,7 +1151,9 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         return;
     }
     g_netMotion = nullptr;
-    if (see && peer.motion > 0 && res) g_netMotion = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)peer.motion, 1);
+    if (see && net::CharacterMotion(peer.motion) && res) g_netMotion = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)peer.motion, 1);
+    g_netFrame = see ? peer.motionFrame : -1.f;
+    g_netRate = see && peer.motionRate > 0.05f && peer.motionRate < 5.f ? peer.motionRate : 1.f;
     bool onFoot = false;
     if (see && peer.inCar) {
         int n = peer.car == 7 || peer.car == 8 || (peer.car >= 77 && peer.car <= 90) ? peer.car : 7;
@@ -1310,14 +1337,40 @@ void PartnerTick(u8* player, u8* doll) {
                 (u32)(uintptr_t)cur, cur && (uintptr_t)cur >= 0x10000 ? (int)*(const u16*)(cur + 8) : -1);
         }
     }
+    const bool net = NetCoopOn();
     if (m && (want != g_partnerState || *(void* volatile*)(doll + 0x18C) != m)) {
         const u8* cur = *(u8* volatile*)(doll + 0x18C);
         if (!cur || (uintptr_t)cur < 0x10000 || *(const u16*)(cur + 8) == *(const u16*)((const u8*)m + 8)) {
             const u32 play = (*(u32* volatile*)doll)[0x54 / 4];
-            ((PlayMotionFn)(uintptr_t)play)(doll, m, 0.f, 6.f, 1, 0);
+            // Play(motion, start frame, blend frames, keep if the same, mode). The game plays York's motions with mode 800h: the
+            // motion runs from the start frame at once while the poses cross-fade. With mode 0 (used here before) the pose only
+            // blends towards the first frame for the blend time and the motion starts after it.
+            if (net) ((PlayMotionFn)(uintptr_t)play)(doll, m, g_netMotion && g_netFrame >= 0.f ? g_netFrame : 0.f, 10.f, 1, 0x800);
+            else ((PlayMotionFn)(uintptr_t)play)(doll, m, 0.f, 6.f, 1, 0);
             *(volatile float*)(doll + 0x1F8) = 1.f;
         }
         g_partnerState = want;
+    }
+    if (net && m && *(void* volatile*)(doll + 0x18C) == m) {
+        // every update, as the game does for York: the rate; and the frame, when the figure's copy of the cycle has drifted
+        *(volatile float*)(doll + 0x1F8) = g_netMotion ? g_netRate : 1.f;
+        const int length = (int)*(const u16*)((const u8*)m + 0xA);
+        if (g_netMotion && g_netFrame >= 0.f && *(volatile u16*)(doll + 0x1A8) == 0 && length > 2 && g_netFrame < (float)(length - 1)) {
+            const float d = g_netFrame - *(volatile float*)(doll + 0x194);
+            if (d > 4.f || d < -4.f) *(volatile float*)(doll + 0x194) = g_netFrame;
+        }
+        // once a second while the figure is asked to move: what its animator really does
+        static DWORD told = 0;
+        static int lines = 0;
+        const DWORD now = GetTickCount();
+        if (want >= 1 && want <= 2 && lines < 40 && now - told >= 1000) {
+            told = now;
+            ++lines;
+            Log("net partner: figure animator: frame %d of %d, state %u, rate %d/1000, tick flags %08X, loop %s, object flags %08X %08X, his frame %d rate %d/1000",
+                (int)*(volatile float*)(doll + 0x194), length, (unsigned)*(volatile u16*)(doll + 0x1A8), (int)(*(volatile float*)(doll + 0x1F8) * 1000.f),
+                *(volatile u32*)(doll + 0x1FC), (*(const u16*)((const u8*)m + 0xC) & 0x8000) ? "yes" : "NO", *(volatile u32*)(doll + 0xDC),
+                *(volatile u32*)(doll + 0x138), (int)g_netFrame, (int)(g_netRate * 1000.f));
+        }
     }
 }
 

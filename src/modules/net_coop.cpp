@@ -38,6 +38,7 @@ struct Sock {
     int(WSAAPI* setsockopt)(SOCKET, int, int, const char*, int);
     int(WSAAPI* gethostname)(char*, int);
     hostent*(WSAAPI* gethostbyname)(const char*);
+    int(WSAAPI* lastError)();
 } g_ws;
 
 // What goes over the wire, its checks and the smoothing are in netproto.h (portable, tested on the build host).
@@ -76,6 +77,8 @@ DWORD g_joinAt = 0;
 bool g_toldNoAnswer = false;
 DWORD g_infoSecond = 0, g_fullToldAt = 0;
 int g_infoInSecond = 0;
+DWORD g_versionToldAt = 0, g_discoverAt = 0;
+bool g_helloSent = false;  // the first state of this session went out (the 6 s "no answer" clock starts there)
 
 constexpr int kRing = 64;  // mirror: this York's own states, read back a second and a half later
 struct Past { DWORD at; NetPeerState s; } g_ring[kRing];
@@ -151,9 +154,9 @@ bool EnsureSocket(bool exact) {
     if (g_wsFailed) return false;
     if (!g_wsUp) {
         HMODULE m = LoadLibraryW(L"ws2_32.dll");
-        static const char* const names[10] = {"WSAStartup", "socket", "bind", "ioctlsocket", "sendto", "recvfrom", "closesocket", "setsockopt", "gethostname", "gethostbyname"};
+        static const char* const names[11] = {"WSAStartup", "socket", "bind", "ioctlsocket", "sendto", "recvfrom", "closesocket", "setsockopt", "gethostname", "gethostbyname", "WSAGetLastError"};
         void** slots = (void**)&g_ws;
-        for (int i = 0; m && i < 10; ++i) {
+        for (int i = 0; m && i < 11; ++i) {
             slots[i] = (void*)GetProcAddress(m, names[i]);
             if (!slots[i]) m = nullptr;
         }
@@ -202,6 +205,7 @@ void ResetSession() {
     g_peerTime = 0;
     g_haveMine = false;
     g_toldNoAnswer = false;
+    g_helloSent = false;
     g_joinAt = GetTickCount();
     for (Past& p : g_ring) p.at = 0;
     for (Out& o : g_out) o.left = 0;
@@ -222,6 +226,10 @@ void SendTo(const void* data, int size, const sockaddr_in& to) { g_ws.sendto(g_s
 // One state of this York to the other player. Under the lock.
 void SendState(DWORD now, const NetPeerState& mine) {
     g_lastSend = now;
+    if (!g_helloSent) {
+        g_helloSent = true;
+        g_joinAt = now;
+    }
     Packet p = {};
     net::ToWire(mine, &p);
     p.seq = ++g_seqOut;
@@ -252,20 +260,28 @@ void Pump(DWORD now) {
                 CopyClean(W(c.text), o.text, 96);
                 SendTo(&c, sizeof c, g_peer);
             }
+    int errors = 0;
     for (int i = 0; i < 48; ++i) {
         union { Packet p; ChatPacket c; QueryPacket q; InfoPacket info; } u;
         Packet& p = u.p;
         sockaddr_in from = {};
         int fromLen = sizeof from;
         const int got = g_ws.recvfrom(g_sock, (char*)&u, sizeof u, 0, (sockaddr*)&from, &fromLen);
-        if (got <= 0) break;
+        if (got == 0) continue;
+        if (got < 0) {  // nothing more, or a datagram too large for ours (not ours then): a few of those may be skipped, no more
+            if (++errors > 8) break;
+            const int why = g_ws.lastError ? g_ws.lastError() : 0;
+            if (why == 10040 /*WSAEMSGSIZE*/ || why == 10054 /*WSAECONNRESET*/) continue;
+            break;
+        }
         if (got < 8) continue;
         if (u.q.version != kNetVersion) {
             // ours, but written by another version of the mod: the two cannot play together, and the player should know why
             const bool fromPeer = g_havePeer && SameAddress(from, g_peer);
             if (net::OurMark(u.q.mark) && u.q.mark != kQueryMark && u.q.mark != kInfoMark && g_mode >= kNetHost && (fromPeer || !g_havePeer) &&
-                g_otherVersion != u.q.version) {
+                (g_otherVersion != u.q.version || (int)(now - g_versionToldAt) > 60000) && (!g_versionToldAt || (int)(now - g_versionToldAt) > 60000)) {
                 g_otherVersion = u.q.version;
+                g_versionToldAt = now ? now : 1;
                 Log("multiplayer: a datagram of protocol version %d came (this game speaks %d): the two mods are of different versions", u.q.version, kNetVersion);
                 ShowNotice(L"Різні версії мода", L"Different versions of the mod", L"В іншого гравця інша версія UltimateFIXDP. Оновіть обидві гри до однієї версії.",
                            L"The other player has another version of UltimateFIXDP. Update both games to the same version.", 8);
@@ -275,6 +291,9 @@ void Pump(DWORD now) {
         if (got == (int)sizeof(ByePacket) && u.q.mark == kByeMark) {
             if (g_mode < kNetHost || !g_havePeer || !SameAddress(from, g_peer)) continue;
             if (u.q.spare == net::kByeFull) {
+                // only a game that joined and has not been let in yet takes "full": a server is not switched off by its guest,
+                // and a guest whose address changed on the way is not thrown out by the answer meant for a stranger
+                if (g_mode != kNetClient || g_toldHeard) continue;
                 Log("multiplayer: the server is full");
                 ShowNotice(L"Сервер зайнятий", L"The server is full", L"На ньому вже грає інший гравець.", L"Another player is already on it.", 6);
                 ResetSession();
@@ -305,6 +324,7 @@ void Pump(DWORD now) {
             continue;
         }
         if (got == (int)sizeof(InfoPacket) && u.info.mark == kInfoMark) {
+            if (!g_discoverAt || (int)(now - g_discoverAt) > 3000) continue;  // an answer nobody asked for
             NetServer* s = nullptr;
             for (int k = 0; k < g_serverCount; ++k)
                 if (g_servers[k].ip == from.sin_addr.s_addr && g_servers[k].port == HostOrder(from.sin_port)) s = &g_servers[k];
@@ -378,7 +398,7 @@ void Pump(DWORD now) {
             ShowNotice(uk, en, L"Гравця видно, коли ви в одній локації. Чат: клавіша T.", L"The player is seen while you are in the same location. Chat: the T key.", 5);
         }
     }
-    if (g_mode == kNetClient && !g_haveLast && !g_toldHeard && !g_toldNoAnswer && now - g_joinAt > 6000) {
+    if (g_mode == kNetClient && g_helloSent && !g_haveLast && !g_toldHeard && !g_toldNoAnswer && (int)(now - g_joinAt) > 6000) {
         g_toldNoAnswer = true;
         Log("multiplayer: no answer from the server in 6 s");
         wchar_t uk[160], en[160];
@@ -386,7 +406,7 @@ void Pump(DWORD now) {
         wsprintfW(en, L"Check the address, that a server runs there and that UDP port %d is open in its firewall.", HostOrder(g_peer.sin_port));
         ShowNotice(L"Сервер не відповідає", L"The server does not answer", uk, en, 8);
     }
-    if (g_toldHeard && now - g_lastHeard > 5000) {
+    if (g_toldHeard && (int)(now - g_lastHeard) > 5000) {
         g_toldHeard = false;
         g_haveLast = false;
         g_snaps.Reset();
@@ -421,14 +441,20 @@ int NetMode() {
 bool NetHostStart() {
     Lock lock;
     g_started = true;
-    if (!EnsureSocket(true)) return false;
+    if (!EnsureSocket(true)) {
+        if (g_sock == INVALID_SOCKET && g_mode >= kNetHost) {  // the old session lost its socket in the try
+            ResetSession();
+            g_mode = kNetOff;
+        }
+        return false;
+    }
     ResetSession();
     g_mode = kNetHost;
     Log("multiplayer: server \"%S\" on UDP port %d, waiting for a player", g_cfg.netServerName, g_boundPort);
     return true;
 }
 
-bool NetJoin(const wchar_t* address) {
+bool NetJoin(const wchar_t* address, bool remember) {
     bool ok = false;
     int port = ServerPort();
     const u32 ip = ParseAddress(address, &port, &ok);
@@ -445,6 +471,7 @@ bool NetJoin(const wchar_t* address) {
         g_havePeer = true;
         g_mode = kNetClient;
         Log("multiplayer: joining %u.%u.%u.%u port %d", ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, port);
+        if (!remember) return true;
         // the addresses joined last, this one first
         ReadRecent();
         wchar_t text[24];
@@ -521,9 +548,19 @@ void NetPumpFrame() {
     Lock lock;
     const DWORD now = GetTickCount();
     // The game's own update does not run in the pause and under the menu, so no state goes out from there. Four times a second
-    // the last one is sent again from here, marked "paused": the other game keeps the session and the figure stands.
-    if (g_mode >= kNetHost && g_havePeer && g_haveMine && now - g_lastGameSend > 500 && now - g_lastSend >= 250) {
+    // the last one is sent again from here, marked "paused": the other game keeps the session and the figure stands. Before the
+    // game's update has run at all in this session (joined from the menu, or a scene plays), a state that only says "here I
+    // am" goes out instead: without it a game that joins from the F10 menu never reaches the server.
+    if (g_mode >= kNetHost && g_havePeer && (!g_haveMine || (int)(now - g_lastGameSend) > 500) && (int)(now - g_lastSend) >= 250) {
         NetPeerState held = g_mineLast;
+        if (!g_haveMine) {
+            held = NetPeerState();
+            held.motion = held.layerMotion = -1;
+            held.clock = 0xFFFFFFFFu;
+            held.weather = 0xFF;
+            held.motionFrame = -1.f;
+            held.motionRate = 1.f;
+        }
         held.paused = true;
         held.kind = held.inCar ? 3 : 0;
         SendState(now, held);
@@ -536,6 +573,8 @@ void NetDiscover() {
     Lock lock;
     if (!EnsureSocket(false)) return;
     ReadRecent();
+    g_discoverAt = GetTickCount();
+    if (!g_discoverAt) g_discoverAt = 1;
     QueryPacket q = {kQueryMark, kNetVersion, 0};
     sockaddr_in to = {};
     to.sin_family = AF_INET;
@@ -575,8 +614,8 @@ const wchar_t* NetRecent(int i) {
 void NetCoopExchange(const NetPeerState& mine) {
     g_mineZone0 = mine.zone[0];
     if (g_mode == kNetOff) return;
-    const DWORD now = GetTickCount();
     Lock lock;
+    const DWORD now = GetTickCount();  // read under the lock: a time taken before it could be older than what the other thread stored
     if (g_mode == kNetMirror) {
         if (now - g_lastSend >= 50) {
             g_lastSend = now;
@@ -602,8 +641,8 @@ void NetCoopExchange(const NetPeerState& mine) {
 
 // Where the other player is now; false while nothing fresh is known.
 bool NetCoopPeer(NetPeerState* out) {
-    const DWORD now = GetTickCount();
     Lock lock;
+    const DWORD now = GetTickCount();
     if (g_mode == kNetMirror) {
         const Past* best = nullptr;
         for (int i = 0; i < kRing; ++i) {
@@ -614,7 +653,7 @@ bool NetCoopPeer(NetPeerState* out) {
         *out = best->s;
         return true;
     }
-    if (g_mode < kNetHost || !g_haveLast || now - g_lastHeard > 3000) return false;
+    if (g_mode < kNetHost || !g_haveLast || (int)(now - g_lastHeard) > 3000) return false;
     return g_snaps.Sample(now, kPlayDelayMs, out);
 }
 

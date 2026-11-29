@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
     unsigned rng = 99;
     // What the bot wears and how it moves is copied from the other York: his suit, and the motions he plays while he stands,
     // walks, runs and sits at the wheel (learnt as he does each; until then the game falls back on its own).
-    int motionFor[4] = {0x2471, -1, -1, 0x2590};  // York's standing and at-the-wheel motions are known by number
+    int motionFor[4] = {0x2413, 0x241E, 0x2421, 0x2590};  // York's own motions by number: standing, walking, running, at the wheel
     // the double: his states, sent back late
     struct Past { unsigned at; NetPeerState s; };
     static Past ring[64];
@@ -142,6 +142,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (got == (int)sizeof(WireBye) && u.q.mark == kByeMark) {
+                if (!havePeer || from.sin_addr.s_addr != peer.sin_addr.s_addr || from.sin_port != peer.sin_port) continue;  // not from the one it plays with
                 printf("netbot: the other side says goodbye (%s)\n", u.bye.reason == kByeFull ? "the server is full" : "it left");
                 if (host) { havePeer = false; heard = false; snaps.Reset(); continue; }
                 return 0;
@@ -188,6 +189,10 @@ int main(int argc, char** argv) {
             lastHeard = now;
             ++taken;
         }
+        if (host && !heard && now - (lastHeard ? lastHeard : start) > 120000) {
+            printf("netbot: nobody for two minutes, closing the server\n");
+            break;
+        }
         if (!host && !heard && now - (lastHeard ? lastHeard : start) > 30000) {
             printf("netbot: nothing from the server for 30 s, leaving\n");
             break;
@@ -226,6 +231,8 @@ int main(int argc, char** argv) {
             mine.carSpeed = car ? speed : 0.f;
             mine.carSteer = car ? 0.25f : 0.f;
             mine.carLamps = car ? 0x10u : 0u;  // headlights
+            mine.motionFrame = -1.f;  // the bot has no animator: the game runs the cycle on its own
+            mine.motionRate = 1.f;
             mine.clock = clockStart >= 0 ? (uint32_t)((clockStart + (now - start) * 3u / 1000u) % 86400u) : 0xFFFFFFFFu;
             mine.weather = (uint8_t)weather;
             if (!circle && !host) {  // the double: his own state of a second and a half ago, 30 units aside
@@ -237,6 +244,10 @@ int main(int argc, char** argv) {
                     // that only says "here I am" (no place of the game, marked paused) opens the session.
                     mine = NetPeerState();
                     mine.motion = mine.layerMotion = -1;
+                    mine.clock = 0xFFFFFFFFu;
+                    mine.weather = 0xFF;
+                    mine.motionFrame = -1.f;
+                    mine.motionRate = 1.f;
                     mine.paused = true;
                 } else {
                 mine = best->s;

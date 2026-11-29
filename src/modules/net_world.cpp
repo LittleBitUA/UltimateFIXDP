@@ -65,45 +65,64 @@ void NetWorldMine(NetPeerState* me) {
 
 // The game that joined follows the server's day. Every update of the game thread.
 void NetWorldFollow(const NetPeerState& host) {
-    if (!g_cfg.netWorldSync || NetMode() != kNetClient || host.paused || !FnsOk() || !FreePlay()) return;
+    if (!g_cfg.netWorldSync || NetMode() != kNetClient || !FnsOk() || !FreePlay()) return;
     static DWORD said = 0;
+    static bool saidAhead = false;
     const DWORD now = GetTickCount();
     // ---- the clock
     u8* timer = Object(kTimerPtrVa, 0x24);
     u32 mine = 0;
-    if (host.clock < 86400u && ClockNow(timer, &mine)) {
+    if (ClockNow(timer, &mine)) {
         volatile float* acc = (volatile float*)(timer + 0x18);
         const float rate = *(volatile float*)(timer + 0x1C);
         float delta = *(volatile float*)(uintptr_t)kFrameDeltaVa;
         if (!(delta > 0.f && delta < 8.f)) delta = 0.f;
         const float a = *acc;
-        int err = (int)host.clock - (int)mine;  // seconds the client is behind
-        if (err > 43200) err -= 86400;
-        if (err < -43200) err += 86400;
-        // ahead by more than half an hour: holding the clock would take ten real minutes or more, so the long way round, forwards
-        if (err < -1800) err += 86400;
-        if (a >= -120.f && a < 60.f && delta > 0.f && rate > 0.f && rate < 1000.f) {  // the game took last frame's seconds: its chain runs
-            if (err > 3) {
+        const bool chain = a >= -120.f && a < 60.f && delta > 0.f && rate > 0.f && rate < 1000.f;  // the game took last frame's seconds
+        const bool hostRuns = !host.paused && host.clock < 86400u;
+        if (!hostRuns) {
+            // The server's clock stands (its pause, an interior, a scene): this one stands with it, so no lead builds up that
+            // would have to be made good afterwards.
+            if (chain) *acc = a - delta * 3.f * rate;
+        } else {
+            int err = (int)host.clock - (int)mine;  // seconds this game is behind
+            if (err > 43200) err -= 86400;
+            if (err < -43200) err += 86400;
+            // Behind: run forward (never more than twelve hours, so never through a whole day). Ahead by up to two hours: stand
+            // until the server's clock arrives. Ahead by more: left alone and said once; a day is not skipped on its own.
+            if (chain && err > 3) {
                 const float k = err > 7200 ? 300.f : 60.f;  // the game's own fast-forward adds 300 x delta a frame
                 float push = (float)err * 60.f;
                 if (push > k * delta) push = k * delta;
                 *acc = a + push;
-            } else if (err < -3) {
+            } else if (chain && err < -3 && err >= -7200) {
                 *acc = a - delta * 3.f * rate;  // what the game is about to add: the clock stands
+            } else if (err < -7200 && !saidAhead) {
+                saidAhead = true;
+                Log("multiplayer: this game's clock (%02u:%02u) is more than two hours ahead of the server's (%02u:%02u): not followed", mine / 3600,
+                    mine / 60 % 60, host.clock / 3600, host.clock / 60 % 60);
+                ShowNotice(L"Годинники не зведено", L"The clocks are not brought together",
+                           L"Ваш день пішов далі за серверний більш ніж на дві години. Час зрівняється, коли сервер наздожене (сон у грі).",
+                           L"Your day is more than two hours ahead of the server's. They meet once the server catches up (sleeping in the game).", 8);
+            }
+            if (err >= -7200) saidAhead = false;
+            if ((err > 60 || (err < -60 && err >= -7200)) && (int)(now - said) > 15000) {
+                said = now;
+                Log("multiplayer: this game's clock is %02u:%02u, the server's %02u:%02u: %s", mine / 3600, mine / 60 % 60, host.clock / 3600,
+                    host.clock / 60 % 60, err > 0 ? "running fast to catch up" : "standing until the server's catches up");
             }
         }
-        if ((err > 60 || err < -60) && now - said > 15000) {
-            said = now;
-            Log("multiplayer: this game's clock is %02u:%02u, the server's %02u:%02u: %s", mine / 3600, mine / 60 % 60, host.clock / 3600,
-                host.clock / 60 % 60, err > 0 ? "running fast to catch up" : "standing until the server's catches up");
-        }
     }
+    if (host.paused) return;
     // ---- the weather: the server's profile of the day, unless either story forces its own
     static DWORD lastWeather = 0;
     u8* weather = Object(kWeatherPtrVa, 0x1320);
     u8* game = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
-    if (weather && game && host.weather < 16 && now - lastWeather > 10000 && !(*(volatile u32*)(weather + 4) & 2u) &&
-        *(volatile u32*)(game + 0x834FE0) != 0x23 && *(volatile u8*)(weather + 0x1271) != host.weather) {
+    // Only where the game itself changes the weather (the open town: game mode 7 at CGame+834FFCh, zone 0), and never over a
+    // weather override a script has set (CGame+CFF3Ch >= 0).
+    if (weather && game && host.weather < 16 && (int)(now - lastWeather) > 10000 && !(*(volatile u32*)(weather + 4) & 2u) &&
+        *(volatile u32*)(game + 0x834FFC) == 7 && *(volatile u32*)(game + 0x834FE0) == 0 && *(volatile signed char*)(game + 0xCFF3C) < 0 &&
+        *(volatile u8*)(weather + 0x1271) != host.weather) {
         lastWeather = now;
         const u8* table = *(const u8* volatile*)(weather + 0x1310);
         if (table && !IsBadReadPtr(table, 16 * 8)) {

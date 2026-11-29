@@ -540,7 +540,7 @@ struct NetServer {
 };
 int NetMode();
 bool NetHostStart();                      // false: the port could not be opened
-bool NetJoin(const wchar_t* address);     // a.b.c.d or a.b.c.d:port; false: not an address
+bool NetJoin(const wchar_t* address, bool remember = true);     // a.b.c.d or a.b.c.d:port; false: not an address
 void NetMirrorStart();
 void NetLeave();
 bool NetPeerText(wchar_t* out);           // the other player's address (24 characters)

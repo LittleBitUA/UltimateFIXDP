@@ -29,14 +29,14 @@ static uint32_t Rnd() { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 
 int main() {
     // ---- sizes are part of the protocol
     CHECK(sizeof(WireQuery) == 8 && sizeof(WireBye) == 8);
-    CHECK(sizeof(WireState) == 176 && sizeof(WireChat) == 204 && sizeof(WireInfo) == 88);
+    CHECK(sizeof(WireState) == 184 && sizeof(WireChat) == 204 && sizeof(WireInfo) == 88);
     CHECK(OurMark(kStateMark) && OurMark(kByeMark) && !OurMark(0x12345678u));
 
     // ---- a state survives the wire
     {
         NetPeerState s = At(10.f, -20.f, 1.5f);
         s.zone[0] = 3; s.zone[1] = 4; s.zone[2] = 5;
-        s.kind = 2; s.motion = 4660; s.suit = 12; s.inCar = true; s.car = 77; s.weapon = 0x18; s.layerMotion = 99;
+        s.kind = 2; s.motion = 0x2421; s.suit = 12; s.inCar = true; s.car = 77; s.weapon = 0x18; s.layerMotion = 0x2524; s.motionFrame = 12.5f; s.motionRate = 1.25f;
         s.layerOn = true; s.waistOn = true; s.paused = true; s.layerSeq = 7; s.shots = 9; s.waist[3] = 1.f;
         s.carPos[1] = 4.f; s.carRot[1] = -3.f; s.carSpeed = -12.5f; s.carSteer = 0.3f; s.carLamps = 0xFFFFFFFFu;
         WireState w = {};
@@ -44,7 +44,7 @@ int main() {
         CHECK(ValidState(w));
         NetPeerState r = {};
         FromWire(w, &r);
-        CHECK(r.zone[2] == 5 && r.kind == 2 && r.motion == 4660 && r.suit == 12 && r.inCar && r.car == 77 && r.weapon == 0x18);
+        CHECK(r.zone[2] == 5 && r.kind == 2 && r.motion == 0x2421 && r.suit == 12 && r.inCar && r.car == 77 && r.weapon == 0x18);
         CHECK(r.layerOn && r.waistOn && r.paused && r.layerSeq == 7 && r.shots == 9 && r.waist[3] == 1.f && r.carRot[1] == -3.f);
         CHECK(Near(r.pos[0], 10.f) && Near(r.pos[2], -20.f) && Near(r.yaw, 1.5f));
         CHECK(Near(r.carSpeed, -12.5f) && Near(r.carSteer, 0.3f) && r.carLamps == kCarLampBits);  // only the lamp bits pass
@@ -69,6 +69,14 @@ int main() {
         b = w; b.clock = 43200; CHECK(ValidState(b));
         b = w; b.weather = 16; CHECK(!ValidState(b));
         b = w; b.weather = 0x85; CHECK(ValidState(b));
+        b = w; b.motionRate = NAN; CHECK(!ValidState(b));
+        CHECK(Near(r.motionFrame, 12.5f) && Near(r.motionRate, 1.25f) && r.layerMotion == 0x2524);
+        // a number that is not a character's motion is not passed on
+        b = w; b.motion = 0x29D3; b.layerMotion = 5;
+        NetPeerState odd = {};
+        FromWire(b, &odd);
+        CHECK(ValidState(b) && odd.motion == -1 && odd.layerMotion == -1 && !odd.layerOn);
+        CHECK(CharacterMotion(0x2413) && CharacterMotion(0x2A65) && !CharacterMotion(0x29D4) && !CharacterMotion(0x3000) && !CharacterMotion(-1));
     }
 
     // ---- numbers of the states
@@ -106,6 +114,19 @@ int main() {
             last = out.pos[0];
         }
         CHECK(even);
+    }
+
+    // ---- a route that got longer for good is followed within a few seconds (no lasting stutter)
+    {
+        SnapBuffer b;
+        NetPeerState out = {};
+        uint32_t sent = 1000;
+        for (int i = 0; i < 40; ++i, sent += 50) b.Push(sent, sent + 20, At((float)i, 0.f));     // 20 ms on the way
+        for (int i = 40; i < 200; ++i, sent += 50) b.Push(sent, sent + 320, At((float)i, 0.f));   // 320 ms from now on
+        // eight seconds later the figure is again 100 ms behind the newest state, not 300 ms ahead of anything known
+        const uint32_t now = sent - 50 + 320;
+        CHECK(b.Sample(now + 100, 100, &out) && Near(out.pos[0], 199.f, 0.6f));
+        CHECK(b.Age(now) <= 5);
     }
 
     // ---- nothing newer: the last movement is carried on for a quarter of a second, then the figure stands

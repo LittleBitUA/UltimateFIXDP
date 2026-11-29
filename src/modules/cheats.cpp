@@ -348,6 +348,10 @@ void NetCarRelease(const char* why) {
         typedef void(__thiscall* CarFn)(void*);
         ((CarFn)(uintptr_t)kCarSoundStopFn)(g_netCar);  // the engine is switched off with the car
     }
+    // what was written for the drive is taken back: a car let go while it moved would keep turning its wheels, its lamps and siren
+    *(volatile float*)(g_netCar + 0x13E4) = 0.f;
+    *(volatile float*)(g_netCar + 0x4E0) = 0.f;
+    *(volatile u32*)(g_netCar + 0x434) &= ~net::kCarLampBits;
     NetCarBoxesOff(g_netCar);
     *(volatile u8*)(g_netCar + 0x12F0) = 0;
     Log("net partner: the friend's car is let go (%s)", why);
@@ -370,8 +374,8 @@ void NetCarDrive(float speed, float steer, u32 lamps) {
     if (g_cfg.netCarSound && NetCarSoundFnsOk()) {
         typedef void(__thiscall* CarFn)(void*);
         typedef void(__thiscall* CarSoundFn)(void*, int);
-        if (!*(volatile u32*)(car + 0x145C)) {
-            *flags &= ~0x18000u;
+        // A car with flag 8000h or 10000h is one the game drives or updates in its own way: its engine is the game's business.
+        if (!*(volatile u32*)(car + 0x145C) && !(*flags & 0x18000u)) {
             ((CarFn)(uintptr_t)kCarSoundStartFn)(car);
             Log("net partner: the engine of the friend's car is started (%s)", *(volatile u32*)(car + 0x145C) ? "voices made" : "the game made none");
         }

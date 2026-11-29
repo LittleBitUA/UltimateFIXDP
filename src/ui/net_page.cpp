@@ -100,7 +100,8 @@ void StartBotHost() {
     g_botProcess = pi.hProcess;
     wsprintfW(address, L"127.0.0.1:%d", port);
     Log("multiplayer: the stand-in server was started on port %d (clock 22:00, weather profile 5); joining it", port);
-    Join(address);
+    Focus(-1);
+    NetJoin(address, false);  // not one of the addresses to remember
 }
 
 void StartBot(bool car) {
