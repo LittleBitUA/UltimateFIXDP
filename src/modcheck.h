@@ -104,12 +104,14 @@ inline Verdict Judge(const char* path, int n, const unsigned char* data, size_t 
 }
 
 // The archive's single top folder ("DP-HD-Textures/"), to be left out: its length with the '/', 0 when there is none.
-// A folder the mod manager knows (text, textures, files, updata) is part of the mod and stays.
+// A folder the mod manager knows (text, textures, files, updata, quests, textfix) is part of the mod and stays.
 inline int TopFolder(const char* first, int n) {
     int i = 0;
     while (i < n && first[i] != '/') ++i;
     if (i >= n) return 0;
-    if (Equal(first, i, "text") || Equal(first, i, "textures") || Equal(first, i, "files") || Equal(first, i, "updata")) return 0;
+    if (Equal(first, i, "text") || Equal(first, i, "textures") || Equal(first, i, "files") || Equal(first, i, "updata") || Equal(first, i, "quests") ||
+        Equal(first, i, "textfix"))
+        return 0;
     return i + 1;
 }
 
