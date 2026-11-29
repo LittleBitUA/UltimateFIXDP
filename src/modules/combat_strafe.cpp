@@ -951,10 +951,23 @@ bool RideFnsOk() {
                     kMode[8] = {0x51, 0x53, 0x55, 0x8B, 0xE9, 0x8B, 0x85, 0x54};
     static int ok = -1;
     if (ok < 0) {
-        ok = NetFnsOk() && BytesMatch(kSetStateFn, kState, 8) && BytesMatch(kPlayerAttachUpdateFn, kUpdate, 8) && BytesMatch(kCarCameraFn, kCamera, 8) &&
-             BytesMatch(kEventCarFn, kEventCar, 8) && BytesMatch(kStandPointFn, kStand, 8) && BytesMatch(kToGroundFn, kGround, 8) &&
-             BytesMatch(kPoseResetFn, kPose, 8) && BytesMatch(kDriveHandlerVa, kHandler, 8) && BytesMatch(kCameraModeFn, kMode, 8);
-        if (!ok) Log("net partner: the game's functions for the passenger seat differ from DP.exe 1.01b: no riding in the friend's car");
+        // The state setter (00528F40h) is NOT compared: the mod's own state hook has replaced its first bytes with a jump (after
+        // checking them at start), so a comparison here always failed, and until 0.8.6-test11 the passenger seat was never
+        // offered at all: every "York sat" of the tests was the game's own get-in, as the driver.
+        (void)kState;
+        struct Check { u32 va; const u8* bytes; const char* name; };
+        const Check checks[8] = {{kPlayerAttachUpdateFn, kUpdate, "the player's attach update"}, {kCarCameraFn, kCamera, "the car camera"},
+                                 {kEventCarFn, kEventCar, "the event's car"}, {kStandPointFn, kStand, "the stand point"},
+                                 {kToGroundFn, kGround, "the player to the ground"}, {kPoseResetFn, kPose, "the pose reset"},
+                                 {kDriveHandlerVa, kHandler, "the driving state"}, {kCameraModeFn, kMode, "the camera mode"}};
+        ok = NetFnsOk() ? 1 : 0;
+        if (!ok) Log("net partner: the attach functions differ: no riding in the friend's car");
+        for (const Check& c : checks)
+            if (!BytesMatch(c.va, c.bytes, 8)) {
+                ok = 0;
+                Log("net partner: %s (%08X) differs from DP.exe 1.01b: no riding in the friend's car", c.name, c.va);
+            }
+        if (ok) Log("net partner: the passenger seat's functions are as expected");
     }
     return ok == 1;
 }
@@ -1075,13 +1088,25 @@ DWORD g_rideAsked = 0;      // when the game's get-in was turned into a seat req
 bool g_rideOutAsked = false;
 bool g_rideHooks = false;
 void __attribute__((thiscall)) NetGetInHook(void* player) {
+    // Whatever else works or not, York never becomes the driver of the friend's car. Which car the game is about to enter is
+    // asked from the game (the event's car) when that function is as expected; otherwise the friend's car counts when York
+    // stands within 40 units of it.
     u8* friendCar = NetCoopOn() ? NetCarObject() : nullptr;
-    if (friendCar && RideFnsOk()) {
+    if (friendCar) {
+        static const u8 kEventCar[8] = {0x56, 0x8B, 0xF1, 0xE8, 0x08, 0x68, 0xFD, 0xFF};
         u8* ev = EventObject();
-        if (ev && ((EventCarFn)(uintptr_t)kEventCarFn)(ev) == friendCar) {
+        bool his = false;
+        if (ev && BytesMatch(kEventCarFn, kEventCar, 8)) {
+            his = ((EventCarFn)(uintptr_t)kEventCarFn)(ev) == friendCar;
+        } else {
+            const float dx = *(volatile float*)(friendCar + 0x58) - *(volatile float*)((u8*)player + 0x58);
+            const float dz = *(volatile float*)(friendCar + 0x60) - *(volatile float*)((u8*)player + 0x60);
+            his = dx * dx + dz * dz < 40.f * 40.f;
+        }
+        if (his) {
             g_rideAsked = GetTickCount();
             if (!g_rideAsked) g_rideAsked = 1;
-            Log("net partner: the game's get-in at the friend's car is turned into the seat beside the driver");
+            Log("net partner: the game's get-in at the friend's car is left out (York is never its driver); the seat beside the driver is asked for");
             return;
         }
     }
