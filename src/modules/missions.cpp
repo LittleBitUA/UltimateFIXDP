@@ -299,6 +299,29 @@ void StepField(MissionStep& s, const wchar_t* key, int keyLen, const wchar_t* va
 
 }  // namespace
 
+// Whatever the file said, the runner gets values it can use.
+void MissionTidy(Mission& m) {
+    if (m.stepCount < 0) m.stepCount = 0;
+    if (m.stepCount > kMissionSteps) m.stepCount = kMissionSteps;
+    for (MissionStep& s : m.steps) {
+        s.kind &= 3;
+        s.motionSet &= 3;
+        if (s.resident < 1 || s.resident > 49) s.resident = 6;
+        if (s.giveItem < 0 || s.giveItem > 0x16D) s.giveItem = 0;
+        if (s.giveCount < 1 || s.giveCount > 99) s.giveCount = 1;
+        if (s.money < 0 || s.money > 99999) s.money = 0;
+        if (s.radius < 2) s.radius = 2;
+        if (s.radius > 500) s.radius = 500;
+        if (s.hour < 0 || s.hour > 23) s.hour = 0;
+        if (s.setHour < -1 || s.setHour > 23) s.setHour = -1;
+        if (s.weather < 0 || s.weather > 3) s.weather = 0;
+        if (s.car < 0 || s.car > 16) s.car = 0;
+        if (s.carPlace < 0 || s.carPlace > 2) s.carPlace = 0;
+        if (s.nextYes > kMissionSteps || s.nextYes < -1) s.nextYes = 0;
+        if (s.nextNo > kMissionSteps || s.nextNo < -1) s.nextNo = 0;
+    }
+}
+
 void MissionPath(int slot, wchar_t* out) {
     lstrcpyW(out, g_paths.dataDir);
     lstrcatW(out, L"missions");
@@ -306,9 +329,67 @@ void MissionPath(int slot, wchar_t* out) {
     wsprintfW(out + lstrlenW(out), L"\\mission%d.ini", slot);
 }
 
+// Quest files: slot 10 and up, in the order they were found. Data only; nothing in them is run.
+namespace {
+constexpr int kQuestFiles = 32;
+wchar_t g_questFiles[kQuestFiles][MAX_PATH];
+int g_questCount = 0;
+
+void AddQuestFiles(const wchar_t* dir) {  // dir ends with a backslash
+    wchar_t pattern[MAX_PATH + 16];
+    if (lstrlenW(dir) + 12 >= MAX_PATH) return;
+    lstrcpyW(pattern, dir);
+    lstrcatW(pattern, L"*.dpquest");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (g_questCount >= kQuestFiles || lstrlenW(dir) + lstrlenW(fd.cFileName) + 1 >= MAX_PATH) continue;
+        lstrcpyW(g_questFiles[g_questCount], dir);
+        lstrcatW(g_questFiles[g_questCount], fd.cFileName);
+        ++g_questCount;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+// A quest file into `m` (already holding the defaults). False: no file, too large, or not a quest this version reads.
+bool LoadQuestFile(const wchar_t* path, Mission& m) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    const DWORD size = GetFileSize(f, nullptr);
+    char* raw = size && size < 400000 ? (char*)VirtualAlloc(nullptr, size + 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) : nullptr;
+    DWORD got = 0;
+    if (raw) ReadFile(f, raw, size, &got, nullptr);
+    CloseHandle(f);
+    if (!raw) return false;
+    const bool ok = DpquestParse(raw, got, m);
+    VirtualFree(raw, 0, MEM_RELEASE);
+    return ok;
+}
+}  // namespace
+
+int MissionSlotLast() { return 9 + g_questCount; }
+int MissionFilesRefresh() {
+    g_questCount = 0;
+    wchar_t dir[MAX_PATH + 16];
+    lstrcpyW(dir, g_paths.dataDir);
+    lstrcatW(dir, L"quests\\");
+    AddQuestFiles(dir);
+    static wchar_t mods[16][MAX_PATH];
+    const int n = ModRootDirs(mods, 16);
+    for (int i = 0; i < n; ++i) {
+        if (lstrlenW(mods[i]) + 8 >= MAX_PATH) continue;
+        lstrcpyW(dir, mods[i]);
+        lstrcatW(dir, L"quests\\");
+        AddQuestFiles(dir);
+    }
+    return MissionSlotLast();
+}
+
 void MissionLoad(int slot) {
     if (slot < 1) slot = 1;
-    if (slot > 9) slot = 9;
+    if (slot > MissionSlotLast()) slot = MissionSlotLast();
     Mission& m = g_mission;
     wchar_t path[MAX_PATH + 40];
     MissionPath(slot, path);
@@ -321,6 +402,15 @@ void MissionLoad(int slot) {
         s.radius = 15;
         s.zone = -1;
         s.setHour = -1;
+    }
+    if (slot > 9) {
+        m.exists = LoadQuestFile(g_questFiles[slot - 10], m);
+        if (!m.exists) {
+            Log("mission: the quest file of slot %d could not be read (not a .dpquest of version 1, or broken)", slot);
+            m.stepCount = 0;
+        }
+        MissionTidy(m);
+        return;
     }
     int chars = 0, steps = -1;
     bool legacy = false;
@@ -368,21 +458,13 @@ void MissionLoad(int slot) {
     if (text) VirtualFree(text, 0, MEM_RELEASE);
     if (steps < 0) steps = legacy ? 1 : 0;
     m.stepCount = steps > kMissionSteps ? kMissionSteps : steps;
-    for (MissionStep& s : m.steps) {
-        s.kind &= 3;
-        s.motionSet &= 3;
-        if (s.resident < 1 || s.resident > 49) s.resident = 6;
-        if (s.giveItem < 0 || s.giveItem > 0x16D) s.giveItem = 0;
-        if (s.radius < 2) s.radius = 2;
-        if (s.hour < 0 || s.hour > 23) s.hour = 0;
-        if (s.nextYes > kMissionSteps) s.nextYes = 0;
-        if (s.nextNo > kMissionSteps) s.nextNo = 0;
-    }
+    MissionTidy(m);
 }
 
 // The file in Notepad (made first when the slot is empty)
 void MissionOpenFile() {
     wchar_t path[MAX_PATH + 40], cmd[MAX_PATH + 80];
+    if (g_mission.slot > 9) return;  // a quest file belongs to its mod; DPQuest Studio edits those
     MissionPath(g_mission.slot, path);
     if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
         CreateFileFor(path);
@@ -481,6 +563,7 @@ bool MissionPlaceCharacter(const float* pos, float yaw) {
     step.y = (int)(pos[1] * 1000.f);
     step.z = (int)(pos[2] * 1000.f);
     step.yaw = (int)(yaw * 1000.f);
+    if (mission.slot > 9) return true;  // a quest file is not written to: the place holds for this run
     wchar_t path[MAX_PATH], section[16], value[16];
     MissionPath(mission.slot, path);
     wsprintfW(section, L"Step%d", g_step + 1);

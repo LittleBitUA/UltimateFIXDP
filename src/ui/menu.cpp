@@ -1261,7 +1261,7 @@ int g_msZero = 0;  // the value of the rows that only show a text
 const Tr kMsBrowserNames[1] = {{L"Відкрити", L"Open"}}, kMsRestartNames[1] = {{L"Спочатку", L"From the start"}};
 Item g_pageMsMission[] = {
     {{L"Слот квесту", L"Quest slot"}, &g_msSlot, kInt, 1, 9, 1, false, nullptr, nullptr, MsSlotChanged, nullptr,
-     {L"Дев'ять квестів, кожен у своєму файлі missionN.ini.", L"Nine quests, each in its own file missionN.ini."},
+     {L"Дев'ять власних квестів (файли missionN.ini), а після них квести з модів: файли .dpquest із теки quests мода.", L"Nine quests of your own (files missionN.ini), and after them the quests of mods: .dpquest files from a mod's quests folder."},
      NOTR, nullptr, 0, nullptr, FormatMsSlot},
     MS_BUTTON(L"Відкрити DPQuest Studio", L"Open DPQuest Studio", 8, MsStudio, kMsBrowserNames,
               L"Окрема програма для квестів: блоки на полотні, зв'язки між ними, властивості кроку, гра поруч (де стоїть Йорк, який крок іде), кнопка «Запустити в грі». Зберігає файли .dpquest. Згорніть гру через Alt+Tab. Квест зі студії запускається в слоті 9.",
@@ -2072,7 +2072,15 @@ int g_homePick = -1;  // the preset picked on the home page, -1 = what is set no
 int CurrentPreset();
 
 void SelectPage(int page);
-void MsOpen() { g_msDo[0] = 0; g_studio = false; g_editor = true; MissionLoad(g_msSlot); SelectPage(kMainPages); }
+void MsOpen() {
+    g_msDo[0] = 0;
+    g_studio = false;
+    g_editor = true;
+    g_pageMsMission[0].hi = MissionFilesRefresh();  // quest files of the mods come after the nine slots
+    if (g_msSlot > g_pageMsMission[0].hi) g_msSlot = 1;
+    MissionLoad(g_msSlot);
+    SelectPage(kMainPages);
+}
 bool g_studioFromTools = false;  // opened from the tools page (Esc goes back there), not by its key
 void StudioOpen() { g_studioDo[0] = 0; g_editor = false; g_studio = true; g_studioFromTools = true; SelectPage(kStudioFirst); }
 void StudioBack() { g_studioDo[1] = 0; g_studio = false; SelectPage(kTools); }

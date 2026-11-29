@@ -1,5 +1,6 @@
 // UltimateFIXDP: shared declarations. Freestanding build: no C runtime, only kernel32/user32.
 #pragma once
+#include "dpquest.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
@@ -438,6 +439,7 @@ void ModTextDir(wchar_t* out);       // the text folder the overlay reads, with 
 int ModTextureDirs(wchar_t (*out)[MAX_PATH], int max);  // texture folders of the mods that are on, first wins
 void OpenModsFolder();
 void ModOpenFolder(int index);       // that mod's own folder in Explorer
+int ModRootDirs(wchar_t (*out)[MAX_PATH], int max);     // the folders of the mods that are on, with a trailing backslash
 int ModFileDirs(wchar_t (*out)[MAX_PATH], int max);     // files\ folders of the mods that are on, first wins
 bool InstallGameFiles();                // game_files.cpp: game files from the mods' files\ folders, after ScanMods
 bool GameFileTextures();                // a mod replaces textures of an XPC by name (the texture hook is needed)
@@ -575,24 +577,11 @@ int LabRunEvent(u32 event);
 void WorldStreamFrame();              // world_stream.cpp, once a frame: the queue of world objects to build, watched
 void LabWatchFrame();                 // once a frame: which answer the running talk took
 // A quest of the editor: UltimateFix\missions\missionN.ini, a list of steps done one after another (missions.cpp)
-struct MissionStep {
-    int kind;  // 0 talk with a choice of two answers, 1 a line without a choice, 2 reach a place, 3 wait for an hour of the game's clock
-    int resident, placed, x, y, z, yaw, motionSet, motion;  // the character of a talk (placed 0 = in front of York)
-    int radius, zone, hour;                                  // reach: metres around x y z, zone -1 = any; wait: the hour
-    int nextYes, nextNo;                                     // the step after it: 0 = the following one, -1 = the quest ends
-    int giveItem, giveCount, money;                          // the reward when the step is done (a talk: for the first answer)
-    int carPlace, carX, carY, carZ, carYaw;                  // where the car goes: 0 behind York, 1 well ahead of him, 2 at carX.. (thousandths)
-    int car, setHour, weather, teleport, tx, ty, tz, tyaw;   // done when the step begins: car 1..16, hour 0..23 or -1, weather 0..3 (0 none)
-    wchar_t title[96], line[200], question[200], yes[40], no[40], afterYes[200], afterNo[200];
-};
-constexpr int kMissionSteps = 16;
-struct Mission {
-    int slot, exists, stepCount;
-    wchar_t name[64], author[64], banner[96], endText[200];
-    MissionStep steps[kMissionSteps];
-};
+// (the types and the reader of .dpquest files: dpquest.h)
 extern Mission g_mission;
-void MissionLoad(int slot);           // reads the file of slot 1..9 into g_mission
+void MissionLoad(int slot);           // reads slot 1..9 (missionN.ini) or a quest file (10 and up) into g_mission
+int MissionFilesRefresh();            // looks for .dpquest files (UltimateFix\quests and the quests\ folders of the mods that are on); the last slot
+int MissionSlotLast();
 void MissionOpenFile();               // the file in Notepad
 void MissionRequest(int what, int slot = 0);  // 2 = run (from the saved step), 3 = stop, 4 = run from the first step; slot 0 = the loaded one
 const wchar_t* MissionState();

@@ -132,6 +132,14 @@ test: test-modcheck
 test-modcheck: $(OUT)/test_modcheck
 	$(OUT)/test_modcheck
 
+$(OUT)/test_dpquest: tests/test_dpquest.cpp src/dpquest.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_dpquest.cpp
+
+test: test-dpquest
+test-dpquest: $(OUT)/test_dpquest
+	$(OUT)/test_dpquest
+
 test: test-l10n
 test-l10n: $(OUT)/test_l10n
 	$(OUT)/test_l10n

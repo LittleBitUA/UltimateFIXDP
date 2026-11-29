@@ -192,7 +192,7 @@ int CountFiles(const wchar_t* dir, const wchar_t* mask) {
 
 // The parts of a mod folder that are not game files: its description and the folders of the overlays.
 bool NotAGameFile(const wchar_t* name, bool folder) {
-    return folder ? (SameText(name, L"text") || SameText(name, L"textures")) : IsModDescription(name);
+    return folder ? (SameText(name, L"text") || SameText(name, L"textures") || SameText(name, L"quests")) : IsModDescription(name);
 }
 
 // The value of the first key that is there: the English one or its Ukrainian twin.
@@ -560,6 +560,18 @@ int ModTextureDirs(wchar_t (*out)[MAX_PATH], int max) {
         ModsDir(out[n]);
         lstrcatW(out[n], g_mods[i].folder);
         lstrcatW(out[n], L"\\textures\\");
+        ++n;
+    }
+    return n;
+}
+
+int ModRootDirs(wchar_t (*out)[MAX_PATH], int max) {
+    int n = 0;
+    for (int i = 0; i < g_count && n < max; ++i) {
+        if (!g_mods[i].enabled) continue;
+        ModsDir(out[n]);
+        lstrcatW(out[n], g_mods[i].folder);
+        lstrcatW(out[n], L"\\");
         ++n;
     }
     return n;
