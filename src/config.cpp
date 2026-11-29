@@ -90,6 +90,9 @@ static const char kDefaultIni[] =
     "QteFix=1\r\n"
     "; Experiment, no visible change yet: 1 = smoke volumes (the doorways of the prologue) are not drawn into the G-buffer.\r\n"
     "FogFix=0\r\n"
+    "; 1 = the light pillar of an objective is half transparent, as its texture says. The game draws it without blending when\r\n"
+    "; you stand near, so it turns into a solid white block.\r\n"
+    "MarkerLightFix=1\r\n"
     "; 1 = the lock-on aims at the chest. The game aims at the waist bone and lowers the point by a tenth of the distance\r\n"
     "; (at 6 m the knees). This removes the drop and aims LockOnHeight tenths of a unit above the waist. Restart needed.\r\n"
     "LockOnAim=1\r\n"
@@ -1068,6 +1071,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.traceWater = (int)GetPrivateProfileIntW(L"Debug", L"TraceWater", 0, ini);
     g_cfg.frameCapture = (int)GetPrivateProfileIntW(L"Debug", L"FrameCapture", 0, ini);
     g_cfg.missionLab = (int)GetPrivateProfileIntW(L"Debug", L"MissionLab", 0, ini);
+    g_cfg.questTexts = GetPrivateProfileIntW(L"Debug", L"QuestTexts", 1, ini) ? 1 : 0;
     g_cfg.netPartner = (int)GetPrivateProfileIntW(L"Coop", L"NetPartner", 0, ini);
     g_cfg.netPort = (int)GetPrivateProfileIntW(L"Coop", L"NetPort", 47900, ini);
     g_cfg.netPeerPort = (int)GetPrivateProfileIntW(L"Coop", L"NetPeerPort", g_cfg.netPort, ini);
@@ -1111,6 +1115,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.qteFix = GetPrivateProfileIntW(L"Fixes", L"QteFix", 1, ini) ? 1 : 0;
     g_cfg.smokeFix = GetPrivateProfileIntW(L"Debug", L"SmokeFix", 0, ini) ? 1 : 0;  // [Fixes] SmokeFix of the 0.7.8 test builds is not read: unfinished
     g_cfg.fogFix = GetPrivateProfileIntW(L"Fixes", L"FogFix", 0, ini) ? 1 : 0;
+    g_cfg.markerLightFix = GetPrivateProfileIntW(L"Fixes", L"MarkerLightFix", 1, ini) ? 1 : 0;
     g_cfg.lockOnAim = GetPrivateProfileIntW(L"Fixes", L"LockOnAim", 1, ini) ? 1 : 0;
     g_cfg.lockOnHeight = (int)GetPrivateProfileIntW(L"Fixes", L"LockOnHeight", 40, ini);
     if (g_cfg.lockOnHeight < -100) g_cfg.lockOnHeight = -100;

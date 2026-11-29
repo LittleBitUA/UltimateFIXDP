@@ -30,6 +30,7 @@ struct Config {
     int lockOnAim;           // the lock-on aims at the chest: no drop with distance, LockOnHeight above the waist
     int lockOnHeight;        // tenths of a game unit above the target's waist bone (40 = 4.0)
     int smokeFix;            // smoke drawn with a black DXT3 texture gets its colour back from the alpha (the prologue doorways)
+    int markerLightFix;      // the light pillar of an objective is blended as its texture asks (the game draws it solid white up close)
     int fogFix;              // smoke volumes are kept out of the G-buffer (the black hole in the prologue doorways)
     int qteFix;              // the stick-waggle QTE counts a swap as at 60 FPS (restart needed)
     int checkUpdates;        // ask GitHub for a newer release at the start (F9 on the start card / About page updates)
@@ -53,6 +54,7 @@ struct Config {
     int menuPadControl;      // [Menu] PadControl: the F10 menu on a gamepad (View + Menu opens it), the game does not see the pad meanwhile
     int language;            // language of the menu: 0 Ukrainian, 1 English
     int menu;                // F10 settings menu inside the game
+    int questTexts;          // [Debug] QuestTexts: the texts the quests speak with are added to the game's messages (1; the quests need them)
     int missionLab;          // [Debug] MissionLab: experiments for the mission creator (Numpad 7 runs the mod's own event script)
     int frameCapture;        // [Debug] FrameCapture: Numpad 0 writes one frame, draw by draw, into a capture folder under UltimateFix
     int traceWater;

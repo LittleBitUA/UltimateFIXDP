@@ -400,6 +400,19 @@ void DescribeTexture(void* tex, char* out) {
     wsprintfA(out, "%ux%u fmt %u%s", desc[6], desc[7], desc[0], (desc[2] & 1) ? " target" : "");
 }
 
+// A 2D texture whose format carries alpha (DXT2..5, A8R8G8B8).
+bool TextureHasAlpha(void* tex) {
+    if (!tex) return false;
+    void** vt = *(void***)tex;
+    typedef DWORD(WINAPI * TypeFn)(void*);
+    if (((TypeFn)vt[10])(tex) != 3) return false;
+    u32 desc[8] = {0};
+    typedef HRESULT(WINAPI * DescFn)(void*, UINT, void*);
+    if (FAILED(((DescFn)vt[17])(tex, 0, desc))) return false;
+    const u32 f = desc[0];
+    return f == 21 || f == 0x32545844 || f == 0x33545844 || f == 0x34545844 || f == 0x35545844;
+}
+
 int Milli(float f) { return (int)(f * 1000.f + (f < 0 ? -0.5f : 0.5f)); }
 
 const DWORD* CurrentPsCode();
@@ -1921,6 +1934,35 @@ HRESULT WINAPI H_DrawIp(void* dev, DWORD prim, INT base, UINT minIdx, UINT verts
     g_drawNumVerts = verts;
     g_capDev = dev;
     if (g_cap.on) CapDraw(dev, from, "DIP", prim, count);
+    // MarkerLightFix: the light pillar of an objective is a model of the transparent pass (depth test on, depth write off) whose
+    // texture has alpha 0.46. Far away the game blends it; near, it leaves the blending off and the pillar becomes a solid
+    // white block (issue 28, read from a frame capture: draw from 6D7B53, blend 0, zwrite 0, a DXT5 texture). A draw that writes
+    // no depth and does not blend can only be that mistake, so it is blended by its alpha, and the states are put back.
+    if (g_cfg.markerLightFix && from == 0x6D7B53u && TextureHasAlpha(g_stageTex[0])) {
+        void** dvt = *(void***)dev;
+        typedef HRESULT(WINAPI * GetRsFn)(void*, DWORD, DWORD*);
+        typedef HRESULT(WINAPI * SetRsFn)(void*, DWORD, DWORD);
+        const GetRsFn get = (GetRsFn)dvt[58];
+        const SetRsFn set = (SetRsFn)dvt[57];
+        DWORD zEnable = 0, zWrite = 1, blend = 1, src = 0, dst = 0;
+        get(dev, 7, &zEnable);
+        get(dev, 14, &zWrite);
+        get(dev, 27, &blend);
+        if (zEnable && !zWrite && !blend) {
+            static int told = 0;
+            if (!told++) Log("marker: a model of the transparent pass was drawn without blending (the objective's light pillar); it is blended by its alpha now");
+            get(dev, 19, &src);
+            get(dev, 20, &dst);
+            set(dev, 27, 1);
+            set(dev, 19, 5);  // SRCALPHA
+            set(dev, 20, 6);  // INVSRCALPHA
+            const HRESULT hr = r_DrawIp(dev, prim, base, minIdx, verts, start, count);
+            set(dev, 27, 0);
+            set(dev, 19, src);
+            set(dev, 20, dst);
+            return hr;
+        }
+    }
     if (g_cfg.traceWater && CurrentPsIsSmoke()) ExplainSmoke(dev, from);
     if (g_cfg.traceWater) {
         ExplainCloudReader(dev, from);

@@ -647,7 +647,7 @@ u8* MergedFor(const u8* data, u32 size) {
             "keeps its own text", b.files, b.same, b.refused);
     }
     g_labTextsIn = false;
-    if (g_cfg.missionLab) {
+    if (g_cfg.missionLab || g_cfg.questTexts) {  // the quests speak through these records; the lab keys are a separate switch
         u8* lab = g_merged ? WithLabRecords(g_merged, mergedSize, b.icons) : WithLabRecords(data, size, b.icons);
         if (lab) {  // an earlier merged copy is left alone, like every copy made here
             g_merged = lab;
@@ -994,7 +994,7 @@ void TextToolsFrame() {
 
 bool InstallTextTools() {
     const bool wantDraw = g_cfg.glyphLog || g_cfg.showMessageId;
-    const bool wantData = g_cfg.textDump || g_cfg.missionLab || (g_cfg.textOverlay && (HaveJson() || ListTextFiles(nullptr) > 0));
+    const bool wantData = g_cfg.textDump || g_cfg.missionLab || g_cfg.questTexts || (g_cfg.textOverlay && (HaveJson() || ListTextFiles(nullptr) > 0));
     if (!wantDraw && !wantData) return false;  // no text files and no tool asked for: nothing is patched
     if (g_cfg.safeMode) {
         Log("text: SafeMode: the text overlay, the text dump, the glyph log and the message ids are off for this run");

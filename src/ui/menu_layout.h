@@ -52,6 +52,7 @@ const Place kPlaces[] = {
     // ---- graphics: light and shadows
     {L"Затінення в кутках (SSAO), %", kGfxLight, 0, {L"Притемнює щілини й стики предметів", L"Darkens creases and joints"}},
     {L"Розмір мап тіней, % (100 = оригінал)", kGfxLight, 0, {L"Чіткість тіней", L"Shadow sharpness"}},
+    {L"Світловий стовп цілі", kGfxLight, 0, {L"Напівпрозорий, не білий блок", L"Half transparent, not a white block"}},
     {L"Згладжені далекі тіні", kGfxLight, 0, {L"М'які краї тіней сонця вдалині", L"Soft edges on far sun shadows"}},
     {L"Сила світіння (bloom), %", kGfxLight, 0, {L"Світіння навколо яскравих місць", L"Glow around bright places"}},
     {L"Плавне світіння й розфокус", kGfxLight, 0, {L"Без квадратиків навколо ламп і фар", L"No blocks around lamps and headlights"}},

@@ -373,6 +373,9 @@ Item g_pageGraphics[] = {
     {{L"Стабільніші далекі тіні", L"Steadier far shadows"}, &g_cfg.shadowBiasFix, kBool, 0, 1, 1, false, L"Graphics", L"ShadowBiasFix", ApplyShadowBias, nullptr,
      {L"Більше зміщення глибини для двох дальніх каскадів тіней: вдалині не повзуть смуги тіней, коли рухається камера. Діє одразу.",
       L"More depth bias on the two far shadow cascades: no crawling shadow stripes in the distance as the camera moves. Changes at once."}, NOTR},
+    {{L"Світловий стовп цілі", L"Objective light pillar"}, &g_cfg.markerLightFix, kBool, 0, 1, 1, false, L"Fixes", L"MarkerLightFix", nullptr, nullptr,
+     {L"Стовп світла над ціллю завдання має бути напівпрозорий, як у версії для Xbox 360. Гра зблизька малює його без змішування, і він стає суцільним білим блоком. Мод змішує його за прозорістю його ж текстури. Змінюється одразу. У грі ще не перевірено.",
+      L"The pillar of light over an objective should be half transparent, as on the Xbox 360. Up close the game draws it without blending and it turns into a solid white block. The mod blends it by the alpha of its own texture. Changes at once. Not yet verified in the game."}, NOTR},
     {{L"Згладжені далекі тіні", L"Smoother far shadows"}, &g_cfg.farShadowFilter, kBool, 0, 1, 1, false, L"Graphics", L"FarShadowFilter", nullptr, nullptr,
      {L"Дальній каскад сонячних тіней (приблизно від 200 одиниць) гра читає одним відліком, тому вдалині краї тіней стовпів, парканів і будинків жорсткі, «сходинками» й повзуть, коли рухається камера. Мод фільтрує його тими самими чотирма відліками, що й гра два ближчі каскади. Це виправлення шейдера гри, не відновлення з консолі. Змінюється одразу. У грі ще не перевірено.",
       L"The game reads the far sun shadow cascade (from about 200 units out) with a single tap, so far shadow edges of poles, fences and houses are hard, stair-stepped and crawl as the camera moves. The mod filters it with the same four taps the game uses for the two near cascades. A fix to the game's shader, not a console restoration. Changes at once. Not yet verified in the game."}, NOTR},
@@ -3354,9 +3357,11 @@ struct Dragged {
     float yaw;
     float right, fwd, up;       // the offsets, in world units
     float grabX, grabY;         // from the mouse to the feet on the screen when taken
+    int axis;                   // taken by a handle of its mark: 1 along X, 2 up and down, 3 along Z; 0 = by the body, over the ground
 };
 Dragged g_drag = {};
 int g_dragHover = 0;            // what is under the mouse: 0 nothing, 1 York, 2 the character
+int g_dragHoverAxis = 0;        // and which handle of its mark (1 X, 2 Y, 3 Z), 0 = the body
 
 bool ToScreen(float x, float y, float z, float* sx, float* sy) {
     const float* m = (const float*)(uintptr_t)0x01481238;  // the view-projection the game draws with
@@ -3386,32 +3391,65 @@ int FigureAt(float mx, float my) {
     return best;
 }
 
-// The mark of a figure that can be moved: three short axes over its head, as editors draw them (red X, green up, blue Z).
-void DrawGizmo(const float* pos, bool lit) {
-    const float base[3] = {pos[0], pos[1] + 21.f, pos[2]};
-    float cx, cy;
-    if (!ToScreen(base[0], base[1], base[2], &cx, &cy) || cx < 0 || cx > 1280 || cy < 0 || cy > 720) return;
+// The mark of a figure that can be moved: three short axes just over its head, as editors draw them (red X, green up,
+// blue Z). Each end is a handle: taken with the mouse, it moves the figure along that axis only.
+bool GizmoEnds(const float* pos, float* cx, float* cy, float ends[3][2]) {
+    const float base[3] = {pos[0], pos[1] + 18.f, pos[2]};
+    if (!ToScreen(base[0], base[1], base[2], cx, cy) || *cx < 0 || *cx > 1280 || *cy < 0 || *cy > 720) return false;
     static const float axes[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    static const u32 colours[3] = {0xFFE5484D, 0xFF3FB56B, 0xFF4C8DFF};
-    static const wchar_t* const names[3] = {L"X", L"Y", L"Z"};
     for (int a = 0; a < 3; ++a) {
-        float ex, ey;
-        if (!ToScreen(base[0] + axes[a][0] * 7.f, base[1] + axes[a][1] * 7.f, base[2] + axes[a][2] * 7.f, &ex, &ey)) continue;
-        float dx = ex - cx, dy = ey - cy;
-        const float len2 = dx * dx + dy * dy;
-        if (len2 < 100.f) {  // seen end on: still a stub of 10 units, so that the mark keeps its shape
-            dx = a == 1 ? 0.f : (a == 0 ? 10.f : -7.f);
-            dy = a == 1 ? -10.f : 7.f;
+        float ex, ey, dx = 0, dy = 0, len2 = 0;
+        if (ToScreen(base[0] + axes[a][0] * 7.f, base[1] + axes[a][1] * 7.f, base[2] + axes[a][2] * 7.f, &ex, &ey)) {
+            dx = ex - *cx;
+            dy = ey - *cy;
+            len2 = dx * dx + dy * dy;
+        }
+        if (len2 < 30.f * 30.f) {  // seen end on, or far away: still 30 units long, so that the handle can be taken
+            if (len2 < 9.f) {
+                dx = a == 1 ? 0.f : (a == 0 ? 26.f : -20.f);
+                dy = a == 1 ? -30.f : 20.f;
+            } else {
+                float k = 900.f / len2, r = k > 4.f ? k * 0.5f : 1.5f;  // the square root of k (> 1) by Newton steps
+                for (int n = 0; n < 6; ++n) r = 0.5f * (r + k / r);
+                dx *= r;
+                dy *= r;
+            }
         } else if (len2 > 70.f * 70.f) {  // near the camera: no longer than 70
-            float k = 70.f * 70.f / len2, r = k;  // k < 1; its square root by two Newton steps
-            r = 0.5f * (r + k / r);
-            r = 0.5f * (r + k / r);
+            float k = 70.f * 70.f / len2, r = k;  // k < 1
+            for (int n = 0; n < 4; ++n) r = 0.5f * (r + k / r);
             dx *= r;
             dy *= r;
         }
-        const u32 colour = lit ? colours[a] : Alpha(colours[a], 0xB0);
+        ends[a][0] = *cx + dx;
+        ends[a][1] = *cy + dy;
+    }
+    return true;
+}
+// The handle of that mark under the point: 1 X, 2 Y, 3 Z, 0 none.
+int GizmoHandleAt(const float* pos, float mx, float my) {
+    float cx, cy, ends[3][2];
+    if (!GizmoEnds(pos, &cx, &cy, ends)) return 0;
+    int best = 0;
+    float bestD = 13.f * 13.f;
+    for (int a = 0; a < 3; ++a) {
+        const float d = (mx - ends[a][0]) * (mx - ends[a][0]) + (my - ends[a][1]) * (my - ends[a][1]);
+        if (d < bestD) bestD = d, best = a + 1;
+    }
+    return best;
+}
+void DrawGizmo(const float* pos, bool lit, int litAxis) {
+    float cx, cy, ends[3][2];
+    if (!GizmoEnds(pos, &cx, &cy, ends)) return;
+    static const u32 colours[3] = {0xFFE5484D, 0xFF3FB56B, 0xFF4C8DFF};
+    static const wchar_t* const names[3] = {L"X", L"Y", L"Z"};
+    for (int a = 0; a < 3; ++a) {
+        const float dx = ends[a][0] - cx, dy = ends[a][1] - cy;
+        const bool hot = litAxis == a + 1;
+        const u32 colour = lit || hot ? colours[a] : Alpha(colours[a], 0xB0);
         for (int i = 1; i <= 12; ++i) FillRound(cx + dx * (float)i / 12.f - 1.5f, cy + dy * (float)i / 12.f - 1.5f, 3, 3, 1.5f, colour);
-        FillRound(cx + dx - 8, cy + dy - 8, 16, 16, 8, colour);
+        const float r = hot ? 11.f : 8.f;
+        if (hot) FillRound(cx + dx - r - 2, cy + dy - r - 2, 2 * r + 4, 2 * r + 4, r + 2, kWhite);
+        FillRound(cx + dx - r, cy + dy - r, 2 * r, 2 * r, r, colour);
         DrawText(names[a], cx + dx - TextWidth(names[a], 11, kSemibold) / 2, cy + dy - 8, kWhite, 11, kSemibold);
     }
     FillRound(cx - 4, cy - 4, 8, 8, 4, kWhite);
@@ -3458,10 +3496,18 @@ bool DragFigure(float mx, float my) {
         g_drag.who = 0;
     }
     g_dragHover = g_drag.who;
+    g_dragHoverAxis = g_drag.who ? g_drag.axis : 0;
     const bool outside = mx < kPx - 8.f || mx > kPx + kPw + 8.f || my < kPy || my > kPy + kPh;
     if (!g_drag.who) {
         if (!outside) return false;
-        g_dragHover = FigureAt(mx, my);
+        g_dragHover = 0;
+        for (int who = g_editor ? 2 : 1; who <= 2 && !g_dragHoverAxis; ++who) {  // a handle of a mark first: it lies over the figure
+            float at[3], heading;
+            if (!(who == 1 ? YorkSpot(at, &heading) : DollSpot(at, &heading))) continue;
+            g_dragHoverAxis = GizmoHandleAt(at, mx, my);
+            if (g_dragHoverAxis) g_dragHover = who;
+        }
+        if (!g_dragHover) g_dragHover = FigureAt(mx, my);
         if (g_dragHover && g_wheel && !g_editor) {  // turn it (in the editor: while it is held)
             int& turn = g_dragHover == 1 ? g_cfg.photoTurn : g_cfg.dollTurn;
             turn += g_wheel * 5;
@@ -3481,8 +3527,9 @@ bool DragFigure(float mx, float my) {
                   (float)(york ? g_cfg.photoMoveZ : g_cfg.dollMoveZ) * 0.1f,
                   (float)(york ? g_cfg.photoMoveY : g_cfg.dollMoveY) * 0.1f,
                   fx - mx,
-                  fy - my};
-        Log("photo drag: %s taken", york ? "York" : "the character");
+                  fy - my,
+                  g_dragHoverAxis};
+        Log("photo drag: %s taken (axis %d)", york ? "York" : "the character", g_dragHoverAxis);
         return true;
     }
     if (g_wheel) {  // turned while held
@@ -3502,7 +3549,7 @@ bool DragFigure(float mx, float my) {
     const float wantX = mx + g_drag.grabX - fx, wantY = my + g_drag.grabY - fy;
     if (wantX * wantX + wantY * wantY < 1.f) return true;
     const float limit = (g_drag.who == 1 ? 30.f : 100.f);
-    if (Down(VK_SHIFT)) {
+    if (g_drag.axis == 2 || (!g_drag.axis && Down(VK_SHIFT))) {
         const float perUnit = uy - fy;
         if (perUnit > -0.05f && perUnit < 0.05f) return true;
         const float up = Clamp(wantY / perUnit, -3.f, 3.f);
@@ -3513,8 +3560,15 @@ bool DragFigure(float mx, float my) {
         const float j00 = ax - fx, j01 = bx - fx, j10 = ay - fy, j11 = by - fy;
         const float det = j00 * j11 - j01 * j10;
         if (det > -0.02f && det < 0.02f) return true;  // the ground is seen edge on
-        const float dx = Clamp((wantX * j11 - wantY * j01) / det, -4.f, 4.f);
-        const float dz = Clamp((wantY * j00 - wantX * j10) / det, -4.f, 4.f);
+        float dx = Clamp((wantX * j11 - wantY * j01) / det, -4.f, 4.f);
+        float dz = Clamp((wantY * j00 - wantX * j10) / det, -4.f, 4.f);
+        if (g_drag.axis == 1 || g_drag.axis == 3) {  // along one axis: the mouse's way measured along that axis on the screen
+            const float ux1 = g_drag.axis == 1 ? j00 : j01, uy1 = g_drag.axis == 1 ? j10 : j11, len2 = ux1 * ux1 + uy1 * uy1;
+            if (len2 < 0.0004f) return true;  // the axis points at the camera
+            const float along = Clamp((wantX * ux1 + wantY * uy1) / len2, -4.f, 4.f);
+            dx = g_drag.axis == 1 ? along : 0.f;
+            dz = g_drag.axis == 3 ? along : 0.f;
+        }
         // the sine and cosine of the heading, without the C library
         float a = g_drag.yaw;
         while (a > 3.14159265f) a -= 6.2831853f;
@@ -4503,7 +4557,7 @@ void DrawStudio() {
 
     for (int who = g_editor ? 2 : 1; who <= 2; ++who) {  // what the mouse can take wears the mark
         float pos[3], yaw;
-        if (who == 1 ? YorkSpot(pos, &yaw) : DollSpot(pos, &yaw)) DrawGizmo(g_drag.who == who ? g_drag.pos : pos, g_dragHover == who);
+        if (who == 1 ? YorkSpot(pos, &yaw) : DollSpot(pos, &yaw)) DrawGizmo(g_drag.who == who ? g_drag.pos : pos, g_dragHover == who, g_dragHover == who ? g_dragHoverAxis : 0);
     }
     if (g_dragHover) {
         const wchar_t* who = g_dragHover == 1 ? (en ? L"York" : L"Йорк") : g_editor ? (en ? L"Quest character" : L"Персонаж квесту") : (en ? L"Character" : L"Персонаж");

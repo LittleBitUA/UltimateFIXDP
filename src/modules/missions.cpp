@@ -214,7 +214,7 @@ void Run(bool fromStart) {
         return;
     }
     if (!LabTextsIn()) {
-        SetState(L"немає текстів", L"no texts", L"Тексти квестів не додано до повідомлень гри. Деталі в ufx.log.", L"The quest texts are not in the game's messages. See ufx.log.");
+        SetState(L"немає текстів", L"no texts", L"Тексти квестів не додано до повідомлень гри: перезапустіть гру. Якщо не допоможе, пришліть ufx.log.", L"The quest texts are not in the game's messages: restart the game. If that does not help, send ufx.log.");
         Log("mission: the lab texts are not in the game's messages, nothing started");
         return;
     }
