@@ -413,9 +413,9 @@ Item g_pageGraphics[] = {
     RESET_ITEM
 };
 Item g_pageWorld[] = {
-    {{L"Дальність світла ліхтарів, %", L"Lamp light distance, %"}, &g_cfg.expLampLight, kInt, 100, 400, 25, false, L"Experimental", L"LampLightDistance", ApplyExperimental, nullptr,
-     {L"Світло вуличних ліхтарів та інших ламп гасне, коли камера відходить: у місті за 200 одиниць, деінде за 140. Тут ця відстань у відсотках від ігрової: 100 — як у грі, 200 — удвічі далі. Туман усе одно обрізає світло. Змінюється одразу. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
-      L"The light of street lamps and other lamps goes out as the camera moves away: at 200 units in the town, 140 elsewhere. This is that distance in % of the game's: 100 is the game, 200 twice as far. The fog still ends the light. Changes at once. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+    {{L"Дальність світла ліхтарів, %", L"Lamp light distance, %"}, &g_cfg.expLampLight, kInt, 100, 400, 25, false, L"Graphics", L"LampLightDistance", ApplyExperimental, nullptr,
+     {L"Світло вуличних ліхтарів та інших ламп гра гасить, коли камера відходить: у місті за 200 одиниць, деінде за 140, тому пляму світла під ліхтарем видно лише зблизька. Тут ця відстань у відсотках від ігрової: 100 — як у грі, 200 (типово) — удвічі далі. Туман усе одно обрізає світло. Змінюється одразу. Підтверджено гравцем.",
+      L"The game puts out the light of street lamps and other lamps as the camera moves away: at 200 units in the town, 140 elsewhere, so the pool of light under a lamp shows only close by. This is that distance in % of the game's: 100 is the game, 200 (default) twice as far. The fog still ends the light. Changes at once. Confirmed by a player."}, NOTR},
     {{L"Час підказки на екрані, %", L"Tip time on screen, %"}, &g_cfg.expTipTime, kInt, 100, 400, 50, false, L"Experimental", L"TipTime", ApplyExperimental, nullptr,
      {L"Вікно підказки гра тримає 2 секунди, хоч який довгий текст. 100 — як у грі, 200 — 4 секунди, 400 — 8 секунд. Змінюється одразу, діє на наступну підказку. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
       L"The game keeps a tip window for 2 seconds whatever the length of its text. 100 is the game, 200 is 4 seconds, 400 is 8 seconds. Changes at once, for the next tip. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},

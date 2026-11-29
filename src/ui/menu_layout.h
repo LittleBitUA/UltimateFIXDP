@@ -51,6 +51,7 @@ const Place kPlaces[] = {
     // ---- graphics: light and shadows
     {L"Затінення в кутках (SSAO), %", kGfxLight, 0, {L"Притемнює щілини й стики предметів", L"Darkens creases and joints"}},
     {L"Розмір мап тіней, % (100 = оригінал)", kGfxLight, 0, {L"Чіткість тіней", L"Shadow sharpness"}},
+    {L"Дальність світла ліхтарів, %", kGfxLight, 0, {L"Ліхтарі світять здалеку", L"Lamps shine from farther away"}},
     {L"Світловий стовп цілі", kGfxLight, 0, {L"Напівпрозорий, не білий блок", L"Half transparent, not a white block"}},
     {L"Згладжені далекі тіні", kGfxLight, 0, {L"М'які краї тіней сонця вдалині", L"Soft edges on far sun shadows"}},
     {L"Сила світіння (bloom), %", kGfxLight, 0, {L"Світіння навколо яскравих місць", L"Glow around bright places"}},
@@ -139,7 +140,6 @@ const Place kPlaces[] = {
     {L"Повна деталізація зовнішніх клітинок", kWorldDistance, 1, {L"Зовнішнє кільце світу з усіма ресурсами", L"The outer ring with all its data"}},
     {L"Видимість в інтер'єрах", kWorldDistance, 1, {L"Якщо зникають речі біля стін", L"If things by walls disappear"}},
     // ---- world: experimental (found against the Xbox 360 code, not yet checked in the game)
-    {L"Дальність світла ліхтарів, %", kWorldExperimental, 0, {L"Ліхтарі світять здалеку", L"Lamps shine from farther away"}},
     {L"Час підказки на екрані, %", kWorldExperimental, 0, {L"Довгі підказки можна дочитати", L"Time to read long tips"}},
     {L"Дальність тіней сонця", kWorldExperimental, 0, {L"Далекі об'єкти не міняють яскравість", L"Far objects keep their brightness"}},
     {L"Ефекти предметів за часом, а не кадрами", kWorldExperimental, 0, {L"Їжа й напої діють стільки ж, як на Xbox", L"Food and drinks last as on the Xbox"}},

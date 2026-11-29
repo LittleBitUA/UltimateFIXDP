@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.3.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.4.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,9 +192,10 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.3
+### What's new in 0.8.4
 
-- **The objective's light pillar, second try** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). The fix of 0.8.0 blended the wrong part of the model and changed nothing on screen. The pillar itself is drawn by the game among the solid objects; the mod now takes it out of there and draws it half transparent with the other transparent things. Not checked in the game yet.
+- **Lamp light from farther away** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)) is out of the Experimental tab: a player confirmed it in the game. The light of street lamps now reaches twice as far by default; the setting is in F10 → Graphics → Light and shadows.
+- 0.8.3: **the objective's light pillar, second try** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). The fix of 0.8.0 blended the wrong part of the model. The mod now takes the pillar out of the solid objects and draws it half transparent. Not checked in the game yet.
 
 ### What's new in 0.8.2
 
@@ -360,7 +361,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.3.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.4.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -522,9 +523,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.3
+### Що нового в 0.8.4
 
-- **Світловий стовп цілі, друга спроба** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). Фікс із 0.8.0 змішував не ту частину моделі й на екрані нічого не міняв. Сам стовп гра малює серед суцільних об'єктів; тепер мод забирає його звідти й малює напівпрозорим разом з іншими прозорими речами. У грі ще не перевірено.
+- **Світло ліхтарів видно здалеку** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)) — винесено з «Експериментального»: гравець підтвердив у грі. Світло вуличних ліхтарів тепер типово сягає вдвічі далі; параметр у F10 → Графіка → Світло й тіні.
+- 0.8.3: **світловий стовп цілі, друга спроба** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). Фікс із 0.8.0 змішував не ту частину моделі. Тепер мод забирає стовп із суцільних об'єктів і малює його напівпрозорим. У грі ще не перевірено.
 
 ### Що нового в 0.8.2
 

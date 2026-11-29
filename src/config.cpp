@@ -225,6 +225,9 @@ static const char kDefaultIni[] =
     "; precision far away (default 200 = 20.0): far surfaces that lie on each other (roads, roofs, decals) stop flickering. Too high cuts what is very\r\n"
     "; close to the camera. 10..200; cutscenes keep their own. Changes at once.\r\n"
     "NearPlane=200\r\n"
+    "; How far the light of street lamps and other lamps reaches, in % of the game's distance (100 = the game, up to 400): the\r\n"
+    "; game drops a lamp's light 200 units from the camera in the town and 140 elsewhere. The fog still ends it. Changes at once.\r\n"
+    "LampLightDistance=200\r\n"
     "; 1 = more depth bias on the two far sun shadow cascades: no crawling shadow stripes in the distance. Changes at once.\r\n"
     "ShadowBiasFix=1\r\n"
     "; 1 = the far sun shadow cascade (from about 200 units out) is filtered with the same four taps the game uses for the\r\n"
@@ -485,9 +488,6 @@ static const char kDefaultIni[] =
     "[Experimental]\r\n"
     "; Found by comparing the game's code with the Xbox 360 build. None of this has been checked in the game yet: try, and report\r\n"
     "; with ufx.log. What proves itself moves to the main sections.\r\n"
-    "; How far the light of street lamps and other lamps reaches, in % of the game's distance (100 = the game, up to 400).\r\n"
-    "; The fog still ends it. Changes at once.\r\n"
-    "LampLightDistance=100\r\n"
     "; How long a tip window stays on screen, in % of the game's 2 seconds (100..400). Changes at once.\r\n"
     "TipTime=100\r\n"
     "; Where the sun's shadows end, in game units (1000 = the game, up to 3000). Farther shadows are softer. Changes at once.\r\n"
@@ -794,7 +794,11 @@ void LoadConfig(const wchar_t* ini) {
             int v = (int)GetPrivateProfileIntW(L"Experimental", key, def, ini);
             return v < lo ? lo : v > hi ? hi : v;
         };
-        g_cfg.expLampLight = ranged(L"LampLightDistance", 100, 100, 400);
+        {   // [Graphics] since 0.8.4 (confirmed by a player); a value set in [Experimental] before that is kept
+            const int old = (int)GetPrivateProfileIntW(L"Experimental", L"LampLightDistance", 0, ini);
+            int v = (int)GetPrivateProfileIntW(L"Graphics", L"LampLightDistance", old > 100 ? old : 200, ini);
+            g_cfg.expLampLight = v < 100 ? 100 : v > 400 ? 400 : v;
+        }
         g_cfg.expTipTime = ranged(L"TipTime", 100, 100, 400);
         g_cfg.expSunShadow = ranged(L"SunShadowDistance", 1000, 1000, 3000);
         g_cfg.expItemTimers = ranged(L"ItemTimersByTime", 0, 0, 1);
