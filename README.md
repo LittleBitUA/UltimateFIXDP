@@ -28,8 +28,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.7.22.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
-> <br>Newest: [the GOG version of the game](#gog-version) — see [What's new](#whats-new-in-0722). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.0.** Most features are tested in game, the rest are marked _experimental_. Back up `savedata\dp.sav` first.
+> <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -192,14 +192,26 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
+### What's new in 0.8.0
+
+A large update. The panel, the languages, the mod library, the before / after view and dragging characters are confirmed in the game; the rest is marked.
+
+- **A new F10 panel.** Sections with tabs, a start page with ready presets, "Basic / All settings", a search (Ctrl+F) and a description under every setting. The photo mode, the free camera and the quest editor open as their own windows.
+- **Interface languages.** Every text of the panel lives in a file in `UltimateFix\lang`; Ukrainian and English come with the mod, and anyone can add a language ([how](lang/README.md)). Fonts for Japanese, Chinese and Korean are taken from Windows.
+- **Mod library.** Mods are tiles with a cover and a green dot while they are on. A new mod folder appears without a restart. A mod can name its GitHub repository and the page then offers its updates. Only game files are accepted: archives are checked when opened and when installed, programs and scripts are refused ([for mod authors](docs/MODS.md)).
+- **Before / after.** V (or L3) shows the picture with and without the mod's graphics, with a line you drag.
+- **Photo mode.** Works from a gamepad; York and the placed character can be dragged with the mouse, by the body or by the axis handles over the head; "Hide York" and "Hide the others".
+- **DPQuest Studio.** A separate program for making quests: blocks on a canvas, the game's own map, "Run in the game". Quests are `.dpquest` files (data only), and a mod can bring them in a `quests` folder. Open it from F10 → Tools → quest editor. Not yet checked on a second machine.
+- **Game speed.** Without a frame limit the game ran up to 1.7 times too fast between 61 and 139 frames a second. Fixed; not confirmed in the game yet.
+- **The objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)) is half transparent again instead of a solid white block. Not checked in the game yet.
+- **English text corrections** ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)) come with the Fix mod. They apply only while the game still has the original English line, so a translation is never touched.
+- **DualSense:** the car's trigger effects are on by default and can be felt at once while you set them; no vibration or trigger effect while the pause map is open.
+- **The log** starts with the mod's version, Steam or GOG, the date and the Windows build.
+
 ### What's new in 0.7.22
 
 - **The GOG version of the game is supported.** Until now the mod saw another `DP.exe` and switched itself off. The same DLL now works with both the Steam and the GOG release. Every patched place is checked against the GOG file, but the mod has not been played on it yet, so please report what does not work (with `UltimateFix\ufx.log`).
 - **Milk Barn storeroom seen from above** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)), as on the Xbox 360: F10 → Game and world. Experimental, off by default, not checked in the game yet.
-
-### What's new in 0.7.21
-
-- **Siren / boost in a car with gas and brake on the triggers** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). It was lost through the mod's own doing since 0.7.15: the mod keeps the trigger axis away from the game, while two of the game's actions stayed bound to that axis behind the wheel. They are on the shoulder buttons now (siren / boost on L1, emergency brake on R1). The shoulder brake and gas added in 0.7.20 are gone. Confirmed in the game by the reporter.
 
 ### Screenshots
 
@@ -356,8 +368,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.7.22.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: [версія гри з GOG](#версія-з-gog) — див. [Що нового](#що-нового-в-0722). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.0.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -518,14 +530,26 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
+### Що нового в 0.8.0
+
+Велике оновлення. Панель, мови, бібліотеку модів, порівняння «до / після» і перетягування персонажів підтверджено в грі; решту позначено.
+
+- **Нова панель F10.** Розділи з вкладками, головна сторінка з готовими наборами, «Основні / Усі налаштування», пошук (Ctrl+F) і опис під кожним налаштуванням. Фоторежим, вільна камера й редактор квестів відкриваються окремими вікнами.
+- **Мови інтерфейсу.** Увесь текст панелі лежить у файлах у `UltimateFix\lang`; українська й англійська йдуть із модом, а додати мову може будь-хто ([як](lang/README.md)). Шрифти для японської, китайської й корейської беруться з Windows.
+- **Бібліотека модів.** Моди показано плитками з обкладинкою й зеленою крапкою, коли мод увімкнено. Нова тека мода з'являється без перезапуску. Мод може назвати свій репозиторій на GitHub, і сторінка запропонує його оновлення. Приймаються лише файли гри: архів перевіряється під час відкриття і встановлення, програми та скрипти відхиляються ([авторам модів](docs/MODS.md)).
+- **До / після.** V (або L3) показує картинку з графікою мода і без неї, лінію можна тягнути.
+- **Фоторежим.** Працює з ґеймпада; Йорка й поставленого персонажа можна тягнути мишею, за тіло або за ручки осей над головою; «Приховати Йорка» і «Приховати інших».
+- **DPQuest Studio.** Окрема програма для створення квестів: блоки на полотні, справжня мапа гри, «Запустити в грі». Квести — це файли `.dpquest` (лише дані), і мод може приносити їх у теці `quests`. Відкривається з F10 → Інструменти → редактор квестів. На іншому комп'ютері ще не перевірено.
+- **Швидкість гри.** Без ліміту кадрів гра йшла до 1,7 раза швидше, коли кадрів було від 61 до 139 на секунду. Виправлено; у грі ще не підтверджено.
+- **Світловий стовп цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)) знову напівпрозорий, а не суцільний білий блок. У грі ще не перевірено.
+- **Виправлення англійського тексту** ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)) ідуть із модом Fix. Вони діють, лише поки в грі стоїть оригінальний англійський рядок, тож переклад не зачіпається.
+- **DualSense:** ефекти триґерів у машині ввімкнено типово, і їх відчутно одразу під час налаштування; на мапі паузи немає вібрації й ефектів триґерів.
+- **Журнал** починається з версії мода, Steam чи GOG, дати й збірки Windows.
+
 ### Що нового в 0.7.22
 
 - **Підтримується версія гри з GOG.** Досі мод бачив інший `DP.exe` і вимикався. Тепер той самий DLL працює і зі Steam-, і з GOG-версією. Кожне місце, яке мод змінює, звірене з файлом GOG, але в грі на ньому мод ще не проходили, тож напишіть, якщо щось не працює (разом із `UltimateFix\ufx.log`).
 - **Склад «Мілк-Барн» із видом зверху** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)), як на Xbox 360: F10 → Гра і світ. Експериментально, типово вимкнено, у грі ще не перевірено.
-
-### Що нового в 0.7.21
-
-- **Сирена / прискорення в машині, коли газ і гальмо на триґерах** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). Їх з 0.7.15 губив сам мод: вісь триґерів він грі не віддає, а дві її дії за кермом лишались прив'язаними саме до осі. Тепер вони на бічних кнопках (сирена / прискорення на L1, аварійне гальмо на R1). Гальмо й газ на L1/R1, додані в 0.7.20, прибрано. Підтверджено в грі автором звіту.
 
 ### На чиїх плечах стоїмо
 

@@ -2,6 +2,10 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.7.21
+
+- **Siren / boost in a car with gas and brake on the triggers** ([#2](https://github.com/LittleBitUA/UltimateFIXDP/issues/2)). It was lost through the mod's own doing since 0.7.15: the mod keeps the trigger axis away from the game, while two of the game's actions stayed bound to that axis behind the wheel. They are on the shoulder buttons now (siren / boost on L1, emergency brake on R1). The shoulder brake and gas added in 0.7.20 are gone. Confirmed in the game by the reporter.
+
 ## What's new in 0.7.20
 
 More fixes from players' reports. Most of them are not checked in the game yet; if one does not help, please say so.
