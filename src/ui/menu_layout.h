@@ -113,6 +113,7 @@ const Place kPlaces[] = {
     {L"Складність (нова гра і зараз)", kWorldPlay, 0, {L"Нова гра і поточна", L"New game and the current one"}},
     {L"Відбиття на мокрих поверхнях", kWorldPlay, 0, {L"Калюжі й мокрий асфальт", L"Puddles and wet roads"}},
     {L"Вода річки, як на Xbox 360", kWorldPlay, 0, {L"Відбиття й хвилі замість пласкої води", L"Reflections and waves, not flat water"}},
+    {L"Камери сцен, як на Xbox 360", kWorldPlay, 0, {L"Нерухомі ракурси в зонах рівня (експеримент)", L"Fixed views in stage areas (experimental)"}},
     {L"Склад «Мілк-Барн»: вид зверху", kWorldPlay, 0, {L"Як на Xbox 360 (експеримент)", L"As on Xbox 360 (experimental)"}},
     {L"QTE на високому FPS", kWorldPlay, 0, {L"Хитання стіком як на 60 к/с", L"Stick wiggling as at 60 fps"}},
     {L"Пропускати заставки", kWorldPlay, 0, {L"Одразу до титульного екрана", L"Straight to the title screen"}},

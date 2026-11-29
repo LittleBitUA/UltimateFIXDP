@@ -220,6 +220,108 @@ void JobCamera() {
     *camYaw = yaw;
 }
 
+// SceneCameras: the stage's fixed camera areas. On the Xbox 360 the player's tick (Function_823039B0) walks the areas the player
+// stands in; for an area whose record starts with 1 (and whose second byte is not 5) it reads the area's child nodes (a point
+// that is the eye with a field of view in degrees, a point that is the focus, or rails) and puts the camera there while play goes
+// on. The PC twin FUN_005026B0 has the same loop (count at player+3DCh, ids at +3F4h) but its case at 5036F4h only sets a
+// player flag: the camera part was cut. The stage's nodes are read here as the game's own accessors read them (FUN_00460540,
+// FUN_005E2150, FUN_005E1AE0, FUN_00448F20), and the render camera is set as for the storeroom. Rails are not followed (logged).
+bool SceneReadable(const void* p, u32 bytes) { return (u32)(uintptr_t)p >= 0x10000 && !IsBadReadPtr(p, bytes); }
+int SceneNodeType(const u8* node) {
+    static const int kBase[6] = {0, 6, 9, 0x3E1, 0x758, 0x767};
+    const int kind = node[0] & 0xF;
+    return (kind < 6 ? kBase[kind] : 0) + *(const u16*)(node + 2) + 1;
+}
+const u8* SceneNodeRecord(const u8* map, const u8* node) {
+    const u8* strings = *(const u8* const*)(map + 0x20);
+    const u32 off = *(const u32*)(node + 0x34);
+    if (!SceneReadable(strings + off, 1)) return nullptr;
+    const u8* rec = strings + off + 1 + strings[off];
+    return SceneReadable(rec, 8) ? rec : nullptr;
+}
+
+void SceneCamera() {
+    if (g_jobSwapped || g_cfg.safeMode || g_active || InCutscene()) return;
+    if (!g_cfg.sceneCameras && !g_cfg.traceCamera) return;
+    const u32 cam = *(volatile u32*)(uintptr_t)kCameraSingletonVa;
+    const u32 player = PlayerObjectNow();
+    if (cam < 0x10000 || cam >= UserAddressEnd() || !player || !SceneReadable((const void*)(uintptr_t)player, 0x410)) return;
+    const u8* p = (const u8*)(uintptr_t)player;
+    const u8* map = (const u8*)(uintptr_t)(0x01437A20u + *(const u32*)(p + 0x18) * 0x232Cu);
+    if (*(const u32*)(p + 0x18) > 8 || !map[4]) return;
+    const int nodes = *(const int*)(map + 8);
+    const u8* table = *(const u8* const*)(map + 0x18);
+    const u16* kids = *(const u16* const*)(map + 0x1C);
+    int count = *(const int*)(p + 0x3DC);
+    if (count < 0 || count > 4 || nodes <= 0 || !SceneReadable(table, (u32)nodes * 0x3C)) return;
+    static int lastArea = -1;
+    int areaNow = -1;
+    for (int i = 0; i < count; ++i) {
+        const int id = *(const int*)(p + 0x3F4 + i * 4);
+        if (id < 0) continue;
+        const int area = (int)*(const u16*)(map + 0x1182) + id;
+        if (area >= nodes) continue;
+        const u8* node = table + area * 0x3C;
+        const u8* rec = SceneNodeRecord(map, node);
+        if (!rec || rec[0] != 1 || rec[1] == 5) continue;
+        areaNow = area;
+        const bool fresh = area != lastArea;
+        float eye[3] = {0.f, 0.f, 0.f}, focus[3] = {*(const float*)(p + 0x58), *(const float*)(p + 0x5C) + 9.0f, *(const float*)(p + 0x60)};
+        float fov = 0.f;
+        bool haveEye = false, rails = false;
+        const u32 index = *(const u32*)(node + 0x30);
+        const int n = SceneReadable(kids + index, 2) ? kids[index] : 0;
+        if (fresh)
+            Log("scene camera: area node %d (record %02X %02X %02X %02X) with %d child nodes; camera mode %u, player state %u", area, rec[0], rec[1],
+                rec[2], rec[3], n, *(volatile u32*)(uintptr_t)(cam + 0x154), *(const u32*)(p + 0x654));
+        for (int k = 0; k < n && k < 16 && SceneReadable(kids + index + 1 + k, 2); ++k) {
+            const int child = kids[index + 1 + k];
+            if (child >= nodes) continue;
+            const u8* c = table + child * 0x3C;
+            const u8* cr = SceneNodeRecord(map, c);
+            const int type = SceneNodeType(c);
+            const float* at = (const float*)(c + 4);
+            if (fresh)
+                Log("scene camera:   child %d: node %d kind %u type %d at %d %d %d, record %02X %02X %02X %02X %02X %02X %02X %02X", k, child, c[0] & 0xF,
+                    type, (int)at[0], (int)at[1], (int)at[2], cr ? cr[0] : 0, cr ? cr[1] : 0, cr ? cr[2] : 0, cr ? cr[3] : 0, cr ? cr[4] : 0,
+                    cr ? cr[5] : 0, cr ? cr[6] : 0, cr ? cr[7] : 0);
+            if (!cr) continue;
+            if (type == 4 && cr[0] == 1) {  // the eye, and the field of view in whole degrees
+                for (int j = 0; j < 3; ++j) eye[j] = at[j];
+                fov = (float)(signed char)cr[1] * 0.0174533f;
+                haveEye = true;
+            } else if (type == 4 && cr[0] == 2) {  // the focus, in place of "the player's chest"
+                for (int j = 0; j < 3; ++j) focus[j] = at[j];
+            } else if (type == 2) {
+                rails = true;
+            }
+        }
+        if (fresh)
+            Log("scene camera:   %s", haveEye ? (g_cfg.sceneCameras ? "the camera goes to the area's eye point" : "an eye point is there (SceneCameras is off)")
+                                              : rails ? "the area uses rails, which the mod does not follow yet" : "no eye point among the child nodes");
+        const u32 mode = *(volatile u32*)(uintptr_t)(cam + 0x154);
+        const float dx = focus[0] - eye[0], dy = focus[1] - eye[1], dz = focus[2] - eye[2];
+        if (!g_cfg.sceneCameras || !haveEye || mode == 2 || dx * dx + dy * dy + dz * dz < 1.f) break;  // aiming keeps the game's camera
+        if (fov < 0.087f || fov > 2.f) fov = 0.43633f;  // none given: 25 degrees, as on the Xbox
+        float* renderEye = (float*)(uintptr_t)(kRenderCameraVa + 0x04);
+        float* renderTarget = (float*)(uintptr_t)(kRenderCameraVa + 0x14);
+        float* up = (float*)(uintptr_t)(kRenderCameraVa + 0x24);
+        volatile float* renderFov = (volatile float*)(uintptr_t)(kRenderCameraVa + 0x54);
+        g_jobSaved[0] = *renderFov;
+        for (int j = 0; j < 3; ++j) g_jobSaved[1 + j] = up[j];
+        for (int j = 0; j < 3; ++j) renderEye[j] = eye[j], renderTarget[j] = focus[j];
+        up[0] = 0.f, up[1] = 1.f, up[2] = 0.f;
+        *renderFov = fov;
+        g_jobWritten = fov;
+        g_jobSwapped = true;
+        break;
+    }
+    if (areaNow != lastArea) {
+        if (areaNow < 0) Log("scene camera: left the area");
+        lastArea = areaNow;
+    }
+}
+
 // Runs once per frame in the game thread, in front of the camera matrix build.
 void __attribute__((cdecl)) CameraWorker() {
     {   // the near plane of the main camera (a float in its context) as the game set it, logged once (NearPlane raises it in play)
@@ -295,6 +397,7 @@ void __attribute__((cdecl)) CameraWorker() {
     GameFovBeforeBuild();
     GameNearBeforeBuild();
     JobCamera();
+    SceneCamera();
     if (!g_active) return;
 
     float* eye = (float*)(uintptr_t)(kRenderCameraVa + 0x04);

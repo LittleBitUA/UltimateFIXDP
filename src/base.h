@@ -14,7 +14,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.0";
+constexpr const char* kVersion = "0.8.1";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
@@ -234,6 +234,7 @@ struct Config {
     int waypointKey;         // virtual key that sets the waypoint (F7)
     int waypointMinimap;     // the waypoint is also an objective point of the game's map: red chevrons on the minimap, icon on the pause map
     int waypointBeacon;      // the game's own objective beacon (red arrows with the yards) over the waypoint instead of the bare label
+    int sceneCameras;      // the stage's fixed camera areas, as on the Xbox 360 (the PC build finds the areas but no longer moves the camera)
     int warehouseTopView;  // the Milk Barn storeroom job seen from above, as on the Xbox 360
     int waypointEdge, waypointObjectiveKey;  // Ctrl + this virtual key puts the waypoint on the game's current objective (F7), 0 = off
     int replaceLauncher;     // put the quick-start stub in place of DPLauncher.exe by itself (the ufx_play.exe job)
