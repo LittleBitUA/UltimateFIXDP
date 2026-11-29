@@ -925,6 +925,7 @@ struct Ride {
 // own "get in" prompt is not offered (York would become the DRIVER of a car the mod moves by hand: a crash, seen in
 // 0.8.6-test7), and the handler of state 87h idles (the ride). It is held only while York is on foot next to that car or rides
 // in it, and put back as it was after.
+DWORD g_rideOutAt = 0;  // when York last got out: for three seconds the game's get-in at that car is only left out, no new ride
 bool g_maskHeld = false;
 u32 g_maskWas = 0;
 void MaskHold() {
@@ -1014,6 +1015,8 @@ void RideExit(u8* player, bool carAlive, const char* why) {
     MaskRelease();  // (held again in the next update if York still stands by the car)
     if (!g_ride.playerBit) *(volatile u32*)(player + 0x24) &= ~0x8000u;
     if (carAlive) *(volatile u32*)(car + 0x130) = g_ride.carFilter;
+    g_rideOutAt = GetTickCount();
+    if (!g_rideOutAt) g_rideOutAt = 1;
     Log("net partner: York is out of the friend's car (%s)", why);
 }
 
@@ -1032,7 +1035,12 @@ bool RideEnter(u8* player, u8* car) {
         Log("net partner: this car's model has no seat beside the driver (or no place to get out): no ride");
         return false;
     }
-    void* sit = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, 0x2A65u, 1);  // the residents' sitting loop; York's at-the-wheel one otherwise
+    // The sitting pose: the residents' sitting loop (2A65h) when it is loaded and has York's number of tracks (the game refuses a
+    // motion with another count), otherwise York's own at-the-wheel motion (2590h).
+    const u8* now = *(u8* volatile*)(player + 0x18C);
+    const int tracks = now && (uintptr_t)now >= 0x10000 ? (int)*(const u16*)(now + 8) : -1;
+    void* sit = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, 0x2A65u, 1);
+    if (sit && tracks >= 0 && (int)*(const u16*)((const u8*)sit + 8) != tracks) sit = nullptr;
     if (!sit) sit = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, 0x2590u, 1);
     if (!sit) return false;
     g_ride.car = car;
@@ -1067,7 +1075,17 @@ bool RideEnter(u8* player, u8* car) {
         return false;
     }
     *(volatile u32*)(car + 0x130) = (g_ride.carFilter & ~7u) | 0x1000u;
-    Log("net partner: York rides in the friend's car (seat %s, object %08X)", seat, (u32)(uintptr_t)car);
+    // The pose. The idle handler of state 87h plays nothing by itself (in the first real run York STOOD in his seat): the motion
+    // is played here the way the game plays York's (mode 800h), and kept as the state's wanted motion (player+628h, with bit 31
+    // of +638h, which makes the game's own player code play it).
+    {
+        const u32 play = (*(u32* volatile*)player)[0x54 / 4];
+        ((PlayMotionFn)(uintptr_t)play)(player, sit, 0.f, 8.f, 1, 0x800);
+        *(volatile float*)(player + 0x1F8) = 1.f;
+        *(volatile u32*)(player + 0x638) |= 0x80000000u;
+    }
+    Log("net partner: York rides in the friend's car (seat %s, object %08X, sitting motion %08X with %d tracks, his own had %d)", seat,
+        (u32)(uintptr_t)car, (u32)(uintptr_t)sit, (int)*(const u16*)((const u8*)sit + 8), tracks);
     return true;
 }
 
@@ -1104,9 +1122,14 @@ void __attribute__((thiscall)) NetGetInHook(void* player) {
             his = dx * dx + dz * dz < 40.f * 40.f;
         }
         if (his) {
-            g_rideAsked = GetTickCount();
-            if (!g_rideAsked) g_rideAsked = 1;
-            Log("net partner: the game's get-in at the friend's car is left out (York is never its driver); the seat beside the driver is asked for");
+            Log("net partner: the game's get-in at the friend's car is left out (York is never its driver); York's state %u", *(volatile u32*)((u8*)player + 0x654));
+            const bool justOut = g_rideOutAt && (int)(GetTickCount() - g_rideOutAt) < 3000;
+            if (!justOut && !g_ride.on && RideFnsOk() && RideFreePlay()) {
+                g_rideAsked = GetTickCount();  // the seat beside the driver, in this update's RideStep
+                if (!g_rideAsked) g_rideAsked = 1;
+            } else if (*(volatile u32*)((u8*)player + 0x654) == 0x38) {
+                ((SetStateFn)(uintptr_t)kSetStateFn)(player, 0);  // no seat to offer: York is let go of the door
+            }
             return;
         }
     }
@@ -1178,7 +1201,10 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     MaskRelease();  // the mask bit is the ride's only
     if (!car || !friendDrives || !onFoot || d2 > 32.f * 32.f) {
         hinted = false;
-        if (asked && (!car || !friendDrives)) g_rideAsked = 0;
+        if (asked) {  // the game's get-in was left out but there is no seat to take: York is let go of the door
+            g_rideAsked = 0;
+            if (st == 0x38) ((SetStateFn)(uintptr_t)kSetStateFn)(player, 0);
+        }
         return;
     }
     const bool can = RideFnsOk() && RideFreePlay();
@@ -1192,7 +1218,7 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     if ((pressed || asked) && can) {
         g_rideAsked = 0;
         Log("net partner: the seat is asked for (%s), York's state %u", asked ? "the game's get-in" : "the G key", st);
-        RideEnter(player, car);
+        if (!RideEnter(player, car) && *(volatile u32*)(player + 0x654) == 0x38) ((SetStateFn)(uintptr_t)kSetStateFn)(player, 0);  // not left at the door
     }
 }
 // ---- The friend's weapon, aiming and shots (all from reading the game's code, see docs of 0.7.17-test12) ----
@@ -1817,8 +1843,10 @@ bool InstallCombatStrafe() {
     {   // multiplayer: the game's get-in and get-out calls (see NetGetInHook)
         const bool in = PatchCall(kSiteGetInCall.va, kSiteGetInCall.bytes, kSiteGetInCall.len, (const void*)NetGetInHook);
         const bool out = PatchCall(kSiteGetOutCall.va, kSiteGetOutCall.bytes, kSiteGetOutCall.len, (const void*)NetGetOutHook);
-        g_rideHooks = in && out;
-        Log("net partner: the game's get-in and get-out calls are wrapped (%d%d): at the other player's car York takes the seat beside the driver", in, out);
+        const bool in2 = PatchJump(kSiteGetInJump.va, kSiteGetInJump.bytes, kSiteGetInJump.len, (const void*)NetGetInHook);
+        const bool out2 = PatchCall(kSiteGetOutCall2.va, kSiteGetOutCall2.bytes, kSiteGetOutCall2.len, (const void*)NetGetOutHook);
+        g_rideHooks = in && out && in2 && out2;
+        Log("net partner: the game's get-in and get-out are wrapped (%d%d%d%d): at the other player's car York takes the seat beside the driver", in, out, in2, out2);
     }
     Log("strafe: combat strafe bridge ready (%s)", g_cfg.combatStrafe ? "on" : "off, switch on in the menu");
     return true;

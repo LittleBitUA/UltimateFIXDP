@@ -1030,10 +1030,15 @@ constexpr SiteDef kSiteMoreTicks[13] = {
 // becomes the seat beside the driver, and the game's get-out is never run on that car.
 constexpr SiteDef kSiteGetInCall = {"player get-in call", 0x453691, 5, {0xE8, 0x1A, 0xA7, 0x08, 0x00}};
 constexpr SiteDef kSiteGetOutCall = {"player get-out call", 0x4537A7, 5, {0xE8, 0x24, 0xAA, 0x08, 0x00}};
+// The path a player's own button press really takes: the handler of state 38h (004DE5D0, the walk to the door and the door
+// motion) ends with a tail jump to the same get-in, ECX = the player (0.8.6-test12 wrapped only the call above and the game
+// still seated York at the wheel); its get-out is the call at 004DECBD.
+constexpr SiteDef kSiteGetInJump = {"player get-in tail jump (state 38h)", 0x4DE8D9, 5, {0xE9, 0xD2, 0xF4, 0xFF, 0xFF}};
+constexpr SiteDef kSiteGetOutCall2 = {"player get-out call (state 38h)", 0x4DECBD, 5, {0xE8, 0x0E, 0xF5, 0xFF, 0xFF}};
 constexpr uint32_t kGetInFn = 0x4DDDB0, kGetOutFn = 0x4DE1D0;
 
 constexpr const SiteDef* kAllSites[] = {
-    &kSiteGetInCall, &kSiteGetOutCall,
+    &kSiteGetInCall, &kSiteGetOutCall, &kSiteGetInJump, &kSiteGetOutCall2,
     &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,
     &kSiteNanTrap,
