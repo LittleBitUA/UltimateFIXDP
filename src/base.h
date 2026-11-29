@@ -143,6 +143,7 @@ struct Config {
     int xboxGrade;           // strength of the scene grading (the game's contrast, chroma and colour offset), percent
     int xboxContrast;        // how the contrast pair is applied: 0 not, 1 (x - k) * p, 2 x * p + k, 3 (x - k) / p
     int xboxChroma;          // how the chroma value is read: 0 not, 1 = 0 keeps the colour, 2 = 1 keeps the colour
+    int xboxNightTint;       // 1 = keep the PC port's bluish night tone with the Xbox look (the console has none)
     int xboxGamma;           // HDTV display gamma on the final picture (sRGB decoded, BT.709 encoded), percent
     int xboxShoulder;        // soft roll-off of the highlights instead of the hard clip, percent (not a console feature)
     int reflectionBiasFix;   // reflection bias matrix uses the height instead of the width twice

@@ -340,13 +340,24 @@ Several separate things share the composite hook of section 10. They are listed 
 
 **Fix.** For the composite draw, the game's shader (variant 30, at 0xBD4638, 1000 bytes, recognised by its bytecode) is swapped for the mod's HLSL copy of it, statement for statement, with a tail put back: contrast, saturation, colour offset. The game's own record of the bound shader is respected: the device holds the game's shader again when its code continues.
 
-What the tail looked like on the console is **not known** from the bytecode the project has. ZachFix describes it as contrast, then a mix with the luma (weights 0.30, 0.59, 0.11) by the chroma value, then the offset. The order and weights are taken from that description, and the two formulas that can be read in more than one way are settings (`XboxContrastFormula` 1..3, `XboxChromaFormula` 1..2). A later RenderDoc capture of the project's Xbox 360 recompilation gave the *structure* of the console's post shader (blend with the blurred scene by a depth-of-field curve from a CPU-baked 256x32 table; exposure and bloom; a saturate-and-scale; a mix with luma; an added colour; no night tint), but not its constants. They are still pending, so the port of that structure has not been made.
+What the tail looked like on the console **is known since 0.8.7**. The console loads its shaders from the disc (`UPDATA/COMPILED/*.XFX`), so they are not in the executable; a frame capture of the console version, run in an emulator that translates shader microcode one instruction at a time, holds the composite and its constants:
+
+```
+c = scene * (key / lum) + bloom * force
+c = saturate((c - k) * (1 - 2k))
+c = lerp(c, dot(c, (0.30, 0.59, 0.11)), chroma)
+c += offset
+```
+
+In that frame k = 0.05, chroma = 0.5, offset = (0.04, 0, 0.02), key = 0.24: the same numbers the PC game hands over. So `XboxContrastFormula=1` and `XboxChromaFormula=1` are the console's; the other values stay only for comparing.
+
+The capture also shows what the console does **not** have: the PC shader's night tone (`lerp(col, luma * (1.05, 0.97, 1.27), night)`, which replaces up to 63 % of the colour by a tinted grey in a dark scene), a clamp after the offset, and soft highlights. A player's side-by-side frame (PC with the look: washed out, magenta cast, lifted blacks; console: saturated, deep blacks) fits the night tone being the difference. That is an inference from one capture and one comparison, not a measurement; the console's other shader variants were not seen. With the look on, the night tone is dropped in proportion to `XboxGrade`; `XboxNightTint=1` keeps it.
 
 Only variant 30 is ported. Another variant, or another mod's shader, is reported once and its bytecode saved as `UltimateFix\composite_<fnv>.bin` for later support.
 
-**Code.** `src/ui/xbox_look.cpp` (`XboxLookBegin`, `XboxLookEnd`), `src/modules/ssao.cpp`. Settings: `[Graphics] XboxLook=0`, `XboxGrade`, `XboxContrastFormula`, `XboxChromaFormula`.
+**Code.** `src/ui/xbox_look.cpp` (`XboxLookBegin`, `XboxLookEnd`), `src/modules/ssao.cpp`. Settings: `[Graphics] XboxLook=0`, `XboxGrade`, `XboxContrastFormula`, `XboxChromaFormula`, `XboxNightTint`.
 
-**Status.** confirmed in the game by the tester (the look as a whole runs and was accepted). Which formula matches the console is a hypothesis; the comments in the code and the ini still call the feature experimental.
+**Status.** confirmed in the game by the tester (the look as a whole runs and was accepted). The formulas are the console's (read from a capture). The result without the night tone (0.8.7) is not confirmed in the game.
 
 ### 13.2 Exposure factors
 
@@ -366,7 +377,7 @@ Only variant 30 is ported. Another variant, or another mod's shader, is reported
 
 **What the mod does.** A pass on the finished picture, interface included: sRGB decoded, BT.709 encoded, by a strength of 0..100 %. This is a general property of the console's video output, **not confirmed for this game**.
 
-**Code.** The gamma pass in `src/ui/xbox_look.cpp`. Setting: `XboxGamma=100` (applies only with `XboxLook=1`).
+**Code.** The gamma pass in `src/ui/xbox_look.cpp`. Setting: `XboxGamma=0` since 0.8.7 (was 100; applies only with `XboxLook=1`). The console capture writes a plain 8-bit target with an identity gamma ramp, and a real console frame was brighter than the picture with this pass, so it is off by default.
 
 **Status.** confirmed in the game by the tester only as part of the look; whether it matches the console is a hypothesis.
 

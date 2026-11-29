@@ -266,16 +266,22 @@ static const char kDefaultIni[] =
     "XboxLook=0\r\n"
     "; Strength of the scene grading in percent, 0..100 (0 = none, the PC colours).\r\n"
     "XboxGrade=100\r\n"
-    "; The console's shader is not available, so the exact formulas are not known; these choose between the readings.\r\n"
-    "; Contrast k (the game also hands over p = 1 - 2k): 0 = not applied, 1 = (x - k) * p (how ZachFix reads the console shader),\r\n"
+    "; The console's shader was read from a frame capture of the console version (0.8.7): 1 and 1 below are its formulas, the\r\n"
+    "; other values are kept only for comparing.\r\n"
+    "; Contrast k (the game also hands over p = 1 - 2k): 0 = not applied, 1 = (x - k) * p (the console's),\r\n"
     "; 2 = x * p + k (contrast around mid grey), 3 = (x - k) / p (stretch between a black and a white point).\r\n"
     "XboxContrastFormula=1\r\n"
     "; Chroma c: 0 = not applied, 1 = c is the amount of grey mixed in (0 keeps the colour), 2 = c is the saturation (1 keeps it).\r\n"
-    "; If the picture turns black and white with one of them, the other one is right.\r\n"
+    "; 1 is the console's.\r\n"
     "XboxChromaFormula=1\r\n"
+    "; The PC shader replaces a large part of the colour by a bluish grey in dark scenes (its night tone); the console's shader\r\n"
+    "; has no such step, which is why the PC picture looked washed out and magenta next to the console. 0 = the look drops it\r\n"
+    "; (as on the console), 1 = keep the PC night tone. Only with XboxLook=1. Changes at once.\r\n"
+    "XboxNightTint=0\r\n"
     "; The console sends the picture to a TV through the BT.709 curve: darker, deeper shadows than a PC monitor shows. Percent\r\n"
-    "; 0..100 on the whole frame with the game's interface (0 = off). A general rule of the console, not confirmed for this game.\r\n"
-    "XboxGamma=100\r\n"
+    "; 0..100 on the whole frame with the game's interface (0 = off). A general rule of the console, not confirmed for this game:\r\n"
+    "; a real console frame turned out brighter than the picture with it, so it is off by default since 0.8.7.\r\n"
+    "XboxGamma=0\r\n"
     "; Soft highlights: bright areas roll off smoothly instead of clipping to white. Percent 0..100, 0 = off. Not a console\r\n"
     "; feature (an improvement that uses the same shader).\r\n"
     "XboxShoulder=0\r\n"
@@ -1046,7 +1052,17 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.xboxContrast < 0 || g_cfg.xboxContrast > 3) g_cfg.xboxContrast = 1;
     g_cfg.xboxChroma = (int)GetPrivateProfileIntW(L"Graphics", L"XboxChromaFormula", 1, ini);
     if (g_cfg.xboxChroma < 0 || g_cfg.xboxChroma > 2) g_cfg.xboxChroma = 1;
-    g_cfg.xboxGamma = (int)GetPrivateProfileIntW(L"Graphics", L"XboxGamma", 100, ini);
+    g_cfg.xboxNightTint = (int)GetPrivateProfileIntW(L"Graphics", L"XboxNightTint", 0, ini) ? 1 : 0;
+    g_cfg.xboxGamma = (int)GetPrivateProfileIntW(L"Graphics", L"XboxGamma", 0, ini);
+    // 0.8.7: the TV gamma is off by default. An ini that still carries the old default of 100 gets the new one, once; a
+    // value the player sets afterwards stays.
+    if (GetPrivateProfileIntW(L"Graphics", L"XboxGammaMigrated", 0, ini) == 0) {
+        WritePrivateProfileStringW(L"Graphics", L"XboxGammaMigrated", L"1", ini);
+        if (g_cfg.xboxGamma == 100) {
+            g_cfg.xboxGamma = 0;
+            WritePrivateProfileStringW(L"Graphics", L"XboxGamma", L"0", ini);
+        }
+    }
     if (g_cfg.xboxGamma < 0) g_cfg.xboxGamma = 0;
     if (g_cfg.xboxGamma > 100) g_cfg.xboxGamma = 100;
     g_cfg.xboxShoulder = (int)GetPrivateProfileIntW(L"Graphics", L"XboxShoulder", 0, ini);

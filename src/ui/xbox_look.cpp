@@ -7,10 +7,21 @@
 //    at BCEE68h the variants n and n+16 are byte for byte the same, so the fifth switch of the variant index (which the
 //    game still sets, FUN_006EA8E0) selects nothing any more. Here the game's composite shader (variant 30, recognised by
 //    its byte code) is swapped for one draw for our own copy of it with that tail put back.
-//    What the tail looked like on the console is NOT known from our material (the console's shader microcode is not in the
-//    dump we have). ZachFix describes it as contrast, then a mix with the luma (weights 0.30 0.59 0.11) by the chroma
-//    value, then the colour offset added; the order and the luma weights are taken from that description, and the two
-//    formulas that can be read in more than one way are settings (XboxContrastFormula, XboxChromaFormula).
+//    What the tail looked like on the console IS known since 0.8.7. The console loads its shaders from the disc
+//    (UPDATA/COMPILED/*.XFX), so they are not in the executable, but a frame capture of the console version (run in an
+//    emulator that translates the shader microcode one instruction at a time) holds the composite and its constants:
+//        c = scene * (key / lum) + bloom * force
+//        c = saturate((c - k) * (1 - 2k))
+//        c = lerp(c, dot(c, (0.30, 0.59, 0.11)), chroma)
+//        c += offset
+//    with k 0.05, chroma 0.5, offset (0.04, 0, 0.02), key 0.24 in that frame: the same numbers the PC game hands over.
+//    So contrast formula 1 and chroma formula 1 are the console's; the other readings stay as settings only for comparing.
+//    The same capture shows what the console does NOT have: the bluish night tone of the PC shader (the line with
+//    1.05 0.97 1.27 below, which replaces up to 63% of the colour by a tinted grey in a dark scene), a clamp after the
+//    offset, and soft highlights. A player's side-by-side frame (issue of 2026-11-30: PC with this look washed out with a
+//    magenta cast, the console saturated with deep blacks) fits the night tone being the difference; that is an inference,
+//    not a measurement. With the look on the night tone is therefore dropped (XboxNightTint=1 keeps it).
+//    Not known: whether the console's other shader variants (the capture holds one) have a night tone.
 //    The values are authored in hundredths. The table is loaded from a file, but FUN_005D8720 (a second writer of the
 //    same ENV block) has two literal sets in its code; the formulas differ a lot there, so these are scenes to compare in:
 //    - a flash the game starts at random intervals (FUN_005DF740 sets the factor at 1437514h to 1, it then decays; most
@@ -19,7 +30,8 @@
 //    - one hard-coded state (5D8D18h..5D8E20h): contrast 0.30, chroma 0.80, colour offset +0.04 -0.04 -0.04, exposure
 //      key 0.28. A chroma of 0.80 is nearly grey with chroma formula 1 and a mild fade with formula 2.
 // 2. The TV gamma of the console on the finished picture (XboxGamma): sRGB decoded, BT.709 encoded. A general property of
-//    the console's video output, not confirmed for this game.
+//    the console's video output, not confirmed for this game; the capture writes a plain 8-bit target and carries an
+//    identity gamma ramp, and the player's console frame is brighter than ours was, so it is off by default since 0.8.7.
 // 3. Soft highlights (XboxShoulder): not a console feature, it only shares the shader.
 // The exposure factors (XboxExposure) are two operand patches in graphics_tweaks.cpp and do not depend on any of this.
 // 4. The game's own 4-tap filter ([Graphics] GameAliasFilter), which works with or without the Xbox look: variant 31 of the
@@ -103,7 +115,7 @@ const char kLookSource[] =
     "float4 c16 : register(c16);\n"  // smallest blur
     "float4 c17 : register(c17);\n"  // xy: offset of the game's 4-tap filter (read only with GAME_ALIAS)
     "float4 c20 : register(c20);\n"  // x contrast scale, y contrast offset, z saturation, w soft highlights 0..1
-    "float4 c21 : register(c21);\n"  // rgb colour offset
+    "float4 c21 : register(c21);\n"  // rgb colour offset, w: share of the PC night tone kept (1 = the PC picture)
     "float4 c23 : register(c23);\n"  // xy: size of the bloom texture (s1), zw: of the blurred scene (s3), in texels (SMOOTH_BLOOM)
     "#ifdef SMOOTH_BLOOM\n"
     // A cubic B-spline over the 4x4 texels around uv, from four bilinear fetches: each pair of neighbouring weights is
@@ -161,7 +173,8 @@ const char kLookSource[] =
     "  float3 col = lerp(sharp.rgb, dof, blur);\n"
     "  float lum = tex2D(s2, float2(0.5, 0.5)).x;\n"
     "  float night = saturate(1.0 - (lum + 1.5) * 0.24390244);\n"
-    "  col = lerp(col, dot(col, float3(0.2125, 0.7154, 0.0721)) * float3(1.05, 0.97, 1.27), night);\n"
+    // c21.w: how much of the PC port's night tone stays (1 = all of it; the console's shader has no such line)
+    "  col = lerp(col, dot(col, float3(0.2125, 0.7154, 0.0721)) * float3(1.05, 0.97, 1.27), night * c21.w);\n"
     "  float gain = c10.x / (lum + 0.001);\n"
     "  float4 bloom = glow * c9.x;\n"
     "  col = col * gain + bloom.rgb;\n"
@@ -346,7 +359,7 @@ void AliasOffsetEnd(void* dev, const LookSaved* saved) {
 // smooth upscaling or the dither) the whole set is neutral, soft highlights and colour offset included: the PC colours.
 void LookConstants(const float* game, float* out) {
     if (!g_cfg.xboxLook) {
-        const float neutral[8] = {1.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+        const float neutral[8] = {1.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
         for (int i = 0; i < 8; ++i) out[i] = neutral[i];
         return;
     }
@@ -374,7 +387,9 @@ void LookConstants(const float* game, float* out) {
     out[2] = 1.f + (Clamp(saturation, 0.f, 4.f) - 1.f) * strength;
     out[3] = (float)g_cfg.xboxShoulder / 100.f;
     for (int i = 0; i < 3; ++i) out[4 + i] = Clamp(add[i], -1.f, 1.f) * strength;
-    out[7] = 0.f;
+    // The console's composite has no night tone at all (see the top of this file): it goes with the strength of the grading,
+    // unless the player keeps it (XboxNightTint=1).
+    out[7] = g_cfg.xboxNightTint ? 1.f : 1.f - strength;
 }
 
 // The game's numbers in the log, in thousandths: they are what decides between the formulas (is the chroma near 0 or near
