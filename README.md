@@ -26,7 +26,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.5.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.6.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -190,9 +190,10 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.5
+### What's new in 0.8.6
 
-- **The objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): the fix of 0.8.3 did nothing on the reporter's computer and his log did not say why. The pillar's texture is now recognised more loosely, and the log records what the fix sees (lines starting with `marker:`). Still not confirmed.
+- **Fire on R2 while aiming with L2** ([#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32)): on gamepads of other makers that work in the Xbox mode (Logitech, 8BitDo, PowerA, Razer and others) R2 did nothing while L2 was held. Windows gives the game both triggers of such a pad as one value, where the two pressed together look like none pressed; the mod asked for the separate values only on Microsoft's own pads. Now it asks on every pad of this kind. Not checked in the game yet.
+- 0.8.5: **the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): the fix of 0.8.3 did nothing on the reporter's computer and his log did not say why. The pillar's texture is now recognised more loosely, and the log records what the fix sees (lines starting with `marker:`). Still not confirmed.
 - 0.8.4: **lamp light from farther away** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)) is out of the Experimental tab: a player confirmed it in the game. The light of street lamps now reaches twice as far by default; the setting is in F10 → Graphics → Light and shadows.
 - 0.8.3: **the objective's light pillar, second try** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). The fix of 0.8.0 blended the wrong part of the model. The mod now takes the pillar out of the solid objects and draws it half transparent. Not checked in the game yet.
 
@@ -360,7 +361,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.5.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.6.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -522,9 +523,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.5
+### Що нового в 0.8.6
 
-- **Світловий стовп цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): фікс із 0.8.3 на комп'ютері автора звіту нічого не зробив, а з журналу не було видно чому. Тепер текстура стовпа розпізнається вільніше, а журнал записує, що бачить фікс (рядки, що починаються з `marker:`). Досі не підтверджено.
+- **Постріл на R2 під час прицілювання на L2** ([#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32)): на геймпадах інших виробників, що працюють у режимі Xbox (Logitech, 8BitDo, PowerA, Razer та інші), R2 нічого не робив, поки затиснуто L2. Windows віддає грі обидва триґери такого геймпада одним значенням, де два натиснуті разом виглядають як жоден; окремі значення мод питав лише для геймпадів самої Microsoft. Тепер питає для кожного геймпада цього типу. У грі ще не перевірено.
+- 0.8.5: **світловий стовп цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): фікс із 0.8.3 на комп'ютері автора звіту нічого не зробив, а з журналу не було видно чому. Тепер текстура стовпа розпізнається вільніше, а журнал записує, що бачить фікс (рядки, що починаються з `marker:`). Досі не підтверджено.
 - 0.8.4: **світло ліхтарів видно здалеку** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)) — винесено з «Експериментального»: гравець підтвердив у грі. Світло вуличних ліхтарів тепер типово сягає вдвічі далі; параметр у F10 → Графіка → Світло й тіні.
 - 0.8.3: **світловий стовп цілі, друга спроба** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). Фікс із 0.8.0 змішував не ту частину моделі. Тепер мод забирає стовп із суцільних об'єктів і малює його напівпрозорим. У грі ще не перевірено.
 
