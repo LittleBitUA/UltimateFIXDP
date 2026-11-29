@@ -192,7 +192,7 @@ int CountFiles(const wchar_t* dir, const wchar_t* mask) {
 
 // The parts of a mod folder that are not game files: its description and the folders of the overlays.
 bool NotAGameFile(const wchar_t* name, bool folder) {
-    return folder ? (SameText(name, L"text") || SameText(name, L"textures") || SameText(name, L"quests")) : IsModDescription(name);
+    return folder ? (SameText(name, L"text") || SameText(name, L"textures") || SameText(name, L"quests") || SameText(name, L"textfix")) : IsModDescription(name);
 }
 
 // The value of the first key that is there: the English one or its Ukrainian twin.

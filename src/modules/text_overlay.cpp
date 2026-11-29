@@ -181,6 +181,7 @@ struct Build {
     u32* spanEnd;      // by id: where the space of its record ends
     MesOverride* ov;   // by id
     u8* arena;         // the encoded records
+    u8* fixArena;      // and those of the corrections (textfix), a block of its own
     u32 arenaCap, arenaUsed;
     u8 icons[32];      // the icon numbers the loaded file uses
     int applied, refused, same, padded, files;
@@ -433,6 +434,116 @@ void ReadTextFiles(Build& b) {
     VirtualFree(names, 0, MEM_RELEASE);
 }
 
+// Corrections of the game's own text: <mod>\textfix\*.txt of every mod that is on. A correction is two lines,
+//     0x1234 ? the text the record has in the original game
+//     0x1234 = the corrected text
+// and is used only when the loaded record says exactly the first line and no translation has replaced it. So a correction of
+// an English typo never lands in a translated game, whatever order the mods are in. Unlike a text\ folder, textfix does not
+// make its mod the source of the translation.
+void ReadTextFixes(Build& b) {
+    static wchar_t dirs[16][MAX_PATH];
+    const int mods = ModRootDirs(dirs, 16);
+    u8* data[kMaxTextFiles];
+    u32 size[kMaxTextFiles];
+    static wchar_t names[kMaxTextFiles][64];
+    int count = 0;
+    u32 total = 0;
+    for (int m = 0; m < mods; ++m) {
+        wchar_t pattern[MAX_PATH + 32];
+        if (lstrlenW(dirs[m]) + 24 >= MAX_PATH) continue;
+        lstrcpyW(pattern, dirs[m]);
+        lstrcatW(pattern, L"textfix\\*.txt");
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(pattern, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || count >= kMaxTextFiles) continue;
+            wchar_t path[MAX_PATH * 2];
+            lstrcpyW(path, dirs[m]);
+            lstrcatW(path, L"textfix\\");
+            if (lstrlenW(path) + lstrlenW(fd.cFileName) >= MAX_PATH) continue;
+            lstrcatW(path, fd.cFileName);
+            u32 bytes = 0;
+            u8* file = LoadFile(path, &bytes);
+            if (!file) continue;
+            if (total + bytes > (4u << 20)) {  // corrections are a few lines; 4 MB together is more than any need
+                VirtualFree(file, 0, MEM_RELEASE);
+                continue;
+            }
+            total += bytes;
+            data[count] = file;
+            size[count] = bytes;
+            lstrcpynW(names[count], fd.cFileName, 64);
+            ++count;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (!count) return;
+    // a block of its own: the records of the translation stay where they are
+    u8* const translationArena = b.arena;
+    const u32 translationCap = b.arenaCap, translationUsed = b.arenaUsed;
+    b.fixArena = (u8*)VirtualAlloc(nullptr, total * 3 + 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    int used = 0, translated = 0, other = 0;
+    if (b.fixArena) {
+        b.arena = b.fixArena;
+        b.arenaCap = total * 3 + 4096;
+        b.arenaUsed = 0;
+        for (int i = 0; i < count; ++i) {
+            const char* p = TextStart(data[i], size[i]);
+            if (!p) continue;
+            const char* end = (const char*)data[i] + size[i];
+            const char *line, *lineEnd;
+            u32 expectId = 0xFFFFFFFF;
+            const char *expect = nullptr, *expectEnd = nullptr;
+            int lineNo = 0;
+            while (NextLine(p, end, &line, &lineEnd)) {
+                ++lineNo;
+                const char *q = line, *e = lineEnd;
+                while (e > q && e[-1] == '\r') --e;
+                MesSkipBlank(q, e);
+                if (q == e || *q == ';') continue;
+                u32 id = 0;
+                if (e - q < 3 || q[0] != '0' || (q[1] != 'x' && q[1] != 'X') || !MesParseNumber(q, e, &id)) continue;
+                MesSkipBlank(q, e);
+                if (q == e || (*q != '?' && *q != '=')) continue;
+                const bool question = *q == '?';
+                ++q;
+                if (q < e && *q == ' ') ++q;
+                if (question) {
+                    expectId = id;
+                    expect = q;
+                    expectEnd = e;
+                    continue;
+                }
+                if (id != expectId || id >= b.file.count) continue;  // a correction without its "?" line is never used
+                expectId = 0xFFFFFFFF;
+                if (b.ov[id].data) {  // a translation has this record
+                    ++translated;
+                    continue;
+                }
+                u32 words = 0;
+                bool same = false;
+                MesErrorInfo info = {0, 0, 0, 0};
+                if (MesEncodeFor(b.file, b.spanEnd, id, expect, expectEnd, g_map, b.icons, g_encoded, g_normalised, &words, &same, &info) != kMesOk || !same) {
+                    ++other;  // the loaded record says something else: a translated file, or another edition of the text
+                    continue;
+                }
+                char where[160];
+                wsprintfA(where, "textfix %S line %d", names[i], lineNo);
+                const int before = b.applied;
+                ApplyText(b, where, id, q, e);
+                if (b.applied > before) ++used;
+            }
+        }
+        b.arena = translationArena;
+        b.arenaCap = translationCap;
+        b.arenaUsed = translationUsed;
+    }
+    for (int i = 0; i < count; ++i) VirtualFree(data[i], 0, MEM_RELEASE);
+    Log("text: corrections (textfix): %d used, %d left out because a translation has the record, %d because the loaded text is not the one they correct",
+        used, translated, other);
+}
+
 // Buffered writer for the dump.
 struct Out {
     HANDLE file;
@@ -609,6 +720,7 @@ u8* MergedFor(const u8* data, u32 size) {
     LoadGlyphMap();
     if (g_cfg.textDump) DumpFile(b);
     if (g_cfg.textOverlay) ReadTextFiles(b);
+    if (g_cfg.textOverlay) ReadTextFixes(b);
 
     if (b.files)
         LocLog("text: %d records differ from the loaded MES_ALL.MES and are replaced, %d say the same and stay byte for byte, %d texts refused",
@@ -655,6 +767,7 @@ u8* MergedFor(const u8* data, u32 size) {
         }
     }
     if (b.arena) VirtualFree(b.arena, 0, MEM_RELEASE);
+    if (b.fixArena) VirtualFree(b.fixArena, 0, MEM_RELEASE);
     VirtualFree(tables, 0, MEM_RELEASE);
     return g_merged;
 }

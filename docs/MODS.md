@@ -11,6 +11,7 @@ libraries, scripts and archives are never used, and an update that contains any 
 | `cover.png` (or `.jpg`) | the picture on the mods page, 16:9 or square |
 | `textures\<hash>.dds` / `.png` | texture replacements |
 | `text\mes_all.json`, `text\*.txt` | translation of the game's text |
+| `textfix\*.txt` | corrections of the game's own text. Two lines each: `0x1234 ? the original line` and `0x1234 = the corrected line`; used only while the game still has exactly the original line, so a translation is never overwritten. Does not make the mod the source of a translation |
 | `quests\*.dpquest` | quests made in DPQuest Studio (data only: texts and numbers). They appear in F10 → Tools → quest editor as slots 10 and up |
 | game files by name | `.xpc .xmd .xam .xca .xnv .dsb .mes .nod .pkg .xwb .xsb .xgs .wav .ogg .wmv` |
 | `description.txt`, `readme.txt`, `*.md`, `*.json` | texts |
