@@ -329,8 +329,8 @@ void NetPage(float left, float top, float right, float bottom) {
     const bool test = mode == kNetOff && g_cfg.netTest;  // only for whoever asked for it in the ini: [Coop] NetTest=1
     float mw = test ? TextWidth(mirror, 14, kSemibold) + 28 : 0;
     // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
-    const wchar_t* botWalk = T(L"Бот: пішки", L"Bot: on foot");
-    const wchar_t* botCar = T(L"Бот: машина", L"Bot: in a car");
+    const wchar_t* botWalk = T(L"Бот-двійник", L"Bot: your double");
+    const wchar_t* botCar = T(L"Бот у машині", L"Bot in a car");
     const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
     const float bw1 = TextWidth(botWalk, 14, kSemibold) + 28, bw2 = TextWidth(botCar, 14, kSemibold) + 28;
     if (bot) {

@@ -27,7 +27,7 @@ static uint32_t Rnd() { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 
 int main() {
     // ---- sizes are part of the protocol
     CHECK(sizeof(WireQuery) == 8 && sizeof(WireBye) == 8);
-    CHECK(sizeof(WireState) == 156 && sizeof(WireChat) == 204 && sizeof(WireInfo) == 88);
+    CHECK(sizeof(WireState) == 168 && sizeof(WireChat) == 204 && sizeof(WireInfo) == 88);
     CHECK(OurMark(kStateMark) && OurMark(kByeMark) && !OurMark(0x12345678u));
 
     // ---- a state survives the wire
@@ -36,7 +36,7 @@ int main() {
         s.zone[0] = 3; s.zone[1] = 4; s.zone[2] = 5;
         s.kind = 2; s.motion = 4660; s.suit = 12; s.inCar = true; s.car = 77; s.weapon = 0x18; s.layerMotion = 99;
         s.layerOn = true; s.waistOn = true; s.paused = true; s.layerSeq = 7; s.shots = 9; s.waist[3] = 1.f;
-        s.carPos[1] = 4.f; s.carRot[1] = -3.f;
+        s.carPos[1] = 4.f; s.carRot[1] = -3.f; s.carSpeed = -12.5f; s.carSteer = 0.3f; s.carLamps = 0xFFFFFFFFu;
         WireState w = {};
         ToWire(s, &w);
         CHECK(ValidState(w));
@@ -45,6 +45,7 @@ int main() {
         CHECK(r.zone[2] == 5 && r.kind == 2 && r.motion == 4660 && r.suit == 12 && r.inCar && r.car == 77 && r.weapon == 0x18);
         CHECK(r.layerOn && r.waistOn && r.paused && r.layerSeq == 7 && r.shots == 9 && r.waist[3] == 1.f && r.carRot[1] == -3.f);
         CHECK(Near(r.pos[0], 10.f) && Near(r.pos[2], -20.f) && Near(r.yaw, 1.5f));
+        CHECK(Near(r.carSpeed, -12.5f) && Near(r.carSteer, 0.3f) && r.carLamps == kCarLampBits);  // only the lamp bits pass
         // each bad value is refused
         WireState b = w; b.version = kVersion - 1; CHECK(!ValidState(b));
         b = w; b.mark = kChatMark; CHECK(!ValidState(b));
@@ -60,6 +61,8 @@ int main() {
         b = w; b.car = 0x10000; CHECK(!ValidState(b));
         b = w; b.waist[0] = 1.5f; CHECK(!ValidState(b));
         b = w; b.layerMotion = -2; CHECK(!ValidState(b));
+        b = w; b.carSpeed = NAN; CHECK(!ValidState(b));
+        b = w; b.carSteer = 9.f; CHECK(!ValidState(b));
     }
 
     // ---- numbers of the states

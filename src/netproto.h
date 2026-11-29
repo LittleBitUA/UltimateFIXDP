@@ -24,6 +24,9 @@ struct NetPeerState {
     uint32_t shots;         // goes up with every shot
     float waist[4];         // the turn of his waist while he aims (up and down)
     bool paused;            // his game does not run (the pause, the menu): the state is his last one, kept alive
+    float carSpeed;         // the car's signed speed as the game keeps it (car+13E4h): turns the wheels and drives the engine's sound
+    float carSteer;         // the steering angle in radians (car+4E0h): front wheels and the steering wheel
+    uint32_t carLamps;      // the lamp bits of the car's flags (car+434h), see kCarLampBits
 };
 
 namespace net {
@@ -33,6 +36,9 @@ constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark
 // 7: sender's clock and an echo of the other clock in every state (smooth movement, ping), the "paused" flag, the goodbye packet
 constexpr uint16_t kVersion = 7;
 enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1 };
+// Bits of a car's flags (car+434h) that are shown on the other player's car: winkers 2 and 4, headlights 10h, the back lamp
+// 40h, the brake lamp 80h, the siren 40000h. Nothing else of that field is ever written from the network.
+constexpr uint32_t kCarLampBits = 0x2u | 0x4u | 0x10u | 0x40u | 0x80u | 0x40000u;
 
 #pragma pack(push, 1)
 struct WireState {
@@ -57,6 +63,8 @@ struct WireState {
     uint32_t echo;     // the `time` of the last state he took from us, 0 = none yet
     uint16_t echoAge;  // milliseconds between taking it and sending this (65535 = longer)
     uint16_t spare;
+    float carSpeed, carSteer;
+    uint32_t carLamps;
 };
 struct WireChat {
     uint32_t mark;     // 'UFXC'
@@ -101,6 +109,7 @@ inline bool ValidState(const WireState& p) {
         if (!Finite(p.pos[k], 1.0e6f) || !Finite(p.carPos[k], 1.0e6f) || !Finite(p.carRot[k], 100.f)) return false;
     for (int k = 0; k < 4; ++k)
         if (!Finite(p.waist[k], 1.01f)) return false;
+    if (!Finite(p.carSpeed, 2000.f) || !Finite(p.carSteer, 4.f)) return false;
     return true;
 }
 
@@ -125,6 +134,9 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->layerSeq = p.layerSeq;
     s->shots = p.shots;
     for (int k = 0; k < 4; ++k) s->waist[k] = p.waist[k];
+    s->carSpeed = p.carSpeed;
+    s->carSteer = p.carSteer;
+    s->carLamps = p.carLamps & kCarLampBits;
 }
 
 inline void ToWire(const NetPeerState& s, WireState* p) {
@@ -147,6 +159,9 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     p->shots = s.shots;
     p->layerSeq = s.layerSeq;
     for (int k = 0; k < 4; ++k) p->waist[k] = s.waist[k];
+    p->carSpeed = s.carSpeed;
+    p->carSteer = s.carSteer;
+    p->carLamps = s.carLamps & kCarLampBits;
 }
 
 // Is `seq` newer than the last one taken? A number far behind is the other game started again, and is taken too.

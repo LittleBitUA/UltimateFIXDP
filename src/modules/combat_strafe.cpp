@@ -1082,6 +1082,11 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         me.carPos[2] = *(volatile float*)(myCar + 0x60);
         for (int i = 0; i < 3; ++i) me.carRot[i] = *(volatile float*)(myCar + 0x78 + 4 * i);
         me.car = (int)*(volatile u16*)(myCar + 0x2E);
+        me.carSpeed = *(volatile float*)(myCar + 0x13E4);
+        me.carSteer = *(volatile float*)(myCar + 0x4E0);
+        if (!(me.carSpeed > -2000.f && me.carSpeed < 2000.f)) me.carSpeed = 0.f;
+        if (!(me.carSteer > -4.f && me.carSteer < 4.f)) me.carSteer = 0.f;
+        me.carLamps = *(volatile u32*)(myCar + 0x434) & net::kCarLampBits;
         static u8* told = nullptr;
         if (told != myCar) {
             told = myCar;
@@ -1132,6 +1137,7 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         u8* car = clear ? NetCarAt(n, carAt, carRot, myCar, yp) : nullptr;
         if ((car != nullptr) != carShown) Log("net partner: the friend's car is %s", car ? "shown" : clear ? "not shown (needs free play outdoors in Greenvale)" : "not moved (too close to York)");
         carShown = car != nullptr;
+        if (car) NetCarDrive(peer.carSpeed, peer.carSteer, peer.carLamps);
         if (car && !g_netSeated) {
             g_netSeated = NetSeat(doll, car);
             Log("net partner: the figure is %s", g_netSeated ? "on the driver's seat of the friend's car" : "not seated (the car's model has no seat node): hidden");
@@ -1275,6 +1281,23 @@ void PartnerTick(u8* player, u8* doll) {
     void* m = g_partnerMotion[want] ? g_partnerMotion[want] : g_partnerMotion[want == 2 ? 1 : 0];
     if (want == 3) m = g_partnerMotion[3];
     if (NetCoopOn() && g_netMotion) m = g_netMotion;  // the very motion the friend's York plays
+    if (NetCoopOn() && !m) {  // nothing sent and nothing learnt yet: York's own standing and at-the-wheel motions by their numbers
+        void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
+        if (res) m = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, want == 3 ? 0x2590u : 0x2471u, 1);
+    }
+    if (NetCoopOn()) {  // what was asked for and what the figure got, each time it changes (a player's log is the only witness)
+        static void* lastM = nullptr;
+        static int lastWant = -1, said = 0;
+        if ((m != lastM || want != lastWant) && said < 60) {
+            ++said;
+            lastM = m;
+            lastWant = want;
+            const u8* cur = *(u8* volatile*)(doll + 0x18C);
+            Log("net partner: figure motion: case %d, %s, motion %08X (bones %d), the figure plays %08X (bones %d)", want,
+                g_netMotion ? "the friend's own by its number" : "a stand-in", (u32)(uintptr_t)m, m ? (int)*(const u16*)((const u8*)m + 8) : -1,
+                (u32)(uintptr_t)cur, cur && (uintptr_t)cur >= 0x10000 ? (int)*(const u16*)(cur + 8) : -1);
+        }
+    }
     if (m && (want != g_partnerState || *(void* volatile*)(doll + 0x18C) != m)) {
         const u8* cur = *(u8* volatile*)(doll + 0x18C);
         if (!cur || (uintptr_t)cur < 0x10000 || *(const u16*)(cur + 8) == *(const u16*)((const u8*)m + 8)) {

@@ -564,6 +564,7 @@ bool NetChatBlocksInput();                       // net_chat.cpp: the chat line 
 void NetChatFrame(void* device);                 // once per frame from the Present hook
 u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]);  // cheats.cpp
 void NetCarRelease(const char* why);
+void NetCarDrive(float speed, float steer, u32 lamps);  // wheels, steering and lamps of the friend's car (after NetCarAt)
 bool PartnerPad(float* x, float* y, u32* buttons);  // menu.cpp: the pad's left stick (-1..1, up positive) and buttons for the partner
 void DollTick(void* player);   // combat_strafe.cpp, from the player update
 void RequestDoll(int what);    // photo mode: 1 = put the chosen resident next to York as a doll, 2 = remove it (at the next player update)

@@ -342,6 +342,18 @@ void NetCarRelease(const char* why) {
     g_netCar = nullptr;
 }
 // Returns the car object, nullptr when it could not be shown. rot = pitch, heading, roll; york = this York's place.
+// The friend's car as he drives it: the game itself turns the wheels of a car that has no vehicle of the physics (ours: it is
+// moved by hand) from the speed at car+13E4h, and the front wheels and the steering wheel from the angle at car+4E0h (message 3 of
+// the car's handler, 005461D6h). The lamps are bits of the car's flags; only those bits are written. Called after NetCarAt.
+void NetCarDrive(float speed, float steer, u32 lamps) {
+    if (!NetCarAlive()) return;
+    u8* car = g_netCar;
+    *(volatile float*)(car + 0x13E4) = speed;
+    *(volatile float*)(car + 0x4E0) = steer;
+    volatile u32* flags = (volatile u32*)(car + 0x434);
+    *flags = (*flags & ~net::kCarLampBits) | (lamps & net::kCarLampBits);
+}
+
 u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]) {
     static const u8 kShow[8] = {0x51, 0x56, 0x8B, 0xF1, 0x89, 0x74, 0x24, 0x04}, kMove[8] = {0x8B, 0x44, 0x24, 0x04, 0x56, 0x8B, 0xF1, 0x81};
     u8* game = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;

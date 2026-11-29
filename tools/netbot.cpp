@@ -1,8 +1,11 @@
 // netbot: a stand-in for the second player, for trying the multiplayer with ONE running game (or with none: two bots talk to each
 // other on the build host). It speaks the protocol of src/netproto.h over UDP.
 //
-//   netbot <address[:port]> [--car] [--loss N] [--seconds N]    joins a game's server (F10 -> Multiplayer -> start a server) and
-//                                                               walks in a circle around that game's York, in his location
+//   netbot <address[:port]> [--circle] [--car] [--loss N] [--seconds N]
+//       joins a game's server (F10 -> Multiplayer -> start a server). By default it is that game's York once more: everything he
+//       does (his motions, weapon, shots, suit, car) is sent back a second and a half later, 30 units aside, so the figure shows
+//       exactly what a second player would send. --circle: it walks, runs and stands on a circle around him instead (motions as
+//       far as it has learnt them from him); --car: it drives a circle in car number 7.
 //   netbot --host [port] [--seconds N]                          waits like a server (for another bot)
 //
 // --car: it drives a circle in car number 7 instead of walking; --loss N: N per cent of datagrams are dropped both ways;
@@ -50,12 +53,13 @@ int main(int argc, char** argv) {
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
-    bool host = false, car = false;
+    bool host = false, car = false, circle = false;
     int loss = 0, seconds = 0, port = 47900;
     const char* address = nullptr;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--host")) { host = true; if (i + 1 < argc && argv[i + 1][0] != '-') port = atoi(argv[++i]); }
-        else if (!strcmp(argv[i], "--car")) car = true;
+        else if (!strcmp(argv[i], "--car")) car = circle = true;
+        else if (!strcmp(argv[i], "--circle")) circle = true;
         else if (!strcmp(argv[i], "--loss") && i + 1 < argc) loss = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atoi(argv[++i]);
         else address = argv[i];
@@ -82,7 +86,7 @@ int main(int argc, char** argv) {
         peer.sin_port = htons((unsigned short)port);
         havePeer = true;
         bind(s, (sockaddr*)&me, sizeof me);
-        printf("netbot: joining %s port %d%s\n", ip, port, car ? " (driving)" : "");
+        printf("netbot: joining %s port %d (%s)\n", ip, port, car ? "driving a circle" : circle ? "walking a circle" : "the double: repeats the other York 1.5 s late");
     }
 #ifdef _WIN32
     u_long noWait = 1;
@@ -101,7 +105,11 @@ int main(int argc, char** argv) {
     unsigned rng = 99;
     // What the bot wears and how it moves is copied from the other York: his suit, and the motions he plays while he stands,
     // walks, runs and sits at the wheel (learnt as he does each; until then the game falls back on its own).
-    int motionFor[4] = {-1, -1, -1, -1};
+    int motionFor[4] = {0x2471, -1, -1, 0x2590};  // York's standing and at-the-wheel motions are known by number
+    // the double: his states, sent back late
+    struct Past { unsigned at; NetPeerState s; };
+    static Past ring[64];
+    int ringAt = 0;
     float angle = 0.f;
     unsigned lastStep = start;
     auto drop = [&]() { rng = rng * 1664525u + 1013904223u; return loss > 0 && (int)((rng >> 8) % 100u) < loss; };
@@ -154,6 +162,7 @@ int main(int argc, char** argv) {
             if (heard && !NewerSeq(u.st.seq, seqIn)) continue;
             seqIn = u.st.seq;
             FromWire(u.st, &last);
+            ring[ringAt++ % 64] = {now, last};
             if (!last.paused && last.motion > 0 && last.kind >= 0 && last.kind <= 3 && motionFor[last.kind] != last.motion) {
                 if (motionFor[last.kind] < 0) printf("netbot: learnt his %s motion (%d)\n", last.kind == 0 ? "standing" : last.kind == 1 ? "walking" : last.kind == 2 ? "running" : "driving", last.motion);
                 motionFor[last.kind] = last.motion;
@@ -205,6 +214,19 @@ int main(int argc, char** argv) {
             mine.suit = heard ? last.suit : 0;
             mine.inCar = car;
             mine.car = car ? 7 : 0;
+            mine.carSpeed = car ? speed : 0.f;
+            mine.carSteer = car ? 0.25f : 0.f;
+            mine.carLamps = car ? 0x10u : 0u;  // headlights
+            if (!circle && !host) {  // the double: his own state of a second and a half ago, 30 units aside
+                const Past* best = nullptr;
+                for (const Past& p : ring)
+                    if (p.at && now - p.at >= 1500 && (!best || p.at > best->at)) best = &p;
+                if (!best) continue;  // nothing old enough yet
+                mine = best->s;
+                mine.paused = false;
+                mine.pos[0] += 30.f;
+                mine.carPos[0] += 30.f;
+            }
             WireState p = {};
             ToWire(mine, &p);
             p.seq = ++seqOut;
@@ -230,9 +252,10 @@ int main(int argc, char** argv) {
             lastPrint = now;
             NetPeerState shown = {};
             if (heard && snaps.Sample(now, 100, &shown))
-                printf("netbot: %s at %.1f %.1f %.1f%s, ping %d ms, loss %d %%, %d states a second, %d bad\n", shown.inCar ? "in a car" : "on foot",
-                       shown.inCar ? shown.carPos[0] : shown.pos[0], shown.pos[1], shown.inCar ? shown.carPos[2] : shown.pos[2],
-                       shown.paused ? " (paused)" : "", ping, meter.Percent(), taken, bad);
+                printf("netbot: %s at %.1f %.1f %.1f%s, motion %d, suit %d, weapon %d, ping %d ms, loss %d %%, %d states a second, %d bad\n",
+                       shown.inCar ? "in a car" : "on foot", shown.inCar ? shown.carPos[0] : shown.pos[0], shown.pos[1],
+                       shown.inCar ? shown.carPos[2] : shown.pos[2], shown.paused ? " (paused)" : "", shown.motion, shown.suit, shown.weapon, ping,
+                       meter.Percent(), taken, bad);
             taken = 0;
             fflush(stdout);
         }
