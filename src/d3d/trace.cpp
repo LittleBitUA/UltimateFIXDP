@@ -1248,9 +1248,157 @@ void ExplainCloudReader(void* dev, u32 from) {
 // pixel shader, in UltimateFix\cloudw_<caller>_<shader>.txt with the textures they read saved as PNG
 typedef HRESULT(WINAPI* SetRtFn)(void*, DWORD, void*);
 SetRtFn r_SetRt = nullptr;
+
+// ---- MarkerLightFix: the light pillar of an objective (issue 28) -----------------------------------------------------------
+// The marker's model has two parts with one 128x128 DXT5 texture whose upper half (the pillar's colour) has alpha 0.46. The
+// port draws the pillar itself (90 triangles) in the OPAQUE pass (depth write on, blending off) and its small part (8 triangles)
+// in the transparent pass with blending off: a solid white cylinder. Read from a player's frame capture; what the first version
+// of this fix blended (0.8.0) was only the small part, which is why nothing changed on screen.
+// Now: the model is kept out of the depth pre-pass (FUN_006D69E0's draw at 6D6E1B), the opaque draw is put aside with all its
+// device state (a state block) and drawn when the transparent pass begins, blended by its alpha, without writing depth.
+// The texture is recognised by its content, checked once in a while per texture pointer.
+struct MarkerDraw {
+    void* state;  // IDirect3DStateBlock9 holding the device state of the put-aside draw
+    DWORD prim;
+    INT base;
+    UINT minIdx, verts, start, count;
+};
+MarkerDraw g_markerDraws[4];
+int g_markerCount = 0;
+
+// Alpha of the first pixel of a DXT5 block.
+static int Dxt5Alpha(const u8* block) {
+    const int a0 = block[0], a1 = block[1], code = block[2] & 7;
+    if (code == 0) return a0;
+    if (code == 1) return a1;
+    if (a0 > a1) return ((8 - code) * a0 + (code - 1) * a1) / 7;
+    if (code == 6) return 0;
+    if (code == 7) return 255;
+    return ((6 - code) * a0 + (code - 1) * a1) / 5;
+}
+
+bool IsMarkerTexture(void* tex) {
+    if (!tex) return false;
+    struct Seen { void* tex; u32 when; bool marker; };
+    static Seen seen[16];
+    static int next = 0;
+    const u32 now = GetTickCount();
+    for (Seen& e : seen)
+        if (e.tex == tex && now - e.when < 3000) return e.marker;
+    bool marker = false;
+    void** vt = *(void***)tex;
+    typedef DWORD(WINAPI * TypeFn)(void*);
+    typedef HRESULT(WINAPI * DescFn)(void*, UINT, void*);
+    typedef HRESULT(WINAPI * LockFn)(void*, UINT, void*, const RECT*, DWORD);
+    typedef HRESULT(WINAPI * UnlockFn)(void*, UINT);
+    u32 desc[8] = {0};
+    if (((TypeFn)vt[10])(tex) == 3 && SUCCEEDED(((DescFn)vt[17])(tex, 0, desc)) && desc[0] == 0x35545844 && desc[6] == 128 && desc[7] == 128 &&
+        !(desc[2] & 1)) {
+        struct { INT pitch; void* bits; } lock = {0, nullptr};
+        if (SUCCEEDED(((LockFn)vt[19])(tex, 0, &lock, nullptr, 0x10 /*READONLY*/)) && lock.bits && lock.pitch >= 512) {
+            const u8* b = (const u8*)lock.bits;
+            auto alpha = [&](int bx, int by) { return Dxt5Alpha(b + by * lock.pitch + bx * 16); };
+            auto pale = [&](int bx, int by) { const int a = alpha(bx, by); return a >= 108 && a <= 128; };
+            // the upper half is the pillar's flat colour at alpha 117; the lower left corner is empty
+            marker = pale(0, 0) && pale(15, 7) && pale(31, 0) && pale(8, 14) && alpha(0, 20) < 16 && alpha(0, 30) < 16;
+            ((UnlockFn)vt[20])(tex, 0);
+        }
+    }
+    seen[next] = {tex, now, marker};
+    next = (next + 1) % 16;
+    return marker;
+}
+
+// Draws what was put aside, blended, and puts the device back as it was.
+void MarkerFlush(void* dev) {
+    if (!g_markerCount) return;
+    void** dvt = *(void***)dev;
+    typedef HRESULT(WINAPI * SetRsFn)(void*, DWORD, DWORD);
+    typedef HRESULT(WINAPI * BlockFn)(void*, DWORD, void**);
+    typedef HRESULT(WINAPI * ApplyFn)(void*);
+    typedef ULONG(WINAPI * RelFn)(void*);
+    const SetRsFn set = (SetRsFn)dvt[57];
+    void* current = nullptr;
+    const bool saved = SUCCEEDED(((BlockFn)dvt[59])(dev, 1 /*D3DSBT_ALL*/, &current)) && current;
+    for (int i = 0; i < g_markerCount; ++i) {
+        MarkerDraw& m = g_markerDraws[i];
+        if (saved && SUCCEEDED(((ApplyFn)(*(void***)m.state)[5])(m.state))) {
+            set(dev, 27, 1);   // ALPHABLENDENABLE
+            set(dev, 19, 5);   // SRCBLEND = SRCALPHA
+            set(dev, 20, 6);   // DESTBLEND = INVSRCALPHA
+            set(dev, 14, 0);   // ZWRITEENABLE
+            set(dev, 23, 4);   // ZFUNC = LESSEQUAL (the model is no longer in the depth pre-pass)
+            r_DrawIp(dev, m.prim, m.base, m.minIdx, m.verts, m.start, m.count);
+        }
+        ((RelFn)(*(void***)m.state)[2])(m.state);
+        m.state = nullptr;
+    }
+    g_markerCount = 0;
+    if (saved) {
+        ((ApplyFn)(*(void***)current)[5])(current);
+        ((RelFn)(*(void***)current)[2])(current);
+    }
+}
+
+// The marker's part of a draw call. Returns true when the call is finished here (*result is what to return).
+bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT verts, UINT start, UINT count, HRESULT* result) {
+    void** dvt = *(void***)dev;
+    typedef HRESULT(WINAPI * GetRsFn)(void*, DWORD, DWORD*);
+    typedef HRESULT(WINAPI * SetRsFn)(void*, DWORD, DWORD);
+    const GetRsFn get = (GetRsFn)dvt[58];
+    const SetRsFn set = (SetRsFn)dvt[57];
+    const bool model = from == 0x6D7B53u || from == 0x6D6E1Bu;
+    const bool marker = model && g_cfg.markerLightFix && IsMarkerTexture(g_stageTex[0]);
+    if (!marker) {
+        if (g_markerCount) {  // the transparent pass begins, or another kind of draw: what was put aside goes in now
+            DWORD zWrite = 1;
+            if (from == 0x6D7B53u) get(dev, 14, &zWrite);
+            if (from != 0x6D7B53u || !zWrite) MarkerFlush(dev);
+        }
+        return false;
+    }
+    static int told = 0;
+    if (from == 0x6D6E1Bu) {  // the depth pre-pass: a light pillar is not a wall
+        *result = 0;
+        return true;
+    }
+    DWORD zWrite = 1, blend = 1, src = 0, dst = 0;
+    get(dev, 14, &zWrite);
+    get(dev, 27, &blend);
+    if (blend) {  // the game blends it itself here (far away): nothing to repair
+        MarkerFlush(dev);
+        return false;
+    }
+    if (zWrite) {  // the opaque pass: put aside
+        typedef HRESULT(WINAPI * BlockFn)(void*, DWORD, void**);
+        void* state = nullptr;
+        if (g_markerCount < 4 && SUCCEEDED(((BlockFn)dvt[59])(dev, 1 /*D3DSBT_ALL*/, &state)) && state) {
+            g_markerDraws[g_markerCount++] = {state, prim, base, minIdx, verts, start, count};
+            if (!told++) Log("marker: the objective's light pillar (%u triangles) is taken out of the opaque pass and blended by its alpha", count);
+            *result = 0;
+            return true;
+        }
+        return false;  // no state block: the game's own draw
+    }
+    MarkerFlush(dev);  // the pillar first, then this small part of the same model, blended the same way
+    get(dev, 19, &src);
+    get(dev, 20, &dst);
+    set(dev, 27, 1);
+    set(dev, 19, 5);
+    set(dev, 20, 6);
+    *result = r_DrawIp(dev, prim, base, minIdx, verts, start, count);
+    set(dev, 27, 0);
+    set(dev, 19, src);
+    set(dev, 20, dst);
+    return true;
+}
+
 void* g_rt0 = nullptr;
 HRESULT WINAPI H_SetRt(void* dev, DWORD index, void* surface) {
-    if (index == 0) g_rt0 = surface;
+    if (index == 0) {
+        if (g_markerCount && surface != g_rt0) MarkerFlush(dev);  // while the scene's target is still bound
+        g_rt0 = surface;
+    }
     return r_SetRt(dev, index, surface);
 }
 void ExplainCloudWriter(void* dev, u32 from) {
@@ -1934,34 +2082,9 @@ HRESULT WINAPI H_DrawIp(void* dev, DWORD prim, INT base, UINT minIdx, UINT verts
     g_drawNumVerts = verts;
     g_capDev = dev;
     if (g_cap.on) CapDraw(dev, from, "DIP", prim, count);
-    // MarkerLightFix: the light pillar of an objective is a model of the transparent pass (depth test on, depth write off) whose
-    // texture has alpha 0.46. Far away the game blends it; near, it leaves the blending off and the pillar becomes a solid
-    // white block (issue 28, read from a frame capture: draw from 6D7B53, blend 0, zwrite 0, a DXT5 texture). A draw that writes
-    // no depth and does not blend can only be that mistake, so it is blended by its alpha, and the states are put back.
-    if (g_cfg.markerLightFix && from == 0x6D7B53u && TextureHasAlpha(g_stageTex[0])) {
-        void** dvt = *(void***)dev;
-        typedef HRESULT(WINAPI * GetRsFn)(void*, DWORD, DWORD*);
-        typedef HRESULT(WINAPI * SetRsFn)(void*, DWORD, DWORD);
-        const GetRsFn get = (GetRsFn)dvt[58];
-        const SetRsFn set = (SetRsFn)dvt[57];
-        DWORD zEnable = 0, zWrite = 1, blend = 1, src = 0, dst = 0;
-        get(dev, 7, &zEnable);
-        get(dev, 14, &zWrite);
-        get(dev, 27, &blend);
-        if (zEnable && !zWrite && !blend) {
-            static int told = 0;
-            if (!told++) Log("marker: a model of the transparent pass was drawn without blending (the objective's light pillar); it is blended by its alpha now");
-            get(dev, 19, &src);
-            get(dev, 20, &dst);
-            set(dev, 27, 1);
-            set(dev, 19, 5);  // SRCALPHA
-            set(dev, 20, 6);  // INVSRCALPHA
-            const HRESULT hr = r_DrawIp(dev, prim, base, minIdx, verts, start, count);
-            set(dev, 27, 0);
-            set(dev, 19, src);
-            set(dev, 20, dst);
-            return hr;
-        }
+    {
+        HRESULT hr = 0;
+        if ((g_cfg.markerLightFix || g_markerCount) && MarkerDrawHook(dev, from, prim, base, minIdx, verts, start, count, &hr)) return hr;
     }
     if (g_cfg.traceWater && CurrentPsIsSmoke()) ExplainSmoke(dev, from);
     if (g_cfg.traceWater) {
@@ -1979,6 +2102,7 @@ HRESULT WINAPI H_DrawIp(void* dev, DWORD prim, INT base, UINT minIdx, UINT verts
 HRESULT WINAPI H_DrawP(void* dev, DWORD prim, UINT start, UINT count) __attribute__((noinline));
 HRESULT WINAPI H_DrawP(void* dev, DWORD prim, UINT start, UINT count) {
     const u32 from = Caller();
+    if (g_markerCount) MarkerFlush(dev);  // a draw of another kind: what was put aside goes in first
     g_drawFirstVertex = start;
     g_drawStartIndex = 0;
     g_capDev = dev;
@@ -2090,7 +2214,7 @@ void PatchDevice(void* dev) {
         const bool e = PatchSlot(vt, kSetPixelShader, (void*)H_SetPs, (void**)&r_SetPs);
         const bool f = PatchSlot(vt, kDrawIndexedPrimitive, (void*)H_DrawIp, (void**)&r_DrawIp);
         const bool g = PatchSlot(vt, kDrawPrimitive, (void*)H_DrawP, (void**)&r_DrawP);
-        if (g_cfg.traceWater || g_cfg.frameCapture) PatchSlot(vt, kSetRenderTarget, (void*)H_SetRt, (void**)&r_SetRt);
+        PatchSlot(vt, kSetRenderTarget, (void*)H_SetRt, (void**)&r_SetRt);  // also ends MarkerLightFix's put-aside draw in time
         g_waterHooked = a && f && g;
         if (g_cfg.traceWater || g_cfg.waterTest)
             Log("water: diagnostic hooked (%d%d%d%d%d%d%d): each distinct water draw goes to the log once", a, b,
