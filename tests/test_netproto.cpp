@@ -1,0 +1,210 @@
+// Host test of src/netproto.h: the checks of what comes over the wire and the buffer that smooths the other player's movement.
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "netproto.h"
+
+using namespace ufx;
+using namespace ufx::net;
+
+static int g_failed = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAILED line %d: %s\n", __LINE__, #c); ++g_failed; } } while (0)
+static bool Near(float a, float b, float eps = 0.01f) { return fabsf(a - b) <= eps; }
+
+static NetPeerState At(float x, float z, float yaw = 0.f) {
+    NetPeerState s = {};
+    s.pos[0] = x;
+    s.pos[2] = z;
+    s.yaw = yaw;
+    s.motion = -1;
+    s.layerMotion = -1;
+    return s;
+}
+
+static uint32_t g_rng = 12345;
+static uint32_t Rnd() { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 8; }
+
+int main() {
+    // ---- sizes are part of the protocol
+    CHECK(sizeof(WireQuery) == 8 && sizeof(WireBye) == 8);
+    CHECK(sizeof(WireState) == 156 && sizeof(WireChat) == 204 && sizeof(WireInfo) == 88);
+    CHECK(OurMark(kStateMark) && OurMark(kByeMark) && !OurMark(0x12345678u));
+
+    // ---- a state survives the wire
+    {
+        NetPeerState s = At(10.f, -20.f, 1.5f);
+        s.zone[0] = 3; s.zone[1] = 4; s.zone[2] = 5;
+        s.kind = 2; s.motion = 4660; s.suit = 12; s.inCar = true; s.car = 77; s.weapon = 0x18; s.layerMotion = 99;
+        s.layerOn = true; s.waistOn = true; s.paused = true; s.layerSeq = 7; s.shots = 9; s.waist[3] = 1.f;
+        s.carPos[1] = 4.f; s.carRot[1] = -3.f;
+        WireState w = {};
+        ToWire(s, &w);
+        CHECK(ValidState(w));
+        NetPeerState r = {};
+        FromWire(w, &r);
+        CHECK(r.zone[2] == 5 && r.kind == 2 && r.motion == 4660 && r.suit == 12 && r.inCar && r.car == 77 && r.weapon == 0x18);
+        CHECK(r.layerOn && r.waistOn && r.paused && r.layerSeq == 7 && r.shots == 9 && r.waist[3] == 1.f && r.carRot[1] == -3.f);
+        CHECK(Near(r.pos[0], 10.f) && Near(r.pos[2], -20.f) && Near(r.yaw, 1.5f));
+        // each bad value is refused
+        WireState b = w; b.version = kVersion - 1; CHECK(!ValidState(b));
+        b = w; b.mark = kChatMark; CHECK(!ValidState(b));
+        b = w; b.pos[1] = NAN; CHECK(!ValidState(b));
+        b = w; b.pos[0] = INFINITY; CHECK(!ValidState(b));
+        b = w; b.carPos[2] = 2.0e6f; CHECK(!ValidState(b));
+        b = w; b.yaw = 1000.f; CHECK(!ValidState(b));
+        b = w; b.suit = 41; CHECK(!ValidState(b));
+        b = w; b.suit = -1; CHECK(!ValidState(b));
+        b = w; b.motion = 0x10000; CHECK(!ValidState(b));
+        b = w; b.weapon = 0x16E; CHECK(!ValidState(b));
+        b = w; b.kind = 4; CHECK(!ValidState(b));
+        b = w; b.car = 0x10000; CHECK(!ValidState(b));
+        b = w; b.waist[0] = 1.5f; CHECK(!ValidState(b));
+        b = w; b.layerMotion = -2; CHECK(!ValidState(b));
+    }
+
+    // ---- numbers of the states
+    CHECK(NewerSeq(5, 4) && !NewerSeq(4, 4) && !NewerSeq(3, 4));
+    CHECK(NewerSeq(1, 0xFFFFFFFFu));          // the number wrapped round
+    CHECK(NewerSeq(1, 5000));                 // far behind: the other game started again
+    CHECK(!NewerSeq(4000, 5000));             // a late one
+
+    // ---- between two states the figure is on the line between them
+    {
+        SnapBuffer b;
+        NetPeerState out = {};
+        CHECK(!b.Sample(1000, 100, &out));
+        // his clock is 5000 ms ahead of ours; states every 50 ms, each takes 20 ms to arrive; he walks 1 unit per state along x
+        for (int i = 0; i <= 10; ++i) b.Push(6000 + i * 50, 1020 + i * 50, At((float)i, 0.f));
+        // our clock 1320: his 6300 was sent then (delta = -4980 with the 20 ms on the way: his time = now + 4980 - delay)
+        CHECK(b.Sample(1420, 100, &out));     // his time 6300: the state number 6
+        CHECK(Near(out.pos[0], 6.f, 0.05f));
+        CHECK(b.Sample(1445, 100, &out));     // half way to the next
+        CHECK(Near(out.pos[0], 6.5f, 0.05f));
+        CHECK(b.Sample(900, 100, &out) && Near(out.pos[0], 0.f));  // before everything: the oldest
+    }
+
+    // ---- uneven arrival does not show: the sender's clock decides, not the moment of arrival
+    {
+        SnapBuffer b;
+        const int late[8] = {0, 30, 5, 45, 0, 20, 40, 10};
+        for (int i = 0; i < 8; ++i) b.Push(100 + i * 50, 1000 + i * 50 + late[i], At((float)i * 2.f, 0.f));
+        NetPeerState out = {};
+        float last = -1.f;
+        bool even = true;
+        for (uint32_t now = 1120; now <= 1400; now += 10) {
+            CHECK(b.Sample(now, 100, &out));
+            if (last >= 0.f && !Near(out.pos[0] - last, 0.4f, 0.02f)) even = false;  // 2 units per 50 ms = 0.4 per 10 ms
+            last = out.pos[0];
+        }
+        CHECK(even);
+    }
+
+    // ---- nothing newer: the last movement is carried on for a quarter of a second, then the figure stands
+    {
+        SnapBuffer b;
+        b.Push(1000, 1000, At(0.f, 0.f));
+        b.Push(1050, 1050, At(1.f, 0.f));
+        NetPeerState out = {};
+        CHECK(b.Sample(1150 + 100, 100, &out) && Near(out.pos[0], 3.f, 0.05f));   // 100 ms past the newest
+        CHECK(b.Sample(1050 + 250 + 100, 100, &out) && Near(out.pos[0], 6.f, 0.05f));
+        CHECK(b.Sample(1050 + 2000 + 100, 100, &out) && Near(out.pos[0], 6.f, 0.05f));  // no farther
+        // a paused player is not carried on
+        NetPeerState p = At(2.f, 0.f);
+        p.paused = true;
+        b.Push(1100, 1100, p);
+        CHECK(b.Sample(1500, 100, &out) && Near(out.pos[0], 2.f) && out.paused);
+    }
+
+    // ---- a jump (a door, a car, another place) is not walked through
+    {
+        SnapBuffer b;
+        b.Push(1000, 1000, At(0.f, 0.f));
+        b.Push(1050, 1050, At(500.f, 0.f));
+        NetPeerState out = {};
+        CHECK(b.Sample(1025 + 100, 100, &out) && Near(out.pos[0], 0.f));
+        CHECK(b.Sample(1050 + 100, 100, &out) && Near(out.pos[0], 500.f));
+        NetPeerState car = At(500.f, 0.f);
+        car.inCar = true;
+        b.Push(1100, 1100, car);
+        CHECK(b.Sample(1075 + 100, 100, &out) && !out.inCar);
+        CHECK(b.Sample(1100 + 100, 100, &out) && out.inCar);
+    }
+
+    // ---- a turn goes the short way round
+    {
+        SnapBuffer b;
+        b.Push(1000, 1000, At(0.f, 0.f, 3.0f));
+        b.Push(1100, 1100, At(0.f, 0.f, -3.0f));
+        NetPeerState out = {};
+        CHECK(b.Sample(1050 + 100, 100, &out));
+        CHECK(fabsf(out.yaw) > 3.0f);  // through pi, not through zero
+        CHECK(Near(AngleStep(3.0f, -3.0f), 0.2832f, 0.001f) && Near(AngleStep(0.f, 1.f), 1.f));
+    }
+
+    // ---- late and repeated states are dropped; a restarted game is taken
+    {
+        SnapBuffer b;
+        b.Push(1000, 1000, At(0.f, 0.f));
+        b.Push(1100, 1100, At(2.f, 0.f));
+        b.Push(1050, 1110, At(99.f, 0.f));   // late
+        b.Push(1100, 1120, At(98.f, 0.f));   // again
+        NetPeerState out = {};
+        CHECK(b.Sample(1050 + 100, 100, &out) && Near(out.pos[0], 1.f, 0.05f));
+        b.Push(4000000000u, 400000, At(7.f, 0.f));  // a clock far from the one before: another computer, or his started again
+        CHECK(b.Sample(400200, 100, &out) && Near(out.pos[0], 7.f));
+        CHECK(b.Age(400100) == 100);
+    }
+
+    // ---- more states than the buffer holds
+    {
+        SnapBuffer b;
+        for (int i = 0; i < 500; ++i) b.Push(1000 + i * 50, 1000 + i * 50, At((float)i, 0.f));
+        NetPeerState out = {};
+        CHECK(b.Sample(1000 + 499 * 50 + 100, 100, &out) && Near(out.pos[0], 499.f, 0.05f));
+        CHECK(b.Sample(1000 + 480 * 50 + 125, 100, &out) && Near(out.pos[0], 480.5f, 0.05f));
+    }
+
+    // ---- loss and ping
+    {
+        LossMeter m;
+        for (uint32_t s = 1; s <= 400; ++s)
+            if (s % 10 != 0) m.Took(s);      // every tenth is lost
+        CHECK(m.Percent() >= 9 && m.Percent() <= 11);
+        LossMeter clean;
+        for (uint32_t s = 1; s <= 300; ++s) clean.Took(s);
+        CHECK(clean.Percent() == 0);
+        CHECK(RoundTrip(1500, 1400, 30) == 70);
+        CHECK(RoundTrip(1500, 0, 30) == -1 && RoundTrip(1500, 1400, 0xFFFF) == -1 && RoundTrip(1500, 1600, 0) == -1);
+    }
+
+    // ---- anything at all may arrive: random bytes never get past the checks into the buffer with a value out of range
+    {
+        SnapBuffer b;
+        int passed = 0;
+        for (int n = 0; n < 200000; ++n) {
+            WireState w;
+            unsigned char* raw = (unsigned char*)&w;
+            for (size_t i = 0; i < sizeof w; ++i) raw[i] = (unsigned char)Rnd();
+            if (n % 2) { w.mark = kStateMark; w.version = kVersion; }
+            if (n % 4 == 3) {  // mostly sane, one field random
+                NetPeerState s = At(1.f, 2.f);
+                ToWire(s, &w);
+                raw[8 + Rnd() % (sizeof w - 8)] = (unsigned char)Rnd();
+            }
+            if (!ValidState(w)) continue;
+            ++passed;
+            NetPeerState s = {};
+            FromWire(w, &s);
+            CHECK(s.suit >= 0 && s.suit < 41 && s.kind >= 0 && s.kind <= 3 && s.weapon >= 0 && s.weapon <= 0x16D);
+            CHECK(fabsf(s.pos[0]) < 1.0e6f && fabsf(s.carPos[2]) < 1.0e6f && fabsf(s.yaw) < 100.f);
+            b.Push(w.time, Rnd(), s);
+            NetPeerState out = {};
+            if (b.Sample(Rnd(), 100, &out)) CHECK(fabsf(out.pos[0]) < 3.0e6f && out.pos[0] == out.pos[0]);
+        }
+        CHECK(passed > 1000);
+    }
+
+    if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }
+    printf("netproto: all checks passed\n");
+    return 0;
+}

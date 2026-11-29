@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdarg.h>
 
+#include "netproto.h"
+
 namespace ufx {
 
 typedef uint8_t u8;
@@ -14,7 +16,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.5";
+constexpr const char* kVersion = "0.8.6";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
@@ -524,22 +526,7 @@ void SessionFrame(void* device);  // once per frame from the Present hook: the l
 // "Fly: on" and "Fly: off", "Scan" and "Scan finished") takes its place instead of queueing.
 constexpr int kNoticeInfo = 0, kNoticeWarning = 1, kNoticeError = 2;
 // What one game tells the other about its York (net_coop.cpp), about 20 times a second.
-struct NetPeerState {
-    float pos[3], yaw;      // York
-    u32 zone[3];            // CGame+834FE0h, +834FE4h, +834FE8h: the same three mean the same place
-    int kind;               // 0 stands, 1 walks, 2 runs, 3 at the wheel
-    int motion;             // the resource number of the motion York plays, -1 = not known
-    int suit;               // the row of the game's suit tables York wears
-    bool inCar;
-    int car;                // the car's number (car+2Eh), 0 = it has none
-    float carPos[3], carRot[3];  // the car: place, and pitch, heading, roll as the game keeps them (car+78h..+80h)
-    int weapon;             // the item York holds in his hand, 0 = none
-    int layerMotion;        // the motion of his upper body (aiming, firing, reloading, a swing), -1 = none
-    bool layerOn, waistOn;
-    u32 layerSeq;           // goes up when that motion starts again
-    u32 shots;              // goes up with every shot
-    float waist[4];         // the turn of his waist while he aims (up and down)
-};
+// NetPeerState: netproto.h (the portable core of the protocol, tested on the host)
 bool NetCoopOn();
 // Multiplayer sessions (net_coop.cpp), started from the F10 page (ui/net_page.cpp).
 enum { kNetOff, kNetMirror, kNetHost, kNetClient };
@@ -557,6 +544,7 @@ void NetMirrorStart();
 void NetLeave();
 bool NetPeerText(wchar_t* out);           // the other player's address (24 characters)
 bool NetPeerHeard();
+bool NetStats(int* pingMs, int* lossPercent, bool* peerPaused);  // false while nobody is heard; ping -1 = not measured yet
 bool NetOwnAddresses(wchar_t* out, int max);  // this computer's addresses in its networks
 void NetPumpFrame();                      // once per frame from the Present hook
 void NetDiscover();                       // asks the local network and the recent addresses for servers

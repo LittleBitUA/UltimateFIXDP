@@ -1116,7 +1116,7 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         if (myCar && n == me.car) n = n == 7 ? 8 : 7;  // the number of the car this York sits in is not asked for: the game would put it back at its place
         const float ex = peer.carPos[0] - carAt[0], ey = peer.carPos[1] - carAt[1], ez = peer.carPos[2] - carAt[2];
         const bool jump = !carShown || ex * ex + ez * ez > 60.f * 60.f || dt <= 0.f;
-        const float k = jump ? 1.f : (dt * 14.f > 1.f ? 1.f : dt * 14.f);
+        const float k = jump ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // the place comes smoothed already (netproto.h)
         carAt[0] += ex * k;
         carAt[1] += ey * k;
         carAt[2] += ez * k;
@@ -1151,7 +1151,7 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         carShown = false;
         if (see) {
             const float ex = peer.pos[0] - g_dollBase[0], ey = peer.pos[1] - g_dollBase[1], ez = peer.pos[2] - g_dollBase[2];
-            const float k = !shown || ex * ex + ez * ez > 40.f * 40.f || dt <= 0.f ? 1.f : (dt * 12.f > 1.f ? 1.f : dt * 12.f);  // eased; a jump at once
+            const float k = !shown || ex * ex + ez * ez > 40.f * 40.f || dt <= 0.f ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // a jump at once; otherwise close behind the smoothed place
             g_dollBase[0] += ex * k;
             g_dollBase[1] += ey * k;
             g_dollBase[2] += ez * k;

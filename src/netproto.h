@@ -1,0 +1,314 @@
+// The multiplayer protocol's portable core: what goes over the wire, the checks of what came in, and the buffer that turns
+// twenty states a second into smooth movement. No Windows headers and no sockets here: net_coop.cpp does those, and
+// tests/test_netproto.cpp runs everything in this file on the build host (with sanitizers), which is the only place the
+// network code can be tried without two running games.
+#pragma once
+#include <stdint.h>
+
+namespace ufx {
+
+// One York as the other game needs him.
+struct NetPeerState {
+    float pos[3], yaw;      // York
+    uint32_t zone[3];       // CGame+834FE0h, +834FE4h, +834FE8h: the same three mean the same place
+    int kind;               // 0 stands, 1 walks, 2 runs, 3 at the wheel
+    int motion;             // the resource number of the motion York plays, -1 = not known
+    int suit;               // the row of the game's suit tables York wears
+    bool inCar;
+    int car;                // the car's number (car+2Eh), 0 = it has none
+    float carPos[3], carRot[3];  // the car: place, and pitch, heading, roll as the game keeps them (car+78h..+80h)
+    int weapon;             // the item York holds in his hand, 0 = none
+    int layerMotion;        // the motion of his upper body (aiming, firing, reloading, a swing), -1 = none
+    bool layerOn, waistOn;
+    uint32_t layerSeq;      // goes up when that motion starts again
+    uint32_t shots;         // goes up with every shot
+    float waist[4];         // the turn of his waist while he aims (up and down)
+    bool paused;            // his game does not run (the pause, the menu): the state is his last one, kept alive
+};
+
+namespace net {
+
+constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark = 0x51584655u, kInfoMark = 0x49584655u,
+                   kByeMark = 0x42584655u;
+// 7: sender's clock and an echo of the other clock in every state (smooth movement, ping), the "paused" flag, the goodbye packet
+constexpr uint16_t kVersion = 7;
+enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1 };
+
+#pragma pack(push, 1)
+struct WireState {
+    uint32_t mark;     // 'UFXP'
+    uint16_t version;
+    uint16_t kind;
+    uint32_t seq;
+    uint32_t zone[3];
+    float pos[3];
+    float yaw;
+    uint32_t flags;    // bit 0: at the wheel, 1: the upper body's motion is on, 2: the waist's turn is given, 3: paused
+    uint32_t car;
+    float carPos[3];
+    float carRot[3];
+    int32_t motion;
+    int32_t suit;
+    int32_t layerMotion, weapon;
+    uint32_t shots, layerSeq;
+    uint16_t nick[16];
+    float waist[4];
+    uint32_t time;     // the sender's clock in milliseconds when this state was read from his game
+    uint32_t echo;     // the `time` of the last state he took from us, 0 = none yet
+    uint16_t echoAge;  // milliseconds between taking it and sending this (65535 = longer)
+    uint16_t spare;
+};
+struct WireChat {
+    uint32_t mark;     // 'UFXC'
+    uint16_t version;
+    uint16_t spare;
+    uint32_t id;       // the same line is sent several times; the id tells them apart
+    uint16_t text[96];
+};
+struct WireQuery {
+    uint32_t mark;     // 'UFXQ'
+    uint16_t version;
+    uint16_t spare;
+};
+struct WireInfo {
+    uint32_t mark;     // 'UFXI'
+    uint16_t version;
+    uint16_t players;  // 1 = only the host, 2 = full
+    uint16_t name[24];
+    uint16_t nick[16];
+};
+struct WireBye {
+    uint32_t mark;     // 'UFXB'
+    uint16_t version;
+    uint16_t reason;   // ByeReason
+};
+#pragma pack(pop)
+
+// The first eight bytes of every datagram: whose it is and which version wrote it.
+inline bool OurMark(uint32_t mark) {
+    return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark;
+}
+
+inline bool Finite(float v, float limit) { return v > -limit && v < limit; }  // also false for what is not a number
+
+// Every value of a state that came in, before anything is done with it.
+inline bool ValidState(const WireState& p) {
+    if (p.mark != kStateMark || p.version != kVersion) return false;
+    if (p.kind > 3 || !Finite(p.yaw, 100.f) || p.car >= 0x10000u) return false;
+    if (p.motion < -1 || p.motion >= 0x10000 || p.suit < 0 || p.suit >= 41) return false;
+    if (p.weapon < 0 || p.weapon > 0x16D || p.layerMotion < -1 || p.layerMotion > 0xFFFF) return false;
+    for (int k = 0; k < 3; ++k)
+        if (!Finite(p.pos[k], 1.0e6f) || !Finite(p.carPos[k], 1.0e6f) || !Finite(p.carRot[k], 100.f)) return false;
+    for (int k = 0; k < 4; ++k)
+        if (!Finite(p.waist[k], 1.01f)) return false;
+    return true;
+}
+
+inline void FromWire(const WireState& p, NetPeerState* s) {
+    for (int k = 0; k < 3; ++k) {
+        s->zone[k] = p.zone[k];
+        s->pos[k] = p.pos[k];
+        s->carPos[k] = p.carPos[k];
+        s->carRot[k] = p.carRot[k];
+    }
+    s->yaw = p.yaw;
+    s->kind = p.kind;
+    s->motion = p.motion;
+    s->suit = p.suit;
+    s->inCar = (p.flags & 1) != 0;
+    s->layerOn = (p.flags & 2) != 0;
+    s->waistOn = (p.flags & 4) != 0;
+    s->paused = (p.flags & 8) != 0;
+    s->car = (int)p.car;
+    s->weapon = p.weapon;
+    s->layerMotion = p.layerMotion;
+    s->layerSeq = p.layerSeq;
+    s->shots = p.shots;
+    for (int k = 0; k < 4; ++k) s->waist[k] = p.waist[k];
+}
+
+inline void ToWire(const NetPeerState& s, WireState* p) {
+    p->mark = kStateMark;
+    p->version = kVersion;
+    p->kind = (uint16_t)s.kind;
+    for (int k = 0; k < 3; ++k) {
+        p->zone[k] = s.zone[k];
+        p->pos[k] = s.pos[k];
+        p->carPos[k] = s.carPos[k];
+        p->carRot[k] = s.carRot[k];
+    }
+    p->yaw = s.yaw;
+    p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u);
+    p->car = (uint32_t)s.car;
+    p->motion = s.motion;
+    p->suit = s.suit;
+    p->layerMotion = s.layerMotion;
+    p->weapon = s.weapon;
+    p->shots = s.shots;
+    p->layerSeq = s.layerSeq;
+    for (int k = 0; k < 4; ++k) p->waist[k] = s.waist[k];
+}
+
+// Is `seq` newer than the last one taken? A number far behind is the other game started again, and is taken too.
+inline bool NewerSeq(uint32_t seq, uint32_t last) {
+    if ((int32_t)(seq - last) > 0) return true;
+    return last - seq >= 2000u;
+}
+
+// The shortest way from angle `a` to angle `b`, in radians.
+inline float AngleStep(float a, float b) {
+    float d = b - a;
+    while (d > 3.14159265f) d -= 6.2831853f;
+    while (d < -3.14159265f) d += 6.2831853f;
+    return d;
+}
+
+// The states that came in, kept with the sender's clock, and read back a little in the past: between two of them the figure
+// moves evenly, whatever the gaps between the datagrams were. When nothing newer has come, the last movement is carried on for
+// a quarter of a second and then the figure stands.
+class SnapBuffer {
+public:
+    static constexpr int kCount = 32;
+    static constexpr uint32_t kCarryMs = 250;   // how long the last movement is carried on
+    static constexpr float kJump = 40.f;        // farther than this between two states is a jump, not a walk (on foot)
+    static constexpr float kCarJump = 120.f;    // the same for a car
+
+    void Reset() {
+        count_ = 0;
+        head_ = 0;
+        haveDelta_ = false;
+        delta_ = 0;
+        pushes_ = 0;
+    }
+
+    // `sent` is the sender's clock, `received` ours. Out of order or repeated states are dropped.
+    void Push(uint32_t sent, uint32_t received, const NetPeerState& s) {
+        if (count_ && (int32_t)(sent - At(count_ - 1).t) <= 0) {
+            if (At(count_ - 1).t - sent < 60000u) return;  // older than the newest: late
+            Reset();                                       // far behind: his game started again
+        }
+        // how far his clock is from ours: the smallest difference seen is the one with the least delay on the way. It creeps
+        // up by a millisecond now and then, so a clock that drifts or a route that got longer is followed.
+        const int32_t d = (int32_t)(received - sent);
+        if (!haveDelta_ || d < delta_) delta_ = d;
+        else if ((++pushes_ & 15) == 0) ++delta_;
+        haveDelta_ = true;
+        Snap& n = snaps_[(head_ + count_) % kCount];
+        if (count_ == kCount) head_ = (head_ + 1) % kCount; else ++count_;
+        n.t = sent;
+        n.s = s;
+    }
+
+    bool Empty() const { return count_ == 0; }
+
+    // The state `delay` milliseconds ago. False while nothing has come.
+    bool Sample(uint32_t now, uint32_t delay, NetPeerState* out) const {
+        if (!count_) return false;
+        const uint32_t t = now - (uint32_t)delta_ - delay;  // in the sender's clock
+        int a = -1;
+        for (int i = count_ - 1; i >= 0; --i)
+            if ((int32_t)(t - At(i).t) >= 0) { a = i; break; }
+        if (a < 0) {  // before everything kept: the oldest
+            *out = At(0).s;
+            return true;
+        }
+        const Snap& A = At(a);
+        *out = A.s;
+        if (a + 1 < count_) {  // between two
+            const Snap& B = At(a + 1);
+            const uint32_t span = B.t - A.t;
+            if (!span || Jump(A.s, B.s)) return true;
+            Blend(A.s, B.s, (float)(t - A.t) / (float)span, out);
+            return true;
+        }
+        if (a > 0) {  // past the newest: the last movement carried on
+            const Snap& P = At(a - 1);
+            const uint32_t span = A.t - P.t;
+            uint32_t ahead = t - A.t;
+            if (ahead > kCarryMs) ahead = kCarryMs;
+            if (span && span <= 500u && !Jump(P.s, A.s) && !A.s.paused) Blend(P.s, A.s, 1.f + (float)ahead / (float)span, out, true);
+        }
+        return true;
+    }
+
+    // Milliseconds since the newest state was sent, by our reading of his clock.
+    uint32_t Age(uint32_t now) const { return count_ ? now - (uint32_t)delta_ - At(count_ - 1).t : 0xFFFFFFFFu; }
+
+private:
+    struct Snap {
+        uint32_t t;
+        NetPeerState s;
+    };
+    const Snap& At(int i) const { return snaps_[(head_ + i) % kCount]; }
+    static bool Jump(const NetPeerState& a, const NetPeerState& b) {
+        if (a.inCar != b.inCar || a.zone[0] != b.zone[0] || a.zone[1] != b.zone[1] || a.zone[2] != b.zone[2]) return true;
+        const float* p = a.inCar ? a.carPos : a.pos;
+        const float* q = b.inCar ? b.carPos : b.pos;
+        const float dx = q[0] - p[0], dz = q[2] - p[2], lim = a.inCar ? kCarJump : kJump;
+        return dx * dx + dz * dz > lim * lim;
+    }
+    // `out` holds A's other values already; places and angles are set between A and B (k in 0..1), or past B (k > 1).
+    static void Blend(const NetPeerState& a, const NetPeerState& b, float k, NetPeerState* out, bool placesOnly = false) {
+        for (int i = 0; i < 3; ++i) {
+            out->pos[i] = a.pos[i] + (b.pos[i] - a.pos[i]) * k;
+            out->carPos[i] = a.carPos[i] + (b.carPos[i] - a.carPos[i]) * k;
+        }
+        const float turn = placesOnly ? 1.f : k;  // a turn is not carried on past the newest state
+        out->yaw = a.yaw + AngleStep(a.yaw, b.yaw) * turn;
+        for (int i = 0; i < 3; ++i) out->carRot[i] = a.carRot[i] + AngleStep(a.carRot[i], b.carRot[i]) * turn;
+        if (placesOnly) {  // everything else is the newest state's
+            const float pos[3] = {out->pos[0], out->pos[1], out->pos[2]}, car[3] = {out->carPos[0], out->carPos[1], out->carPos[2]};
+            const float yaw = out->yaw, rot[3] = {out->carRot[0], out->carRot[1], out->carRot[2]};
+            *out = b;
+            for (int i = 0; i < 3; ++i) {
+                out->pos[i] = pos[i];
+                out->carPos[i] = car[i];
+                out->carRot[i] = rot[i];
+            }
+            out->yaw = yaw;
+        }
+    }
+    Snap snaps_[kCount];
+    int count_ = 0, head_ = 0;
+    int32_t delta_ = 0;
+    bool haveDelta_ = false;
+    uint32_t pushes_ = 0;
+};
+
+// How many of the other game's states never arrived, counted from the gaps in their numbers over the last hundred or so.
+class LossMeter {
+public:
+    void Reset() { have_ = false; expected_ = got_ = 0; percent_ = 0; }
+    void Took(uint32_t seq) {
+        if (have_) {
+            const uint32_t step = seq - last_;
+            expected_ += step > 0 && step < 1000u ? step : 1u;
+        } else {
+            expected_ += 1;
+        }
+        ++got_;
+        have_ = true;
+        last_ = seq;
+        if (expected_ >= 100u) {
+            percent_ = (int)((expected_ - got_) * 100u / expected_);
+            expected_ = got_ = 0;
+        }
+    }
+    int Percent() const { return percent_; }
+
+private:
+    bool have_ = false;
+    uint32_t last_ = 0, expected_ = 0, got_ = 0;
+    int percent_ = 0;
+};
+
+// The time a state takes there and back: our clock when his answer came, less the clock value he echoes, less the time he held it.
+// -1 = cannot be told from this state.
+inline int RoundTrip(uint32_t now, uint32_t echo, uint16_t echoAge) {
+    if (!echo || echoAge == 0xFFFF) return -1;
+    const int32_t rt = (int32_t)(now - echo) - (int32_t)echoAge;
+    return rt >= 0 && rt < 5000 ? rt : -1;
+}
+
+}  // namespace net
+}  // namespace ufx

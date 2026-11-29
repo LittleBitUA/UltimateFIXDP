@@ -136,6 +136,20 @@ $(OUT)/test_dpquest: tests/test_dpquest.cpp src/dpquest.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_dpquest.cpp
 
+$(OUT)/test_netproto: tests/test_netproto.cpp src/netproto.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_netproto.cpp
+
+# netbot: a stand-in for the second player (tools/netbot.cpp), for trying the multiplayer with one running game.
+netbot: $(OUT)/netbot.exe
+$(OUT)/netbot.exe: tools/netbot.cpp src/netproto.h
+	@mkdir -p $(OUT)
+	$(CROSS)g++ -std=c++17 -O2 -Wall -Wextra -static -s -o $@ tools/netbot.cpp -lws2_32
+
+test: test-netproto
+test-netproto: $(OUT)/test_netproto
+	$(OUT)/test_netproto
+
 test: test-dpquest
 test-dpquest: $(OUT)/test_dpquest
 	$(OUT)/test_dpquest

@@ -40,48 +40,17 @@ struct Sock {
     hostent*(WSAAPI* gethostbyname)(const char*);
 } g_ws;
 
-#pragma pack(push, 1)
-struct Packet {
-    u32 mark;     // 'UFXP'
-    u16 version;
-    u16 kind;
-    u32 seq;
-    u32 zone[3];
-    float pos[3];
-    float yaw;
-    u32 flags;    // bit 0: at the wheel, bit 1: the upper body's motion is on, bit 2: the waist's turn is given
-    u32 car;
-    float carPos[3];
-    float carRot[3];
-    int motion;
-    int suit;
-    int layerMotion, weapon;
-    u32 shots, layerSeq;
-    wchar_t nick[16];
-    float waist[4];
-};
-struct ChatPacket {
-    u32 mark;     // 'UFXC'
-    u16 version;
-    u16 spare;
-    u32 id;       // the same line is sent several times; the id tells them apart
-    wchar_t text[96];
-};
-struct QueryPacket {
-    u32 mark;     // 'UFXQ'
-    u16 version;
-    u16 spare;
-};
-struct InfoPacket {
-    u32 mark;     // 'UFXI'
-    u16 version;
-    u16 players;  // 1 = only the host, 2 = full
-    wchar_t name[24];
-    wchar_t nick[16];
-};
-#pragma pack(pop)
-constexpr u32 kMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark = 0x51584655u, kInfoMark = 0x49584655u;
-constexpr u16 kNetVersion = 6;
+// What goes over the wire, its checks and the smoothing are in netproto.h (portable, tested on the build host).
+typedef net::WireState Packet;
+typedef net::WireChat ChatPacket;
+typedef net::WireQuery QueryPacket;
+typedef net::WireInfo InfoPacket;
+typedef net::WireBye ByePacket;
+constexpr u32 kMark = net::kStateMark, kChatMark = net::kChatMark, kQueryMark = net::kQueryMark, kInfoMark = net::kInfoMark, kByeMark = net::kByeMark;
+constexpr u16 kNetVersion = net::kVersion;
+static_assert(sizeof(wchar_t) == 2, "the wire's text is 16-bit");
+inline wchar_t* W(uint16_t* p) { return (wchar_t*)p; }
+constexpr u32 kPlayDelayMs = 100;  // the other player is shown this far in the past, so there is always a newer state to move towards
 
 int g_mode = kNetOff;
 bool g_started = false;  // the ini's NetPartner was looked at
@@ -94,6 +63,19 @@ u32 g_seqOut = 0, g_seqIn = 0;
 DWORD g_lastSend = 0, g_lastHeard = 0;
 NetPeerState g_last;
 bool g_haveLast = false, g_toldHeard = false;
+net::SnapBuffer g_snaps;     // the other player's states, read back kPlayDelayMs late
+net::LossMeter g_loss;
+int g_ping = -1;             // milliseconds there and back, smoothed; -1 = not measured
+u32 g_peerTime = 0;          // his clock in the last state taken, echoed back for his ping
+DWORD g_peerTimeAt = 0;
+NetPeerState g_mineLast;     // this York's last state: sent again, marked "paused", while the game's own update stands still
+bool g_haveMine = false;
+DWORD g_lastGameSend = 0;
+int g_otherVersion = 0;      // a datagram of ours with another version number came: said once
+DWORD g_joinAt = 0;
+bool g_toldNoAnswer = false;
+DWORD g_infoSecond = 0, g_fullToldAt = 0;
+int g_infoInSecond = 0;
 
 constexpr int kRing = 64;  // mirror: this York's own states, read back a second and a half later
 struct Past { DWORD at; NetPeerState s; } g_ring[kRing];
@@ -214,6 +196,13 @@ void ResetSession() {
     g_haveLast = g_toldHeard = g_havePeer = false;
     g_lastSend = g_lastHeard = 0;
     g_peerNick[0] = 0;
+    g_snaps.Reset();
+    g_loss.Reset();
+    g_ping = -1;
+    g_peerTime = 0;
+    g_haveMine = false;
+    g_toldNoAnswer = false;
+    g_joinAt = GetTickCount();
     for (Past& p : g_ring) p.at = 0;
     for (Out& o : g_out) o.left = 0;
 }
@@ -230,6 +219,24 @@ void ReadRecent() {
 
 void SendTo(const void* data, int size, const sockaddr_in& to) { g_ws.sendto(g_sock, (const char*)data, size, 0, (const sockaddr*)&to, sizeof to); }
 
+// One state of this York to the other player. Under the lock.
+void SendState(DWORD now, const NetPeerState& mine) {
+    g_lastSend = now;
+    Packet p = {};
+    net::ToWire(mine, &p);
+    p.seq = ++g_seqOut;
+    p.time = now;
+    p.echo = g_peerTime;
+    const DWORD held = now - g_peerTimeAt;
+    p.echoAge = (u16)(g_peerTime && held < 0xFFFF ? held : 0xFFFF);
+    CopyClean(W(p.nick), g_cfg.netNick, 16);
+    SendTo(&p, sizeof p, g_peer);
+}
+void SendBye(const sockaddr_in& to, u16 reason) {
+    ByePacket b = {kByeMark, kNetVersion, reason};
+    SendTo(&b, sizeof b, to);
+}
+
 // Everything that came in, and the chat lines that wait to go out. Under the lock.
 void Pump(DWORD now) {
     if (g_sock == INVALID_SOCKET) return;
@@ -242,7 +249,7 @@ void Pump(DWORD now) {
                 c.mark = kChatMark;
                 c.version = kNetVersion;
                 c.id = o.id;
-                CopyClean(c.text, o.text, 96);
+                CopyClean(W(c.text), o.text, 96);
                 SendTo(&c, sizeof c, g_peer);
             }
     for (int i = 0; i < 48; ++i) {
@@ -252,15 +259,48 @@ void Pump(DWORD now) {
         int fromLen = sizeof from;
         const int got = g_ws.recvfrom(g_sock, (char*)&u, sizeof u, 0, (sockaddr*)&from, &fromLen);
         if (got <= 0) break;
-        if (got < 8 || u.q.version != kNetVersion) continue;
+        if (got < 8) continue;
+        if (u.q.version != kNetVersion) {
+            // ours, but written by another version of the mod: the two cannot play together, and the player should know why
+            const bool fromPeer = g_havePeer && SameAddress(from, g_peer);
+            if (net::OurMark(u.q.mark) && u.q.mark != kQueryMark && u.q.mark != kInfoMark && g_mode >= kNetHost && (fromPeer || !g_havePeer) &&
+                g_otherVersion != u.q.version) {
+                g_otherVersion = u.q.version;
+                Log("multiplayer: a datagram of protocol version %d came (this game speaks %d): the two mods are of different versions", u.q.version, kNetVersion);
+                ShowNotice(L"Різні версії мода", L"Different versions of the mod", L"В іншого гравця інша версія UltimateFIXDP. Оновіть обидві гри до однієї версії.",
+                           L"The other player has another version of UltimateFIXDP. Update both games to the same version.", 8);
+            }
+            continue;
+        }
+        if (got == (int)sizeof(ByePacket) && u.q.mark == kByeMark) {
+            if (g_mode < kNetHost || !g_havePeer || !SameAddress(from, g_peer)) continue;
+            if (u.q.spare == net::kByeFull) {
+                Log("multiplayer: the server is full");
+                ShowNotice(L"Сервер зайнятий", L"The server is full", L"На ньому вже грає інший гравець.", L"Another player is already on it.", 6);
+                ResetSession();
+                g_mode = kNetOff;
+                return;
+            }
+            if (g_toldHeard) {
+                Log("multiplayer: the other player left");
+                ShowNotice(L"Гравець вийшов", L"The player left", L"Він закрив сесію.", L"He closed the session.", 4);
+            }
+            g_toldHeard = g_haveLast = false;
+            g_snaps.Reset();
+            if (g_mode == kNetHost) g_havePeer = false;  // the place is free for the next caller
+            continue;
+        }
         if (got == (int)sizeof(QueryPacket) && u.q.mark == kQueryMark) {
             if (g_mode != kNetHost) continue;
+            // at most eight answers a second: a server's port may be open to the whole internet, and an answer is larger than a question
+            if (now - g_infoSecond >= 1000) { g_infoSecond = now; g_infoInSecond = 0; }
+            if (++g_infoInSecond > 8) continue;
             InfoPacket info = {};
             info.mark = kInfoMark;
             info.version = kNetVersion;
             info.players = g_havePeer ? 2 : 1;
-            CopyClean(info.name, g_cfg.netServerName, 24);
-            CopyClean(info.nick, g_cfg.netNick, 16);
+            CopyClean(W(info.name), g_cfg.netServerName, 24);
+            CopyClean(W(info.nick), g_cfg.netNick, 16);
             SendTo(&info, sizeof info, from);
             continue;
         }
@@ -274,8 +314,8 @@ void Pump(DWORD now) {
             s->port = HostOrder(from.sin_port);
             s->players = u.info.players == 2 ? 2 : 1;
             u.info.name[23] = u.info.nick[15] = 0;
-            CopyClean(s->name, u.info.name, 24);
-            CopyClean(s->nick, u.info.nick, 16);
+            CopyClean(s->name, W(u.info.name), 24);
+            CopyClean(s->nick, W(u.info.nick), 16);
             s->at = now;
             continue;
         }
@@ -287,49 +327,44 @@ void Pump(DWORD now) {
             if (!seen && u.c.id) {
                 g_seenIds[g_seenAt++ % 16] = u.c.id;
                 u.c.text[95] = 0;
-                ChatIn(u.c.text);
+                ChatIn(W(u.c.text));
             }
             continue;
         }
         if (got != (int)sizeof p || p.mark != kMark) continue;
-        bool sane = p.kind <= 3 && Finite(p.yaw, 100.f) && p.car < 0x10000 && p.motion >= -1 && p.motion < 0x10000 && p.suit >= 0 && p.suit < 41;
-        for (int k = 0; k < 3; ++k)
-            if (!Finite(p.pos[k], 1.0e6f) || !Finite(p.carPos[k], 1.0e6f) || !Finite(p.carRot[k], 100.f)) sane = false;
-        if (p.weapon < 0 || p.weapon > 0x16D || p.layerMotion < -1 || p.layerMotion > 0xFFFF) sane = false;
-        for (int k = 0; k < 4; ++k)
-            if (!Finite(p.waist[k], 1.01f)) sane = false;
-        if (!sane) continue;
+        if (!net::ValidState(p)) continue;
         if (g_mode == kNetHost && !g_havePeer) {  // a server takes its first caller
             g_peer = from;
             g_havePeer = true;
             g_haveLast = false;
             g_seqIn = 0;
+            g_snaps.Reset();
+            g_loss.Reset();
+            g_ping = -1;
+            g_peerTime = 0;
         }
-        if (!g_havePeer || !SameAddress(from, g_peer)) continue;
-        // a newer one than the last; a much older number is the other game started again
-        if (g_haveLast && (int)(p.seq - g_seqIn) <= 0 && g_seqIn - p.seq < 2000) continue;
+        if (!g_havePeer) continue;
+        if (!SameAddress(from, g_peer)) {
+            // a second caller: told that the place is taken (once a second at most), so his game can say so
+            if (g_mode == kNetHost && now - g_fullToldAt >= 1000) {
+                g_fullToldAt = now;
+                SendBye(from, net::kByeFull);
+            }
+            continue;
+        }
+        if (g_haveLast && !net::NewerSeq(p.seq, g_seqIn)) continue;
         g_seqIn = p.seq;
-        for (int k = 0; k < 3; ++k) {
-            g_last.zone[k] = p.zone[k];
-            g_last.pos[k] = p.pos[k];
-            g_last.carPos[k] = p.carPos[k];
-            g_last.carRot[k] = p.carRot[k];
+        net::FromWire(p, &g_last);
+        g_snaps.Push(p.time, now, g_last);
+        g_loss.Took(p.seq);
+        g_peerTime = p.time ? p.time : 1;
+        g_peerTimeAt = now;
+        {
+            const int rt = net::RoundTrip(now, p.echo, p.echoAge);
+            if (rt >= 0) g_ping = g_ping < 0 ? rt : (g_ping * 7 + rt) / 8;
         }
-        g_last.kind = p.kind;
-        g_last.inCar = (p.flags & 1) != 0;
-        g_last.layerOn = (p.flags & 2) != 0;
-        g_last.waistOn = (p.flags & 4) != 0;
-        g_last.layerMotion = p.layerMotion;
-        g_last.weapon = p.weapon;
-        g_last.shots = p.shots;
-        g_last.layerSeq = p.layerSeq;
-        for (int k = 0; k < 4; ++k) g_last.waist[k] = p.waist[k];
-        g_last.yaw = p.yaw;
-        g_last.car = (int)p.car;
-        g_last.motion = p.motion;
-        g_last.suit = p.suit;
         p.nick[15] = 0;
-        CopyClean(g_peerNick, p.nick, 16);
+        CopyClean(g_peerNick, W(p.nick), 16);
         g_haveLast = true;
         g_lastHeard = now;
         if (!g_toldHeard) {
@@ -343,9 +378,18 @@ void Pump(DWORD now) {
             ShowNotice(uk, en, L"Гравця видно, коли ви в одній локації. Чат: клавіша T.", L"The player is seen while you are in the same location. Chat: the T key.", 5);
         }
     }
+    if (g_mode == kNetClient && !g_haveLast && !g_toldHeard && !g_toldNoAnswer && now - g_joinAt > 6000) {
+        g_toldNoAnswer = true;
+        Log("multiplayer: no answer from the server in 6 s");
+        wchar_t uk[160], en[160];
+        wsprintfW(uk, L"Перевірте адресу, чи запущено там сервер і чи відкрито UDP-порт %d у брандмауері.", HostOrder(g_peer.sin_port));
+        wsprintfW(en, L"Check the address, that a server runs there and that UDP port %d is open in its firewall.", HostOrder(g_peer.sin_port));
+        ShowNotice(L"Сервер не відповідає", L"The server does not answer", uk, en, 8);
+    }
     if (g_toldHeard && now - g_lastHeard > 5000) {
         g_toldHeard = false;
         g_haveLast = false;
+        g_snaps.Reset();
         Log("multiplayer: nothing from the other player for 5 s");
         ShowNotice(L"Гравець зник зі зв'язку", L"The player is gone", L"Від нього нічого не чути вже 5 секунд.", L"Nothing has come from him for 5 seconds.", 4);
         if (g_mode == kNetHost) g_havePeer = false;  // the place is free for the next caller
@@ -431,6 +475,8 @@ void NetLeave() {
     Lock lock;
     g_started = true;
     if (g_mode != kNetOff) Log("multiplayer: off");
+    if (g_mode >= kNetHost && g_havePeer && g_sock != INVALID_SOCKET)
+        for (int i = 0; i < 3; ++i) SendBye(g_peer, net::kByeLeft);  // three times: one may be lost, and nothing confirms it
     ResetSession();
     g_mode = kNetOff;
 }
@@ -460,12 +506,29 @@ bool NetOwnAddresses(wchar_t* out, int max) {
     return len > 0;
 }
 bool NetPeerHeard() { return g_mode == kNetMirror || (g_mode >= kNetHost && g_haveLast); }
+bool NetStats(int* pingMs, int* lossPercent, bool* peerPaused) {
+    Lock lock;
+    if (g_mode < kNetHost || !g_haveLast) return false;
+    *pingMs = g_ping;
+    *lossPercent = g_loss.Percent();
+    *peerPaused = g_last.paused;
+    return true;
+}
 
 // The picture's frame: what came in is read also while the game's own update does not run (the pause, the menu).
 void NetPumpFrame() {
     if (g_sock == INVALID_SOCKET) return;
     Lock lock;
-    Pump(GetTickCount());
+    const DWORD now = GetTickCount();
+    // The game's own update does not run in the pause and under the menu, so no state goes out from there. Four times a second
+    // the last one is sent again from here, marked "paused": the other game keeps the session and the figure stands.
+    if (g_mode >= kNetHost && g_havePeer && g_haveMine && now - g_lastGameSend > 500 && now - g_lastSend >= 250) {
+        NetPeerState held = g_mineLast;
+        held.paused = true;
+        held.kind = held.inCar ? 3 : 0;
+        SendState(now, held);
+    }
+    Pump(now);
 }
 
 // The question of the server list goes out: to the whole local network and to the addresses joined before.
@@ -529,32 +592,10 @@ void NetCoopExchange(const NetPeerState& mine) {
         return;
     }
     if (g_sock == INVALID_SOCKET) return;
-    if (g_havePeer && now - g_lastSend >= 50) {
-        g_lastSend = now;
-        Packet p = {};
-        p.mark = kMark;
-        p.version = kNetVersion;
-        p.kind = (u16)mine.kind;
-        p.seq = ++g_seqOut;
-        for (int i = 0; i < 3; ++i) {
-            p.zone[i] = mine.zone[i];
-            p.pos[i] = mine.pos[i];
-            p.carPos[i] = mine.carPos[i];
-            p.carRot[i] = mine.carRot[i];
-        }
-        p.yaw = mine.yaw;
-        p.flags = (mine.inCar ? 1u : 0u) | (mine.layerOn ? 2u : 0u) | (mine.waistOn ? 4u : 0u);
-        p.layerMotion = mine.layerMotion;
-        p.weapon = mine.weapon;
-        p.shots = mine.shots;
-        p.layerSeq = mine.layerSeq;
-        for (int i = 0; i < 4; ++i) p.waist[i] = mine.waist[i];
-        p.car = (u32)mine.car;
-        p.motion = mine.motion;
-        p.suit = mine.suit;
-        CopyClean(p.nick, g_cfg.netNick, 16);
-        SendTo(&p, sizeof p, g_peer);
-    }
+    g_mineLast = mine;
+    g_haveMine = true;
+    g_lastGameSend = now;
+    if (g_havePeer && now - g_lastSend >= 50) SendState(now, mine);
     Pump(now);
 }
 
@@ -573,8 +614,7 @@ bool NetCoopPeer(NetPeerState* out) {
         return true;
     }
     if (g_mode < kNetHost || !g_haveLast || now - g_lastHeard > 3000) return false;
-    *out = g_last;
-    return true;
+    return g_snaps.Sample(now, kPlayDelayMs, out);
 }
 
 const wchar_t* NetPeerNick() { return g_peerNick; }

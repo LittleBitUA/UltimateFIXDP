@@ -209,7 +209,14 @@ void NetPage(float left, float top, float right, float bottom) {
         } else if (NetPeerHeard()) {
             dot = 0xFF3CC46A;
             NetPeerText(peer);
-            wsprintfW(line, T(L"У грі з %s (%s). Чат: клавіша T.", L"Playing with %s (%s). Chat: the T key."), nick[0] ? nick : L"?", peer);
+            int ping = -1, loss = 0;
+            bool paused = false;
+            wchar_t link[64] = L"";
+            if (NetStats(&ping, &loss, &paused)) {
+                if (ping >= 0) wsprintfW(link, T(L" Пінг %d мс, втрати %d %%.", L" Ping %d ms, loss %d %%."), ping, loss);
+                if (paused) lstrcatW(link, T(L" Він на паузі.", L" He is paused."));
+            }
+            wsprintfW(line, T(L"У грі з %s (%s).%s Чат: клавіша T.", L"Playing with %s (%s).%s Chat: the T key."), nick[0] ? nick : L"?", peer, link);
         } else if (mode == kNetHost) {
             dot = 0xFFE0B040;
             wchar_t own[100];
