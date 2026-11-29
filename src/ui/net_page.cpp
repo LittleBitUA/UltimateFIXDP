@@ -11,7 +11,7 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar };
 struct Hit { float x, y, w, h; int action, row; };
 Hit g_hits[40];
 int g_hitCount = 0;
@@ -60,6 +60,40 @@ void Join(const wchar_t* address) {
     if (!NetJoin(address)) Error(L"Це не адреса. Приклад: 10.0.0.2 або 10.0.0.2:47900", L"Not an address. Example: 10.0.0.2 or 10.0.0.2:47900");
 }
 
+// The stand-in player (UltimateFix\\tools\\netbot.exe): this game becomes a server and the bot joins it from this computer, walking
+// or driving a circle around York. Its console window opens minimised; stopping the server sends it home.
+void StartBot(bool car) {
+    wchar_t exe[MAX_PATH + 32], cmd[MAX_PATH + 96];
+    wsprintfW(exe, L"%stools\\netbot.exe", g_paths.dataDir);
+    if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
+        Error(L"Немає файлу UltimateFix\\tools\\netbot.exe.", L"The file UltimateFix\\tools\\netbot.exe is missing.");
+        return;
+    }
+    if (NetMode() == kNetOff && !NetHostStart()) {
+        Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
+        return;
+    }
+    if (NetMode() != kNetHost || NetPeerHeard()) {
+        Error(L"Бот підключається лише до вашого вільного сервера.", L"The bot joins only your own server while it is free.");
+        return;
+    }
+    const int port = g_cfg.netPort >= 1024 && g_cfg.netPort <= 65535 ? g_cfg.netPort : 47900;
+    wsprintfW(cmd, L"\"%s\" 127.0.0.1:%d%s", exe, port, car ? L" --car" : L"");
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_SHOWMINNOACTIVE;  // the game keeps the keyboard
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) {
+        Error(L"Бота не вдалося запустити.", L"The bot could not be started.");
+        Log("multiplayer: netbot did not start (error %u)", (unsigned)GetLastError());
+        return;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    Log("multiplayer: the stand-in player was started (%s)", car ? "driving" : "walking");
+}
+
 void Do(int action, int row) {
     switch (action) {
         case kFocusNick: Focus(0); break;
@@ -73,6 +107,8 @@ void Do(int action, int row) {
         case kLeave: Focus(-1); NetLeave(); break;
         case kRefresh: NetDiscover(); g_askedAt = GetTickCount(); break;
         case kMirror: Focus(-1); if (g_cfg.netTest) NetMirrorStart(); break;
+        case kBotWalk: Focus(-1); StartBot(false); break;
+        case kBotCar: Focus(-1); StartBot(true); break;
         case kRow:
             Focus(-1);
             if (row == g_sel && row < g_rowCount) Join(g_rows[row].address);  // a second click on the chosen row joins
@@ -291,11 +327,22 @@ void NetPage(float left, float top, float right, float bottom) {
     FillRect(left, ny - 8, w, 1, kLine);
     const wchar_t* mirror = T(L"Тест наодинці", L"Test for one");
     const bool test = mode == kNetOff && g_cfg.netTest;  // only for whoever asked for it in the ini: [Coop] NetTest=1
-    const float mw = test ? TextWidth(mirror, 14, kSemibold) + 28 : 0;
+    float mw = test ? TextWidth(mirror, 14, kSemibold) + 28 : 0;
+    // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
+    const wchar_t* botWalk = T(L"Бот: пішки", L"Bot: on foot");
+    const wchar_t* botCar = T(L"Бот: машина", L"Bot: in a car");
+    const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
+    const float bw1 = TextWidth(botWalk, 14, kSemibold) + 28, bw2 = TextWidth(botCar, 14, kSemibold) + 28;
+    if (bot) {
+        Button(botCar, right - mw - bw2 - (mw > 0 ? 8 : 0), ny + 6, kBotCar);
+        Button(botWalk, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8, ny + 6, kBotWalk);
+    }
+    const float mirrorW = mw;
+    if (bot) mw += bw1 + bw2 + 16 + (mw > 0 ? 8 : 0);
     DrawLines(T(L"Список показує сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса того, хто створив сервер, і відкритий у нього UDP-порт 47900. Грають двоє.",
                 L"The list shows the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the address of whoever runs the server, with UDP port 47900 open there. Two players."),
               left, ny, kFaint, 12, 16, w - mw - 16, 3, true);
-    if (test) Button(mirror, right - mw, ny + 6, kMirror);
+    if (test) Button(mirror, right - mirrorW, ny + 6, kMirror);
 }
 
 }  // namespace ui
