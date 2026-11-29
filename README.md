@@ -194,6 +194,8 @@ port with the Xbox 360 original:
 
 ### What's new in 0.8.2
 
+![The Xbox 360 scene camera on PC](docs/screenshots/scene-camera-prologue.jpg)
+
 - **The Xbox 360 scene cameras are on for everyone.** In some places of the stages (the first one is on the forest path of the prologue) the camera becomes a fixed view of York from above or from the side, as on the Xbox 360. Confirmed in the game. Walking now turns with the view ("stick up" walks up the screen); that part is not checked yet. To turn the cameras off: `[World] SceneCameras=0` in `UltimateFix.ini`.
 - **Milk Barn storeroom seen from above** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) is on by default too (`[World] WarehouseTopView=0` turns it off). Not checked in the game yet.
 - **The frame statistics panel names your computer:** processor, video card, memory, and temperatures where they can be read (the video card on NVIDIA; the processor only while the Core Temp program runs, since Windows does not give it to ordinary programs).
@@ -529,6 +531,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   Захищено так само; знайдено з дампа вильоту гравця.
 
 ### Що нового в 0.8.2
+
+![Камера сцени з Xbox 360 на PC](docs/screenshots/scene-camera-prologue.jpg)
 
 - **Камери сцен з Xbox 360 увімкнені для всіх.** У деяких місцях рівнів (перше — на лісовій стежці прологу) камера стає нерухомою й дивиться на Йорка згори чи збоку, як на Xbox 360. Підтверджено в грі. Хода тепер повертається разом із видом («стік угору» веде вгору по екрану); цю частину ще не перевірено. Вимкнути камери: `[World] SceneCameras=0` в `UltimateFix.ini`.
 - **Склад «Мілк-Барн» із видом зверху** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) теж увімкнено типово (`[World] WarehouseTopView=0` вимикає). У грі ще не перевірено.
