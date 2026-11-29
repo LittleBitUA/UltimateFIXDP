@@ -23,6 +23,7 @@ struct NetPeerState {
     uint32_t layerSeq;      // goes up when that motion starts again
     uint32_t shots;         // goes up with every shot
     float waist[4];         // the turn of his waist while he aims (up and down)
+    bool passenger;         // he rides in OUR York's car, on the seat beside the driver
     bool paused;            // his game does not run (the pause, the menu): the state is his last one, kept alive
     float carSpeed;         // the car's signed speed as the game keeps it (car+13E4h): turns the wheels and drives the engine's sound
     float carSteer;         // the steering angle in radians (car+4E0h): front wheels and the steering wheel
@@ -53,7 +54,7 @@ struct WireState {
     uint32_t zone[3];
     float pos[3];
     float yaw;
-    uint32_t flags;    // bit 0: at the wheel, 1: the upper body's motion is on, 2: the waist's turn is given, 3: paused
+    uint32_t flags;    // bit 0: at the wheel, 1: the upper body's motion is on, 2: the waist's turn is given, 3: paused, 4: he rides in our car
     uint32_t car;
     float carPos[3];
     float carRot[3];
@@ -145,6 +146,7 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->layerOn = (p.flags & 2) != 0;
     s->waistOn = (p.flags & 4) != 0;
     s->paused = (p.flags & 8) != 0;
+    s->passenger = (p.flags & 0x10) != 0;
     s->car = (int)p.car;
     s->weapon = p.weapon;
     s->layerMotion = p.layerMotion;
@@ -173,7 +175,7 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
         p->carRot[k] = s.carRot[k];
     }
     p->yaw = s.yaw;
-    p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u);
+    p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u) | (s.passenger ? 0x10u : 0u);
     p->car = (uint32_t)s.car;
     p->motion = s.motion;
     p->suit = s.suit;

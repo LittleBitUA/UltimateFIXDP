@@ -382,7 +382,12 @@ void NetCarDrive(float speed, float steer, u32 lamps) {
         if (*(volatile u32*)(car + 0x145C)) {
             const u32 had = *flags & 0x10000u;
             *flags |= 0x10000u;
+            // the control mask bit a passenger holds (combat_strafe.cpp) also silences this function: lifted for the call
+            u8* game = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+            const u32 mask = game ? *(volatile u32*)(game + 0x8C5D0) & 0x10000000u : 0;
+            if (mask) *(volatile u32*)(game + 0x8C5D0) &= ~0x10000000u;
             ((CarSoundFn)(uintptr_t)kCarSoundUpdateFn)(car, 0);
+            if (mask) *(volatile u32*)(game + 0x8C5D0) |= 0x10000000u;
             *flags = (*flags & ~0x10000u) | had;
         }
     }

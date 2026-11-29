@@ -879,17 +879,214 @@ void NetUnseat(u8* doll) {
 }
 // The figure put on the driver's seat: the game's own attach to the seat node of the car's model (PM_SEAT_ML, or FL), as it seats
 // York and the residents. The figure then rides with the car by itself. False when the model has no such node.
-bool NetSeat(u8* doll, u8* car) {
+bool NetSeat(u8* doll, u8* car, bool beside = false) {
     if (!NetFnsOk()) return false;
     void* model = *(void* volatile*)(car + 0x160);
     const char* node = nullptr;
-    static const char* const names[2] = {"PM_SEAT_ML", "PM_SEAT_FL"};
-    for (int i = 0; model && i < 2 && !node; ++i)
+    static const char* const names[4] = {"PM_SEAT_ML", "PM_SEAT_FL", "PM_SEAT_MR", "PM_SEAT_FR"};  // the driver's two, then the two beside him
+    for (int i = beside ? 2 : 0; model && i < (beside ? 4 : 2) && !node; ++i)
         if (((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, names[i]) >= 0) node = names[i];
     if (!node) return false;
     *(volatile u32*)(doll + 0x24) |= 0x8000u;  // not deleted with the car (006C2FDBh)
     ((AttachFn)(uintptr_t)kAttachFn)(doll, car, node, nullptr, nullptr, nullptr, 0);
     return (*(volatile u32*)(doll + 0xDC) & 4) != 0;
+}
+
+// ---- Riding in the friend's car (the G key next to it; G again to get out) -------------------------------------------------
+// The game has no passenger state for the player: only residents ride. What it has is the state "at the wheel" (87h), and a
+// control mask (CGame+8C5D0h) whose bit 10000000h makes that state's handler return at once in free play: no steering, no
+// getting out, no fuel. So York is attached to the seat beside the driver the way the game attaches him to the driver's, put
+// into state 87h with that bit set, and the event object is told the friend's car is "York's car" (CEvent+0Ch), because the
+// handler takes the car from there every frame without a test. Read in the game's code; the sequence as a whole is new.
+//
+// What must never happen, and how it is kept from happening:
+//  - the handler running without a car (a crash at 004DD1A7h): the ride ends in this update when the car is gone;
+//  - York deleted together with the car he is attached to: bit 8000h of player+24h is held during the ride;
+//  - the full driving code on the friend's car: the bit idles the handler only in free play, so the ride ends when a scene begins;
+//  - the game's own get-out (FUN_004DE1D0): it frees the car's bodies, which are the mod's; getting out is done by hand.
+constexpr u32 kSetStateFn = 0x528F40, kPlayerAttachUpdateFn = 0x52DC80, kCarCameraFn = 0x537F10, kEventCarFn = 0x433B10, kStandPointFn = 0x540EA0,
+              kToGroundFn = 0x4E3110, kPoseResetFn = 0x40F0C0, kDriveHandlerVa = 0x4DD160, kEventObjPtrVa = 0xBD9E58, kCameraObjPtrVa = 0xBE1EA4;
+typedef void(__attribute__((thiscall)) * SetStateFn)(void* player, int state);
+typedef void(__attribute__((thiscall)) * PlayerAttachUpdateFn)(void* player, int);
+typedef void(__attribute__((cdecl)) * CarCameraFn)();
+typedef void*(__attribute__((thiscall)) * EventCarFn)(void* event);
+typedef void(__attribute__((thiscall)) * StandPointFn)(void* car, float* out, int index);
+typedef void(__attribute__((thiscall)) * PlayerFn)(void* player);
+struct Ride {
+    bool on;
+    u8* car;
+    u32 eventCar, maskBit, playerBit, carFilter;  // what the ride changed, as it was before
+} g_ride;
+
+bool RideFnsOk() {
+    static const u8 kState[8] = {0x53, 0x55, 0x8B, 0x6C, 0x24, 0x0C, 0x56, 0x57}, kUpdate[8] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x8B, 0x86},
+                    kCamera[8] = {0x83, 0xEC, 0x60, 0x53, 0x56, 0x8B, 0x35, 0xA4}, kEventCar[8] = {0x56, 0x8B, 0xF1, 0xE8, 0x08, 0x68, 0xFD, 0xFF},
+                    kStand[8] = {0x8B, 0x44, 0x24, 0x08, 0x8B, 0x84, 0x81, 0x90}, kGround[8] = {0x83, 0xEC, 0x30, 0xD9, 0xEE, 0x56, 0xD9, 0x54},
+                    kPose[8] = {0xD9, 0xEE, 0xD9, 0x51, 0x74, 0xD9, 0x51, 0x70}, kHandler[8] = {0x83, 0xEC, 0x18, 0xA1, 0xA4, 0x9B, 0x8A, 0x00};
+    static int ok = -1;
+    if (ok < 0) {
+        ok = NetFnsOk() && BytesMatch(kSetStateFn, kState, 8) && BytesMatch(kPlayerAttachUpdateFn, kUpdate, 8) && BytesMatch(kCarCameraFn, kCamera, 8) &&
+             BytesMatch(kEventCarFn, kEventCar, 8) && BytesMatch(kStandPointFn, kStand, 8) && BytesMatch(kToGroundFn, kGround, 8) &&
+             BytesMatch(kPoseResetFn, kPose, 8) && BytesMatch(kDriveHandlerVa, kHandler, 8);
+        if (!ok) Log("net partner: the game's functions for the passenger seat differ from DP.exe 1.01b: no riding in the friend's car");
+    }
+    return ok == 1;
+}
+u8* EventObject() {
+    u8* ev = *(u8* volatile*)(uintptr_t)kEventObjPtrVa;
+    return ev && (uintptr_t)ev >= 0x10000 && !IsBadReadPtr(ev, 0x48) ? ev : nullptr;
+}
+// Free play as the game's own test (0042D010h) sees it: no scene demo, no script scene.
+bool RideFreePlay() {
+    const u8* ev = EventObject();
+    return ev && *(volatile u32*)(uintptr_t)kGameplayModeVa == 3 && *(volatile int*)(uintptr_t)kEventModeVa >= 0 &&
+           !(*(volatile u32*)(ev + 0x44) & 0x40000u) && *(volatile u32*)(ev + 0x34) == 0;
+}
+
+// Out of the car, by hand (the player's part of the game's own sequence at 004DEBB6h and in FUN_004DE1D0).
+void RideExit(u8* player, bool carAlive, const char* why) {
+    if (!g_ride.on) return;
+    g_ride.on = false;
+    u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    u8* ev = EventObject();
+    u8* cam = *(u8* volatile*)(uintptr_t)kCameraObjPtrVa;
+    u8* car = g_ride.car;
+    if (*(volatile u32*)(player + 0xDC) & 4) ((AttachFn)(uintptr_t)kAttachFn)(player, nullptr, nullptr, nullptr, nullptr, nullptr, 0);
+    if (carAlive && *(volatile int*)(car + 0x1494) >= 0) {  // the stand point beside the right door
+        ((StandPointFn)(uintptr_t)kStandPointFn)(car, (float*)(player + 0x58), 1);
+        *(volatile float*)(player + 0x7C) = *(volatile float*)(car + 0x7C);
+        ((PlayerFn)(uintptr_t)kPoseResetFn)(player);
+    }
+    for (int i = 0; i < 4; ++i) *(volatile float*)(player + 0x3B0 + 4 * i) = *(volatile float*)(player + 0x58 + 4 * i);
+    ((PlayerFn)(uintptr_t)kToGroundFn)(player);
+    *(volatile u32*)(player + 0x638) |= 1u;
+    if (gm) *(volatile u32*)(gm + 0x8C5C8) &= ~0x400u;
+    *(volatile float*)(player + 0x644) = 0.f;
+    if (*(volatile u32*)(player + 0x654) == 0x87) ((SetStateFn)(uintptr_t)kSetStateFn)(player, 0);
+    *(volatile u32*)(player + 0x20) &= ~0x38u;
+    *(volatile u32*)(player + 0xD8) &= 0x7FFFFFFFu;
+    if (cam && (uintptr_t)cam >= 0x10000) *(volatile u32*)(cam + 0x11C) |= 4u;
+    *(volatile u32*)(player + 0x638) |= 0x8000u;
+    *(volatile float*)(player + 0x78) = *(volatile float*)(player + 0x80) = 0.f;
+    for (int i = 0; i < 4; ++i) *(volatile float*)(player + 0x68 + 4 * i) = *(volatile float*)(player + 0x78 + 4 * i);
+    *(volatile u32*)(player + 0x63C) |= 0x40u;
+    // what the ride changed is put back
+    if (ev) *(volatile u32*)(ev + 0xC) = g_ride.eventCar;
+    if (gm && !g_ride.maskBit) *(volatile u32*)(gm + 0x8C5D0) &= ~0x10000000u;
+    if (!g_ride.playerBit) *(volatile u32*)(player + 0x24) &= ~0x8000u;
+    if (carAlive) *(volatile u32*)(car + 0x130) = g_ride.carFilter;
+    Log("net partner: York is out of the friend's car (%s)", why);
+}
+
+// Into the friend's car, on the seat beside the driver. False = nothing was changed.
+bool RideEnter(u8* player, u8* car) {
+    u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    u8* ev = EventObject();
+    u8* cam = *(u8* volatile*)(uintptr_t)kCameraObjPtrVa;
+    void* model = *(void* volatile*)(car + 0x160);
+    void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
+    if (!gm || !ev || !cam || (uintptr_t)cam < 0x10000 || !model || !res) return false;
+    const char* seat = ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PM_SEAT_MR") >= 0 ? "PM_SEAT_MR"
+                       : ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PM_SEAT_FR") >= 0 ? "PM_SEAT_FR" : nullptr;
+    // the car's camera reads the driver's seat node without a test; the stand point is where York gets out
+    if (!seat || ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PM_SEAT_ML") < 0 || *(volatile int*)(car + 0x1494) < 0) {
+        Log("net partner: this car's model has no seat beside the driver (or no place to get out): no ride");
+        return false;
+    }
+    void* sit = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, 0x2A65u, 1);  // the residents' sitting loop; York's at-the-wheel one otherwise
+    if (!sit) sit = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, 0x2590u, 1);
+    if (!sit) return false;
+    g_ride.car = car;
+    g_ride.eventCar = *(volatile u32*)(ev + 0xC);
+    g_ride.maskBit = *(volatile u32*)(gm + 0x8C5D0) & 0x10000000u;
+    g_ride.playerBit = *(volatile u32*)(player + 0x24) & 0x8000u;
+    g_ride.carFilter = *(volatile u32*)(car + 0x130);
+    *(volatile u32*)(ev + 0xC) = *(volatile u32*)(car + 0x3C);
+    *(volatile u32*)(gm + 0x8C5D0) |= 0x10000000u;
+    *(volatile u32*)(player + 0x24) |= 0x8000u;
+    if (((EventCarFn)(uintptr_t)kEventCarFn)(ev) != car) {  // the game would not find this car as "York's": everything back
+        *(volatile u32*)(ev + 0xC) = g_ride.eventCar;
+        if (!g_ride.maskBit) *(volatile u32*)(gm + 0x8C5D0) &= ~0x10000000u;
+        if (!g_ride.playerBit) *(volatile u32*)(player + 0x24) &= ~0x8000u;
+        Log("net partner: the game does not take the friend's car as York's here: no ride");
+        return false;
+    }
+    *(volatile float*)(player + 0x644) = 0.f;
+    *(void* volatile*)(player + 0x628) = sit;
+    *(volatile u32*)(player + 0x630) = 1;
+    *(volatile u32*)(gm + 0x8C5CC) &= ~0x4000u;
+    *(volatile u32*)(gm + 0x8C5C8) |= 0x400u;
+    ((SetStateFn)(uintptr_t)kSetStateFn)(player, 0x87);
+    *(volatile u32*)(player + 0x63C) |= 0x40u;
+    *(volatile u32*)(player + 0xD8) |= 0x80000000u;
+    *(volatile u32*)(player + 0x638) &= ~0x8001u;
+    *(volatile u32*)(cam + 0x11C) = (*(volatile u32*)(cam + 0x11C) & ~3u) | 8u;
+    *(volatile int*)(player + 0x9F4) = -1;
+    ((AttachFn)(uintptr_t)kAttachFn)(player, car, seat, nullptr, nullptr, nullptr, 0);
+    g_ride.on = true;
+    if (!(*(volatile u32*)(player + 0xDC) & 4)) {
+        RideExit(player, true, "the attach to the seat failed");
+        return false;
+    }
+    *(volatile u32*)(car + 0x130) = (g_ride.carFilter & ~7u) | 0x1000u;
+    Log("net partner: York rides in the friend's car (seat %s, object %08X)", seat, (u32)(uintptr_t)car);
+    return true;
+}
+
+// The ride ended from outside the figure's own update (the session closed, a scene began, the figure was made again): the car
+// may be gone already, so it is looked at before anything of it is touched.
+DWORD g_rideSeen = 0;  // when RideStep last ran
+void RideEnd(u8* player, const char* why) {
+    if (!g_ride.on) return;
+    const bool alive = CarReadable(g_ride.car) && *(volatile u32*)g_ride.car == kCarVtable;
+    RideExit(player, alive, why);
+}
+
+// Each update: the G key, the reasons to end the ride, and what the game needs every frame while it lasts. `car` is the friend's
+// car as shown in this update (null = not shown), already placed.
+void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
+    static bool wasDown = false, hinted = false;
+    const HWND window = *(HWND volatile*)(uintptr_t)kGameWindowVa;
+    const bool down = window && GetForegroundWindow() == window && (GetAsyncKeyState('G') & 0x8000) != 0 && !NetChatBlocksInput();
+    const bool pressed = down && !wasDown;
+    wasDown = down;
+    const u32 st = *(volatile u32*)(player + 0x654);
+    g_rideSeen = GetTickCount();
+    if (g_ride.on) {
+        u8* ev = EventObject();
+        u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+        const char* why = nullptr;
+        if (!car || car != g_ride.car) why = "the car is gone";
+        else if (!friendDrives) why = "the friend got out";
+        else if (!RideFreePlay()) why = "a scene began";
+        else if (st != 0x87) why = "the game changed York's state";
+        else if (!(*(volatile u32*)(player + 0xDC) & 4)) why = "York is no longer attached";
+        else if (!ev || !gm || ((EventCarFn)(uintptr_t)kEventCarFn)(ev) != car) why = "the game no longer takes the car as York's";
+        else if (pressed) why = "the G key";
+        if (why) {
+            RideExit(player, car && car == g_ride.car, why);
+            return;
+        }
+        *(volatile u32*)(ev + 0xC) = *(volatile u32*)(car + 0x3C);  // scripts may rewrite both
+        *(volatile u32*)(gm + 0x8C5D0) |= 0x10000000u;
+        ((PlayerAttachUpdateFn)(uintptr_t)kPlayerAttachUpdateFn)(player, 0);  // York with the car, this very update
+        ((CarCameraFn)(uintptr_t)kCarCameraFn)();                              // nobody else runs the car's camera for a car moved by hand
+        return;
+    }
+    if (!car || !friendDrives || st != 0 || !RideFnsOk() || !RideFreePlay()) {
+        hinted = false;
+        return;
+    }
+    const float dx = *(volatile float*)(car + 0x58) - yp[0], dz = *(volatile float*)(car + 0x60) - yp[2];
+    if (dx * dx + dz * dz > 30.f * 30.f) {
+        hinted = false;
+        return;
+    }
+    if (!hinted) {
+        hinted = true;
+        ShowNotice(L"G — сісти в машину", L"G: get into the car", L"Місце поруч із водієм. G ще раз — вийти.", L"The seat beside the driver. G again to get out.", 4);
+    }
+    if (pressed) RideEnter(player, car);
 }
 // ---- The friend's weapon, aiming and shots (all from reading the game's code, see docs of 0.7.17-test12) ----
 // Aiming, firing and reloading never reach the main motion: the game plays them on layer 0 of the actor, over the upper body
@@ -1060,8 +1257,10 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     }
     me.yaw = *(volatile float*)(player + 0x7C);
     me.carRot[1] = me.yaw;
-    u8* myCar = st == 0x87 || st == 0x88 ? DrivenCar(player) : nullptr;
-    me.inCar = st == 0x87 || st == 0x88;
+    const bool riding = g_ride.on;  // a passenger of the friend's car: in state 87h too, but the car is not this York's
+    u8* myCar = !riding && (st == 0x87 || st == 0x88) ? DrivenCar(player) : nullptr;
+    me.inCar = !riding && (st == 0x87 || st == 0x88);
+    me.passenger = riding;
     me.kind = me.inCar ? 3 : mineKind;
     me.motion = -1;
     void* playing = *(void* volatile*)(player + 0x18C);
@@ -1145,6 +1344,7 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         Log("net partner: the friend wears suit row %d, the figure is made again", suitWanted);
         g_netSuitRow = suitWanted;
         NetUnseat(doll);
+        RideEnd(player, "the figure is made again");
         NetCarRelease("the figure is made again");
         DollRemove("the friend's suit");
         shown = carShown = false;
@@ -1172,11 +1372,12 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         }
         // never onto this York: a car put on top of him throws him under the ground (seen in 0.7.17-test9)
         const float nx = carAt[0] - yp[0], nz = carAt[2] - yp[2];
-        const bool clear = nx * nx + nz * nz > 22.f * 22.f;
+        const bool clear = riding || nx * nx + nz * nz > 22.f * 22.f;  // (a passenger sits in it: the rule is for York on foot)
         u8* car = clear ? NetCarAt(n, carAt, carRot, myCar, yp) : nullptr;
         if ((car != nullptr) != carShown) Log("net partner: the friend's car is %s", car ? "shown" : clear ? "not shown (needs free play outdoors in Greenvale)" : "not moved (too close to York)");
         carShown = car != nullptr;
         if (car) NetCarDrive(peer.carSpeed, peer.carSteer, peer.carLamps);
+        RideStep(player, car, true, yp);
         if (car && !g_netSeated) {
             g_netSeated = NetSeat(doll, car);
             Log("net partner: the figure is %s", g_netSeated ? "on the driver's seat of the friend's car" : "not seated (the car's model has no seat node): hidden");
@@ -1191,10 +1392,22 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
             g_dollBase[2] = yp[2];
         }
     } else {
-        if (g_netSeated) NetUnseat(doll);
+        if (g_ride.on) RideStep(player, nullptr, false, yp);  // out, before the car is let go
+        // the friend rides in THIS York's car: his figure on the seat beside the driver of the real car
+        const bool rides = see && peer.passenger && myCar && NetFnsOk();
+        static u8* seatedIn = nullptr;
+        if (g_netSeated && (!rides || seatedIn != myCar)) NetUnseat(doll);
         if (carShown) NetCarRelease(see ? "the friend got out" : "the friend is not seen");
         carShown = false;
-        if (see) {
+        if (rides && !g_netSeated) {
+            g_netSeated = NetSeat(doll, myCar, true);
+            seatedIn = g_netSeated ? myCar : nullptr;
+            Log("net partner: the friend %s", g_netSeated ? "sits beside York in his car" : "could not be seated in York's car (no seat node)");
+        }
+        if (rides && g_netSeated) {
+            ((AttachUpdateFn)(uintptr_t)kAttachUpdateFn)(doll, 0);
+            *want = 3;
+        } else if (see) {
             const float ex = peer.pos[0] - g_dollBase[0], ey = peer.pos[1] - g_dollBase[1], ez = peer.pos[2] - g_dollBase[2];
             const float k = !shown || ex * ex + ez * ez > 40.f * 40.f || dt <= 0.f ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // a jump at once; otherwise close behind the smoothed place
             g_dollBase[0] += ex * k;
@@ -1386,6 +1599,10 @@ void DollTick(void* playerPtr) {
     {
         static bool wasNet = false;
         const bool net = NetCoopOn();
+        // A ride never outlives what carries it: the session, free play, or the figure's update itself (which runs RideStep and
+        // has stood still for half a second when the figure is gone for any other reason).
+        if (g_ride.on && (!net || !free || (int)(GetTickCount() - g_rideSeen) > 500))
+            RideEnd(player, !net ? "multiplayer off" : !free ? "a scene began" : "the figure's update stopped");
         if (wasNet && !net) {  // the session ended: the other player's figure and car go
             NetCarRelease("multiplayer off");
             DollRemove("multiplayer off");

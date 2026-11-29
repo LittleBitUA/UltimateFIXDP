@@ -37,7 +37,7 @@ int main() {
         NetPeerState s = At(10.f, -20.f, 1.5f);
         s.zone[0] = 3; s.zone[1] = 4; s.zone[2] = 5;
         s.kind = 2; s.motion = 0x2421; s.suit = 12; s.inCar = true; s.car = 77; s.weapon = 0x18; s.layerMotion = 0x2524; s.motionFrame = 12.5f; s.motionRate = 1.25f;
-        s.layerOn = true; s.waistOn = true; s.paused = true; s.layerSeq = 7; s.shots = 9; s.waist[3] = 1.f;
+        s.layerOn = true; s.waistOn = true; s.paused = true; s.passenger = true; s.layerSeq = 7; s.shots = 9; s.waist[3] = 1.f;
         s.carPos[1] = 4.f; s.carRot[1] = -3.f; s.carSpeed = -12.5f; s.carSteer = 0.3f; s.carLamps = 0xFFFFFFFFu;
         WireState w = {};
         ToWire(s, &w);
@@ -45,7 +45,7 @@ int main() {
         NetPeerState r = {};
         FromWire(w, &r);
         CHECK(r.zone[2] == 5 && r.kind == 2 && r.motion == 0x2421 && r.suit == 12 && r.inCar && r.car == 77 && r.weapon == 0x18);
-        CHECK(r.layerOn && r.waistOn && r.paused && r.layerSeq == 7 && r.shots == 9 && r.waist[3] == 1.f && r.carRot[1] == -3.f);
+        CHECK(r.layerOn && r.waistOn && r.paused && r.passenger && r.layerSeq == 7 && r.shots == 9 && r.waist[3] == 1.f && r.carRot[1] == -3.f);
         CHECK(Near(r.pos[0], 10.f) && Near(r.pos[2], -20.f) && Near(r.yaw, 1.5f));
         CHECK(Near(r.carSpeed, -12.5f) && Near(r.carSteer, 0.3f) && r.carLamps == kCarLampBits);  // only the lamp bits pass
         // each bad value is refused
