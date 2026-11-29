@@ -361,6 +361,9 @@ void NetCarRelease(const char* why) {
 // The friend's car as he drives it: the game itself turns the wheels of a car that has no vehicle of the physics (ours: it is
 // moved by hand) from the speed at car+13E4h, and the front wheels and the steering wheel from the angle at car+4E0h (message 3 of
 // the car's handler, 005461D6h). The lamps are bits of the car's flags; only those bits are written. Called after NetCarAt.
+// The friend's car object while it is shown, also in an update that does not move it (York stands next to it).
+u8* NetCarObject() { return NetCarAlive() ? g_netCar : nullptr; }
+
 void NetCarDrive(float speed, float steer, u32 lamps) {
     if (!NetCarAlive()) return;
     u8* car = g_netCar;

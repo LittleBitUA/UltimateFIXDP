@@ -565,6 +565,7 @@ bool NetChatBlocksInput();                       // net_chat.cpp: the chat line 
 void NetChatFrame(void* device);                 // once per frame from the Present hook
 u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]);  // cheats.cpp
 void NetCarRelease(const char* why);
+u8* NetCarObject();  // the friend's car while it is shown, null otherwise
 void NetCarDrive(float speed, float steer, u32 lamps);
 void NetWorldMine(NetPeerState* me);              // net_world.cpp: this game's clock and weather for the state that goes out
 void NetWorldFollow(const NetPeerState& host);   // the game that joined follows the server's day  // wheels, steering and lamps of the friend's car (after NetCarAt)

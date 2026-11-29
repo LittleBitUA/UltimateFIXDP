@@ -915,8 +915,30 @@ typedef void(__attribute__((thiscall)) * PlayerFn)(void* player);
 struct Ride {
     bool on;
     u8* car;
-    u32 eventCar, maskBit, playerBit, carFilter;  // what the ride changed, as it was before
+    u32 eventCar, playerBit, carFilter;  // what the ride changed, as it was before
 } g_ride;
+
+// The control mask bit 10000000h (CGame+8C5D0h). In free play it does two things the mod needs near the friend's car: the game's
+// own "get in" prompt is not offered (York would become the DRIVER of a car the mod moves by hand: a crash, seen in
+// 0.8.6-test7), and the handler of state 87h idles (the ride). It is held only while York is on foot next to that car or rides
+// in it, and put back as it was after.
+bool g_maskHeld = false;
+u32 g_maskWas = 0;
+void MaskHold() {
+    u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    if (!gm) return;
+    if (!g_maskHeld) {
+        g_maskWas = *(volatile u32*)(gm + 0x8C5D0) & 0x10000000u;
+        g_maskHeld = true;
+    }
+    *(volatile u32*)(gm + 0x8C5D0) |= 0x10000000u;
+}
+void MaskRelease() {
+    if (!g_maskHeld) return;
+    g_maskHeld = false;
+    u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    if (gm && !g_maskWas) *(volatile u32*)(gm + 0x8C5D0) &= ~0x10000000u;
+}
 
 bool RideFnsOk() {
     static const u8 kState[8] = {0x53, 0x55, 0x8B, 0x6C, 0x24, 0x0C, 0x56, 0x57}, kUpdate[8] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x8B, 0x86},
@@ -972,7 +994,7 @@ void RideExit(u8* player, bool carAlive, const char* why) {
     *(volatile u32*)(player + 0x63C) |= 0x40u;
     // what the ride changed is put back
     if (ev) *(volatile u32*)(ev + 0xC) = g_ride.eventCar;
-    if (gm && !g_ride.maskBit) *(volatile u32*)(gm + 0x8C5D0) &= ~0x10000000u;
+    MaskRelease();  // (held again in the next update if York still stands by the car)
     if (!g_ride.playerBit) *(volatile u32*)(player + 0x24) &= ~0x8000u;
     if (carAlive) *(volatile u32*)(car + 0x130) = g_ride.carFilter;
     Log("net partner: York is out of the friend's car (%s)", why);
@@ -998,15 +1020,13 @@ bool RideEnter(u8* player, u8* car) {
     if (!sit) return false;
     g_ride.car = car;
     g_ride.eventCar = *(volatile u32*)(ev + 0xC);
-    g_ride.maskBit = *(volatile u32*)(gm + 0x8C5D0) & 0x10000000u;
     g_ride.playerBit = *(volatile u32*)(player + 0x24) & 0x8000u;
     g_ride.carFilter = *(volatile u32*)(car + 0x130);
     *(volatile u32*)(ev + 0xC) = *(volatile u32*)(car + 0x3C);
-    *(volatile u32*)(gm + 0x8C5D0) |= 0x10000000u;
+    MaskHold();
     *(volatile u32*)(player + 0x24) |= 0x8000u;
     if (((EventCarFn)(uintptr_t)kEventCarFn)(ev) != car) {  // the game would not find this car as "York's": everything back
         *(volatile u32*)(ev + 0xC) = g_ride.eventCar;
-        if (!g_ride.maskBit) *(volatile u32*)(gm + 0x8C5D0) &= ~0x10000000u;
         if (!g_ride.playerBit) *(volatile u32*)(player + 0x24) &= ~0x8000u;
         Log("net partner: the game does not take the friend's car as York's here: no ride");
         return false;
@@ -1047,7 +1067,9 @@ void RideEnd(u8* player, const char* why) {
 void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     static bool wasDown = false, hinted = false;
     const HWND window = *(HWND volatile*)(uintptr_t)kGameWindowVa;
-    const bool down = window && GetForegroundWindow() == window && (GetAsyncKeyState('G') & 0x8000) != 0 && !NetChatBlocksInput();
+    // E is the game's own "get in" key: next to the friend's car it means the seat beside him (the game's prompt is held back
+    // there). G does the same, for those who moved the game's key.
+    const bool down = window && GetForegroundWindow() == window && ((GetAsyncKeyState('E') | GetAsyncKeyState('G')) & 0x8000) != 0 && !NetChatBlocksInput();
     const bool pressed = down && !wasDown;
     wasDown = down;
     const u32 st = *(volatile u32*)(player + 0x654);
@@ -1062,31 +1084,42 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         else if (st != 0x87) why = "the game changed York's state";
         else if (!(*(volatile u32*)(player + 0xDC) & 4)) why = "York is no longer attached";
         else if (!ev || !gm || ((EventCarFn)(uintptr_t)kEventCarFn)(ev) != car) why = "the game no longer takes the car as York's";
-        else if (pressed) why = "the G key";
+        else if (pressed) why = "the key";
         if (why) {
             RideExit(player, car && car == g_ride.car, why);
             return;
         }
         *(volatile u32*)(ev + 0xC) = *(volatile u32*)(car + 0x3C);  // scripts may rewrite both
-        *(volatile u32*)(gm + 0x8C5D0) |= 0x10000000u;
+        MaskHold();
         ((PlayerAttachUpdateFn)(uintptr_t)kPlayerAttachUpdateFn)(player, 0);  // York with the car, this very update
         ((CarCameraFn)(uintptr_t)kCarCameraFn)();                              // nobody else runs the car's camera for a car moved by hand
         return;
     }
-    if (!car || !friendDrives || st != 0 || !RideFnsOk() || !RideFreePlay()) {
+    // On foot (not at a wheel, not getting into a car) near the friend's car: the game's own prompt is held back, the mod's seat
+    // is offered. Everything else lets the mask go.
+    const bool onFoot = st != 0x87 && st != 0x88 && st != 0x38;
+    float d2 = 1.0e12f;
+    if (car) {
+        const float dx = *(volatile float*)(car + 0x58) - yp[0], dz = *(volatile float*)(car + 0x60) - yp[2];
+        d2 = dx * dx + dz * dz;
+    }
+    const bool byCar = car && friendDrives && onFoot && d2 < 45.f * 45.f;  // ("near" is a word of the Windows headers)
+    if (byCar && RideFreePlay()) MaskHold(); else MaskRelease();
+    if (!byCar || d2 > 32.f * 32.f) {
         hinted = false;
         return;
     }
-    const float dx = *(volatile float*)(car + 0x58) - yp[0], dz = *(volatile float*)(car + 0x60) - yp[2];
-    if (dx * dx + dz * dz > 30.f * 30.f) {
-        hinted = false;
-        return;
-    }
+    const bool can = RideFnsOk() && RideFreePlay();
     if (!hinted) {
         hinted = true;
-        ShowNotice(L"G — сісти в машину", L"G: get into the car", L"Місце поруч із водієм. G ще раз — вийти.", L"The seat beside the driver. G again to get out.", 4);
+        Log("net partner: York stands by the friend's car (state %u, %d units): the seat beside the driver is %s", st, (int)Sqrtf(d2),
+            can ? "offered" : "not offered (not free play, or the game's functions differ)");
+        if (can) ShowNotice(L"E — сісти поруч із водієм", L"E: the seat beside the driver", L"E ще раз — вийти з машини.", L"E again to get out.", 4);
     }
-    if (pressed) RideEnter(player, car);
+    if (pressed && can) {
+        Log("net partner: the key by the friend's car, York's state %u", st);
+        RideEnter(player, car);
+    }
 }
 // ---- The friend's weapon, aiming and shots (all from reading the game's code, see docs of 0.7.17-test12) ----
 // Aiming, firing and reloading never reach the main motion: the game plays them on layer 0 of the actor, over the upper body
@@ -1373,11 +1406,13 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         // never onto this York: a car put on top of him throws him under the ground (seen in 0.7.17-test9)
         const float nx = carAt[0] - yp[0], nz = carAt[2] - yp[2];
         const bool clear = riding || nx * nx + nz * nz > 22.f * 22.f;  // (a passenger sits in it: the rule is for York on foot)
-        u8* car = clear ? NetCarAt(n, carAt, carRot, myCar, yp) : nullptr;
+        // Too close: the car is not moved (see above) but it stays, with its driver; it used to be dropped for that update, and
+        // the driver vanished whenever York walked up to the car.
+        u8* car = clear ? NetCarAt(n, carAt, carRot, myCar, yp) : NetCarObject();
         if ((car != nullptr) != carShown) Log("net partner: the friend's car is %s", car ? "shown" : clear ? "not shown (needs free play outdoors in Greenvale)" : "not moved (too close to York)");
         carShown = car != nullptr;
         if (car) NetCarDrive(peer.carSpeed, peer.carSteer, peer.carLamps);
-        RideStep(player, car, true, yp);
+        RideStep(player, car ? car : NetCarObject(), true, yp);  // also in an update that does not move the car (York next to it)
         if (car && !g_netSeated) {
             g_netSeated = NetSeat(doll, car);
             Log("net partner: the figure is %s", g_netSeated ? "on the driver's seat of the friend's car" : "not seated (the car's model has no seat node): hidden");
@@ -1393,6 +1428,7 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         }
     } else {
         if (g_ride.on) RideStep(player, nullptr, false, yp);  // out, before the car is let go
+        else MaskRelease();
         // the friend rides in THIS York's car: his figure on the seat beside the driver of the real car
         const bool rides = see && peer.passenger && myCar && NetFnsOk();
         static u8* seatedIn = nullptr;
@@ -1603,6 +1639,7 @@ void DollTick(void* playerPtr) {
         // has stood still for half a second when the figure is gone for any other reason).
         if (g_ride.on && (!net || !free || (int)(GetTickCount() - g_rideSeen) > 500))
             RideEnd(player, !net ? "multiplayer off" : !free ? "a scene began" : "the figure's update stopped");
+        if (g_maskHeld && !g_ride.on && (!net || (int)(GetTickCount() - g_rideSeen) > 500)) MaskRelease();
         if (wasNet && !net) {  // the session ended: the other player's figure and car go
             NetCarRelease("multiplayer off");
             DollRemove("multiplayer off");
