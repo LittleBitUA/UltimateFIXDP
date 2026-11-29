@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.1.** Most features are tested in game, the rest are marked _experimental_; everything new in 0.8.1 is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.2.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,11 +192,17 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
+### What's new in 0.8.2
+
+- **The Xbox 360 scene cameras are on for everyone.** In some places of the stages (the first one is on the forest path of the prologue) the camera becomes a fixed view of York from above or from the side, as on the Xbox 360. Confirmed in the game. Walking now turns with the view ("stick up" walks up the screen); that part is not checked yet. To turn the cameras off: `[World] SceneCameras=0` in `UltimateFix.ini`.
+- **Milk Barn storeroom seen from above** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) is on by default too (`[World] WarehouseTopView=0` turns it off). Not checked in the game yet.
+- **The frame statistics panel names your computer:** processor, video card, memory, and temperatures where they can be read (the video card on NVIDIA; the processor only while the Core Temp program runs, since Windows does not give it to ordinary programs).
+- The quality presets are on the home page only; the Screen tab no longer repeats them.
+
 ### What's new in 0.8.1
 
-**Nothing in this version has been checked in the game.** It comes from comparing the game's code with the Xbox 360 build. Everything is off until you turn it on in a new tab: F10 → Game and world → **Experimental**. Turn things on one at a time; if something misbehaves, turn it off and send `UltimateFix\ufx.log`. What proves itself moves to the main sections.
+**Nothing in this list has been checked in the game** (the scene cameras that came with it are confirmed and moved out of the tab in 0.8.2). It comes from comparing the game's code with the Xbox 360 build. Everything is off until you turn it on in a new tab: F10 → Game and world → **Experimental**. Turn things on one at a time; if something misbehaves, turn it off and send `UltimateFix\ufx.log`. What proves itself moves to the main sections.
 
-- **Scene cameras, as on the Xbox 360.** In some places of the stages the Xbox 360 camera becomes a fixed view of York; the PC build still finds those areas but no longer moves the camera.
 - **Lamp light distance** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)): street lamps go out 200 units from the camera in the town and 140 elsewhere; the distance can be raised up to four times.
 - **Tip time** ([#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16)): a tip window stays for 2 seconds whatever its length; now up to 8.
 - **Sun shadow distance** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the shadows end at 1000 units and far objects change brightness as they cross that line; the line can be moved out to 3000.
@@ -204,22 +210,6 @@ port with the Xbox 360 original:
 - **Chapter replay balance, as on the Xbox 360:** enemies by the chapter of your real save and the difficulty chosen in the replay menu.
 - **Sound fade after an event** ([#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29)): the jingle after a race is cut in one second; the fade can last up to 10.
 - **13 more counters for high FPS** that stand still above 120 frames/s, the play time counter among them.
-
-### What's new in 0.8.0
-
-A large update. The panel, the languages, the mod library, the before / after view and dragging characters are confirmed in the game; the rest is marked.
-
-- **A new F10 panel.** Sections with tabs, a start page with ready presets, "Basic / All settings", a search (Ctrl+F) and a description under every setting. The photo mode, the free camera and the quest editor open as their own windows.
-- **Interface languages.** Every text of the panel lives in a file in `UltimateFix\lang`; Ukrainian and English come with the mod, and anyone can add a language ([how](lang/README.md)). Fonts for Japanese, Chinese and Korean are taken from Windows.
-- **Mod library.** Mods are tiles with a cover and a green dot while they are on. A new mod folder appears without a restart. A mod can name its GitHub repository and the page then offers its updates. Only game files are accepted: archives are checked when opened and when installed, programs and scripts are refused ([for mod authors](docs/MODS.md)).
-- **Before / after.** V (or L3) shows the picture with and without the mod's graphics, with a line you drag.
-- **Photo mode.** Works from a gamepad; York and the placed character can be dragged with the mouse, by the body or by the axis handles over the head; "Hide York" and "Hide the others".
-- **DPQuest Studio.** A separate program for making quests: blocks on a canvas, the game's own map, "Run in the game". Quests are `.dpquest` files (data only), and a mod can bring them in a `quests` folder. Open it from F10 → Tools → quest editor. Not yet checked on a second machine.
-- **Game speed.** Without a frame limit the game ran up to 1.7 times too fast between 61 and 139 frames a second. Fixed; not confirmed in the game yet.
-- **The objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)) is half transparent again instead of a solid white block. Not checked in the game yet.
-- **English text corrections** ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)) come with the Fix mod. They apply only while the game still has the original English line, so a translation is never touched.
-- **DualSense:** the car's trigger effects are on by default and can be felt at once while you set them; no vibration or trigger effect while the pause map is open.
-- **The log** starts with the mod's version, Steam or GOG, the date and the Windows build.
 
 ### Screenshots
 
@@ -376,7 +366,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.1.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; усе нове в 0.8.1 не перевірено й типово вимкнено. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.2.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -538,11 +528,17 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
+### Що нового в 0.8.2
+
+- **Камери сцен з Xbox 360 увімкнені для всіх.** У деяких місцях рівнів (перше — на лісовій стежці прологу) камера стає нерухомою й дивиться на Йорка згори чи збоку, як на Xbox 360. Підтверджено в грі. Хода тепер повертається разом із видом («стік угору» веде вгору по екрану); цю частину ще не перевірено. Вимкнути камери: `[World] SceneCameras=0` в `UltimateFix.ini`.
+- **Склад «Мілк-Барн» із видом зверху** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) теж увімкнено типово (`[World] WarehouseTopView=0` вимикає). У грі ще не перевірено.
+- **Панель статистики кадру показує ваш комп'ютер:** процесор, відеокарту, пам'ять і температури, де їх можна прочитати (відеокарта — на NVIDIA; процесор — лише коли запущена програма Core Temp, бо Windows звичайним програмам її не дає).
+- Пресети якості лишилися тільки на головній сторінці; вкладка «Екран» їх більше не повторює.
+
 ### Що нового в 0.8.1
 
-**Нічого з цієї версії в грі не перевірено.** Усе знайдено порівнянням коду гри з версією для Xbox 360. Усе вимкнено, доки ви самі не ввімкнете в новій вкладці: F10 → Гра і світ → **Експериментальне**. Вмикайте по одному; якщо щось поводиться дивно, вимкніть і надішліть `UltimateFix\ufx.log`. Те, що себе покаже, перейде в основні розділи.
+**Нічого з цього списку в грі не перевірено** (камери сцен, що з'явилися разом із ним, підтверджено й у 0.8.2 винесено з вкладки). Усе знайдено порівнянням коду гри з версією для Xbox 360. Усе вимкнено, доки ви самі не ввімкнете в новій вкладці: F10 → Гра і світ → **Експериментальне**. Вмикайте по одному; якщо щось поводиться дивно, вимкніть і надішліть `UltimateFix\ufx.log`. Те, що себе покаже, перейде в основні розділи.
 
-- **Камери сцен, як на Xbox 360.** У деяких місцях рівнів камера Xbox 360 стає нерухомою й дивиться на Йорка збоку чи згори; версія для PC ці зони ще знаходить, але камеру не переставляє.
 - **Дальність світла ліхтарів** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)): вуличні ліхтарі гаснуть за 200 одиниць від камери в місті й за 140 деінде; відстань можна збільшити до чотирьох разів.
 - **Час підказки** ([#16](https://github.com/LittleBitUA/UltimateFIXDP/issues/16)): вікно підказки тримається 2 секунди, хоч який довгий текст; тепер до 8.
 - **Дальність тіней сонця** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): тіні закінчуються за 1000 одиниць, і далекі об'єкти міняють яскравість, перетинаючи цю межу; її можна відсунути до 3000.
@@ -550,22 +546,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Баланс повтору розділу, як на Xbox 360:** вороги за розділом вашого справжнього збереження і складність, вибрана в меню повтору.
 - **Згасання звуків після події** ([#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29)): мелодія після гонки обривається за секунду; згасання може тривати до 10.
 - **Ще 13 лічильників для високого FPS**, які стоять понад 120 кадрів/с, серед них лічильник часу гри.
-
-### Що нового в 0.8.0
-
-Велике оновлення. Панель, мови, бібліотеку модів, порівняння «до / після» і перетягування персонажів підтверджено в грі; решту позначено.
-
-- **Нова панель F10.** Розділи з вкладками, головна сторінка з готовими наборами, «Основні / Усі налаштування», пошук (Ctrl+F) і опис під кожним налаштуванням. Фоторежим, вільна камера й редактор квестів відкриваються окремими вікнами.
-- **Мови інтерфейсу.** Увесь текст панелі лежить у файлах у `UltimateFix\lang`; українська й англійська йдуть із модом, а додати мову може будь-хто ([як](lang/README.md)). Шрифти для японської, китайської й корейської беруться з Windows.
-- **Бібліотека модів.** Моди показано плитками з обкладинкою й зеленою крапкою, коли мод увімкнено. Нова тека мода з'являється без перезапуску. Мод може назвати свій репозиторій на GitHub, і сторінка запропонує його оновлення. Приймаються лише файли гри: архів перевіряється під час відкриття і встановлення, програми та скрипти відхиляються ([авторам модів](docs/MODS.md)).
-- **До / після.** V (або L3) показує картинку з графікою мода і без неї, лінію можна тягнути.
-- **Фоторежим.** Працює з ґеймпада; Йорка й поставленого персонажа можна тягнути мишею, за тіло або за ручки осей над головою; «Приховати Йорка» і «Приховати інших».
-- **DPQuest Studio.** Окрема програма для створення квестів: блоки на полотні, справжня мапа гри, «Запустити в грі». Квести — це файли `.dpquest` (лише дані), і мод може приносити їх у теці `quests`. Відкривається з F10 → Інструменти → редактор квестів. На іншому комп'ютері ще не перевірено.
-- **Швидкість гри.** Без ліміту кадрів гра йшла до 1,7 раза швидше, коли кадрів було від 61 до 139 на секунду. Виправлено; у грі ще не підтверджено.
-- **Світловий стовп цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)) знову напівпрозорий, а не суцільний білий блок. У грі ще не перевірено.
-- **Виправлення англійського тексту** ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)) ідуть із модом Fix. Вони діють, лише поки в грі стоїть оригінальний англійський рядок, тож переклад не зачіпається.
-- **DualSense:** ефекти триґерів у машині ввімкнено типово, і їх відчутно одразу під час налаштування; на мапі паузи немає вібрації й ефектів триґерів.
-- **Журнал** починається з версії мода, Steam чи GOG, дати й збірки Windows.
 
 ### На чиїх плечах стоїмо
 

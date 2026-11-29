@@ -2,6 +2,22 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.8.0
+
+A large update. The panel, the languages, the mod library, the before / after view and dragging characters are confirmed in the game; the rest is marked.
+
+- **A new F10 panel.** Sections with tabs, a start page with ready presets, "Basic / All settings", a search (Ctrl+F) and a description under every setting. The photo mode, the free camera and the quest editor open as their own windows.
+- **Interface languages.** Every text of the panel lives in a file in `UltimateFix\lang`; Ukrainian and English come with the mod, and anyone can add a language ([how](lang/README.md)). Fonts for Japanese, Chinese and Korean are taken from Windows.
+- **Mod library.** Mods are tiles with a cover and a green dot while they are on. A new mod folder appears without a restart. A mod can name its GitHub repository and the page then offers its updates. Only game files are accepted: archives are checked when opened and when installed, programs and scripts are refused ([for mod authors](docs/MODS.md)).
+- **Before / after.** V (or L3) shows the picture with and without the mod's graphics, with a line you drag.
+- **Photo mode.** Works from a gamepad; York and the placed character can be dragged with the mouse, by the body or by the axis handles over the head; "Hide York" and "Hide the others".
+- **DPQuest Studio.** A separate program for making quests: blocks on a canvas, the game's own map, "Run in the game". Quests are `.dpquest` files (data only), and a mod can bring them in a `quests` folder. Open it from F10 → Tools → quest editor. Not yet checked on a second machine.
+- **Game speed.** Without a frame limit the game ran up to 1.7 times too fast between 61 and 139 frames a second. Fixed; not confirmed in the game yet.
+- **The objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)) is half transparent again instead of a solid white block. Not checked in the game yet.
+- **English text corrections** ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22)) come with the Fix mod. They apply only while the game still has the original English line, so a translation is never touched.
+- **DualSense:** the car's trigger effects are on by default and can be felt at once while you set them; no vibration or trigger effect while the pause map is open.
+- **The log** starts with the mod's version, Steam or GOG, the date and the Windows build.
+
 ## What's new in 0.7.22
 
 - **The GOG version of the game is supported.** Until now the mod saw another `DP.exe` and switched itself off. The same DLL now works with both the Steam and the GOG release. Every patched place is checked against the GOG file, but the mod has not been played on it yet, so please report what does not work (with `UltimateFix\ufx.log`).
