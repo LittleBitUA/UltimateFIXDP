@@ -177,6 +177,7 @@ struct Config {
     int photoMoveX, photoMoveY, photoMoveZ, photoTurn;  // photo mode: York moved right / up / forward (tenths of a unit) and turned (degrees) from where he stood
     int photoPlay;           // 1 = the motion runs instead of holding the frame
     int photoFaceOn;         // 1 = the face page drives York's face
+    int netRideCamera;  // a passenger's camera: 0 = left as the game leaves it, 1 = the walking camera (default), 2 = the car's own camera
     int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
     int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
     wchar_t netServerName[24]; // the name of this game's server in the other players' lists

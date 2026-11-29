@@ -905,7 +905,9 @@ bool NetSeat(u8* doll, u8* car, bool beside = false) {
 //  - the full driving code on the friend's car: the bit idles the handler only in free play, so the ride ends when a scene begins;
 //  - the game's own get-out (FUN_004DE1D0): it frees the car's bodies, which are the mod's; getting out is done by hand.
 constexpr u32 kSetStateFn = 0x528F40, kPlayerAttachUpdateFn = 0x52DC80, kCarCameraFn = 0x537F10, kEventCarFn = 0x433B10, kStandPointFn = 0x540EA0,
-              kToGroundFn = 0x4E3110, kPoseResetFn = 0x40F0C0, kDriveHandlerVa = 0x4DD160, kEventObjPtrVa = 0xBD9E58, kCameraObjPtrVa = 0xBE1EA4;
+              kToGroundFn = 0x4E3110, kPoseResetFn = 0x40F0C0, kDriveHandlerVa = 0x4DD160, kEventObjPtrVa = 0xBD9E58, kCameraObjPtrVa = 0xBE1EA4,
+              kCameraModeFn = 0x534C60;  // thiscall(camera, mode), ret 4: loads the parameters of a camera mode (camera+154h)
+typedef void(__attribute__((thiscall)) * CameraModeFn)(void* camera, int mode);
 typedef void(__attribute__((thiscall)) * SetStateFn)(void* player, int state);
 typedef void(__attribute__((thiscall)) * PlayerAttachUpdateFn)(void* player, int);
 typedef void(__attribute__((cdecl)) * CarCameraFn)();
@@ -916,6 +918,7 @@ struct Ride {
     bool on;
     u8* car;
     u32 eventCar, playerBit, carFilter;  // what the ride changed, as it was before
+    int walkCamera;                      // the camera mode York walked with
 } g_ride;
 
 // The control mask bit 10000000h (CGame+8C5D0h). In free play it does two things the mod needs near the friend's car: the game's
@@ -944,12 +947,13 @@ bool RideFnsOk() {
     static const u8 kState[8] = {0x53, 0x55, 0x8B, 0x6C, 0x24, 0x0C, 0x56, 0x57}, kUpdate[8] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x8B, 0x86},
                     kCamera[8] = {0x83, 0xEC, 0x60, 0x53, 0x56, 0x8B, 0x35, 0xA4}, kEventCar[8] = {0x56, 0x8B, 0xF1, 0xE8, 0x08, 0x68, 0xFD, 0xFF},
                     kStand[8] = {0x8B, 0x44, 0x24, 0x08, 0x8B, 0x84, 0x81, 0x90}, kGround[8] = {0x83, 0xEC, 0x30, 0xD9, 0xEE, 0x56, 0xD9, 0x54},
-                    kPose[8] = {0xD9, 0xEE, 0xD9, 0x51, 0x74, 0xD9, 0x51, 0x70}, kHandler[8] = {0x83, 0xEC, 0x18, 0xA1, 0xA4, 0x9B, 0x8A, 0x00};
+                    kPose[8] = {0xD9, 0xEE, 0xD9, 0x51, 0x74, 0xD9, 0x51, 0x70}, kHandler[8] = {0x83, 0xEC, 0x18, 0xA1, 0xA4, 0x9B, 0x8A, 0x00},
+                    kMode[8] = {0x51, 0x53, 0x55, 0x8B, 0xE9, 0x8B, 0x85, 0x54};
     static int ok = -1;
     if (ok < 0) {
         ok = NetFnsOk() && BytesMatch(kSetStateFn, kState, 8) && BytesMatch(kPlayerAttachUpdateFn, kUpdate, 8) && BytesMatch(kCarCameraFn, kCamera, 8) &&
              BytesMatch(kEventCarFn, kEventCar, 8) && BytesMatch(kStandPointFn, kStand, 8) && BytesMatch(kToGroundFn, kGround, 8) &&
-             BytesMatch(kPoseResetFn, kPose, 8) && BytesMatch(kDriveHandlerVa, kHandler, 8);
+             BytesMatch(kPoseResetFn, kPose, 8) && BytesMatch(kDriveHandlerVa, kHandler, 8) && BytesMatch(kCameraModeFn, kMode, 8);
         if (!ok) Log("net partner: the game's functions for the passenger seat differ from DP.exe 1.01b: no riding in the friend's car");
     }
     return ok == 1;
@@ -1019,6 +1023,7 @@ bool RideEnter(u8* player, u8* car) {
     if (!sit) sit = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, 0x2590u, 1);
     if (!sit) return false;
     g_ride.car = car;
+    g_ride.walkCamera = *(volatile int*)(cam + 0x154);
     g_ride.eventCar = *(volatile u32*)(ev + 0xC);
     g_ride.playerBit = *(volatile u32*)(player + 0x24) & 0x8000u;
     g_ride.carFilter = *(volatile u32*)(car + 0x130);
@@ -1040,7 +1045,7 @@ bool RideEnter(u8* player, u8* car) {
     *(volatile u32*)(player + 0x63C) |= 0x40u;
     *(volatile u32*)(player + 0xD8) |= 0x80000000u;
     *(volatile u32*)(player + 0x638) &= ~0x8001u;
-    *(volatile u32*)(cam + 0x11C) = (*(volatile u32*)(cam + 0x11C) & ~3u) | 8u;
+    if (g_cfg.netRideCamera == 2) *(volatile u32*)(cam + 0x11C) = (*(volatile u32*)(cam + 0x11C) & ~3u) | 8u;  // as the game does for its car camera
     *(volatile int*)(player + 0x9F4) = -1;
     ((AttachFn)(uintptr_t)kAttachFn)(player, car, seat, nullptr, nullptr, nullptr, 0);
     g_ride.on = true;
@@ -1092,7 +1097,18 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         *(volatile u32*)(ev + 0xC) = *(volatile u32*)(car + 0x3C);  // scripts may rewrite both
         MaskHold();
         ((PlayerAttachUpdateFn)(uintptr_t)kPlayerAttachUpdateFn)(player, 0);  // York with the car, this very update
-        ((CarCameraFn)(uintptr_t)kCarCameraFn)();                              // nobody else runs the car's camera for a car moved by hand
+        // The camera. State 87h selects the car camera (mode 9), which nobody runs for a car moved by hand. Running it from
+        // here froze the game in the first test (0.8.6-test8: York sat, the car drove off, the game hung), so by default the
+        // mode York walked with is put back and the game's own walking camera follows him in his seat.
+        u8* cam = *(u8* volatile*)(uintptr_t)kCameraObjPtrVa;
+        if (g_cfg.netRideCamera == 2) {
+            ((CarCameraFn)(uintptr_t)kCarCameraFn)();
+        } else if (g_cfg.netRideCamera == 1 && cam && (uintptr_t)cam >= 0x10000 && *(volatile int*)(cam + 0x154) == 9 && g_ride.walkCamera >= 0 &&
+                   g_ride.walkCamera <= 0x10 && g_ride.walkCamera != 9) {
+            ((CameraModeFn)(uintptr_t)kCameraModeFn)(cam, g_ride.walkCamera);
+            static int told = 0;
+            if (told++ < 6) Log("net partner: the passenger's camera: mode %d put back (it is %d now)", g_ride.walkCamera, *(volatile int*)(cam + 0x154));
+        }
         return;
     }
     // On foot (not at a wheel, not getting into a car) near the friend's car: the game's own prompt is held back, the mod's seat

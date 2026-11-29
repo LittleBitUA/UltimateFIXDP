@@ -623,7 +623,10 @@ static const char kDefaultIni[] =
     "NetCarSound=1\r\n"
     "; 1 = the sound events of the other York's motions run. The same switch of the game also runs the motions' item events\r\n"
     "; (things put into his hands), which may clash with the weapon the mod shows: off until it has been seen in the game.\r\n"
-    "NetFigureSounds=0\r\n";
+    "NetFigureSounds=0\r\n"
+    "; The camera while York rides beside the driver of the other player's car: 1 = the walking camera follows him (default),\r\n"
+    "; 2 = the game's own car camera (the game froze with it in the first test), 0 = nothing is done about the camera.\r\n"
+    "NetRideCamera=1\r\n";
 
 int g_clampedOutput = 0;
 
@@ -1142,6 +1145,8 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.netCarCollision = (int)GetPrivateProfileIntW(L"Coop", L"NetCarCollision", 1, ini);
     g_cfg.netWeapons = (int)GetPrivateProfileIntW(L"Coop", L"NetWeapons", 1, ini);
     g_cfg.netWorldSync = (int)GetPrivateProfileIntW(L"Coop", L"NetWorldSync", 1, ini) ? 1 : 0;
+    g_cfg.netRideCamera = (int)GetPrivateProfileIntW(L"Coop", L"NetRideCamera", 1, ini);
+    if (g_cfg.netRideCamera < 0 || g_cfg.netRideCamera > 2) g_cfg.netRideCamera = 1;
     g_cfg.netCarSound = (int)GetPrivateProfileIntW(L"Coop", L"NetCarSound", 1, ini) ? 1 : 0;
     g_cfg.netFigureSounds = (int)GetPrivateProfileIntW(L"Coop", L"NetFigureSounds", 0, ini) ? 1 : 0;
     g_cfg.netTest = (int)GetPrivateProfileIntW(L"Coop", L"NetTest", 0, ini);  // the "test for one" button of the multiplayer page
