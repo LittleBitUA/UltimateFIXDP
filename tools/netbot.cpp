@@ -210,12 +210,26 @@ int main(int argc, char** argv) {
             lastStep = now;
             NetPeerState mine = {};
             mine.motion = mine.layerMotion = -1;
-            const float cx = heard ? last.pos[0] : 0.f, cy = heard ? last.pos[1] : 0.f, cz = heard ? last.pos[2] : 0.f;
+            // On foot the circle goes round the other York wherever he walks. In a car it stays where he stood when the bot first
+            // heard him (moved only when he has gone far away), or he could never walk up to the car; and the car waits while he
+            // stands near it and is not yet inside, so he can get in.
+            static float centre[3];
+            static bool haveCentre = false;
+            if (heard && (!car || !haveCentre || fabsf(last.pos[0] - centre[0]) > 400.f || fabsf(last.pos[2] - centre[2]) > 400.f)) {
+                for (int i = 0; i < 3; ++i) centre[i] = last.pos[i];
+                haveCentre = true;
+            }
+            const float cx = haveCentre ? centre[0] : 0.f, cy = haveCentre ? centre[1] : 0.f, cz = haveCentre ? centre[2] : 0.f;
             // on foot: 8 s walking, 8 s running, 4 s standing, and again; in a car: always driving
             const unsigned phase = ((now - start) / 1000u) % 20u;
             const int kind = car ? 3 : phase < 8 ? 1 : phase < 16 ? 2 : 0;
-            const float speed = car ? 22.f : kind == 1 ? 5.5f : kind == 2 ? 15.f : 0.f;  // units a second, as York's own
             const float r = car ? 45.f : 12.f;
+            bool waits = false;
+            if (car && heard && !last.passenger) {
+                const float wx = cx + r * cosf(angle) - last.pos[0], wz = cz + r * sinf(angle) - last.pos[2];
+                waits = wx * wx + wz * wz < 28.f * 28.f;
+            }
+            const float speed = waits ? 0.f : car ? 22.f : kind == 1 ? 5.5f : kind == 2 ? 15.f : 0.f;  // units a second, as York's own
             angle += speed / r * dt;
             mine.pos[0] = cx + r * cosf(angle);
             mine.pos[1] = cy;
@@ -230,7 +244,7 @@ int main(int argc, char** argv) {
             mine.car = car ? 7 : 0;
             mine.carSpeed = car ? speed : 0.f;
             mine.carSteer = car ? 0.25f : 0.f;
-            mine.carLamps = car ? 0x10u : 0u;  // headlights
+            mine.carLamps = car ? (waits ? 0x90u : 0x10u) : 0u;  // headlights, and the brake lamp while it waits
             mine.motionFrame = -1.f;  // the bot has no animator: the game runs the cycle on its own
             mine.motionRate = 1.f;
             mine.clock = clockStart >= 0 ? (uint32_t)((clockStart + (now - start) * 3u / 1000u) % 86400u) : 0xFFFFFFFFu;
