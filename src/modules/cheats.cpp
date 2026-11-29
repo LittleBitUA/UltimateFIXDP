@@ -334,6 +334,7 @@ static void NetCarBoxesOff(u8* car) {
     g_netCarBoxes = false;
 }
 // The friend left the car (or the place): the car stays where it is, as a parked one of the game's own again.
+bool g_netCarVoices = false;  // the engine voices on the friend's car are the mod's
 constexpr u32 kCarSoundStartFn = 0x54E480, kCarSoundUpdateFn = 0x54BFC0, kCarSoundStopFn = 0x541990;
 bool NetCarSoundFnsOk() {
     static const u8 kStart[8] = {0x83, 0xEC, 0x24, 0x53, 0x56, 0x8B, 0xF1, 0xF7}, kUpdate[8] = {0x83, 0xEC, 0x10, 0x56, 0x8B, 0xF1, 0x83, 0xBE},
@@ -344,10 +345,13 @@ bool NetCarSoundFnsOk() {
 }
 void NetCarRelease(const char* why) {
     if (!NetCarAlive()) return;
-    if (g_cfg.netCarSound && NetCarSoundFnsOk() && *(volatile u32*)(g_netCar + 0x145C)) {
+    // The engine is switched off with the car, but only voices the mod started, and never on a car the game drives (flag 8000h):
+    // stopping those takes the voices its driving code reads without a test (a crash at 00558B95h, seen in 0.8.6-test8).
+    if (g_netCarVoices && NetCarSoundFnsOk() && *(volatile u32*)(g_netCar + 0x145C) && !(*(volatile u32*)(g_netCar + 0x434) & 0x8000u)) {
         typedef void(__thiscall* CarFn)(void*);
-        ((CarFn)(uintptr_t)kCarSoundStopFn)(g_netCar);  // the engine is switched off with the car
+        ((CarFn)(uintptr_t)kCarSoundStopFn)(g_netCar);
     }
+    g_netCarVoices = false;
     // what was written for the drive is taken back: a car let go while it moved would keep turning its wheels, its lamps and siren
     *(volatile float*)(g_netCar + 0x13E4) = 0.f;
     *(volatile float*)(g_netCar + 0x4E0) = 0.f;
@@ -379,10 +383,11 @@ void NetCarDrive(float speed, float steer, u32 lamps) {
         typedef void(__thiscall* CarSoundFn)(void*, int);
         // A car with flag 8000h or 10000h is one the game drives or updates in its own way: its engine is the game's business.
         if (!*(volatile u32*)(car + 0x145C) && !(*flags & 0x18000u)) {
+            g_netCarVoices = true;
             ((CarFn)(uintptr_t)kCarSoundStartFn)(car);
             Log("net partner: the engine of the friend's car is started (%s)", *(volatile u32*)(car + 0x145C) ? "voices made" : "the game made none");
         }
-        if (*(volatile u32*)(car + 0x145C)) {
+        if (g_netCarVoices && *(volatile u32*)(car + 0x145C) && !(*flags & 0x8000u)) {
             const u32 had = *flags & 0x10000u;
             *flags |= 0x10000u;
             // the control mask bit a passenger holds (combat_strafe.cpp) also silences this function: lifted for the call
@@ -417,6 +422,10 @@ u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* min
             Log("net partner: car %d is the one York sits in, car %d stands in for the friend's", number, other);
             got = (u8*)((CarShowFn)(uintptr_t)kCarShowFn)((void*)(uintptr_t)kWorldFactoryVa, (u32)other, -1, 1);
             if (got == mine) got = nullptr;
+        }
+        if (got && *(volatile u32*)got == kNetCarVtable && (*(volatile u32*)(got + 0x434) & 0x8000u)) {
+            Log("net partner: car %d is being driven by the game (flag 8000h): not taken for the friend", number);
+            got = nullptr;
         }
         if (!got || *(volatile u32*)got != kNetCarVtable || (*(volatile u32*)(got + 0xDC) & 0x60)) {
             Log("net partner: the game gave no car %d for the friend (%08X)", number, (u32)(uintptr_t)got);

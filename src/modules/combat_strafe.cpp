@@ -1406,7 +1406,21 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     bool onFoot = false;
     if (see && peer.inCar) {
         int n = peer.car == 7 || peer.car == 8 || (peer.car >= 77 && peer.car <= 90) ? peer.car : 7;
-        if (myCar && n == me.car) n = n == 7 ? 8 : 7;  // the number of the car this York sits in is not asked for: the game would put it back at its place
+        // The number of the car this York sits in is not asked for: the game would put it back at its place. That holds from
+        // the moment he starts getting in until three seconds after he is out (states 38h and 88h are the getting in and out,
+        // when the car is no longer or not yet "driven"): asking for it in between took his own car from under him.
+        static int mineNumber = -1, shownNumber = -1;
+        static DWORD mineAt = 0;
+        if (myCar) {
+            mineNumber = me.car;
+            mineAt = GetTickCount();
+        }
+        const bool withCar = st == 0x38 || st == 0x87 || st == 0x88;
+        const bool mineStill = mineNumber >= 0 && (myCar || withCar || (int)(GetTickCount() - mineAt) < 3000);
+        if (mineStill && n == mineNumber) n = n == 7 ? 8 : 7;
+        // while he rides in the friend's car, or is busy with any car, the car shown is not exchanged for another
+        if ((riding || (withCar && !myCar)) && shownNumber >= 0) n = shownNumber;
+        shownNumber = n;
         const float ex = peer.carPos[0] - carAt[0], ey = peer.carPos[1] - carAt[1], ez = peer.carPos[2] - carAt[2];
         const bool jump = !carShown || ex * ex + ez * ez > 60.f * 60.f || dt <= 0.f;
         const float k = jump ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // the place comes smoothed already (netproto.h)
