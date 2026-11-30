@@ -580,6 +580,34 @@ void NoteRiverScene() {
         n ? ev : " none");
 }
 void DumpRiverMesh(void* dev);
+// The river itself, among the record-less draws with a water shader: its diffuse texture is a flat 4x4 one (a player's frame
+// capture, 0.7.10). The water shaders are half of the game's pixel shaders, and other things drawn with them arrive with the same
+// record-less defaults: puddles and wet patches on roads, road markings, hair. Up to 0.8.8 every one of them got the river's
+// record with RiverWater "always" (and, inside the river's scene, with the default too): light blue patches on the asphalt, light
+// blue hair (issue #33). Now only a draw whose diffuse texture is that small counts as the river. Asked once per texture pointer
+// and again after 3 seconds (a pointer can be given to another texture).
+bool RiverDiffuse(void* tex) {
+    if (!tex) return false;
+    struct Seen { void* tex; u32 when; bool river; };
+    static Seen seen[32];
+    static int next = 0;
+    const u32 now = GetTickCount();
+    for (Seen& e : seen)
+        if (e.tex == tex && now - e.when < 3000) return e.river;
+    void** vt = *(void***)tex;
+    typedef DWORD(WINAPI * TypeFn)(void*);
+    typedef HRESULT(WINAPI * DescFn)(void*, UINT, void*);
+    u32 desc[8] = {0};
+    const bool river = ((TypeFn)vt[10])(tex) == 3 && SUCCEEDED(((DescFn)vt[17])(tex, 0, desc)) && desc[6] && desc[7] && desc[6] <= 8 && desc[7] <= 8;
+    static int said = 0;
+    if (said < 12) {
+        ++said;
+        Log("water: a record-less water draw with a %ux%u diffuse texture: %s", desc[6], desc[7], river ? "the river" : "not the river, left as the game draws it");
+    }
+    seen[next] = {tex, now, river};
+    next = (next + 1) % 32;
+    return river;
+}
 template <typename Draw> HRESULT WaterDraw(void* dev, bool water, Draw draw) {
     if (water && g_cfg.riverWater && g_psC[10][1] == 0.f && g_psC[10][2] == 1.f) NoteRiverScene();
     const int mode = water ? WaterMode() : 0;
@@ -588,7 +616,8 @@ template <typename Draw> HRESULT WaterDraw(void* dev, bool water, Draw draw) {
     float c13[4] = {g_psC[13][0], g_psC[13][1], g_psC[13][2], g_psC[13][3]};
     if (mode == 3) {
         float mix = 0, weight = 0, colour[4];
-        if (g_psC[10][1] != 0.f || g_psC[10][2] != 1.f || !RiverRecord(&mix, &weight, colour)) return draw();  // not a record-less water draw
+        if (g_psC[10][1] != 0.f || g_psC[10][2] != 1.f || !RiverDiffuse(g_stageTex[0]) || !RiverRecord(&mix, &weight, colour))
+            return draw();  // not a record-less water draw, or not the river
         v[1] = mix;
         v[2] = 1.f - weight;
         for (int k = 0; k < 4; ++k) c13[k] = colour[k];
