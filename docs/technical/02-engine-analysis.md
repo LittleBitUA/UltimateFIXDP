@@ -1148,7 +1148,7 @@ The game writes one file, `savedata/dp.sav`, always `0x7A2620` bytes: a header o
 |---|---|---|---|
 | `0x000` | `0x120` | header | confirmed |
 | `0x120` | `0x45CC0` | record 0, the current game (`G+0x8C568`) | confirmed |
-| `0x120 + i*0x45CC0`, i = 1..27 | `0x45CC0` | save slots (`G+0xD2228` onward) | confirmed |
+| `0x120 + i*0x45CC0`, i = 1..27 | `0x45CC0` | chapter snapshots (`G+0xD2228` onward): record 1 + n is taken at the start of chapter n, they are not free save slots | confirmed |
 
 | Header offset | Type | Content | Status |
 |---|---|---|---|
@@ -1169,7 +1169,7 @@ The game writes one file, `savedata/dp.sav`, always `0x7A2620` bytes: a header o
 | `+0x4AA` | s8 | player type; 0 is the player character, 4 is the second playable character (player type 4) | confirmed |
 | `+0x42800` | u32 | play time in seconds | confirmed |
 
-A record is a straight copy of the block `G+0x8C568..G+0xD2228`, so everything in that block is saved: money, health, items, the clock, weather, target time windows, car fuel and durability. Runtime state outside it is not: the map point list and the player's current floor (`G+0x834FF4`).
+The full field map of a record is in [10-save-format.md](10-save-format.md). A record is a straight copy of the block `G+0x8C568..G+0xD2228`, so everything in that block is saved: money, health, items, the clock, weather, target time windows, car fuel and durability. Runtime state outside it is not: the map point list and the player's current floor (`G+0x834FF4`).
 
 ### How saving and loading run
 

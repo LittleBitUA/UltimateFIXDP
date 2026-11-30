@@ -1,0 +1,175 @@
+g_offset	rec_offset	size	count	type	name	confidence	evidence
+0x8C568	0x0	0x4	1	u32	record start; G+0x8C568 is returned by the record getter; first dword not seen accessed	guess	00418210
+0x8C56C	0x4	0x1	16	char[]	zero-terminated string copied to file header +0x00 by the save-image builder (strcpy from record+4); no writer found by constant offset, so the meaning "name/comment" is not shown by code	likely	006acab0
+0x8C57C	0x14	0x4	1	ptr	current action / talk packet (0x48 bytes to 0x8C5C4): +0 object pointer (talk partner; runtime pointer saved incidentally)	confirmed	0050b240 00436450 004399e0
+0x8C580	0x18	0x4	4	float[4]	action packet: position x,y,z,w	confirmed	0050b240 00436450 004f2d40
+0x8C5A0	0x38	0x4	1	float	action packet: angle	confirmed	0050b240 00436450 004f7060
+0x8C5A4	0x3C	0x4	1	u32	action packet: kind/code (compared with 4, 5, <10, >0x79)	likely	00436450 00434100 004fa790
+0x8C5A8	0x40	0x4	1	i32	action packet: target id, -1 = none (default -1)	likely	00452bc0 0050b240 004fd890
+0x8C5B0	0x48	0x4	1	u32	action packet: sub-kind byte (index into table 0x8C4048)	likely	0050b240 00611e80
+0x8C5B4	0x4C	0x4	1	u32	action packet: field cleared by 0050a060	guess	0050a060
+0x8C5B8	0x50	0x4	1	i32	action packet: requested action number (0xF..0x14, -1)	likely	004dc3d0 004dddb0 0050b240
+0x8C5C8	0x60	0x4	2	u32[2]	64-bit player action flags (set/clear/test)	confirmed	004fd820 004fd840 004fd860
+0x8C5D0	0x68	0x4	1	u32	mask of actions the scenario forbids	confirmed	004fede0 004fee60 0042f320
+0x8C5D4	0x6C	0x4	1	u32	second action mask (set together with 0x8C5D0 by 0042f320)	likely	0042f320 004feea0
+0x8C5D8	0x70	0x4	1	u32	third action mask	likely	0042f320 004fef00
+0x8C5DC	0x74	0x4	1	u32	value used by 0x527660..0x527AC0 (player helper), cleared there	guess	00527660 00527a60 00527ac0
+0x8C5E0	0x78	0x4	1	u32	flag word: low bits tested as 1<<n by the streaming code (005ecf90, 005ef6f0); bits 0x8000/0x10000/0x20000 set by script opcode; carried over a slot load	confirmed	00443060 005ecf90 0044fe00
+0x8C5E4	0x7C	0x1	1	u8	current suit digit (default 1)	confirmed	00452bc0 0044e730
+0x8C5E5	0x7D	0x1	1	u8	suit variant 1..10 (default 1)	confirmed	00452bc0 0044e730
+0x8C5E6	0x7E	0x1	1	u8	wanted/previous suit digit (default 1, 0xFF = none)	likely	0044ee90 0044f360 0052ebc0
+0x8C5E7	0x7F	0x1	1	u8	wanted/previous suit variant	likely	0044ee90 0044f360 0052ebc0
+0x8C5E8	0x80	0x2	1	u16	written 0x3C4C by 004376b0 (script op)	guess	004376b0
+0x8C5EC	0x84	0x4	1	u32	game flags. Bits seen: 1 (script), 2 open town field, 4 (getter 004508e0), 8/0x10/0x40/0x200/0x400/0x800/0x20000 (script opcodes), 0x20 sound state, 0x80 night, 0x100 "0x9906E valid", 0x1000 escort state saved, 0x2000 alternate inventory active, 0x4000 returned from chapter replay, 0x8000 (getter 004508f0), 0x10000 (getter 00450900), 0x80000 and 0x400000 (save kind), 0x1000000 resume event valid, 0x4000000 keep position, 0x10000000 HUD off, 0x80000000 slot loaded	confirmed	004508a0 00450d10 00430660 00454a30 00454be0 006acab0
+0x8C5F0	0x88	0x4	1	float	money (default 150.0)	confirmed	00452bc0 0044fe00
+0x8C5F4	0x8C	0x4	1	i32	small counter kept modulo 10 (adds, then -10 when >9)	guess	0057c370 005e05c0 005b2e80
+0x8C5F8	0x90	0x4	4	i32[4]	saved clock: day, hour (default 7), minute, second; copied from/to CTimer+8..+0x14	confirmed	00470900 004708b0 00452bc0
+0x8C608	0xA0	0x1	1	u8	episode	confirmed	0044f7c0 004526d0
+0x8C609	0xA1	0x1	1	i8	chapter 0..0x1A	confirmed	0044f7d0 004526d0
+0x8C60A	0xA2	0x1	1	u8	sub-step / timetable variant of the day	confirmed	0044f7e0 0044f7f0
+0x8C60B	0xA3	0x1	1	u8	difficulty in low 7 bits, bit 7 = game completed	confirmed	0043d270 00465170
+0x8C60C	0xA4	0x1	4	i8[4]	four bytes, default 0xFF; when the save image is built they are filled in the image (record +0xA4..+0xA7) from the object of 0042a4a0: +0x1B8, +0x1C0, +0x1BC, +0x1C4, each plus 1	likely	006acab0 00452bc0
+0x8C610	0xA8	0x2	512	i16[512]	list of "seen" ids, -1 = free; wiped by SetTimeOfDay	confirmed	0044f6c0 0044f6f0 00470950 00452bc0
+0x8CA10	0x4A8	0x1	1	i8	byte set by script opcode, read by 00441470	guess	00443060 00441470
+0x8CA11	0x4A9	0x1	1	i8	small counter/selector (script, NPC code 004aeca0/004c0010)	guess	00443060 004aeca0 004c0010
+0x8CA12	0x4AA	0x1	1	i8	playable-character kind loaded (0..4); index for the per-kind arrays at 0xCEB74..	confirmed	004fe4d0 0044f360
+0x8CA13	0x4AB	0x1	1	i8	playable-character kind wanted	confirmed	0044e730 0044f360
+0x8CA14	0x4AC	0x1	50	u8[50]	side-mission counter kind 0 (incremented by 0044f9b0)	confirmed	0044f9b0 0044f9e0
+0x8CA46	0x4DE	0x1	50	u8[50]	side-mission counter kind 1	confirmed	0044f9b0 0044f9e0
+0x8CA78	0x510	0x1	50	u8[50]	side mission: chapter when taken	confirmed	0043d270
+0x8CAAA	0x542	0x1	50	u8[50]	side mission: chapter when done	confirmed	0043d270 0043b3f0
+0x8CADC	0x574	0x4	199	i32[199]	script variables	confirmed	00446890 00433e40
+0x8CDF8	0x890	0x1	774	u8[774]	story flag bit array (6190 bits)	confirmed	00446890 00433e40
+0x8D0FE	0xB96	0x1	42394	?	NOT REFERENCED by any constant offset in the decompilation (0xA59A bytes). Only the whole-record memset/memcpy touch it; likely unused reserve	guess	scan of all functions
+0x97698	0xB130	0x4	379	i32[379]	item count, list 1 of 3 (the mod calls it "stored"); capped so that it plus 0x97C84 stays <= item max (ITEM.PRM +0x30). Indexed by item id 0..378	confirmed	00501780 004fd450 0044fe00
+0x97C84	0xB71C	0x4	379	i32[379]	item count, list 2 of 3 (second storage; counted per category by 004fd540; durability table for it at 0xD1164)	confirmed	004fd970 004fd540 00451690
+0x98270	0xBD08	0x4	379	i32[379]	item count carried (pockets); durability table 0xD00A4. Ids 236..300 (0x98620, 65 entries) are counted as one collection (trading cards, stat 0x82EB90), ids 301..310 at 0x98724; defaults: item 22 = 1, items 301,302,303 = 1	confirmed	004fd9f0 00451690 00450d10 00453cc0 00452bc0
+0x9885C	0xC2F4	0x4	379	i32[379]	backup of the carried list while flag 0x2000 (alternate inventory) is active; 0x98C0C/0x98D10 are its ids 236.. and 301..	confirmed	00450d10 00450db0
+0x98E48	0xC8E0	0x4	2	i32[2]	equipped item per slot (slot 0 in hands)	confirmed	004fd8a0 004fd920
+0x98E50	0xC8E8	0x4	67	float[67]	rounds in the clip per weapon item 0..66 (default from ITEM.PRM, 100.0 for infinite)	confirmed	00452bc0 004fdfe0 0044fe00
+0x98F5C	0xC9F4	0x1	48	u8[48]	bit set by item id (12 dwords copied on slot load): "item ever obtained" style flags	likely	004fdfb0 0044fe00
+0x98F8C	0xCA24	0x4	4	u32[4]	four dwords carried over a slot load; no other reference	guess	0044fe00
+0x98F9C	0xCA34	0x4	28	i32[28]	achievement/record counters by kind 0..27 (kind 1 counts to 10; several are one-shot), carried over a slot load	confirmed	00450460 00450520 004505c0 0044fe00
+0x9900C	0xCAA4	0x1	1	i8	level 0..8+ used by the 0x5FB8C0 screen (beard/shave stage?)	guess	005fb8c0
+0x9900D	0xCAA5	0x1	1	i8	previous value of 0x9900C	guess	005fb8c0
+0x99010	0xCAA8	0x4	10	float[10]	per suit row (index 0xCED48) value 0..100 that grows with use (suit dirtiness)	likely	004557a0 004550a0 005fb8c0
+0x99038	0xCAD0	0x4	1	i32	counter used with the suit dirt logic	guess	004550a0
+0x9903C	0xCAD4	0x4	1	i32	counter 0..20 used with the suit dirt logic	guess	004550a0 005fb8c0
+0x99040	0xCAD8	0x1	1	i8	saved interior mark (G+0x834FE4)	confirmed	00451450 00454be0
+0x99041	0xCAD9	0x1	1	i8	saved zone id (G+0x834FE0)	confirmed	00451450 00454be0
+0x99042	0xCADA	0x1	1	i8	saved G+0x834FEC on save, restored into G+0x834FE8 (sub-zone); 0xFF = none	confirmed	00451450 00454be0
+0x99043	0xCADB	0x1	1	i8	saved G+0x834FF8	confirmed	00451450 00454be0
+0x99044	0xCADC	0x2	1	u16	start point number (loaded into 0x13936FC)	likely	00439160 00506f70
+0x99048	0xCAE0	0x4	4	float[4]	saved player position (object +0x58)	confirmed	00451450 00509080
+0x99058	0xCAF0	0x4	4	float[4]	saved player rotation (object +0x78)	confirmed	00451450 00509080
+0x99068	0xCB00	0x4	1	u32	bit mask built from 64 slots at 0x1437688 at save time	likely	00451450 005d2100 005e10a0
+0x9906C	0xCB04	0x2	1	u16	current script/area id (zeroed on slot load)	likely	00433b10 00439690 004548f0
+0x9906E	0xCB06	0x2	1	u16	value valid while flag 0x100 is set	confirmed	004508a0 0044f7a0
+0x99070	0xCB08	0x4	1	i32	id, -1 = none (default -1; set from object +0x9F4)	likely	004dcad0 005d4de0 00452bc0
+0x99074	0xCB0C	0x4	1	i32	script stopwatch running flag (start time at 0xCED78)	likely	00443060
+0x99078	0xCB10	0x78	50	struct[50]	resident (NPC) record by id: +0 u8 (default 1, costume), +1 u8 (default 1), +2 flag bits, +3 i8 timetable/travel state, +6 i8 forced timetable slot, +8.. timetable entry data	confirmed	0044fc60 004c08f0 004c7300 00452bc0
+0x9A7E8	0xE280	0x40	50	struct[50]	second resident record by id: +0 and +0x10 16-byte vectors, +0x20 byte, +0x24 u32 flags, +0x28 u32	confirmed	0044fca0 004c08d0 004c7300
+0x9B468	0xEF00	0x24	256	struct[256]	character state records: +0 flag byte (0x40 used, 0x20, 4), +1..+5 bytes, +6 u16 key (-1 free), +8 u32, +0xC u16, +0xE u16 health, +0x10 position 4 floats, +0x20 angle. Entries 0..99 keyed (004b0f80), entries 100..255 (from 0x9C278) rewritten at each save from live characters	confirmed	00450910 004b0f80 004b1560
+0x9D868	0x11300	0x4	256	u8[4][256]	table of 256 four-byte entries used by the NPC manager	confirmed	0044fcc0 004b0f60 004b38d0
+0x9DC68	0x11700	0x28	4608	struct[4608]	per-place object state: +0 i8 zone, +1 i8 interior, +2 i16 node id (-1 free), +4 u32 flags, +8..+0x27 eight dwords of object data. Looked up by (zone, interior, node) by about 20 object classes	confirmed	00452bc0 00453d80 00453e40 00450950
+0xCAC68	0x3E700	0x8	256	struct[256]	per-place state, 8 bytes: zone, interior, i16 node (-1 free), 2 x u16	confirmed	00452bc0 00453fc0 00454050 00450a30
+0xCB468	0x3EF00	0x4	512	struct[512]	list A of (zone, interior, i16 node): objects removed/taken for good (kept across chapter slot loads)	confirmed	004544e0 00454410 00450c00 004548f0
+0xCBC68	0x3F700	0x4	64	struct[64]	list B of (zone, interior, i16 node): same use, second class (object byte +0x499 != 0)	confirmed	004544e0 00454410
+0xCBD68	0x3F800	0x8	256	struct[256]	(zone, interior, i16 node, u16, i16): node value override applied to the navigation node +0x28 when the zone loads	confirmed	00454110 00454370
+0xCC568	0x40000	0x10	128	struct[128]	placed/dropped object: position x,y,z (3 floats) + i32 id (-1 free)	confirmed	00450c70 00450cc0 00450ce0
+0xCCD68	0x40800	0x8	128	struct[128]	(zone, interior, i16 node, u8 state default 1, u8, u16 default 100) - switchable object state (handler of object type 0x6B and others)	confirmed	004541c0 00454260 00450b10
+0xCD168	0x40C00	0x4	128	struct[128]	list of (zone, interior, i16 node) already visited/used by the player (first time raises statistics 0x12/0x13)	confirmed	004542c0
+0xCD368	0x40E00	0x4	128	u8[4][128]	time windows of destinations, town	confirmed	00452270 00453a70
+0xCD568	0x41000	0x4	416	u8[4][13][32]	time windows of destinations, 13 other areas (zones 1..6, 8..11, 0x28..0x2A)	confirmed	00453a70
+0xCDBE8	0x41680	0x1	384	?	not referenced	guess	scan
+0xCDD68	0x41800	0x1	1	u8	weather: rain flag	confirmed	004740a0
+0xCDD69	0x41801	0x1	1	u8	weather: profile	confirmed	004740a0 00472c70
+0xCDD6A	0x41802	0x1	1	u8	weather: type 0 clear,1 cloudy,2 rain	confirmed	004740a0
+0xCDD6B	0x41803	0x1	5	u8[5]	weather: more state bytes (+3, +4, +6, +7)	confirmed	00471e30 004709f0 004740a0
+0xCDD70	0x41808	0x4	1	u32	weather: preset row / value	confirmed	00471e30 004740a0
+0xCDD74	0x4180C	0x4	1	float	script-set float, default 300.0	likely	00452bc0 00443060
+0xCDD78	0x41810	0x4	1	float	script-set float, default 50.0 (read by 0043d400)	likely	00452bc0 00443060 0043d400
+0xCDD7C	0x41814	0x4	1	i32	"event core snapshot has flag 0x2000" mark	likely	00430a10 004309b0
+0xCDD80	0x41818	0x4	28	u32[28]	event core snapshot (core +8..+0x24 and +0xA0..+0xEC), written at each save	confirmed	00430a10 0072a470 004309b0
+0xCDDF0	0x41888	0x4	128	u16[2][128]	once-only list kind 0: pairs (script number, event id)	confirmed	00453270
+0xCDFF0	0x41A88	0x4	128	u16[2][128]	once-only list kind 1	confirmed	00453270
+0xCE1F0	0x41C88	0x4	128	u16[2][128]	once-only list kind 2: resume points already saved (opcode C2)	confirmed	00453270 00430660
+0xCE3F0	0x41E88	0x4	128	u16[2][128]	once-only list kind 3	likely	00453270
+0xCE5F0	0x42088	0x2	1	i16	current music track number (sound manager)	likely	0046deb0 0046ea70 00438aa0
+0xCE5F8	0x42090	0x4	128	u16[2][128]	pair list (add 0044f720, test 0044f760)	confirmed	0044f720 0044f760
+0xCE7F8	0x42290	0x1	768	?	not referenced	guess	scan
+0xCEAF8	0x42590	0x2	4	i16[4]	four counters (-1 = off), incremented by 0x60FB90..0x60FF10	likely	0060fb90 0060fbd0 0060fc00 0060ff10
+0xCEB00	0x42598	0x1	3	u8[3]	three option bytes of the 0x60F/0x614 module (its +0x634, +0x638, +0x640)	likely	0060fc60 00614e10
+0xCEB04	0x4259C	0x4	6	u32[6]	block of the 0x604..0x60A module: +0 flags (bits 1, 0x80), +4.. three ids (0x3520, 0x351E, 0x351F), then u16 values (defaults 0x7E1, 0x5CA, 0x3E6, 0x7E1); carried over a slot load (0xCEB04..0xCEB18)	likely	00604fa0 00608510 0044fe00
+0xCEB1C	0x425B4	0x4	1	u32	bit mask; all of the low 9 bits set gives an achievement; kept across slot loads	confirmed	0043d270 004533c0 004548f0
+0xCEB20	0x425B8	0x4	1	ptr	scripted camera request: object pointer (runtime)	confirmed	00680070 0041b030
+0xCEB24	0x425BC	0x4	4	float[4]	scripted camera request: position	confirmed	00680070 0053afe0
+0xCEB34	0x425CC	0x4	8	float[8]	scripted camera request: two 4-float vectors	confirmed	00680070 0068b9c0
+0xCEB54	0x425EC	0x4	1	i32	scripted camera request: active flag	confirmed	004b5610 004b5780
+0xCEB58	0x425F0	0x4	1	u32	scripted camera request: handle	confirmed	00680070 0044c120
+0xCEB5C	0x425F4	0x4	1	i32	scripted camera request: kind (6, 7, 8)	confirmed	004b5610 00452b40
+0xCEB60	0x425F8	0x4	2	float[2]	scripted camera request: two floats (100.0 default)	confirmed	004b5610 00680070
+0xCEB68	0x42600	0x4	2	u32[2]	two object handles (runtime)	likely	005079b0 005fb4d0 004fff40
+0xCEB70	0x42608	0x4	1	float	car value handed over from the car object +0x11D8 (fuel; -100 = empty)	likely	0054dd00 0054e2e0 00555b50
+0xCEB74	0x4260C	0x4	5	float[5]	max health per character kind (defaults 100, 85, 100, 1000, 100)	confirmed	00452bc0 004fe4d0 00504510
+0xCEB88	0x42620	0x4	5	float[5]	health per character kind	confirmed	004fe520 004fe670 00504510
+0xCEB9C	0x42634	0x4	5	float[5]	shown health per kind (moves toward health)	likely	004fe6c0 00504510
+0xCEBB0	0x42648	0x4	1	float	value set by 004fe590	guess	004fe590
+0xCEBB4	0x4264C	0x4	1	float	pulse/stamina limit (default 100.0)	likely	004fe5b0 004fe5c0 00504510
+0xCEBB8	0x42650	0x4	1	float	pulse/stamina value (rises, compared with the limit)	likely	004fe5e0 00504510
+0xCEBBC	0x42654	0x4	1	?	not referenced separately (copied on slot load)	guess	0044fe00
+0xCEBC0	0x42658	0x4	1	float	recovery delay timer (set to 300.0)	likely	004fe6e0 00504510
+0xCEBC4	0x4265C	0x4	5	float[5]	pulse rate multiplier per kind (reset to 100.0)	likely	004fe710 00504510
+0xCEBD8	0x42670	0x4	5	float[5]	timer of that multiplier per kind	likely	004fe730 00504510
+0xCEBEC	0x42684	0x4	5	float[5]	gauge A per kind, 0..100 (hunger or sleepiness)	likely	004fe7f0 00504510
+0xCEC00	0x42698	0x4	5	float[5]	gauge A second value (kept >= 0)	guess	004fe7d0 00504510
+0xCEC14	0x426AC	0x4	5	float[5]	gauge A rate multiplier (reset to 100.0)	likely	004fe810 00504510
+0xCEC28	0x426C0	0x4	5	float[5]	gauge A multiplier timer	likely	004fe830 00504510
+0xCEC3C	0x426D4	0x4	5	float[5]	gauge B per kind, 0..100 (the other of hunger/sleepiness)	likely	004fe770 00504510
+0xCEC50	0x426E8	0x4	5	float[5]	gauge B second value	guess	004fe750 00504510
+0xCEC64	0x426FC	0x4	5	float[5]	gauge B rate multiplier	likely	004fe790 00504510
+0xCEC78	0x42710	0x4	5	float[5]	gauge B multiplier timer	likely	004fe7b0 00504510
+0xCEC8C	0x42724	0x4	4	i32[4]	clock (day, hour, minute, second) at the start of the chapter	confirmed	00452510
+0xCEC9C	0x42734	0x4	1	u32	chapter counter compared with rank thresholds on the result screen	likely	00452510 005f86e0
+0xCECA0	0x42738	0x4	1	u32	chapter counter (adds a short from 0044e120)	likely	0044e120 005f86e0
+0xCECA4	0x4273C	0x4	1	u32	chapter counter (added in the player update 0052ebc0)	likely	0052ebc0 005f86e0
+0xCECA8	0x42740	0x10	10	struct[10]	per suit row: i32, i32, float, float (suit cleaning state used by 0x5FB8C0)	likely	005fb8c0 005fb4d0
+0xCED48	0x427E0	0x4	1	i32	suit row	confirmed	0044e730 004557a0
+0xCED4C	0x427E4	0x4	1	i32	previous suit row	likely	00504510 005fb8c0
+0xCED50	0x427E8	0x1	1	u8	byte, carried over a slot load	guess	0044fe00 00452bc0
+0xCED51	0x427E9	0x1	1	i8	level -1..n (default -1) compared by the 0x56F9A0 / 0x62E640 code; kept across slot loads when not -1	likely	004548f0 00454a30 0062e640
+0xCED52	0x427EA	0x2	1	u16	zeroed by the initialiser only	guess	00452bc0
+0xCED54	0x427EC	0x2	2	u16[2]	resume event: script number, event id	confirmed	00430660 00439160 00446af0
+0xCED58	0x427F0	0x4	1	float	real time spent in the chapter (frame delta added by the field task)	likely	00452510 005d26b0 005f86e0
+0xCED5C	0x427F4	0x4	1	i32	counter (0064fa30)	guess	0064fa30
+0xCED60	0x427F8	0x4	1	u32	bit mask 1<<zone set on entering a zone	confirmed	005df190 0064da20
+0xCED64	0x427FC	0x1	1	u8	toggle used by 0x64FA30 / 0x650C60	guess	0064fa30 00650c60
+0xCED65	0x427FD	0x1	1	u8	flag set by script opcode, read by the player code	likely	00443060 00527660
+0xCED66	0x427FE	0x1	2	u8[2]	two values 0..2 picked by NPC code (rand % 3)	likely	004aeca0 004c0010
+0xCED68	0x42800	0x4	2	u64	play time in seconds (low, high); kept across slot loads	confirmed	0044f620 006acab0 004548f0
+0xCED70	0x42808	0x4	1	?	not referenced	guess	scan
+0xCED74	0x4280C	0x4	1	float	timer reset at chapter start	likely	00452510 00528f40 005d26b0
+0xCED78	0x42810	0x4	2	u64	play time at the start of the script stopwatch	likely	00443060
+0xCED80	0x42818	0x1	4096	u8[4096]	bit set (32768 bits); first setting of a bit bumps counter kind 1; carried over a slot load	confirmed	004fa400 0044fe00
+0xCFD80	0x43818	0x4	2	u32[2]	escort/chase mission state saved from CEvent+0x3000/+0x3004 (type 0x1F5)	confirmed	00430a10 00446af0
+0xCFD88	0x43820	0x1	2	u8[2]	two field-task flags	likely	005cde00 005df8e0
+0xCFD8A	0x43822	0x2	1	i16	field-task value (seconds-like, scaled)	likely	005cde00 005dca50
+0xCFD90	0x43828	0x8	16	u64[16]	64-bit mask per index (object byte +0x152F) used by the 0x62E/0x62F code	likely	0062eae0 0062eb30 0062f000
+0xCFE10	0x438A8	0x4	1	i32	one-shot flag	likely	005aace0 0053afe0
+0xCFE14	0x438AC	0x4	1	float	car value handed over from the car object +0x11F4 (durability; -100 = wrecked)	likely	0054dd40 0054e2e0 00555b50
+0xCFE18	0x438B0	0x4	1	i32	NPC manager mode (setter 004b21b0)	likely	004b21b0 004ae260 004b1c30
+0xCFE1C	0x438B4	0x4	64	u32[64]	event core snapshot, second part (core +0x428, 0x100 bytes)	confirmed	00430a10 004309b0
+0xCFF1C	0x439B4	0x4	4	u32[4]	16 bytes shared by all records: copied to header +0x110 on save and from the header on load; carried over a slot load	confirmed	00464590 006acab0 0044fe00
+0xCFF2C	0x439C4	0x4	1	i32	counter capped at 10	confirmed	00450670 004506e0
+0xCFF30	0x439C8	0x4	1	i32	counter capped at 10, multiplies the salary (SALARY.PRM)	confirmed	00450670 00452570
+0xCFF34	0x439CC	0x4	2	i32[2]	weather override: day, part of day	confirmed	00472240 004735f0
+0xCFF3C	0x439D4	0x1	1	i8	weather override value, -1 = none	confirmed	00472240 00472d00
+0xCFF3D	0x439D5	0x1	1	u8	field-task flag	likely	005dbd30 005dbd40
+0xCFF4C	0x439E4	0x4	4	i32[4]	two pairs of frame counters (previous, current), capped at 36000	likely	005dad10
+0xCFF5C	0x439F4	0x4	27	u32[27]	per-chapter table 1 (0x6C bytes, result screen)	likely	00452bc0 005f86e0
+0xCFFC8	0x43A60	0x4	1	u32	value zeroed by the initialiser, used by the result screen	guess	00452bc0 005f86e0
+0xCFFCC	0x43A64	0x4	27	u32[27]	per-chapter table 2: result written at index chapter+1	confirmed	005f86e0 00452bc0
+0xD0038	0x43AD0	0x4	27	u32[27]	per-chapter table 3	likely	00452bc0
+0xD00A4	0x43B3C	0x4	1072	float[67][16]	weapon durability, carried: 16 floats per weapon item 0..66 (one per held piece, sorted)	confirmed	00451690 00451740 00647730
+0xD1164	0x44BFC	0x4	1072	float[67][16]	weapon durability, list 2 (0x97C84)	confirmed	00451690 00451740
+0xD2224	0x45CBC	0x4	1	?	last dword of the record, not referenced	guess	scan

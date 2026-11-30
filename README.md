@@ -364,7 +364,7 @@ UltimateFix\mods\Ukrainian\
 
 ### Development
 
-Technical documentation: [docs/technical/](docs/technical/). The newest one is [the comparison with the Xbox 360 build](docs/technical/09-xbox-360-comparison.md): what differs from the console, what the mod changes, and what is still unchecked. The same story for players is on the site: [How it was fixed](https://ultimatefixdp.github.io/analysis.html).
+Technical documentation: [docs/technical/](docs/technical/). The save file is mapped field by field in [10-save-format.md](docs/technical/10-save-format.md), with a reader in `tools/dpsave.py`. The newest one is [the comparison with the Xbox 360 build](docs/technical/09-xbox-360-comparison.md): what differs from the console, what the mod changes, and what is still unchecked. The same story for players is on the site: [How it was fixed](https://ultimatefixdp.github.io/analysis.html).
 
 ```bash
 make                                  # build/X3DAudio1_7.dll
@@ -705,7 +705,7 @@ UltimateFix\mods\Ukrainian\
 
 ### Розробка
 
-Технічна документація (англійською): [docs/technical/](docs/technical/). Найновіший документ — [порівняння з версією для Xbox 360](docs/technical/09-xbox-360-comparison.md): що відрізняється від консолі, що змінює мод і що ще не перевірено. Те саме простішою мовою — на сайті: [Як це виправлялося](https://ultimatefixdp.github.io/analysis.html).
+Технічна документація (англійською): [docs/technical/](docs/technical/). Файл збереження розписано по полях у [10-save-format.md](docs/technical/10-save-format.md), читає його `tools/dpsave.py`. Найновіший документ — [порівняння з версією для Xbox 360](docs/technical/09-xbox-360-comparison.md): що відрізняється від консолі, що змінює мод і що ще не перевірено. Те саме простішою мовою — на сайті: [Як це виправлялося](https://ultimatefixdp.github.io/analysis.html).
 
 ```bash
 make                                  # build/X3DAudio1_7.dll
