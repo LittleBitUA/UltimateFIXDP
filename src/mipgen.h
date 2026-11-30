@@ -258,6 +258,9 @@ inline u8* BuildChain(const void* data, u32 size, u32* outSize, void* (*alloc)(u
                 }
             }
     }
+    // Whether the alpha means anything: DXT3 / DXT5 always; DXT1 has its one-bit kind; a 32-bit picture only when its header
+    // says it has alpha (the alpha byte of an X8R8G8B8 picture is whatever the tool left there).
+    const bool weigh = kind == kRgb32 ? (dds[20] & 1) != 0 : true;
     u8* cur = a;
     u8* next = b;
     u8* dst = out + 128 + top;
@@ -271,8 +274,38 @@ inline u8* BuildChain(const void* data, u32 size, u32* outSize, void* (*alloc)(u
                 const u8* p10 = p00 + sy * w * 4;
                 const u8* p11 = p10 + sx * 4;
                 u8* d = next + (y * nw + x) * 4;
-                for (int k = 0; k < 4; ++k) d[k] = (u8)((p00[k] + p01[k] + p10[k] + p11[k] + 2) >> 2);
+                // The colour is averaged by the alpha of each pixel: a cut-out texture (hair, wires, road markings) keeps
+                // some other colour under its transparent pixels, and a plain average pulled that colour into the visible
+                // ones of every smaller level (issue #33: light blue hair and markings). Nothing visible in the four: the
+                // plain average, replaced below by the colour of the neighbours.
+                const u32 a4 = weigh ? (u32)p00[3] + p01[3] + p10[3] + p11[3] : 0;
+                for (int k = 0; k < 3; ++k)
+                    d[k] = a4 ? (u8)(((u32)p00[k] * p00[3] + (u32)p01[k] * p01[3] + (u32)p10[k] * p10[3] + (u32)p11[k] * p11[3] + a4 / 2) / a4)
+                              : (u8)((p00[k] + p01[k] + p10[k] + p11[k] + 2) >> 2);
+                d[3] = (u8)((p00[3] + p01[3] + p10[3] + p11[3] + 2) >> 2);
             }
+        // A fully transparent pixel next to visible ones takes their colour, so the filter between the two fades the alpha
+        // only and brings no other colour in. Only transparent pixels are written and only visible ones read: in place.
+        if (weigh)
+            for (u32 y = 0; y < nh; ++y)
+                for (u32 x = 0; x < nw; ++x) {
+                    u8* d = next + (y * nw + x) * 4;
+                    if (d[3]) continue;
+                    u32 sum[3] = {0, 0, 0}, n = 0;
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            const int xx = (int)x + dx, yy = (int)y + dy;
+                            if (xx < 0 || yy < 0 || xx >= (int)nw || yy >= (int)nh) continue;
+                            const u8* q = next + ((u32)yy * nw + (u32)xx) * 4;
+                            if (!q[3]) continue;
+                            sum[0] += q[0];
+                            sum[1] += q[1];
+                            sum[2] += q[2];
+                            ++n;
+                        }
+                    if (n)
+                        for (int k = 0; k < 3; ++k) d[k] = (u8)((sum[k] + n / 2) / n);
+                }
         if (kind == kRgb32) {
             for (u32 i = 0; i < nw * nh * 4; ++i) dst[i] = next[i];
         } else {
