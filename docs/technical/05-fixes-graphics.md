@@ -458,7 +458,7 @@ No Xbox capture of the water could be used as a reference: the project's own Xbo
 
 For a water draw that came with mix 0 and bias 1 (the record-less defaults), the mod writes what the `_river` record gives an object that has it: c10 = (x, mix, 1 - weight, w) and c13 = the record's colour. It also scales the wave map's UV (vertex shader constant c243.xy, the scroll scale) by 1/16: with the game's UV the shared normal map repeats below a pixel on the river and reads as white noise, while on the Xbox the wave cells are tens of pixels wide.
 
-`[Fixes] RiverWater`: 0 off, 1 always, 2 only in the scene by the river (the default since 0.7.11). Mode 2 tests that a scene runs (bit 31 of the dword at 0x008A6074) and that its id at 0x008A6078 is 3. Everywhere else the port's water stays. An ini with the 0.7.10 default (1) is migrated once.
+`[Fixes] RiverWater`: on or off (1 by default), and only in the scene by the river: the mod tests that a scene runs (bit 31 of the dword at 0x008A6074) and that its id at 0x008A6078 is 3. Everywhere else the port's water stays. Up to 0.8.9 there were three values, 1 meaning "always" and 2 "only in the scene"; "always" was removed in 0.8.10 at the owner's word after issue #33 (below), and both old values now read as on.
 
 ### What is still unknown
 
