@@ -2,6 +2,12 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.8.3 to 0.8.5
+
+- 0.8.5: **the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): the fix of 0.8.3 did nothing on the reporter's computer and his log did not say why. The pillar's texture is now recognised more loosely, and the log records what the fix sees (lines starting with `marker:`). Still not confirmed.
+- 0.8.4: **lamp light from farther away** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)) is out of the Experimental tab: a player confirmed it in the game. The light of street lamps now reaches twice as far by default; the setting is in F10 → Graphics → Light and shadows.
+- 0.8.3: **the objective's light pillar, second try** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). The fix of 0.8.0 blended the wrong part of the model. The mod now takes the pillar out of the solid objects and draws it half transparent. Not checked in the game yet.
+
 ## What's new in 0.8.1
 
 **Nothing in this list has been checked in the game** (the scene cameras that came with it are confirmed and moved out of the tab in 0.8.2). It comes from comparing the game's code with the Xbox 360 build. Everything is off until you turn it on in a new tab: F10 → Game and world → **Experimental**. Turn things on one at a time; if something misbehaves, turn it off and send `UltimateFix\ufx.log`. What proves itself moves to the main sections.

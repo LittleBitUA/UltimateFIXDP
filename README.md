@@ -195,9 +195,6 @@ port with the Xbox 360 original:
 - **Light blue hair, wires and road markings** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)). The mod builds the smaller copies of textures the game ships without them (so far textures do not shimmer). For cut-out textures (hair, wires, markings) it averaged in the colour that lies under their transparent parts, and that colour showed through at a distance. The smaller copies now take the colour only from the visible parts. Not checked in the game yet.
 - 0.8.7: **Xbox 360 look, corrected against the console.** The console's final shader was read from a captured frame of the console version: the PC shader's bluish-grey night tone, which the console lacks, is dropped with the look on, and the TV gamma is off by default. Not checked in the game yet.
 - 0.8.6: **fire on R2 while aiming with L2** ([#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32)) on gamepads of other makers that work in the Xbox mode (Logitech, 8BitDo, PowerA, Razer and others). Not checked in the game yet.
-- 0.8.5: **the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): the fix of 0.8.3 did nothing on the reporter's computer and his log did not say why. The pillar's texture is now recognised more loosely, and the log records what the fix sees (lines starting with `marker:`). Still not confirmed.
-- 0.8.4: **lamp light from farther away** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)) is out of the Experimental tab: a player confirmed it in the game. The light of street lamps now reaches twice as far by default; the setting is in F10 → Graphics → Light and shadows.
-- 0.8.3: **the objective's light pillar, second try** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). The fix of 0.8.0 blended the wrong part of the model. The mod now takes the pillar out of the solid objects and draws it half transparent. Not checked in the game yet.
 
 ### What's new in 0.8.2
 
@@ -549,9 +546,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Блакитне волосся, дроти й дорожня розмітка** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)). Мод будує зменшені копії текстур, яких гра не має (щоб далекі текстури не мерехтіли). Для текстур із прозорими ділянками (волосся, дроти, розмітка) він домішував колір, що лежить під прозорими частинами, і той проступав на відстані. Тепер зменшені копії беруть колір лише з видимих частин. У грі ще не перевірено.
 - 0.8.7: **Вигляд Xbox 360, звірений із консоллю.** Фінальний шейдер консолі прочитано із захопленого кадру консольної версії: синювато-сірий нічний відтінок версії для PC, якого на консолі немає, з увімкненим виглядом прибрано, а гаму телевізора типово вимкнено. У грі ще не перевірено.
 - 0.8.6: **постріл на R2 під час прицілювання на L2** ([#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32)) на геймпадах інших виробників, що працюють у режимі Xbox (Logitech, 8BitDo, PowerA, Razer та інші). У грі ще не перевірено.
-- 0.8.5: **світловий стовп цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): фікс із 0.8.3 на комп'ютері автора звіту нічого не зробив, а з журналу не було видно чому. Тепер текстура стовпа розпізнається вільніше, а журнал записує, що бачить фікс (рядки, що починаються з `marker:`). Досі не підтверджено.
-- 0.8.4: **світло ліхтарів видно здалеку** ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)) — винесено з «Експериментального»: гравець підтвердив у грі. Світло вуличних ліхтарів тепер типово сягає вдвічі далі; параметр у F10 → Графіка → Світло й тіні.
-- 0.8.3: **світловий стовп цілі, друга спроба** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)). Фікс із 0.8.0 змішував не ту частину моделі. Тепер мод забирає стовп із суцільних об'єктів і малює його напівпрозорим. У грі ще не перевірено.
 
 ### Що нового в 0.8.2
 

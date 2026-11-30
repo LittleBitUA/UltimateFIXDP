@@ -33,6 +33,7 @@
 22. [Limits and what is missing](#22-limits-and-what-is-missing)
 23. [DPQuest Studio and `.dpquest` files (0.8.0)](#23-dpquest-studio-and-dpquest-files-080)
 24. [Sources in the code](#24-sources-in-the-code)
+25. [Multiplayer work in progress on main (not released)](#25-multiplayer-work-in-progress-on-main-not-released)
 
 Status wording, exactly one of:
 
@@ -676,3 +677,27 @@ For mods, `dpquest` is one of the allowed kinds of file and `quests` one of the 
 | `src/inflate.h` | zlib unpacking for map tiles |
 | `editor/index.html` | The editor page |
 | `tests/test_inflate.cpp`, `tests/test_mes.cpp`, `tests/test_dpquest.cpp` | Host tests |
+
+---
+
+## 25. Multiplayer work in progress on main (not released)
+
+Sections 1 to 14 describe the multiplayer of the released versions (protocol 6). Since 2026-11-29 the `main` branch carries a reworked one that speaks **protocol 7** and has not been released: releases 0.8.6 to 0.8.8 were built from the 0.8.5 code with single fixes on top, so that this work does not reach players before it is confirmed. A game on a released version and one built from `main` do not see each other.
+
+**What changed in the code.**
+
+- **A portable protocol core**, `src/netproto.h`: the wire structures, validation of a received state, the conversion to and from the wire form, sequence comparison, a snapshot buffer, a loss meter and the round-trip time. It builds on the development machine too, and `tests/test_netproto.cpp` runs it under sanitizers as part of `make test`.
+- **The state datagram** is 184 bytes, sent about 21 times a second: place, heading, zone, motion id with its frame and rate, suit, the car's number, pose, speed, steering and lamp bits, weapon, the upper-body layer, shots, waist turn, name, the sender's clock with an echo (for the ping), the game clock and the weather profile. Flag bits: at the wheel, layer, waist, paused, passenger in the receiver's car.
+- **Smooth movement.** The other player is shown 100 ms in the past by the sender's own clock, interpolated between two received states, and carried on for at most 250 ms when states are missing.
+- **Sessions.** A goodbye packet (left, or server full), a notice for a version mismatch and for no answer, a keep-alive four times a second from the picture's frame while the game's update stands still, and a first "here I am" state before the first update (a server says nothing until it hears its caller).
+- **The world.** `src/modules/net_world.cpp`: the client's clock follows the server's by nudging the game's own time accumulator, never across a day boundary; the weather profile is copied only where the game's own code would allow it.
+- **The other car.** Wheels, steering, lamps and the engine sound follow the received speed and steering (`NetCarDrive` in `src/modules/cheats.cpp`).
+- **The figure.** Motions are played the way the game plays the player's own (the frame and rate are sent and resynchronised).
+- **A passenger seat.** The game has no passenger state for the player. The mod wraps the game's own get-in at both of its entries (the call at `0x453691` and the tail jump at `0x4DE8D9`, which is the path a button press really takes) and its get-out calls: at the friend's car the driver's seat is never taken and the seat beside the driver is given instead.
+- **A stand-in player for tests**, `tools/netbot.cpp` (`make netbot`): the player's own double, a walker on a circle, a car that drives a circle and waits for a walker, or a server with its own clock and weather; with simulated packet loss. The F10 page has buttons that start it.
+
+**What has been seen in the game** (one game and the stand-in player, by the project owner): the stand-in joins, with a ping of 0 to 10 ms and no loss; the figure appears in the right suit; the friend's car is shown and drives with its driver seated; the local player is attached at the seat beside the driver and rides.
+
+**What has not been confirmed or does not work yet:** the figure's walking and running animation, the weapon on the figure, wheels, steering, lamps and engine sound, the clock and weather following, the sitting pose and getting in with the game's own button, the passenger's camera, the driver's instruments showing for the passenger, shots at the friend's car, a mark of the friend on the minimap, and more than two players.
+
+**Two facts learnt from logs of those runs.** The game's driving code crashes at `0x558B95` when the local player becomes the driver of the car the mod moves by hand (it reads an engine voice the mod's car does not have), which is why the driver's seat of that car is never given. And a check of the bytes of a game function must not be made on a function the mod itself has hooked: one such check kept the passenger code from running in five test builds.

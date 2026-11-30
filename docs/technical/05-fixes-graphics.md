@@ -570,7 +570,9 @@ The hook also logs what loading costs (one line a second while loads run), which
 
 **Code.** `src/mipgen.h` (`BuildChain`, `EncodeColor`, `EncodeAlpha3`, `EncodeAlpha5`), the `GenerateMips` branch of `FromMemoryInner` in `src/modules/texture_override.cpp`, `tests/mipgen_test.cpp`.
 
-**Status.** confirmed in the game by the tester (0.7.18, the timings above).
+**Colour under transparent pixels (0.8.8, [#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)).** A player on an RTX 3080 reported light blue hair, wires and road markings. `BuildChain` averaged the four pixels of a 2x2 block channel by channel, so a cut-out texture (hair, wires, markings), which keeps some other colour under its transparent pixels, got that colour mixed into the visible pixels of every smaller level. Now the colour is averaged by the alpha of each pixel, and a fully transparent pixel next to visible ones takes their colour, so filtering between the two fades only the alpha. A 32-bit texture is treated this way only when its header says it has alpha. `tests/mipgen_alpha_test.cpp` builds a cut-out picture (dark strands over a light blue transparent key) and checks that no level takes the key colour; the old code fails it. That this was the reporter's cause is a hypothesis: the game's own textures were not examined for it, and his answer is awaited.
+
+**Status.** confirmed in the game by the tester (0.7.18, the timings above); the 0.8.8 change is not confirmed in the game.
 
 ---
 
@@ -645,7 +647,9 @@ Where the game blends the model itself, nothing is changed. The log says once: `
 
 **Code.** `MarkerDrawHook`, `MarkerFlush`, `IsMarkerTexture` in `src/d3d/trace.cpp`; the render target hook `H_SetRt` is installed always for it. Setting: `[Fixes] MarkerLightFix=1`, in the panel under Graphics → Light and shadows; changes at once.
 
-**Status.** not run in the game (0.8.3). Why the port puts this model into the opaque pass was not looked for; the console presumably takes the pass from the material.
+**0.8.5.** On the reporter's computer the 0.8.3 version changed nothing and his log had no `marker:` line: the texture was never recognised. The recognition was loosened (DXT3 and A8R8G8B8 are accepted beside DXT5) and the log now records what the fix sees: the first 128x128 textures of a model draw with their format, the result of the lock and six sampled alpha values, then the draws themselves. His next log showed alpha values `1 128 1 123 | 3 1`, which do not fit the expected picture of the texture (a flat 117 in the upper half), so the sampling places are still wrong for his copy of the texture. Open.
+
+**Status.** not confirmed in the game (0.8.3, 0.8.5): on the reporter's computer it does nothing yet. Why the port puts this model into the opaque pass was not looked for; the console presumably takes the pass from the material.
 
 ### Reflection bias matrix
 

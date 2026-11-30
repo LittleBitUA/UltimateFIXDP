@@ -31,6 +31,7 @@ Conventions: addresses are virtual addresses in the Steam `DP.exe` 1.01b, writte
     - [13.4 Garbled speech in a storeroom job (issue #24)](#134-garbled-speech-in-a-storeroom-job-issue-24)
     - [13.5 A side mission's markers stay after it is cleared (issue #17)](#135-a-side-missions-markers-stay-after-it-is-cleared-issue-17)
     - [13.6 Cut items](#136-cut-items)
+    - [13.7 The final composite shader](#137-the-final-composite-shader)
 14. [Why DLSS, FSR 3 and RTX Remix are not feasible](#14-why-dlss-fsr-3-and-rtx-remix-are-not-feasible)
 15. [Sources in the code](#15-sources-in-the-code)
 
@@ -93,6 +94,7 @@ Every site named below is listed in `kAllSites` and is therefore checked against
 | Garbled speech in a storeroom job | [#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24) | — | — | — | no fix built; cause not found |
 | Markers of a cleared side mission | [#17](https://github.com/LittleBitUA/UltimateFIXDP/issues/17) | — | — | — | no fix built; probably by design |
 | Cut items | — | — | — | — | no fix built |
+| Final composite shader (grading, no night tone) | — | `[Graphics] XboxLook`, `XboxNightTint` | 0, 0 | the mod's copy of the shader | formula read from a console frame capture; the result not run in the game |
 
 ---
 
@@ -431,6 +433,25 @@ According to the release notes the play time counter is among them. A fourteenth
 **Status.** **no fix built**; restoring cut content is outside the current scope.
 
 ---
+
+### 13.7 The final composite shader
+
+Found on 2026-11-30, after this document was first written, and the one finding here that comes from a frame capture and not from the executable.
+
+The console loads its shaders from the disc (`UPDATA/COMPILED/*.XFX`), so they are not in the executable, and the listing the project has lacks the data section altogether. A frame capture of the console version run in an emulator holds the composite as the emulator translated it, one microcode instruction at a time, together with its constants:
+
+```
+c = scene * (key / lum) + bloom * force
+c = saturate((c - k) * (1 - 2k))
+c = lerp(c, dot(c, (0.30, 0.59, 0.11)), chroma)
+c += offset
+```
+
+In the captured frame: force 0.8, k 0.05, chroma 0.5, offset (0.04, 0, 0.02), key 0.24, the same numbers the PC game hands to its shader, which no longer reads the last four.
+
+What the console's shader lacks against the PC one: the bluish night tone (`lerp(col, luma * (1.05, 0.97, 1.27), night)`), the `+ 0.001` in the gain, and a clamp after the offset. Its depth of field factor comes from a 256x32 curve texture and not from the PC arithmetic. The target is plain 8-bit and the capture carries an identity gamma ramp.
+
+The mod's Xbox 360 look was changed accordingly in 0.8.7 ([05, 13](05-fixes-graphics.md)). Limits: one capture, one shader variant; whether the console's other variants have a night tone is not known, and the capture does not show which side the PC's 0.85 exposure factor is on.
 
 ## 14. Why DLSS, FSR 3 and RTX Remix are not feasible
 

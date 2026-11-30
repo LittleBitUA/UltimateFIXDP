@@ -105,6 +105,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Fix** — when WinMM has no pad 0 and XInput does, the `JOYINFOEX` the game asked for is filled from the XInput state in the WinMM Xbox layout. The XInput slots are searched at most once a second, because an empty slot is slow to ask. The log says why a pad is not seen: the fallback off, no XInput library, or what each of the four slots answers. `[Input] XInputFallback=1`.
 - **Code** — `src/modules/xinput_input.cpp`.
 - **Status** — confirmed in the game by a credited tester (EliParker), 0.7.7.
+- **Both triggers at once (0.8.6, [#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32))** — a WinMM pad in the Xbox layout reports L2 and R2 on one shared axis (Z: L2 above the centre, R2 below), so both pressed together read as the centre, and with aim on L2 and fire on R2 the fire never arrived. `TriggerButtonsFromAxis` in `src/modules/stick_profile.cpp` therefore takes the two separate trigger values from XInput whenever they agree with Z. Up to 0.8.5 it asked XInput only for a pad with Microsoft's vendor number (`045E`); pads of other makers in the Xbox mode carry their own number and were left with Z alone. Since 0.8.6 every pad with the shared axis is asked. The log line `input: L2 / R2 of pad 0 (...) come from ...` says which source is in use. Not confirmed in the game: the reporter did not answer, and the issue was closed by the owner.
 
 ### 1.5 Sony layout
 
