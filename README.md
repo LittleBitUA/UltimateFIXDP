@@ -268,7 +268,7 @@ What we hold to: *"tested in game"* in this README means a person tested it in g
 > <br>**DualSense:** turn off Steam Input for the game (Properties → Controller).
 > <br>**Do not combine** with DPfix, ZachFix or DPStabilityFix: UltimateFIXDP replaces them.
 > <br>**Coming from DP1 Launcher?** This is its successor: remove DPfix (`d3d9.dll`, `DPfix.ini`) first.
-> <br>**Linux / Steam Deck (Proton):** players report it works, the F10 menu included. Use **GE-Proton**: with Valve's Proton the game's videos do not play (a matter of the game under Proton, not of the mod). If F10 does nothing, add to the game's launch options: `WINEDLLOVERRIDES="x3daudio1_7=n,b" %command%`.
+> <br>**Linux / Steam Deck:** see [Steam Deck and Linux](#steam-deck-and-linux).
 
 The release archive holds only the mod: `X3DAudio1_7.dll`, the `UltimateFix` folder and a short `README_UA.txt`. The source code is this repository. Newer versions: the mod asks GitHub at the start and offers **F9** to update itself (`[Menu] CheckUpdates=0` turns that off).
 
@@ -285,6 +285,25 @@ Supported since **0.7.22**. It is the same download as for Steam: the mod looks 
 - **Launcher:** as on Steam, the mod puts a quick start in place of `DPLauncher.exe` and keeps the original as `DPLauncher_original.exe`. Hold **Shift** while starting to open it; `[General] ReplaceLauncher=0` in `UltimateFix.ini` leaves it alone.
 - **Repairing the game** in GOG Galaxy restores the original files; the mod does its 4 GB flag and quick start again at the next start.
 - **Something fails?** Open an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), say that it is the GOG version, and attach `UltimateFix\ufx.log` (and a `.dmp` file if there is one).
+
+### Steam Deck and Linux
+
+Players report that the mod works under Proton, the F10 menu included. The author develops and tests on Windows only, so reports are welcome.
+
+1. Switch to **Desktop Mode** (Steam button → Power → Switch to Desktop).
+2. Download the latest `UltimateFIXDP-*.zip` from [Releases](https://github.com/LittleBitUA/UltimateFIXDP/releases/latest).
+3. Open the game's folder: in Steam, right-click the game → Manage → Browse local files. It is the folder that holds `DP.exe`.
+4. Copy what is **inside** the archive's `UltimateFIXDP` folder into it. `X3DAudio1_7.dll` and the `UltimateFix` folder must end up next to `DP.exe`.
+5. Tell Proton to load the mod's file instead of its own: right-click the game → Properties → General → Launch Options, and paste
+
+   ```
+   WINEDLLOVERRIDES="x3daudio1_7=n,b" %command%
+   ```
+
+6. Pick **GE-Proton** for the game (Properties → Compatibility → Force the use of a specific Steam Play compatibility tool). With Valve's Proton the game's videos do not play; that is a matter of the game under Proton, not of the mod. GE-Proton is installed with the ProtonUp-Qt app from the Discover store.
+7. Start the game. **F10** opens the mod's menu: on the Deck, bind a back button to F10 (Steam button → Controller settings → Edit layout), or bring up the on-screen keyboard with Steam + X.
+
+If the menu does not open, `UltimateFix/ufx.log` in the game's folder says what the mod did; when that file does not exist, the mod was not loaded and step 5 is the place to look. To remove the mod, delete `X3DAudio1_7.dll` and the `UltimateFix` folder and clear the launch options.
 
 ### Keys
 
@@ -590,7 +609,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 > <br>**DualSense:** вимкніть Steam Input для гри (Властивості → Контролер).
 > <br>**Не поєднуйте** з DPfix, ZachFix і DPStabilityFix: UltimateFIXDP їх замінює.
 > <br>**Користувались DP1 Launcher?** Це його наступник: спершу приберіть DPfix (`d3d9.dll`, `DPfix.ini`).
-> <br>**Linux / Steam Deck (Proton):** за словами гравців, працює, разом із меню F10. Беріть **GE-Proton**: зі звичайним Proton від Valve не відтворюються ролики гри (це справа гри під Proton, не мода). Якщо F10 нічого не відкриває, додайте в параметри запуску гри: `WINEDLLOVERRIDES="x3daudio1_7=n,b" %command%`.
+> <br>**Linux / Steam Deck:** див. [Steam Deck і Linux](#steam-deck-і-linux).
 
 В архіві релізу лише мод: `X3DAudio1_7.dll`, тека `UltimateFix` і коротка `README_UA.txt`. Вихідний код — у цьому репозиторії. Нові версії: на старті мод питає GitHub і пропонує **F9**, щоб оновитися самому (`[Menu] CheckUpdates=0` вимикає це).
 
@@ -607,6 +626,25 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Лаунчер:** як і в Steam, мод ставить швидкий запуск замість `DPLauncher.exe`, а оригінал лишає як `DPLauncher_original.exe`. Затисніть **Shift** під час запуску, щоб відкрити його; `[General] ReplaceLauncher=0` в `UltimateFix.ini` взагалі його не чіпає.
 - **Відновлення файлів** у GOG Galaxy повертає оригінали; прапор 4 ГБ і швидкий запуск мод зробить знову з наступного запуску.
 - **Щось не працює?** Відкрийте [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), напишіть, що це GOG-версія, і додайте `UltimateFix\ufx.log` (та файл `.dmp`, якщо він є).
+
+### Steam Deck і Linux
+
+За словами гравців, мод працює під Proton, разом із меню F10. Автор розробляє й перевіряє мод лише на Windows, тож звіти дуже доречні.
+
+1. Перейдіть у **режим робочого стола** (кнопка Steam → Живлення → Перейти до робочого стола).
+2. Завантажте останній `UltimateFIXDP-*.zip` з [Releases](https://github.com/LittleBitUA/UltimateFIXDP/releases/latest).
+3. Відкрийте теку гри: у Steam клацніть гру правою кнопкою → Керування → Переглянути локальні файли. Це тека, де лежить `DP.exe`.
+4. Скопіюйте туди те, що лежить **усередині** теки `UltimateFIXDP` з архіву. `X3DAudio1_7.dll` і тека `UltimateFix` мають опинитися поруч із `DP.exe`.
+5. Скажіть Proton брати файл мода замість власного: клацніть гру правою кнопкою → Властивості → Загальні → Параметри запуску і вставте
+
+   ```
+   WINEDLLOVERRIDES="x3daudio1_7=n,b" %command%
+   ```
+
+6. Виберіть для гри **GE-Proton** (Властивості → Сумісність → Примусово використовувати певний інструмент сумісності Steam Play). Зі звичайним Proton від Valve не відтворюються ролики гри; це справа гри під Proton, не мода. GE-Proton встановлюється програмою ProtonUp-Qt з магазину Discover.
+7. Запустіть гру. **F10** відкриває меню мода: на Deck призначте F10 на задню кнопку (кнопка Steam → Налаштування контролера → Редагувати розкладку) або викличте екранну клавіатуру через Steam + X.
+
+Якщо меню не відкривається, у файлі `UltimateFix/ufx.log` у теці гри записано, що зробив мод; якщо цього файла немає, мод не завантажився, і шукати треба в кроці 5. Щоб прибрати мод, видаліть `X3DAudio1_7.dll` і теку `UltimateFix` та очистіть параметри запуску.
 
 ### Клавіші
 
