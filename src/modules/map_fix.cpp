@@ -137,10 +137,16 @@ void __cdecl MapZoomClampWorker(void* map) {
     g_mapLimit = *zoom < 0.99f ? 2000.f : 20000.f;
 }
 
+// The pan limit for a zoom, as the clamp above sets it.
+static void MapLimitFor(float zoom) { g_mapLimit = zoom < 0.99f ? 2000.f : 20000.f; }
+
 // Opens the map at the chosen zoom and asks for all 64 tiles.
 void __cdecl MapZoomInitWorker(void* map) {
     if (!map) return;
     *(volatile float*)((char*)map + 0x8EE0) = g_mapDefaultZoom;
+    // The limit was set only when the zoom changed, so a map that opens zoomed out kept the limit of the last zoom (at a fresh
+    // start, the wide one): the cursor could not reach the edges until the zoom was touched (issue #36).
+    MapLimitFor(g_mapDefaultZoom);
     const ufx::u64 opened = ufx::TickNow();
     int queued = 0;
     for (int i = 0; i < 64; ++i)
