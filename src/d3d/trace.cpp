@@ -2244,7 +2244,24 @@ HRESULT WINAPI H_SetVsConstF(void* dev, UINT start, const float* data, UINT coun
     if (start == 0 && count == 1 && data && g_cfg.pixelOffsetFix && g_outputW && g_vpW == (u32)g_outputW &&
         g_vpH == (u32)g_outputH) {
         const u32* b = (const u32*)data;
-        if (b[2] == 0 && b[3] == 0) {
+        // Only a value that IS a half-pixel offset: half of one over a whole number of pixels, on both axes. Up to 0.8.13 every
+        // c0 of the form {x, y, 0, 0} was taken for one. That is right in the 2D pass, but when the 3D scene is drawn at the
+        // output's own size (render scale 100 %) the scene's vertex shaders pass the same test, and what they keep in c0 was
+        // overwritten: surfaces came out as flat fog colour, light blue patches on roads, bushes and hair (issue #33, read
+        // from a player's frame capture: the right textures bound, the fog factor zero).
+        const auto halfPixel = [](float v) {
+            if (!(v > 0.0001f && v < 0.02f)) return false;       // half a pixel of 25 .. 5000 pixels
+            const float n = 0.5f / v, r = (float)(int)(n + 0.5f);
+            const float d = n - r;
+            return d > -0.02f && d < 0.02f;
+        };
+        if (b[2] == 0 && b[3] == 0 && !(halfPixel(data[0]) && halfPixel(data[1]))) {
+            static int left = 0;
+            if (left < 6) {
+                ++left;
+                Log("d3d: a vertex constant c0 %08X %08X at the output's size is not a half-pixel offset, left as the game set it", b[0], b[1]);
+            }
+        } else if (b[2] == 0 && b[3] == 0) {
             static int said = 0;
             if (said < 6) {
                 ++said;

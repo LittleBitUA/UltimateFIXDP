@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.13.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.14.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,9 +192,11 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.13
+### What's new in 0.8.14
 
-- **Steering that eases off with speed** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new option on the Experimental tab, off by default: the faster the car goes, the less the wheels may turn, so the car is less twitchy at speed, most of all from the keyboard. Not checked in the game yet.
+- **Light blue patches on roads, bushes and hair** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)), the cause at last, read from a player's frame capture. With the picture drawn at the screen's own size (render scale 100 %), a correction meant for the 2D interface also overwrote a number of the 3D scene's shaders, and some surfaces came out as flat fog colour. The correction now touches only what really is the interface's value. Not checked in the game yet.
+- **A freeze where the game reloads textures** ([#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35)): the smaller copies of textures were built again every time the game reloaded the same textures (438 of them every few seconds at one corner of the police station). They are now kept and reused. Not checked in the game yet.
+- 0.8.13: **steering that eases off with speed** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new option on the Experimental tab, off by default: the faster the car goes, the less the wheels may turn, so the car is less twitchy at speed, most of all from the keyboard. Not checked in the game yet.
 - 0.8.12: **the objective's light pillar, closer to the console** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): where the game adds the pillar to the picture, its light bands burnt out to white. It is now drawn by its own transparency, as a frame from a player's console video shows it. The log also records how the game blends the pillar. Not checked in the game yet.
 - 0.8.11: **the map's edges at once** ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)): a map that opens zoomed out did not let the cursor reach the edges until the zoom was changed. Found in the mod's own code; not checked in the game yet.
 - 0.8.10: **river water: the "Always" mode is gone.** The setting is now a plain switch and works only in the scene by the river, where the fix is needed. "Always" was what turned puddles, road markings and hair light blue ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); an ini that had it now gets the river's scene only.
@@ -370,7 +372,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.13.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.14.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -532,9 +534,11 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.13
+### Що нового в 0.8.14
 
-- **Кермо, що м'якшає зі швидкістю** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — нова опція у вкладці «Експериментальне», типово вимкнена: що швидше їде машина, то менше можуть повертатися колеса, тож на швидкості вона менш різка, особливо з клавіатури. У грі ще не перевірено.
+- **Блакитні плями на дорогах, кущах і волоссі** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)) — нарешті причина, прочитана із захопленого кадру гравця. Коли картинка малюється у власній роздільності екрана (масштаб рендеру 100 %), виправлення, призначене для 2D-інтерфейсу, перезаписувало ще й число в шейдерах 3D-сцени, і деякі поверхні виходили суцільним кольором туману. Тепер виправлення чіпає лише те, що справді є значенням інтерфейсу. У грі ще не перевірено.
+- **Зависання там, де гра перезавантажує текстури** ([#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35)): зменшені копії текстур будувалися заново щоразу, коли гра перезавантажувала ті самі текстури (438 штук кожні кілька секунд біля одного кута поліцейської дільниці). Тепер вони зберігаються й використовуються повторно. У грі ще не перевірено.
+- 0.8.13: **кермо, що м'якшає зі швидкістю** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — нова опція у вкладці «Експериментальне», типово вимкнена: що швидше їде машина, то менше можуть повертатися колеса, тож на швидкості вона менш різка, особливо з клавіатури. У грі ще не перевірено.
 - 0.8.12: **світловий стовп цілі, ближче до консолі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): там, де гра додає стовп до картинки, його світлі смуги вигоряли до білого. Тепер він малюється за власною прозорістю, як на кадрі з консольного відео гравця. Журнал також записує, як гра змішує стовп. У грі ще не перевірено.
 - 0.8.11: **краї мапи одразу** ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)): мапа, що відкривається віддаленою, не давала довести курсор до країв, доки не змінити масштаб. Знайдено в коді самого мода; у грі ще не перевірено.
 - 0.8.10: **вода річки: режиму «Завжди» більше немає.** Налаштування стало звичайним перемикачем і діє лише в сцені біля річки, де виправлення й потрібне. Саме «Завжди» робило калюжі, розмітку й волосся блакитними ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); якщо воно стояло у вашому ini, тепер це лише сцена біля річки.

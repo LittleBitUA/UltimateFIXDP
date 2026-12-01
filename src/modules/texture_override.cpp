@@ -496,6 +496,87 @@ bool VoidTextureLoad(void* dev, const void* data, UINT size, void** out) {
 void* MipAlloc(u32 bytes) { return HeapAlloc(GetProcessHeap(), 0, bytes); }
 void MipFree(void* p) { HeapFree(GetProcessHeap(), 0, p); }
 
+// The levels the mod built for a texture, kept for the next time the game loads the same texture. The game reloads the textures
+// of a place every time the player crosses into it: at one corner of the police station a player's log showed the same 438
+// textures built again every six seconds, 1.4 s each time, which the game waits for (issue #35). A texture is known again by
+// its size and two checksums of its whole content; what is kept is the new header and the smaller levels only (a third of the
+// top level), at most 32 MB in all, the oldest dropped first. Loads come from several threads: one lock.
+struct MipKept {
+    u32 size, sumA, sumB;  // the source: its size and two checksums
+    u32 top;               // header + top level, the part the source itself supplies
+    u32 total;             // the whole chain
+    u8* data;              // 128 bytes of header, then the levels below the top
+};
+constexpr int kMipKeptSlots = 2048;
+constexpr u32 kMipKeptBudget = 32u << 20;
+MipKept g_mipKept[kMipKeptSlots];
+int g_mipKeptNext = 0;
+u32 g_mipKeptBytes = 0, g_mipKeptHits = 0, g_mipKeptBuilt = 0;
+SRWLOCK g_mipKeptLock = SRWLOCK_INIT;
+
+void MipSums(const u8* p, u32 n, u32* a, u32* b) {
+    u32 x = 2166136261u, y = 0x9E3779B9u;
+    const u32* w = (const u32*)p;
+    const u32 words = n / 4;
+    for (u32 i = 0; i < words; ++i) {
+        x = (x ^ w[i]) * 16777619u;
+        y = (y << 5 | y >> 27) + w[i] + i;
+    }
+    for (u32 i = words * 4; i < n; ++i) x = (x ^ p[i]) * 16777619u;
+    *a = x;
+    *b = y;
+}
+
+// The chain for `data` from what was kept, or null. The caller frees it with MipFree.
+u8* MipKeptChain(const void* data, u32 size, u32 a, u32 b, u32* chainSize) {
+    u8* out = nullptr;
+    AcquireSRWLockShared(&g_mipKeptLock);
+    for (const MipKept& k : g_mipKept) {
+        if (!k.data || k.size != size || k.sumA != a || k.sumB != b) continue;
+        out = (u8*)MipAlloc(k.total);
+        if (out) {
+            const u8* src = (const u8*)data;
+            for (u32 i = 128; i < k.top; ++i) out[i] = src[i];
+            for (u32 i = 0; i < 128; ++i) out[i] = k.data[i];
+            const u32 tail = k.total - k.top;
+            for (u32 i = 0; i < tail; ++i) out[k.top + i] = k.data[128 + i];
+            *chainSize = k.total;
+        }
+        break;
+    }
+    ReleaseSRWLockShared(&g_mipKeptLock);
+    if (out) InterlockedIncrement((volatile LONG*)&g_mipKeptHits);
+    return out;
+}
+
+void MipKeptStore(const u8* chain, u32 chainSize, u32 size, u32 a, u32 b) {
+    const u32* dds = (const u32*)chain;
+    const u32 top = 128 + mip::LevelBytes(mip::KindOf(dds), dds[4], dds[3]);
+    if (top >= chainSize || chainSize - top > (2u << 20)) return;
+    const u32 keep = 128 + (chainSize - top);
+    u8* copy = (u8*)HeapAlloc(GetProcessHeap(), 0, keep);
+    if (!copy) return;
+    for (u32 i = 0; i < 128; ++i) copy[i] = chain[i];
+    for (u32 i = 0; i < chainSize - top; ++i) copy[128 + i] = chain[top + i];
+    AcquireSRWLockExclusive(&g_mipKeptLock);
+    // make room: the slot that is next in turn, and further ones while the budget is exceeded
+    for (int guard = 0; guard < kMipKeptSlots; ++guard) {
+        MipKept& k = g_mipKept[g_mipKeptNext];
+        if (k.data) {
+            g_mipKeptBytes -= 128 + (k.total - k.top);
+            HeapFree(GetProcessHeap(), 0, k.data);
+            k.data = nullptr;
+        }
+        if (g_mipKeptBytes + keep <= kMipKeptBudget) break;
+        g_mipKeptNext = (g_mipKeptNext + 1) % kMipKeptSlots;
+    }
+    g_mipKept[g_mipKeptNext] = {size, a, b, top, chainSize, copy};
+    g_mipKeptNext = (g_mipKeptNext + 1) % kMipKeptSlots;
+    g_mipKeptBytes += keep;
+    ++g_mipKeptBuilt;
+    ReleaseSRWLockExclusive(&g_mipKeptLock);
+}
+
 HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, UINT mips, DWORD usage, DWORD fmt, DWORD pool,
                         DWORD filter, DWORD mipFilter, DWORD colorKey, void* info, void* palette, void** out) {
     // One start for every path below: a file that cannot be loaded and the original made after it are one load to the game.
@@ -572,8 +653,16 @@ HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, 
             // Asked for "all levels", D3DX made them one by one through the device, and each of those calls waited for the
             // picture's thread: about three frames per texture, most of a loading screen at 60 Hz (issue #3).
             static u32 made = 0, slow = 0;
-            u32 chainSize = 0;
-            u8* chain = mip::BuildChain(data, size, &chainSize, MipAlloc, MipFree);
+            u32 chainSize = 0, sumA = 0, sumB = 0;
+            MipSums((const u8*)data, size, &sumA, &sumB);
+            u8* chain = MipKeptChain(data, size, sumA, sumB, &chainSize);
+            const bool kept = chain != nullptr;
+            if (!chain) {
+                chain = mip::BuildChain(data, size, &chainSize, MipAlloc, MipFree);
+                if (chain) MipKeptStore(chain, chainSize, size, sumA, sumB);
+            }
+            if (kept && (g_mipKeptHits == 1 || g_mipKeptHits % 2000 == 0))
+                Log("textures: mipmaps taken from the ones built earlier (%u times so far; %u textures kept, %u KB)", g_mipKeptHits, g_mipKeptBuilt, g_mipKeptBytes >> 10);
             if (chain) {
                 HRESULT hr = g_real(dev, chain, chainSize, w, h, 0xFFFFFFFDu /*D3DX_FROM_FILE*/, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out);
                 MipFree(chain);
