@@ -1423,9 +1423,32 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
     DWORD zWrite = 1, blend = 1, src = 0, dst = 0;
     get(dev, 14, &zWrite);
     get(dev, 27, &blend);
-    if (blend) {  // the game blends it itself here (far away): nothing to repair
+    if (blend) {  // the game blends it itself here
         MarkerFlush(dev);
-        return false;
+        get(dev, 19, &src);
+        get(dev, 20, &dst);
+        static DWORD saidSrc = 0xFFFF, saidDst = 0xFFFF;
+        if ((src != saidSrc || dst != saidDst) && g_markerSaid < 60) {  // how the game blends it: the numbers are D3DBLEND values
+            saidSrc = src;
+            saidDst = dst;
+            ++g_markerSaid;
+            DWORD atest = 9, aref = 0, cull = 9;
+            get(dev, 15, &atest);
+            get(dev, 24, &aref);
+            get(dev, 22, &cull);
+            Log("marker: the game blends it with source %u, destination %u (alpha test %u ref %u, cull %u)%s", src, dst, atest, aref, cull,
+                dst == 2 ? ": added to the picture, drawn by its alpha instead" : "");
+        }
+        // Added to the picture (destination ONE) the pillar's light bands burn out to white where its front and back overlap; on
+        // the console they stay yellow-green over a green that lets the wall through (a frame of a player's video, issue #28):
+        // plain blending by the texture's alpha. Only the destination factor is changed, and only for this draw.
+        if (dst != 2) return false;
+        set(dev, 19, 5);  // SRCALPHA
+        set(dev, 20, 6);  // INVSRCALPHA
+        *result = r_DrawIp(dev, prim, base, minIdx, verts, start, count);
+        set(dev, 19, src);
+        set(dev, 20, dst);
+        return true;
     }
     if (zWrite) {  // the opaque pass: put aside
         typedef HRESULT(WINAPI * BlockFn)(void*, DWORD, void**);
