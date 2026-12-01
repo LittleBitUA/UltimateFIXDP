@@ -16,6 +16,8 @@
 #include "../stubs.h"
 
 namespace ufx {
+void SteerEaseForCar(const void* car);  // experimental.cpp
+
 namespace {
 volatile bool g_frozen = false;  // the call is replaced only when the bytes matched, so the flag alone does nothing otherwise
 double g_physAccumMs = 0.0;  // time spent in the PhysX step since the overlay last took it
@@ -120,6 +122,7 @@ void __attribute__((thiscall)) WorldUpdateHook(void* self, float dt) {
 void __attribute__((thiscall)) CarDriveHook(void* car) {
     int steps = g_frame.steps;
     if (steps == 0) return;
+    SteerEaseForCar(car);  // experimental.cpp: the steering limit for this car's speed
     CarFn drive = (CarFn)(uintptr_t)kCarDriveFn;
     if (steps < 0) {
         drive(car);
