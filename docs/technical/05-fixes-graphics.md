@@ -651,7 +651,9 @@ Where the game blends the model itself, nothing is changed. The log says once: `
 
 **0.8.5.** On the reporter's computer the 0.8.3 version changed nothing and his log had no `marker:` line: the texture was never recognised. The recognition was loosened (DXT3 and A8R8G8B8 are accepted beside DXT5) and the log now records what the fix sees: the first 128x128 textures of a model draw with their format, the result of the lock and six sampled alpha values, then the draws themselves. His next log showed alpha values `1 128 1 123 | 3 1`, which do not fit the expected picture of the texture (a flat 117 in the upper half), so the sampling places are still wrong for his copy of the texture. Open.
 
-**Status.** not confirmed in the game (0.8.3, 0.8.5): on the reporter's computer it does nothing yet. Why the port puts this model into the opaque pass was not looked for; the console presumably takes the pass from the material.
+**0.8.10 to 0.8.12.** The reporter's log of 0.8.10 showed the fix at work for the first time, and something the first analysis had missed: on his machine the game blends this pillar itself (every draw arrives from 0x6D7B53 with blending on and depth write off), so all the mod did there was keep the model out of the depth pre-pass. His screenshot showed the pillar see-through but with its light bands burnt out to white; a frame of a console video shows it green with yellowish bands and no white. The reading (not proven: the blend factors were not in the log) is that the game adds the pillar to the picture, so the front and the back of the cylinder sum up. Since 0.8.12, when the game's destination factor is ONE, that draw is made with source alpha / inverse source alpha; any other factor is left alone. The log line `marker: the game blends it with source N, destination M (alpha test, cull)` records what the game really uses.
+
+**Status.** the blending is confirmed by the reporter's log and screenshot (0.8.10); the look against the console is not settled (0.8.12 awaits his answer). Why the port puts some markers into the opaque pass was not looked for.
 
 ### Reflection bias matrix
 

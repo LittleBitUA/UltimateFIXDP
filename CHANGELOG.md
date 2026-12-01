@@ -2,6 +2,13 @@
 
 The two newest versions are in the [README](README.md).
 
+## What's new in 0.8.6 to 0.8.9
+
+- 0.8.9: **light blue patches on roads, light blue hair** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)), the real cause. With "River water as on the Xbox 360" set to "Always", the mod gave the river's look to everything the game draws with the same family of shaders: puddles and wet patches on the asphalt, road markings, hair. Found from a player's log. The river's look now goes only to the river itself. Not checked in the game yet.
+- 0.8.8: generated smaller copies of textures take their colour only from the visible parts of a texture. This was thought to be the cause of #33 and was not; it stays as a correction of its own.
+- 0.8.7: **Xbox 360 look, corrected against the console.** The console's final shader was read from a captured frame of the console version: the PC shader's bluish-grey night tone, which the console lacks, is dropped with the look on, and the TV gamma is off by default. Not checked in the game yet.
+- 0.8.6: **fire on R2 while aiming with L2** ([#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32)) on gamepads of other makers that work in the Xbox mode (Logitech, 8BitDo, PowerA, Razer and others). Not checked in the game yet.
+
 ## What's new in 0.8.3 to 0.8.5
 
 - 0.8.5: **the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): the fix of 0.8.3 did nothing on the reporter's computer and his log did not say why. The pillar's texture is now recognised more loosely, and the log records what the fix sees (lines starting with `marker:`). Still not confirmed.

@@ -32,6 +32,7 @@ Conventions: addresses are virtual addresses in the Steam `DP.exe` 1.01b, writte
     - [13.5 A side mission's markers stay after it is cleared (issue #17)](#135-a-side-missions-markers-stay-after-it-is-cleared-issue-17)
     - [13.6 Cut items](#136-cut-items)
     - [13.7 The final composite shader](#137-the-final-composite-shader)
+    - [13.8 Steering at speed (issue #38)](#138-steering-at-speed-issue-38)
 14. [Why DLSS, FSR 3 and RTX Remix are not feasible](#14-why-dlss-fsr-3-and-rtx-remix-are-not-feasible)
 15. [Sources in the code](#15-sources-in-the-code)
 
@@ -452,6 +453,10 @@ In the captured frame: force 0.8, k 0.05, chroma 0.5, offset (0.04, 0, 0.02), ke
 What the console's shader lacks against the PC one: the bluish night tone (`lerp(col, luma * (1.05, 0.97, 1.27), night)`), the `+ 0.001` in the gain, and a clamp after the offset. Its depth of field factor comes from a 256x32 curve texture and not from the PC arithmetic. The target is plain 8-bit and the capture carries an identity gamma ramp.
 
 The mod's Xbox 360 look was changed accordingly in 0.8.7 ([05, 13](05-fixes-graphics.md)). Limits: one capture, one shader variant; whether the console's other variants have a night tone is not known, and the capture does not show which side the PC's 0.85 exposure factor is on.
+
+### 13.8 Steering at speed (issue #38)
+
+Not a difference from the console but found the same way, by reading the code. The player's car (`FUN_00555B50`) works out the largest wheel angle for the current speed in degrees, between car+4DCh at rest and car+4E8h at the top speed car+4BCh, turns it into radians with `fmul qword [0x76F6D0]` at 0x557333 and clamps the steering input car+4E0h to it. `[Experimental] SteerEase` (0.8.13) points that operand at a number of the mod: pi / 180 scaled by `1 - ease * speed / top speed`, set for each car right before its control runs (`SteerEaseForCar`, called from `CarDriveHook`). Where the keyboard moves the steering input itself was not found; the option does not slow that movement. Not run in the game.
 
 ## 14. Why DLSS, FSR 3 and RTX Remix are not feasible
 

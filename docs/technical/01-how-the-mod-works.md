@@ -248,6 +248,7 @@ The keys of 0.8.2:
 | `ReplayBalance` | 0 | 0 or 1 | after a restart |
 | `EventSoundFade` | 1 | 1..10 (seconds) | at once; from 1 to more after a restart |
 | `MoreTickCounters` | 0 | 0 or 1 | after a restart |
+| `SteerEase` | 0 | 0 to 80 (%) | at once |
 
 The install rule of `src/modules/experimental.cpp`: **stub-based fixes go in only when asked for at start; operand redirects are always in place with the game's own values.**
 
