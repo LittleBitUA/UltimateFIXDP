@@ -26,7 +26,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.10.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.11.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -190,9 +190,10 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.10
+### What's new in 0.8.11
 
-- **River water: the "Always" mode is gone.** The setting is now a plain switch and works only in the scene by the river, where the fix is needed. "Always" was what turned puddles, road markings and hair light blue ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); an ini that had it now gets the river's scene only.
+- **The map's edges at once** ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)): a map that opens zoomed out did not let the cursor reach the edges until the zoom was changed. Found in the mod's own code; not checked in the game yet.
+- 0.8.10: **river water: the "Always" mode is gone.** The setting is now a plain switch and works only in the scene by the river, where the fix is needed. "Always" was what turned puddles, road markings and hair light blue ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); an ini that had it now gets the river's scene only.
 - 0.8.9: **light blue patches on roads, light blue hair** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)), the real cause. With "River water as on the Xbox 360" set to "Always", the mod gave the river's look to everything the game draws with the same family of shaders: puddles and wet patches on the asphalt, road markings, hair. Found from a player's log. The river's look now goes only to the river itself. Not checked in the game yet.
 - 0.8.8: generated smaller copies of textures take their colour only from the visible parts of a texture. This was thought to be the cause of #33 and was not; it stays as a correction of its own.
 - 0.8.7: **Xbox 360 look, corrected against the console.** The console's final shader was read from a captured frame of the console version: the PC shader's bluish-grey night tone, which the console lacks, is dropped with the look on, and the TV gamma is off by default. Not checked in the game yet.
@@ -381,7 +382,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.10.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.11.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -543,9 +544,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.10
+### Що нового в 0.8.11
 
-- **Вода річки: режиму «Завжди» більше немає.** Налаштування стало звичайним перемикачем і діє лише в сцені біля річки, де виправлення й потрібне. Саме «Завжди» робило калюжі, розмітку й волосся блакитними ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); якщо воно стояло у вашому ini, тепер це лише сцена біля річки.
+- **Краї мапи одразу** ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)): мапа, що відкривається віддаленою, не давала довести курсор до країв, доки не змінити масштаб. Знайдено в коді самого мода; у грі ще не перевірено.
+- 0.8.10: **вода річки: режиму «Завжди» більше немає.** Налаштування стало звичайним перемикачем і діє лише в сцені біля річки, де виправлення й потрібне. Саме «Завжди» робило калюжі, розмітку й волосся блакитними ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); якщо воно стояло у вашому ini, тепер це лише сцена біля річки.
 - 0.8.9: **блакитні плями на дорогах, блакитне волосся** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)), справжня причина. Коли «Вода річки, як на Xbox 360» стояла в режимі «Завжди», мод надавав вигляду річки всьому, що гра малює тією самою родиною шейдерів: калюжам і мокрим плямам на асфальті, дорожній розмітці, волоссю. Знайдено з журналу гравця. Тепер вигляд річки дістається лише самій річці. У грі ще не перевірено.
 - 0.8.8: зменшені копії текстур, які будує мод, беруть колір лише з видимих частин текстури. Це вважалося причиною #33 і нею не було; лишається як окреме виправлення.
 - 0.8.7: **Вигляд Xbox 360, звірений із консоллю.** Фінальний шейдер консолі прочитано із захопленого кадру консольної версії: синювато-сірий нічний відтінок версії для PC, якого на консолі немає, з увімкненим виглядом прибрано, а гаму телевізора типово вимкнено. У грі ще не перевірено.
