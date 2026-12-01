@@ -511,6 +511,9 @@ static const char kDefaultIni[] =
     "; 1 = thirteen more frame counters of the game that stand still above 120 frames/s get whole steps (with HighFpsPhysics).\r\n"
     "; Needs a restart.\r\n"
     "MoreTickCounters=0\r\n"
+    "; The player's car is twitchy at speed (issue 38). This narrows how far the wheels may turn the faster the car goes: the\r\n"
+    "; number is the cut at the car's top speed in %, in proportion below it (0 = the game's handling, up to 80). Changes at once.\r\n"
+    "SteerEase=0\r\n"
     "\r\n"
     "[Debug]\r\n"
     "; 1 = a run with fewer hooks: no free camera, physics hook, strafe/costume/pose/cheat bridge, alternate 3D, waypoint, icon index fix,\r\n"
@@ -812,6 +815,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expReplayBalance = ranged(L"ReplayBalance", 0, 0, 1);
         g_cfg.expEventFade = ranged(L"EventSoundFade", 1, 1, 10);
         g_cfg.expMoreTicks = ranged(L"MoreTickCounters", 0, 0, 1);
+        g_cfg.expSteerEase = ranged(L"SteerEase", 0, 0, 80);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
     g_cfg.waypointObjectiveKey = (int)GetPrivateProfileIntW(L"Waypoint", L"ObjectiveKey", 0x76, ini);

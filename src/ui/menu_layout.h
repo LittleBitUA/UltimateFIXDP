@@ -146,6 +146,7 @@ const Place kPlaces[] = {
     {L"Ефекти предметів за часом, а не кадрами", kWorldExperimental, 0, {L"Їжа й напої діють стільки ж, як на Xbox", L"Food and drinks last as on the Xbox"}},
     {L"Повтор розділу: баланс, як на Xbox 360", kWorldExperimental, 0, {L"Сила ворогів і складність у повторах", L"Enemy strength and difficulty in replays"}},
     {L"Згасання звуків після події, с", kWorldExperimental, 0, {L"Мелодія після гонки не обривається", L"The jingle after a race is not cut"}},
+    {L"Кермо м'якшає зі швидкістю, %", kWorldExperimental, 0, {L"Менш різка машина на швидкості", L"A less twitchy car at speed"}},
     {L"Ще 13 лічильників для високого FPS", kWorldExperimental, 0, {L"Таймери, що стоять понад 120 к/с", L"Timers that stand still above 120 fps"}},
     // ---- cheats
     {L"Невразливість (повне здоров'я)", kCheatPlayer, 0, {L"Здоров'я завжди повне", L"Health stays full"}},

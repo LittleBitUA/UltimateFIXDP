@@ -16,6 +16,9 @@ float g_itemScale = 0.5f, g_itemStep = 0.f;  // the Xbox 360 loses 1.0 per frame
 int g_fadeUnits = 60;
 u8 g_replayOn = 1;
 bool g_lampReady = false, g_tipReady = false, g_shadowReady = false, g_fadeReady = false;
+// degrees to radians for the steering limit of the player's car: the game's pi / 180, less at speed with SteerEase
+alignas(8) double g_steerToRad = 0.017453292384743690, g_steerToRadGame = 0.017453292384743690;
+bool g_steerReady = false;
 
 bool Matches(const SiteDef& s) {
     if (BytesMatch(s.va, s.bytes, s.len)) return true;
@@ -31,6 +34,21 @@ bool Point(const SiteDef& s, const void* variable) {
 }
 
 }  // namespace
+
+// Called before the control of each car (phys_freeze.cpp). Only the player's car reads the number, in that same call.
+void SteerEaseForCar(const void* car) {
+    if (!g_steerReady) return;
+    double k = 1.0;
+    if (g_cfg.expSteerEase > 0 && car) {
+        const float speed = *(const volatile float*)((const u8*)car + kCarSpeedOffset);
+        const float top = *(const volatile float*)((const u8*)car + kCarTopSpeedOffset);
+        float r = top > 1.f ? (speed < 0.f ? -speed : speed) / top : 0.f;
+        if (!(r >= 0.f)) r = 0.f;  // also a NaN
+        if (r > 1.f) r = 1.f;
+        k = 1.0 - (double)g_cfg.expSteerEase / 100.0 * (double)r;
+    }
+    g_steerToRad = g_steerToRadGame * k;
+}
 
 void ApplyExperimental() {
     if (g_lampReady) {
@@ -68,6 +86,13 @@ bool InstallExperimental() {
         }
     }
     if (Matches(kSiteTipLife)) g_tipReady = Point(kSiteTipLife, &g_tipLife);
+    if (Matches(kSiteSteerLimit)) {
+        const double* game = *(const double* const*)(uintptr_t)(kSiteSteerLimit.va + 2);  // the game's own constant, read where it lives
+        if (game && *game > 0.017 && *game < 0.018) {
+            g_steerToRadGame = g_steerToRad = *game;
+            g_steerReady = Point(kSiteSteerLimit, &g_steerToRad);
+        }
+    }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;
         for (const SiteDef& s : kSiteSunShadowFar) ok = ok && Matches(s);
@@ -106,11 +131,11 @@ bool InstallExperimental() {
     }
     ApplyExperimental();
     Log("experimental: lamp light distance %d %% (%s), tip time %d %% (%s), sun shadow reach %d (%s), event sound fade %d s (%s), "
-        "item timers %d, replay balance %d, more tick counters %d",
+        "item timers %d, replay balance %d, more tick counters %d, steering ease %d %% (%s)",
         g_cfg.expLampLight, g_lampReady ? "ready" : "not available", g_cfg.expTipTime, g_tipReady ? "ready" : "not available",
         g_cfg.expSunShadow, g_shadowReady ? "ready" : "not available", g_cfg.expEventFade,
         g_fadeReady ? "hooked" : g_cfg.expEventFade > 1 ? "not available" : "the game's own", g_cfg.expItemTimers,
-        g_cfg.expReplayBalance, g_cfg.expMoreTicks);
+        g_cfg.expReplayBalance, g_cfg.expMoreTicks, g_cfg.expSteerEase, g_steerReady ? "ready" : "not available");
     return on > 0 || g_lampReady || g_tipReady || g_shadowReady;
 }
 
