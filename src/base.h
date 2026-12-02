@@ -246,6 +246,8 @@ struct Config {
     int expSunShadow;      // where the sun shadow ends, game units (1000 = the game, up to 3000)
     int expReplayBalance;  // chapter replay: enemies by the real save's chapter, difficulty of the replay menu (restart)
     int expEventFade;      // seconds the sounds of an event take to fade when it is left (1 = the game; restart from 1)
+    int expCarEngine;      // the player's car: the drive torque, % of the game's (100 = the game's)
+    int expCarBrakes;      // the player's car: the brake torque, % of the game's
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
     int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)
     int sceneCameras;      // the stage's fixed camera areas, as on the Xbox 360 (the PC build finds the areas but no longer moves the camera)

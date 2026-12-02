@@ -984,6 +984,19 @@ constexpr SiteDef kSiteTipLife = {"tip window life", 0x45B4E3, 6, {0xD9, 0x05, 0
 // wheels then get the steering input car+4E0h clamped to it. Pointing the operand at a number of the mod scales that limit.
 constexpr SiteDef kSiteSteerLimit = {"car steering limit to radians", 0x557333, 6, {0xDC, 0x0D, 0xD0, 0xF6, 0x76, 0x00}};
 constexpr uint32_t kCarSpeedOffset = 0x13E4, kCarTopSpeedOffset = 0x4BC;
+// The player's car (FUN_00555B50) hands every wheel `torque * frame delta`: `fld dword [014AFFE0h]`, a multiply, then the wheel's
+// call at vtable +D8h (the drive torque, the first five) or +DCh (the brake torque, the other six). The delta is in steps of
+// 1/60 s, so the console at 30 frames/s doubles both and the port at 60 does not. The operand goes to a float of the mod.
+#define UFX_TORQUE_SITE(name, va) {name, va, 6, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01}}
+constexpr SiteDef kSiteCarTorque[11] = {
+    UFX_TORQUE_SITE("car drive torque 1", 0x555D6B), UFX_TORQUE_SITE("car drive torque 2", 0x556A58),
+    UFX_TORQUE_SITE("car drive torque 3", 0x556CAF), UFX_TORQUE_SITE("car drive torque 4", 0x556EAE),
+    UFX_TORQUE_SITE("car drive torque 5", 0x5570F0), UFX_TORQUE_SITE("car brake torque 1", 0x555D90),
+    UFX_TORQUE_SITE("car brake torque 2", 0x556989), UFX_TORQUE_SITE("car brake torque 3", 0x556A7B),
+    UFX_TORQUE_SITE("car brake torque 4", 0x556CC6), UFX_TORQUE_SITE("car brake torque 5", 0x556ED1),
+    UFX_TORQUE_SITE("car brake torque 6", 0x557115)};
+#undef UFX_TORQUE_SITE
+constexpr int kCarDriveTorqueSites = 5;
 // Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
 constexpr SiteDef kSiteItemTimers[2] = {
     {"item effect timer (hunger rate)", 0x505504, 6, {0xDC, 0x25, 0xA8, 0xFC, 0x76, 0x00}},
@@ -1044,7 +1057,7 @@ constexpr uint32_t kGetInFn = 0x4DDDB0, kGetOutFn = 0x4DE1D0;
 
 constexpr const SiteDef* kAllSites[] = {
     &kSiteGetInCall, &kSiteGetOutCall, &kSiteGetInJump, &kSiteGetOutCall2,
-    &kSiteSteerLimit, &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
+    &kSiteSteerLimit, &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,
     &kSiteNanTrap,
     &kSiteToolboxHold, &kSiteMenuHold, &kSiteToolboxHoldAround, &kSiteMenuHoldAround, &kSiteSideListClose, &kSiteSideListResume,

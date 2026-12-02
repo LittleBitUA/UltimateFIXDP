@@ -514,6 +514,11 @@ static const char kDefaultIni[] =
     "; The player's car is twitchy at speed (issue 38). This narrows how far the wheels may turn the faster the car goes: the\r\n"
     "; number is the cut at the car's top speed in %, in proportion below it (0 = the game's handling, up to 80). Changes at once.\r\n"
     "SteerEase=0\r\n"
+    "; The game gives the wheels of the player's car `torque x frame time`, so at 60 frames/s the car has half the pull and half\r\n"
+    "; the brakes it has at 30 (the console's rate). These two scale them, in % of what the game gives at your frame rate\r\n"
+    "; (100 = the game's, 25 to 300; at 60 frames/s 200 is the console's car). Change at once.\r\n"
+    "CarEngine=100\r\n"
+    "CarBrakes=100\r\n"
     "\r\n"
     "[Debug]\r\n"
     "; 1 = a run with fewer hooks: no free camera, physics hook, strafe/costume/pose/cheat bridge, alternate 3D, waypoint, icon index fix,\r\n"
@@ -827,6 +832,8 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expEventFade = ranged(L"EventSoundFade", 1, 1, 10);
         g_cfg.expMoreTicks = ranged(L"MoreTickCounters", 0, 0, 1);
         g_cfg.expSteerEase = ranged(L"SteerEase", 0, 0, 80);
+        g_cfg.expCarEngine = ranged(L"CarEngine", 100, 25, 300);
+        g_cfg.expCarBrakes = ranged(L"CarBrakes", 100, 25, 300);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
     g_cfg.waypointObjectiveKey = (int)GetPrivateProfileIntW(L"Waypoint", L"ObjectiveKey", 0x76, ini);

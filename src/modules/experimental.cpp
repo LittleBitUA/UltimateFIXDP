@@ -19,6 +19,9 @@ bool g_lampReady = false, g_tipReady = false, g_shadowReady = false, g_fadeReady
 // degrees to radians for the steering limit of the player's car: the game's pi / 180, less at speed with SteerEase
 alignas(8) double g_steerToRad = 0.017453292384743690, g_steerToRadGame = 0.017453292384743690;
 bool g_steerReady = false;
+// what the wheels of the player's car multiply their drive and brake torque by: the frame delta, scaled by CarEngine / CarBrakes
+float g_driveDelta = 1.f, g_brakeDelta = 1.f;
+bool g_torqueReady = false;
 
 bool Matches(const SiteDef& s) {
     if (BytesMatch(s.va, s.bytes, s.len)) return true;
@@ -48,6 +51,14 @@ void SteerEaseForCar(const void* car) {
         k = 1.0 - (double)g_cfg.expSteerEase / 100.0 * (double)r;
     }
     g_steerToRad = g_steerToRadGame * k;
+}
+
+// Called before the control of each car, after the frame delta that call will read is in place (phys_freeze.cpp).
+void CarTorqueForCall() {
+    if (!g_torqueReady) return;
+    const float dt = *(const volatile float*)(uintptr_t)kFrameDeltaVa;
+    g_driveDelta = dt * (float)g_cfg.expCarEngine / 100.f;
+    g_brakeDelta = dt * (float)g_cfg.expCarBrakes / 100.f;
 }
 
 void ApplyExperimental() {
@@ -93,6 +104,15 @@ bool InstallExperimental() {
             g_steerReady = Point(kSiteSteerLimit, &g_steerToRad);
         }
     }
+    {   // the torques of the player's car: all eleven operands or none
+        bool ok = true;
+        for (const SiteDef& s : kSiteCarTorque) ok = ok && Matches(s);
+        if (ok) {
+            g_driveDelta = g_brakeDelta = *(const volatile float*)(uintptr_t)kFrameDeltaVa;
+            for (int i = 0; i < 11; ++i) ok = Point(kSiteCarTorque[i], i < kCarDriveTorqueSites ? &g_driveDelta : &g_brakeDelta) && ok;
+            g_torqueReady = ok;
+        }
+    }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;
         for (const SiteDef& s : kSiteSunShadowFar) ok = ok && Matches(s);
@@ -131,11 +151,13 @@ bool InstallExperimental() {
     }
     ApplyExperimental();
     Log("experimental: lamp light distance %d %% (%s), tip time %d %% (%s), sun shadow reach %d (%s), event sound fade %d s (%s), "
-        "item timers %d, replay balance %d, more tick counters %d, steering ease %d %% (%s)",
+        "item timers %d, replay balance %d, more tick counters %d, steering ease %d %% (%s), "
+        "car engine %d %% and brakes %d %% (%s)",
         g_cfg.expLampLight, g_lampReady ? "ready" : "not available", g_cfg.expTipTime, g_tipReady ? "ready" : "not available",
         g_cfg.expSunShadow, g_shadowReady ? "ready" : "not available", g_cfg.expEventFade,
         g_fadeReady ? "hooked" : g_cfg.expEventFade > 1 ? "not available" : "the game's own", g_cfg.expItemTimers,
-        g_cfg.expReplayBalance, g_cfg.expMoreTicks, g_cfg.expSteerEase, g_steerReady ? "ready" : "not available");
+        g_cfg.expReplayBalance, g_cfg.expMoreTicks, g_cfg.expSteerEase, g_steerReady ? "ready" : "not available",
+        g_cfg.expCarEngine, g_cfg.expCarBrakes, g_torqueReady ? "ready" : "not available");
     return on > 0 || g_lampReady || g_tipReady || g_shadowReady;
 }
 

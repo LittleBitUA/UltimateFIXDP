@@ -204,6 +204,7 @@ Everything else, by release:
 | 0.8.11 | The map's pan limit set when the map opens ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)) |
 | 0.8.12 | The pillar drawn by its alpha where the game adds it to the picture ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)) |
 | 0.8.13 | `[Experimental] SteerEase`: the steering limit of the player's car shrinks with speed ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) |
+| 0.8.16 | `[Experimental] CarEngine`, `CarBrakes`: the wheel torques of the player's car, which the game multiplies by the frame delta ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38); [09, 13.9](09-xbox-360-comparison.md)) |
 | 0.8.3 | The rewritten objective light pillar ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28); [05, 21](05-fixes-graphics.md#21-smaller-items-draw-distance-reflection-bias-the-objectives-light-pillar)) |
 
 All findings behind 0.8.1 are static analysis of the PC and Xbox 360 code ([09](09-xbox-360-comparison.md)). For the chapter replay option one fact is missing that only a run can give: whether the replay flag is already set when the save slot is loaded.
@@ -269,7 +270,7 @@ Nineteen issues were opened on 2026-11-26, after the 0.7.19 release; one more fo
 | [#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35) | A freeze at one spot of the police station, far worse with the mod | Suspected: textures loading there with mipmaps being built. Asked for the log and a run with `GenerateMips=0`. Open |
 | [#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36) | The map's edges out of reach after a fresh start until the zoom is changed | The mod's own mistake, fixed in 0.8.11 ([04](04-fixes-input-world-gameplay.md)). Open until confirmed |
 | [#37](https://github.com/LittleBitUA/UltimateFIXDP/issues/37) | A house whose bathroom mirror does not work, too bright inside | The original game's; not analysed. Open |
-| [#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38) | Cars too sensitive at speed, from the keyboard | `[Experimental] SteerEase` since 0.8.13; the speed at which the wheel travels is not slowed yet. Open |
+| [#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38) | Cars too sensitive at speed, from the keyboard | `[Experimental] SteerEase` since 0.8.13; the speed at which the wheel travels is not slowed yet. The reporter found the car worse at a 30 frame limit and reversing faster there: the wheel torques are multiplied by the frame delta, `CarEngine` / `CarBrakes` since 0.8.16. Open |
 
 For the experimental options the project owner has said he will not test them himself: their confirmation has to come from players, and the reporter was asked in the issues to try them.
 
