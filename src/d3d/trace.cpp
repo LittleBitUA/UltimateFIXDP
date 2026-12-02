@@ -1362,6 +1362,16 @@ void MarkerFlush(void* dev) {
     typedef HRESULT(WINAPI * ApplyFn)(void*);
     typedef ULONG(WINAPI * RelFn)(void*);
     const SetRsFn set = (SetRsFn)dvt[57];
+    // The shader constants as they are now, read one by one. The state block below is meant to put everything back, but in
+    // every log with light blue patches (issue #33) this function had run, and in none without them; a frame capture shows the
+    // patches are draws of the transparent pass whose fog parameter (vertex constant c252, sent by the game once for the pass)
+    // is zero. So after the put-aside draw the constants are written back from these copies as well, and the log says whether
+    // the state block had left any of them changed.
+    typedef HRESULT(WINAPI * GetCFn)(void*, UINT, float*, UINT);
+    typedef HRESULT(WINAPI * SetCFn)(void*, UINT, const float*, UINT);
+    static float vsBefore[256 * 4], psBefore[224 * 4], vsAfter[256 * 4], psAfter[224 * 4];  // the picture thread only
+    const bool haveVs = SUCCEEDED(((GetCFn)dvt[95])(dev, 0, vsBefore, 256));
+    const bool havePs = SUCCEEDED(((GetCFn)dvt[110])(dev, 0, psBefore, 224));
     void* current = nullptr;
     const bool saved = SUCCEEDED(((BlockFn)dvt[59])(dev, 1 /*D3DSBT_ALL*/, &current)) && current;
     {
@@ -1386,8 +1396,30 @@ void MarkerFlush(void* dev) {
     }
     g_markerCount = 0;
     if (saved) {
-        ((ApplyFn)(*(void***)current)[5])(current);
+        const HRESULT back = ((ApplyFn)(*(void***)current)[5])(current);
         ((RelFn)(*(void***)current)[2])(current);
+        int vsDiff = -1, psDiff = -1;
+        if (haveVs && SUCCEEDED(((GetCFn)dvt[95])(dev, 0, vsAfter, 256))) {
+            const u32* x = (const u32*)vsBefore;
+            const u32* y = (const u32*)vsAfter;
+            for (int i = 0; i < 256 * 4 && vsDiff < 0; ++i)
+                if (x[i] != y[i]) vsDiff = i / 4;
+        }
+        if (havePs && SUCCEEDED(((GetCFn)dvt[110])(dev, 0, psAfter, 224))) {
+            const u32* x = (const u32*)psBefore;
+            const u32* y = (const u32*)psAfter;
+            for (int i = 0; i < 224 * 4 && psDiff < 0; ++i)
+                if (x[i] != y[i]) psDiff = i / 4;
+        }
+        if (haveVs) ((SetCFn)dvt[94])(dev, 0, vsBefore, 256);
+        if (havePs) ((SetCFn)dvt[109])(dev, 0, psBefore, 224);
+        static int told = 0;
+        if (told < 6 && (FAILED(back) || vsDiff >= 0 || psDiff >= 0 || told == 0)) {
+            ++told;
+            Log("marker: after the put-aside draw the state block gave %08X; first vertex constant it left changed: %d, pixel constant: %d "
+                "(-1 = none); the constants are written back from copies (read: %d %d); fog parameter c252 was %d %d (thousandths)",
+                (u32)back, vsDiff, psDiff, (int)haveVs, (int)havePs, Milli(vsBefore[252 * 4]), Milli(vsBefore[252 * 4 + 1]));
+        }
     }
 }
 
