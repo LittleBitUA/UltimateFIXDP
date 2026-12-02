@@ -176,13 +176,15 @@ None of these is known to be broken. Each was released without a tester reportin
 - **Whether the F9 self-updater unpacks the `mods\Fix` folder from a release archive.** Unknown; waiting on the tester.
 - **A mod description file with Ukrainian keys.** On an older build it showed only part of the text; not re-checked after the fix.
 
-### 3.6 Releases 0.7.20 to 0.8.4
+### 3.6 Releases 0.7.20 to 0.8.13
 
-These six releases came within a few days, and most of what they contain went out without a run in the game. What **was** confirmed:
+These releases came within a few days, and most of what they contain went out without a run in the game. What **was** confirmed:
 
 - **0.7.21:** the siren / boost on L1 and the emergency brake on R1 with trigger driving, by the reporter.
 - **0.8.0:** the new F10 panel (home page, tabs, tools, the language list), interface languages, the mod library's tiles and the view of a mod with new mods appearing, the before / after view, and dragging a character with the mouse; by the project owner.
 - **0.8.1 / 0.8.2:** the picture of the scene camera on the forest path of the prologue; by the project owner.
+- **0.8.6:** fire on R2 while L2 is held, by the reporter on a real controller ([#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32)).
+- **0.8.10:** the objective's light pillar is blended, by the reporter's log and screenshot ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)); its look against the console is still open.
 - **0.8.4:** the lamp light distance ([#26](https://github.com/LittleBitUA/UltimateFIXDP/issues/26)); by the reporter, after which the setting left the Experimental tab.
 
 Everything else, by release:
@@ -194,6 +196,15 @@ Everything else, by release:
 | 0.8.0 | The speed fix for 61..139 frames a second without a limit; quest texts without the lab switch; quests from `.dpquest` files and from mods; DPQuest Studio's map, its "Run in the game", and the program on a second machine; the axis handles for dragging; `MarkerLightFix` ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)); the `textfix` corrections in the game ([#27](https://github.com/LittleBitUA/UltimateFIXDP/issues/27), [#22](https://github.com/LittleBitUA/UltimateFIXDP/issues/22); they were checked against the real message file on the build host); the settings search; `CharacterWatch`; "Hide York" and "Hide the others"; the download and install path of mod updates from GitHub; the F9 self-update writing the new `lang` and `studio` folders |
 | 0.8.1 | Every option of the Experimental tab: lamp light distance, tip time, sun shadow distance, item timers by time, chapter replay balance, event sound fade, thirteen more tick counters. All are off or at the game's value by default |
 | 0.8.2 | Walking turned with the fixed scene view; the storeroom view now on by default; the computer's names and temperatures in the frame statistics panel |
+| 0.8.5 | The looser recognition of the pillar's texture and its log lines ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): the reporter's log shows the texture is still not recognised |
+| 0.8.6 | Fire on R2 while L2 is held on Xbox-mode pads of other makers ([#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32); [04, 1.4](04-fixes-input-world-gameplay.md#14-xinput-fallback)) |
+| 0.8.7 | The Xbox 360 look without the PC night tone and with the TV gamma off by default ([05, 13](05-fixes-graphics.md)) |
+| 0.8.8 | Generated mipmaps that take the colour from visible pixels only ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33); [05, 18](05-fixes-graphics.md#18-mipmaps-for-textures-without-them)) |
+| 0.8.9, 0.8.10 | River water only for the river's own draw, then only in the river's scene, the "always" mode removed ([05, 15](05-fixes-graphics.md#15-river-water)). Neither cured [#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33) |
+| 0.8.11 | The map's pan limit set when the map opens ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)) |
+| 0.8.12 | The pillar drawn by its alpha where the game adds it to the picture ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)) |
+| 0.8.13 | `[Experimental] SteerEase`: the steering limit of the player's car shrinks with speed ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) |
+| 0.8.16 | `[Experimental] CarEngine`, `CarBrakes`: the wheel torques of the player's car, which the game multiplies by the frame delta ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38); [09, 13.9](09-xbox-360-comparison.md)) |
 | 0.8.3 | The rewritten objective light pillar ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28); [05, 21](05-fixes-graphics.md#21-smaller-items-draw-distance-reflection-bias-the-objectives-light-pillar)) |
 
 All findings behind 0.8.1 are static analysis of the PC and Xbox 360 code ([09](09-xbox-360-comparison.md)). For the chapter replay option one fact is missing that only a run can give: whether the replay flag is already set when the save slot is loaded.
@@ -227,7 +238,7 @@ All findings behind 0.8.1 are static analysis of the PC and Xbox 360 code ([09](
 - **Hypothesis, untested.** 0.7.19 fixed an endless device-reset loop that also presents as a picture that never returns (issue #7); whether this report is the same fault is not established, and the self-closing game is not explained by it.
 - **Next step.** The log.
 
-### 4.5 GitHub issues #12 to #31
+### 4.5 GitHub issues #12 to #38
 
 Nineteen issues were opened on 2026-11-26, after the 0.7.19 release; one more followed. Their state with release 0.8.2, in the order of their numbers. "Open" means the issue is open on GitHub; where a change shipped, it stays open until the reporter says whether it helped. None of the changes named here was confirmed in the game by the project owner.
 
@@ -253,6 +264,13 @@ Nineteen issues were opened on 2026-11-26, after the 0.7.19 release; one more fo
 | [#29](https://github.com/LittleBitUA/UltimateFIXDP/issues/29) | The jingle after a racing minigame is cut off | The game's own one-second fade, the same on the console. `[Experimental] EventSoundFade` since 0.8.1 ([09, 11](09-xbox-360-comparison.md#11-event-sound-fade)). Open; not run in the game |
 | [#30](https://github.com/LittleBitUA/UltimateFIXDP/issues/30) | Let the infinite handgun be stored in the toolbox | The game's own rule, the same on the console; not patched by the owner's decision ([09, 13.3](09-xbox-360-comparison.md#133-the-toolbox-refuses-two-items-issue-30)). Closed |
 | [#31](https://github.com/LittleBitUA/UltimateFIXDP/issues/31) | Two voice lines of a minigame are barely audible | Reported as the original game's own mixing, with a save. Not analysed yet. Open |
+| [#32](https://github.com/LittleBitUA/UltimateFIXDP/issues/32) | R2 does not fire while L2 is held; a black border around the picture | Fixed in 0.8.6 and confirmed by the reporter. The border was SteamOS Game Mode, not the mod. Closed |
+| [#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33) | Light blue patches: road decals, bushes, hair; the health bar's frame missing | Two fixes went out on wrong guesses (mipmap colour in 0.8.8, river water in 0.8.9 and 0.8.10) and the patches stayed. A reporter's log shows 45 texture files in the Fix mod's folder where the mod ships 4: an added texture pack is the suspect. Asked for a run with Fix off, or a frame capture. Open |
+| [#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34) | A faint diagonal line across the road that follows the camera | Suspected: the border between two sun shadow ranges, or the edge of the ambient shading. Asked which setting removes it. Open |
+| [#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35) | A freeze at one spot of the police station, far worse with the mod | Suspected: textures loading there with mipmaps being built. Asked for the log and a run with `GenerateMips=0`. Open |
+| [#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36) | The map's edges out of reach after a fresh start until the zoom is changed | The mod's own mistake, fixed in 0.8.11 ([04](04-fixes-input-world-gameplay.md)). Open until confirmed |
+| [#37](https://github.com/LittleBitUA/UltimateFIXDP/issues/37) | A house whose bathroom mirror does not work, too bright inside | The original game's; not analysed. Open |
+| [#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38) | Cars too sensitive at speed, from the keyboard | `[Experimental] SteerEase` since 0.8.13; the speed at which the wheel travels is not slowed yet. The reporter found the car worse at a 30 frame limit and reversing faster there: the wheel torques are multiplied by the frame delta, `CarEngine` / `CarBrakes` since 0.8.16. Open |
 
 For the experimental options the project owner has said he will not test them himself: their confirmation has to come from players, and the reporter was asked in the issues to try them.
 

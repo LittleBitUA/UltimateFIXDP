@@ -31,6 +31,8 @@ Conventions: addresses are virtual addresses in the Steam `DP.exe` 1.01b, writte
     - [13.4 Garbled speech in a storeroom job (issue #24)](#134-garbled-speech-in-a-storeroom-job-issue-24)
     - [13.5 A side mission's markers stay after it is cleared (issue #17)](#135-a-side-missions-markers-stay-after-it-is-cleared-issue-17)
     - [13.6 Cut items](#136-cut-items)
+    - [13.7 The final composite shader](#137-the-final-composite-shader)
+    - [13.8 Steering at speed (issue #38)](#138-steering-at-speed-issue-38)
 14. [Why DLSS, FSR 3 and RTX Remix are not feasible](#14-why-dlss-fsr-3-and-rtx-remix-are-not-feasible)
 15. [Sources in the code](#15-sources-in-the-code)
 
@@ -93,6 +95,7 @@ Every site named below is listed in `kAllSites` and is therefore checked against
 | Garbled speech in a storeroom job | [#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24) | — | — | — | no fix built; cause not found |
 | Markers of a cleared side mission | [#17](https://github.com/LittleBitUA/UltimateFIXDP/issues/17) | — | — | — | no fix built; probably by design |
 | Cut items | — | — | — | — | no fix built |
+| Final composite shader (grading, no night tone) | — | `[Graphics] XboxLook`, `XboxNightTint` | 0, 0 | the mod's copy of the shader | formula read from a console frame capture; the result not run in the game |
 
 ---
 
@@ -431,6 +434,35 @@ According to the release notes the play time counter is among them. A fourteenth
 **Status.** **no fix built**; restoring cut content is outside the current scope.
 
 ---
+
+### 13.7 The final composite shader
+
+Found on 2026-11-30, after this document was first written, and the one finding here that comes from a frame capture and not from the executable.
+
+The console loads its shaders from the disc (`UPDATA/COMPILED/*.XFX`), so they are not in the executable, and the listing the project has lacks the data section altogether. A frame capture of the console version run in an emulator holds the composite as the emulator translated it, one microcode instruction at a time, together with its constants:
+
+```
+c = scene * (key / lum) + bloom * force
+c = saturate((c - k) * (1 - 2k))
+c = lerp(c, dot(c, (0.30, 0.59, 0.11)), chroma)
+c += offset
+```
+
+In the captured frame: force 0.8, k 0.05, chroma 0.5, offset (0.04, 0, 0.02), key 0.24, the same numbers the PC game hands to its shader, which no longer reads the last four.
+
+What the console's shader lacks against the PC one: the bluish night tone (`lerp(col, luma * (1.05, 0.97, 1.27), night)`), the `+ 0.001` in the gain, and a clamp after the offset. Its depth of field factor comes from a 256x32 curve texture and not from the PC arithmetic. The target is plain 8-bit and the capture carries an identity gamma ramp.
+
+The mod's Xbox 360 look was changed accordingly in 0.8.7 ([05, 13](05-fixes-graphics.md)). Limits: one capture, one shader variant; whether the console's other variants have a night tone is not known, and the capture does not show which side the PC's 0.85 exposure factor is on.
+
+### 13.8 Steering at speed (issue #38)
+
+Not a difference from the console but found the same way, by reading the code. The player's car (`FUN_00555B50`) works out the largest wheel angle for the current speed in degrees, between car+4DCh at rest and car+4E8h at the top speed car+4BCh, turns it into radians with `fmul qword [0x76F6D0]` at 0x557333 and clamps the steering input car+4E0h to it. `[Experimental] SteerEase` (0.8.13) points that operand at a number of the mod: pi / 180 scaled by `1 - ease * speed / top speed`, set for each car right before its control runs (`SteerEaseForCar`, called from `CarDriveHook`). Where the keyboard moves the steering input itself was not found; the option does not slow that movement. Not run in the game.
+
+### 13.9 Wheel torques and the frame rate (issue #38)
+
+A player reported that the car spins far more easily with the frame limit at 30 than at 60, and that reversing at 30 is faster and matches console footage. The cause is in `FUN_00555B50` (the player drives): every torque it hands a wheel is `torque * [014AFFE0h]`, the frame delta in steps of 1/60 s. Eleven places: `fld dword [014AFFE0h]`, a multiply, then the wheel's call at vtable +D8h (drive torque: 00555D6B, 00556A58, 00556CAF, 00556EAE, 005570F0) or +DCh (brake torque: 00555D90, 00556989, 00556A7B, 00556CC6, 00556ED1, 00557115). That the two slots are the drive and the brake torque is read from how they are used (the +DCh call alone gets a value when the car is held, +E0h next to them takes the steering angle), not from the PhysX headers. The physics takes two steps in a frame of two delta units and the torque stays set for both, so at 30 frames/s the car has twice the pull and twice the brakes it has at 60; the console runs at 30. Above 60 frames/s the mod's whole-step plan gives the control a delta of exactly one step, the same as at 60.
+
+`[Experimental] CarEngine` and `CarBrakes` (0.8.16; 25 to 300 %, default 100) point those operands at two floats of the mod, `frame delta * percent / 100`, written right before each call of the car's control (`CarTorqueForCall`, from `CarDriveHook`, after the delta of that call is in place). 100 leaves the game's numbers; 200 at 60 frames/s gives the console's torques. The tick counters in the same function still read the game's delta. Not run in the game; nothing here says which setting makes the car pleasant to drive, and the tyre friction blend in the same function (005567D6..0055694F) advances per call, not per unit of time, which is a second frame-rate dependence left alone.
 
 ## 14. Why DLSS, FSR 3 and RTX Remix are not feasible
 

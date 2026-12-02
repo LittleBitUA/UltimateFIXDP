@@ -17,6 +17,7 @@
 
 namespace ufx {
 void SteerEaseForCar(const void* car);  // experimental.cpp
+void CarTorqueForCall();                // experimental.cpp
 
 namespace {
 volatile bool g_frozen = false;  // the call is replaced only when the bytes matched, so the flag alone does nothing otherwise
@@ -125,12 +126,14 @@ void __attribute__((thiscall)) CarDriveHook(void* car) {
     SteerEaseForCar(car);  // experimental.cpp: the steering limit for this car's speed
     CarFn drive = (CarFn)(uintptr_t)kCarDriveFn;
     if (steps < 0) {
+        CarTorqueForCall();  // experimental.cpp: the wheel torques read the delta through the mod
         drive(car);
         return;
     }
     volatile float* delta = (volatile float*)(uintptr_t)kFrameDeltaVa;
     float real = *delta;
     *delta = (float)steps;
+    CarTorqueForCall();
     drive(car);
     *delta = real;
 }
