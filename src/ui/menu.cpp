@@ -24,6 +24,8 @@
 
 namespace ufx {
 extern bool g_dpfixPresent;             // main.cpp: DPfix manages the picture, so no preset fits
+bool PadHasNoSticks(unsigned id);       // sony_layout.cpp: the WinMM device in this slot has fewer than two axes
+unsigned PadAxisCount(unsigned id);
 bool PadZCarriesTriggers(unsigned id);  // sony_layout.cpp: Z of this WinMM pad is the shared trigger axis
 bool PadIsRawSony(unsigned id);         // sony_layout.cpp: a Sony pad left in its own layout (SonyLayout=0)
 namespace ui {
@@ -5277,8 +5279,25 @@ MMRESULT WINAPI H_joyGetPosEx(UINT id, LPJOYINFOEX info) {
                     s_calls = s_cached = 0;
                 }
             }
-            if (asked && r == JOYERR_NOERROR && info) ConvertSonyLayout(id, info);
-            if (r == JOYERR_NOERROR) source = kPadFromWinmm;
+            // A WinMM device without sticks in slot 0 is not the gamepad: the XInput pad, when there is one, takes its place. With
+            // no XInput pad the WinMM answer stays, as before.
+            bool replaced = false;
+            if (r == JOYERR_NOERROR && id == 0 && info && g_cfg.xinputFallback && PadHasNoSticks(0)) {
+                static bool s_said = false, s_saidNone = false;
+                if (XInputToJoy(info)) {
+                    replaced = true;
+                    source = kPadFromXInput;
+                    if (!s_said) {
+                        s_said = true;
+                        Log("input: the WinMM device in slot 0 reports %u axes, which is not a gamepad; the XInput pad is used instead", PadAxisCount(0));
+                    }
+                } else if (!s_saidNone) {
+                    s_saidNone = true;
+                    Log("input: the WinMM device in slot 0 reports %u axes, which is not a gamepad, and XInput has no pad: the game gets that device as it is", PadAxisCount(0));
+                }
+            }
+            if (asked && r == JOYERR_NOERROR && info && !replaced) ConvertSonyLayout(id, info);
+            if (r == JOYERR_NOERROR && !replaced) source = kPadFromWinmm;
             if (r != JOYERR_NOERROR && id == 0 && g_cfg.xinputFallback && XInputToJoy(info)) {
                 r = JOYERR_NOERROR;
                 source = kPadFromXInput;
@@ -5319,7 +5338,9 @@ bool ReadMenuPad(MenuPadRaw* raw, DWORD* gameButtons, int* source) {
     } else {
         bool asked = false;
         const MMRESULT r = r_joyGetPosEx ? AskWinmm(0, &j, &asked) : (MMRESULT)JOYERR_UNPLUGGED;
-        if (r == JOYERR_NOERROR && asked) {
+        if (r == JOYERR_NOERROR && g_cfg.xinputFallback && PadHasNoSticks(0) && XInputToJoy(&j)) {
+            *source = kPadFromXInput;  // as in the game's hook: a WinMM device without sticks is not the gamepad
+        } else if (r == JOYERR_NOERROR && asked) {
             ConvertSonyLayout(0, &j);
             *source = kPadFromWinmm;
         } else if (g_cfg.xinputFallback && XInputToJoy(&j)) {
