@@ -65,6 +65,16 @@ bool PadZCarriesTriggers(unsigned id) {
     return !g_capsOk[id] || ((g_caps[id].wCaps & JOYCAPS_HASZ) && (g_caps[id].wCaps & JOYCAPS_HASU));
 }
 
+// A WinMM device in this slot that reports fewer than two axes: not a gamepad (issue 42: an 8BitDo pad in the XInput mode showed
+// up on WinMM as a device with 0 axes and 32 buttons whose position reads as every axis held at its lowest value, so the game's
+// menus scrolled on their own and no button arrived). The hook then prefers the XInput pad when there is one.
+bool PadHasNoSticks(unsigned id) {
+    if (id >= 16) return false;
+    IsSony(id);  // fills the capabilities once per connection
+    return g_capsOk[id] && g_caps[id].wNumAxes < 2;
+}
+unsigned PadAxisCount(unsigned id) { return id < 16 && g_capsOk[id] ? g_caps[id].wNumAxes : 0; }
+
 // A Sony pad read through WinMM and left in its own layout (SonyLayout=0): its buttons 10 and 11 are L3 and R3, not the triggers.
 bool PadIsRawSony(unsigned id) { return id < 16 && g_kind[id] == kSony && !g_cfg.sonyLayout && !DualSenseConnected(); }
 

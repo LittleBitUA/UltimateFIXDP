@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.16.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.17.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,9 +192,11 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.16
+### What's new in 0.8.17
 
-- **Engine pull and brake force of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), two new options on the Experimental tab. The game multiplies the pull and the brake force of the wheels by the frame time, so at 60 frames a second the car has half the pull and half the brakes it has at 30, the console's rate (a player measured it: reversing at a 30 frame limit matches the console, at 60 it is slower). Both can now be set in percent of what the game gives: 100 is the game, 200 at 60 frames is the console's car. Not checked in the game yet.
+- **A gamepad that Windows also lists as a device without sticks** ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)). Some pads in the Xbox mode (an 8BitDo Ultimate 2C in the report) appear in the old Windows joystick list as a device with no axes at all. The game took that device for the gamepad: the button prompts showed, no button worked and the menu scrolled on its own. Such a device is no longer taken for a gamepad, and the pad is read through XInput instead. Not checked in the game yet.
+- The light blue patches ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)) are gone since 0.8.15, confirmed by two players.
+- 0.8.16: **engine pull and brake force of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), two new options on the Experimental tab. The game multiplies the pull and the brake force of the wheels by the frame time, so at 60 frames a second the car has half the pull and half the brakes it has at 30, the console's rate (a player measured it: reversing at a 30 frame limit matches the console, at 60 it is slower). Both can now be set in percent of what the game gives: 100 is the game, 200 at 60 frames is the console's car. Not checked in the game yet.
 - 0.8.15: **light blue patches, another attempt** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)). 0.8.14 did not cure them. Every log with the patches has one thing in common: the mod's fix for the objective's light pillar had redrawn a pillar in that frame. After that redraw the shader constants are now written back one by one, and the log records whether anything had been left changed. Not checked in the game yet. Until it is confirmed: switching "Objective light pillar" off (F10 → Graphics → Light and shadows, `[Fixes] MarkerLightFix=0`) should remove the patches.
 - 0.8.14: a first attempt at the light blue patches ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)) that did not cure them. With the picture drawn at the screen's own size (render scale 100 %), a correction meant for the 2D interface also overwrote a number of the 3D scene's shaders, and some surfaces came out as flat fog colour. The correction now touches only what really is the interface's value. Not checked in the game yet.
 - **A freeze where the game reloads textures** ([#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35)): the smaller copies of textures were built again every time the game reloaded the same textures (438 of them every few seconds at one corner of the police station). They are now kept and reused. Not checked in the game yet.
@@ -374,7 +376,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.16.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.17.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -536,9 +538,11 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.16
+### Що нового в 0.8.17
 
-- **Тяга двигуна й сила гальм вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — дві нові опції у вкладці «Експериментальне». Гра множить тягу й силу гальм коліс на тривалість кадру, тому на 60 кадрах за секунду машина має половину тяги й половину гальм порівняно з 30 кадрами, як на консолі (гравець це виміряв: задній хід з обмеженням 30 кадрів збігається з консоллю, на 60 він повільніший). Тепер обидві величини можна задати у відсотках від того, що дає гра: 100 — як у грі, 200 на 60 кадрах — машина з консолі. У грі ще не перевірено.
+- **Ґеймпад, який Windows показує ще й як пристрій без стіків** ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)). Деякі ґеймпади в режимі Xbox (у звіті — 8BitDo Ultimate 2C) з'являються у старому списку джойстиків Windows як пристрій без жодної осі. Гра вважала його ґеймпадом: підказки кнопок були, кнопки не працювали, а меню горталось саме. Тепер такий пристрій ґеймпадом не вважається, і ґеймпад читається через XInput. У грі ще не перевірено.
+- Блакитні плями ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)) зникли з 0.8.15, підтвердили двоє гравців.
+- 0.8.16: **тяга двигуна й сила гальм вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — дві нові опції у вкладці «Експериментальне». Гра множить тягу й силу гальм коліс на тривалість кадру, тому на 60 кадрах за секунду машина має половину тяги й половину гальм порівняно з 30 кадрами, як на консолі (гравець це виміряв: задній хід з обмеженням 30 кадрів збігається з консоллю, на 60 він повільніший). Тепер обидві величини можна задати у відсотках від того, що дає гра: 100 — як у грі, 200 на 60 кадрах — машина з консолі. У грі ще не перевірено.
 - 0.8.15: **блакитні плями, ще одна спроба** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)). 0.8.14 їх не прибрала. У всіх журналах із плямами є спільне: у тому кадрі виправлення світлового стовпа цілі перемальовувало стовп. Тепер після цього перемальовування константи шейдерів записуються назад по одній, а журнал фіксує, чи лишалось щось зміненим. У грі ще не перевірено. Доки не підтверджено: вимкнення «Світловий стовп цілі» (F10 → Графіка → Світло й тіні, `[Fixes] MarkerLightFix=0`) має прибрати плями.
 - 0.8.14: перша спроба прибрати блакитні плями ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)), яка їх не прибрала. Коли картинка малюється у власній роздільності екрана (масштаб рендеру 100 %), виправлення, призначене для 2D-інтерфейсу, перезаписувало ще й число в шейдерах 3D-сцени, і деякі поверхні виходили суцільним кольором туману. Тепер виправлення чіпає лише те, що справді є значенням інтерфейсу. У грі ще не перевірено.
 - **Зависання там, де гра перезавантажує текстури** ([#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35)): зменшені копії текстур будувалися заново щоразу, коли гра перезавантажувала ті самі текстури (438 штук кожні кілька секунд біля одного кута поліцейської дільниці). Тепер вони зберігаються й використовуються повторно. У грі ще не перевірено.
