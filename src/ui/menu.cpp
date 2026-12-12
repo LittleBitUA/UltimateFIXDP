@@ -625,6 +625,8 @@ Item g_pageInput[] = {
      {L"Міняє місцями L2 і R2: кнопки, вісь триґерів і ефекти DualSense. Не діє на ґеймпад Sony з вимкненим пунктом «DualSense / DualShock як ґеймпад Xbox 360» і на 4-осьові ґеймпади DirectInput, де вісь Z це правий стік.", L"Swaps L2 and R2: the buttons, the trigger axis and the DualSense effects. Not on a Sony pad with 'DualSense / DualShock as an Xbox 360 pad' off, nor on 4-axis DirectInput pads, whose Z axis is the right stick."}, NOTR},
     {{L"Ґеймпад через XInput (запасний)", L"Gamepad through XInput (fallback)"}, &g_cfg.xinputFallback, kBool, 0, 1, 1, false, L"Input", L"XInputFallback", nullptr, nullptr,
      {L"Страховка для Steam Input, DS4Windows, Xbox-ґеймпада.", L"A fallback for Steam Input, DS4Windows, an Xbox pad."}, NOTR},
+    {{L"Виправляти осі правого стіка", L"Correct the right stick's axes"}, &g_cfg.rightStickCheck, kBool, 0, 1, 1, false, L"Input", L"RightStickCheck", nullptr, nullptr,
+     {L"Буває, що Windows описує правий стік ґеймпада Xbox неправильно (найчастіше, коли гру запущено через Steam): камера їде вбік, коли стік тягнуть угору чи вниз. Мод порівнює стік із XInput і, якщо осі переплутані, читає його звідти. Вимкніть, якщо стік уже виправляє розкладка Steam Input для цієї гри: разом вони повертають його ще раз. Або лишіть увімкненим і поверніть у Steam типову розкладку. Змінюється одразу.", L"Windows sometimes describes the right stick of an Xbox pad wrongly (mostly with the game started through Steam): the camera moves sideways when the stick is pushed up or down. The mod compares the stick with XInput and reads it from there when the axes are mixed up. Turn this off if a Steam Input layout for this game already corrects the stick: both together turn it again. Or leave it on and put the default layout back in Steam. Changes at once."}, NOTR},
     {{L"Відсутній ґеймпад питати у фоні", L"Ask about a missing gamepad in the background"}, &g_cfg.padPollThread, kBool, 0, 1, 1, false, L"Input", L"PadPollThread", nullptr, nullptr,
      {L"Коли ґеймпада немає, Windows на деяких системах відповідає на питання про нього 18-60 мс, і гра смикалась двічі на секунду. Увімкнено: про відсутній ґеймпад двічі на секунду питає окремий фоновий потік, а гра одразу отримує його останню відповідь. Щойно ґеймпад з'явиться, гра знову сама читає його щокадру (підключений ґеймпад відповідає швидко). Вимкнено: питає сама гра, двічі на секунду. Змінюється одразу.",
       L"With no gamepad, Windows takes 18-60 ms to answer a question about it on some systems, and the game hitched twice a second. On: a background thread asks about the missing gamepad twice a second, and the game gets its last answer at once. As soon as a gamepad appears, the game reads it itself every frame again (a connected gamepad answers fast). Off: the game asks itself, twice a second. Changes at once."}, NOTR},
@@ -5383,8 +5385,10 @@ MMRESULT WINAPI H_joyGetPosEx(UINT id, LPJOYINFOEX info) {
             }
             if (asked && r == JOYERR_NOERROR && info && !replaced) ConvertSonyLayout(id, info);
             if (id == 0 && r != JOYERR_NOERROR) XInputStickForget();
-            if (id == 0 && r == JOYERR_NOERROR && info && !replaced && g_cfg.xinputFallback && PadZCarriesTriggers(0) && !SonyPadActive())
-                XInputRightStick(info);  // xinput_input.cpp: a WinMM Xbox-layout pad whose right stick axes are described wrongly
+            if (id == 0 && r == JOYERR_NOERROR && info && !replaced && g_cfg.xinputFallback && PadZCarriesTriggers(0) && !SonyPadActive()) {
+                if (g_cfg.rightStickCheck) XInputRightStick(info);
+                else XInputStickForget();  // switched back on, the stick is compared afresh
+            }  // xinput_input.cpp: a WinMM Xbox-layout pad whose right stick axes are described wrongly
             if (r == JOYERR_NOERROR && !replaced) source = kPadFromWinmm;
             if (r != JOYERR_NOERROR && id == 0 && g_cfg.xinputFallback && XInputToJoy(info)) {
                 r = JOYERR_NOERROR;

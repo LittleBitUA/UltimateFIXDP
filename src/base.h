@@ -94,6 +94,7 @@ struct Config {
     int defaultPadBindings;  // give the game the Xbox layout when configJ.cnf / configJex.cnf are missing
     int nativeDualSense;     // read a DualSense directly over HID (no Steam Input needed)
     int xinputFallback;      // use an XInput pad when WinMM has none
+    int rightStickCheck;     // a WinMM Xbox-layout pad whose right stick disagrees with XInput is read from XInput
     int onlyFirstPad;        // do not poll joystick slots 1..6 (the game only uses slot 0)
     int timerResolution;     // ask Windows for a 1 ms timer resolution
     int autoSwitchInput;     // switch the game between keyboard and gamepad mode by activity

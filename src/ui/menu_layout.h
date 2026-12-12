@@ -86,6 +86,7 @@ const Place kPlaces[] = {
     {L"Профіль стіків Xbox 360", kCtlGeneral, 0, {L"Плавна мертва зона без залежності від FPS", L"Smooth dead zone, independent of FPS"}},
     {L"Менше затримки вводу", kCtlGeneral, 0, {L"На один такт швидший відгук", L"One tick less of input lag"}},
     {L"Ґеймпад через XInput (запасний)", kCtlGeneral, 1, {L"Якщо гра не бачить ґеймпад", L"If the game does not see the pad"}},
+    {L"Виправляти осі правого стіка", kCtlGeneral, 1, {L"Камера їде вбік замість угору й униз", L"The camera goes sideways for up and down"}},
     {L"Відсутній ґеймпад питати у фоні", kCtlGeneral, 1, {L"Проти мікрозависань без ґеймпада", L"No stutter without a pad"}},
     // ---- controls: combat and driving
     {L"Приціл на L2, стрільба на R2", kCtlCombat, 0, {L"Біг переходить на L1", L"Run moves to L1"}},
