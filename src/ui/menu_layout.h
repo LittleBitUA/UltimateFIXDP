@@ -150,6 +150,7 @@ const Place kPlaces[] = {
     {L"Повтор розділу: баланс, як на Xbox 360", kWorldExperimental, 0, {L"Сила ворогів і складність у повторах", L"Enemy strength and difficulty in replays"}},
     {L"Згасання звуків після події, с", kWorldExperimental, 0, {L"Мелодія після гонки не обривається", L"The jingle after a race is not cut"}},
     {L"Кермо м'якшає зі швидкістю, %", kWorldExperimental, 0, {L"Менш різка машина на швидкості", L"A less twitchy car at speed"}},
+    {L"Швидкість керма, %", kWorldExperimental, 0, {L"Кермо повертається плавніше", L"The wheel turns more gently"}},
     {L"Тяга двигуна, %", kWorldExperimental, 0, {L"На 60 к/с тяга вдвічі слабша, ніж на консолі", L"At 60 fps the pull is half the console's"}},
     {L"Сила гальм, %", kWorldExperimental, 0, {L"На 60 к/с гальма вдвічі слабші, ніж на консолі", L"At 60 fps the brakes are half the console's"}},
     {L"Зчеплення шин, %", kWorldExperimental, 0, {L"Машину менше заносить і розвертає", L"The car slides and spins less"}},

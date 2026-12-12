@@ -87,7 +87,14 @@ bool InstallCrashGuards() {
             BuildHitPolygonGuard(h, (u32)(uintptr_t)h, kHitPolygonContinue, kHitPolygonNext, (u32)(uintptr_t)&HitPolygonOutside);
             ok4 = PatchJump(hit.va, hit.bytes, hit.len, h);
         }
-        Log("crash guards: collision hit polygon number %s", ok4 ? "guarded" : "FAILED");
+        const SiteDef& hit2 = kSiteHitPolygon2;  // the second reader of the same list (issue #45)
+        u8* h2 = AllocStub(64);
+        bool ok5 = false;
+        if (h2 && BytesMatch(hit2.va, hit2.bytes, hit2.len)) {
+            BuildHitPolygonGuard2(h2, (u32)(uintptr_t)h2, kHitPolygon2Continue, kHitPolygon2Next, (u32)(uintptr_t)&HitPolygonOutside);
+            ok5 = PatchJump(hit2.va, hit2.bytes, hit2.len, h2);
+        }
+        Log("crash guards: collision hit polygon number %s, second reader %s", ok4 ? "guarded" : "FAILED", ok5 ? "guarded" : "FAILED");
     }
     // a failed route lookup leaves the resident where it stood instead of moving it to (0, 0, 0)
     int kept = 0;

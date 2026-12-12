@@ -487,6 +487,31 @@ inline size_t BuildHitPolygonGuard(uint8_t* out, uint32_t va, uint32_t continueV
     return (size_t)(p - out);
 }
 
+// The same check for the second reader of the hit list, FUN_006C88A0 (issue #45: a crash at 00417CE9, a vertex read through a
+// polygon record outside the model). There the number is in eax and is stored to [ebp-3F4h] at 006C9463; table 8 is at
+// [ebp-388h], table 9 at [ebp-39Ch]; ecx and edx are loaded again by what follows, and the loop's head loads everything anew.
+inline size_t BuildHitPolygonGuard2(uint8_t* out, uint32_t va, uint32_t continueVa, uint32_t nextVa, uint32_t reportFn) {
+    uint8_t* p = out;
+    *p++ = 0x89; *p++ = 0x85; StubPut32(p, 0xFFFFFC0C);     // mov [ebp-3F4h], eax   (the replaced instruction)
+    *p++ = 0x8B; *p++ = 0x8D; StubPut32(p, 0xFFFFFC64);     // mov ecx, [ebp-39Ch]   (table 9)
+    *p++ = 0x2B; *p++ = 0x8D; StubPut32(p, 0xFFFFFC78);     // sub ecx, [ebp-388h]   (minus table 8: its size in bytes)
+    StubJcc(p, out, va, 0xE /*jle*/, continueVa);
+    *p++ = 0x8D; *p++ = 0x14; *p++ = 0x40;                  // lea edx, [eax+eax*2]
+    *p++ = 0x03; *p++ = 0xD2;                               // add edx, edx          (number * 6)
+    *p++ = 0x3B; *p++ = 0xD1;                               // cmp edx, ecx
+    StubJcc(p, out, va, 0x2 /*jb*/, continueVa);
+    *p++ = 0x60;                                            // pushad
+    *p++ = 0x50;                                            // push eax
+    {
+        uint32_t nextInstr = va + (uint32_t)(p - out) + 5;
+        *p++ = 0xE8; StubPut32(p, reportFn - nextInstr);    // call report
+    }
+    *p++ = 0x83; *p++ = 0xC4; *p++ = 0x04;                  // add esp, 4
+    *p++ = 0x61;                                            // popad
+    StubJmp(p, out, va, nextVa);                            // jmp the loop's next hit
+    return (size_t)(p - out);
+}
+
 // 0047F1CB: `cmp word [edi+4],0` followed by `jne`. A NULL edi makes the compare fail with ZF = 0 -> clear ZF path:
 //     test edi,edi / jz zero / cmp word [edi+4],0 / jmp cont / zero: xor ecx,ecx (ZF = 1) / jmp cont
 inline size_t BuildNavNullGuard(uint8_t* out, uint32_t va, uint32_t continueVa) {

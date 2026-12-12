@@ -529,6 +529,9 @@ static const char kDefaultIni[] =
     "; (100 = the game's, 25 to 300; at 60 frames/s 200 is the console's car). Change at once.\r\n"
     "CarEngine=100\r\n"
     "CarBrakes=100\r\n"
+    "; How fast the steering of your car follows the stick or the keys, in % of the game's speed (25 to 200). The game turns the\r\n"
+    "; wheels from straight to full lock in about 0.2 s; 50 takes twice as long. Changes at once.\r\n"
+    "SteerRate=100\r\n"
     "; Tyre grip of the player's car in % of the game's (100 = the game's, 50 to 300): the overall scale of the force the tyres\r\n"
     "; give, along and across. More grip: the car slides and spins less. Changes at once; the first change away from 100 puts a\r\n"
     "; hook into the physics library's wheel, nothing is touched while it stays at 100.\r\n"
@@ -862,6 +865,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarEngine = ranged(L"CarEngine", 100, 25, 300);
         g_cfg.expCarBrakes = ranged(L"CarBrakes", 100, 25, 300);
         g_cfg.expCarGrip = ranged(L"CarGrip", 100, 50, 300);
+        g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
         g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);

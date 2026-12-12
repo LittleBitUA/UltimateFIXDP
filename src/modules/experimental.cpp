@@ -11,6 +11,9 @@ namespace {
 alignas(8) double g_lampTown = 200.0, g_lampTownBand = 50.0, g_lampElse = 140.0, g_lampElseBand = 35.0;
 float g_lampTownF = 200.f, g_lampElseF = 140.f;
 float g_tipLife = 120.f;
+// radians the player's steering may move per 1/60 s (the game's 0.04538), scaled by SteerRate
+alignas(8) double g_steerRate = 0.045378558337688446;
+bool g_steerRateReady = false;
 float g_shadowFar = 1000.f;
 // The far plane of the frustum that lets an object into the depth and normal pass (FUN_006D32E0, kSiteSunShadowFar[2]). The
 // sun's light is worked out from that pass alone, so an object whose box lies beyond the plane is drawn with ambient light
@@ -148,6 +151,7 @@ void ApplyExperimental() {
         g_lightFar = (float)(g_cfg.expSunLight > g_cfg.expSunShadow ? g_cfg.expSunLight : g_cfg.expSunShadow);
     }
     if (g_fadeReady) g_fadeUnits = g_cfg.expEventFade * 60;
+    if (g_steerRateReady) g_steerRate = 0.045378558337688446 * (double)g_cfg.expSteerRate / 100.0;
 }
 
 // The stub the difficulty code (gameplay.cpp) puts over the clear after loading a slot, or null when ReplayBalance is off.
@@ -227,6 +231,8 @@ bool InstallExperimental() {
             g_torqueReady = ok;
         }
     }
+    if (Matches(kSiteSteerRate)) g_steerRateReady = Point(kSiteSteerRate, &g_steerRate);
+    Log("experimental: steering rate %d %% (%s)", g_cfg.expSteerRate, g_steerRateReady ? "ready" : "not available");
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;
         for (const SiteDef& s : kSiteSunShadowFar) ok = ok && Matches(s);
