@@ -274,6 +274,14 @@ On some PCs the game sat at about 45 FPS with an idle video card. The mod's own 
 - **Code** — `src/modules/crash_guards.cpp`, `BuildRouteKeepStub` in `src/stubs.h`.
 - **Status** — not confirmed in the game.
 
+### 3.4a A collision hit that names a polygon its model does not have (0.8.18)
+
+- **Symptom** — a crash right after leaving a house ([#43](https://github.com/LittleBitUA/UltimateFIXDP/issues/43), GOG build): access violation at `0x6CA00F` in the GOG executable, which is `0x6CA50F` in the Steam one.
+- **Cause** — `FUN_006CA310` sums up what a body stands on from the list of its collision hits (0x28 bytes each: the polygon number as a 16-bit value at +0, the model's handle at +0x24). The number indexes the model's table 8 (6 bytes a polygon) and table 9 (10 bytes) with no check. In the crash dump the number was 328 and the model had about 32 polygons (table 8 was 192 bytes long), so the read went past the model's data into unmapped memory. Where the stale number comes from is not known; it happened just after the area changed.
+- **Fix** — `mov [ebp-1B4h],edx` at `0x6CA4EB`, which stores the number, goes through a stub. Table 8 lies right before table 9 in the model's data, so `number * 6` must be below `table 9 - table 8`; a number that is not is logged (`crash guards: a collision hit names polygon N ...`, ten times at most) and the loop goes on to the next hit at `0x6CA36F`. When table 9 is not after table 8 nothing is checked. No ini key.
+- **Code** — `BuildHitPolygonGuard` in `src/stubs.h`, `kSiteHitPolygon` in `src/sites.h`, installed in `src/modules/crash_guards.cpp`.
+- **Status** — not confirmed in the game: built from one crash dump.
+
 ### 3.5 The weed pool crash at a level change
 
 - **Symptom** — a crash on entering a building, at `DP.exe+55C49` (`0x455C49`), from a player's dump.

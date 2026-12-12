@@ -61,6 +61,72 @@ void CarTorqueForCall() {
     g_brakeDelta = dt * (float)g_cfg.expCarBrakes / 100.f;
 }
 
+// ---- Tyre grip of the player's car (CarGrip). The wheel's two "set tyre force curve" functions are hooked in its vtable the
+// first time the option is not 100 and a car with wheels is driven; the hook scales the record's last float (the overall force
+// scale) only for calls that come from the player's driving function, and passes everything else through untouched.
+namespace {
+struct TyreCurve {
+    u32 vtable;
+    float extremumSlip, extremumValue, asymptoteSlip, asymptoteValue, scale;
+};
+typedef void(__attribute__((thiscall)) * TyreFn)(void* wheel, TyreCurve curve);
+typedef int(__attribute__((thiscall)) * BodyIntFn)(void* self);
+typedef void**(__attribute__((thiscall)) * BodyShapesFn)(void* self);
+TyreFn g_tyreOrig[2] = {nullptr, nullptr};
+int g_gripState = 0;  // 0 = not hooked, 1 = hooked, -1 = could not
+
+inline void ScaleCurve(TyreCurve* c, const void* from) {
+    const u32 at = (u32)(uintptr_t)from;
+    const int pct = g_cfg.expCarGrip;
+    if (pct == 100 || at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
+    c->scale *= (float)pct / 100.f;
+}
+void __attribute__((thiscall)) TyreHook0(void* wheel, TyreCurve curve) {
+    ScaleCurve(&curve, __builtin_return_address(0));
+    g_tyreOrig[0](wheel, curve);
+}
+void __attribute__((thiscall)) TyreHook1(void* wheel, TyreCurve curve) {
+    ScaleCurve(&curve, __builtin_return_address(0));
+    g_tyreOrig[1](wheel, curve);
+}
+}  // namespace
+
+// Called before the control of each car (phys_freeze.cpp), on the game's main thread.
+void CarGripForCar(const void* car) {
+    if (g_gripState != 0 || g_cfg.expCarGrip == 100 || !car) return;
+    const u8* c = (const u8*)car;
+    if (*(const u32*)(c + kCarFlagsOffset) & kCarNoBodyFlag) return;
+    void** holder = *(void** const*)(c + kCarBodyOffset);
+    void* body = holder ? *holder : nullptr;
+    if (!body) return;
+    void** bodyVt = *(void***)body;
+    const int count = ((BodyIntFn)bodyVt[0x4C / 4])(body);
+    void** shapes = ((BodyShapesFn)bodyVt[0x50 / 4])(body);
+    if (!shapes || count <= 0 || count > 64) return;
+    for (int i = 0; i < count; ++i) {
+        void* shape = shapes[i];
+        if (!shape) continue;
+        void** vt = *(void***)shape;
+        if (((BodyIntFn)vt[0x5C / 4])(shape) != 4) continue;  // not a wheel
+        void** slot = &vt[0xB4 / 4];
+        DWORD old = 0;
+        if (!slot[0] || !slot[1] || !VirtualProtect(slot, 2 * sizeof(void*), PAGE_READWRITE, &old)) {
+            g_gripState = -1;
+            Log("experimental: tyre grip: the wheel's functions could not be reached, the option does nothing");
+            return;
+        }
+        g_tyreOrig[0] = (TyreFn)slot[0];
+        g_tyreOrig[1] = (TyreFn)slot[1];
+        slot[0] = (void*)TyreHook0;
+        slot[1] = (void*)TyreHook1;
+        VirtualProtect(slot, 2 * sizeof(void*), old, &old);
+        g_gripState = 1;
+        Log("experimental: tyre grip: the wheel's two tyre curve functions hooked (%08X, %08X), grip %d %%", (u32)(uintptr_t)g_tyreOrig[0],
+            (u32)(uintptr_t)g_tyreOrig[1], g_cfg.expCarGrip);
+        return;
+    }
+}
+
 void ApplyExperimental() {
     if (g_lampReady) {
         const double k = (double)g_cfg.expLampLight / 100.0;

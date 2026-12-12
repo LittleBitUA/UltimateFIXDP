@@ -44,6 +44,15 @@ static bool InstallWeedGuard() {
     return a || b;
 }
 
+// A collision hit named a polygon the model does not have (stubs.h, BuildHitPolygonGuard): the hit is passed over.
+extern "C" void HitPolygonOutside(int number) {
+    static int logged = 0;
+    if (logged < 10) {
+        ++logged;
+        Log("crash guards: a collision hit names polygon %d, which its model does not have; the hit is passed over (the game would have crashed here)", number);
+    }
+}
+
 bool InstallCrashGuards() {
     const bool weed = InstallWeedGuard();
     const SiteDef& lookup = kSiteNavLookup;
@@ -69,6 +78,16 @@ bool InstallCrashGuards() {
             ok3 = PatchJump(pos.va, pos.bytes, pos.len, c);
         }
         Log("crash guards: navigation position lookup %s", ok3 ? "guarded" : "FAILED");
+    }
+    {  // a collision hit whose polygon number is outside its model (issue #43)
+        const SiteDef& hit = kSiteHitPolygon;
+        u8* h = AllocStub(64);
+        bool ok4 = false;
+        if (h && BytesMatch(hit.va, hit.bytes, hit.len)) {
+            BuildHitPolygonGuard(h, (u32)(uintptr_t)h, kHitPolygonContinue, kHitPolygonNext, (u32)(uintptr_t)&HitPolygonOutside);
+            ok4 = PatchJump(hit.va, hit.bytes, hit.len, h);
+        }
+        Log("crash guards: collision hit polygon number %s", ok4 ? "guarded" : "FAILED");
     }
     // a failed route lookup leaves the resident where it stood instead of moving it to (0, 0, 0)
     int kept = 0;

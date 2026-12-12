@@ -247,6 +247,7 @@ struct Config {
     int expReplayBalance;  // chapter replay: enemies by the real save's chapter, difficulty of the replay menu (restart)
     int expEventFade;      // seconds the sounds of an event take to fade when it is left (1 = the game; restart from 1)
     int expCarEngine;      // the player's car: the drive torque, % of the game's (100 = the game's)
+    int expCarGrip;        // the player's car: the tyre force scale, % of the game's
     int expCarBrakes;      // the player's car: the brake torque, % of the game's
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
     int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)
