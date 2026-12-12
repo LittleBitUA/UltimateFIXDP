@@ -2291,6 +2291,85 @@ void AmbientOcclusionPass(void* dev, int strengthPercent, int radiusPixels) {
     }
 }
 
+// ---- The scene kept at zero and above (issue 41) -------------------------------------------------------------------------------
+// The game draws "subtractive" particles (blend operation REVSUBTRACT, one/one: FUN_006D88C0 mode 2) into the HDR scene, a
+// 16-bit float target, where the result may go below zero; the composite then works out a brightness from all three channels,
+// and one strongly negative channel turns the pixel black. The console's target cannot hold a negative, each channel stops at
+// 0 there: a spray that takes away the green leaves purple. In front of the composite the scene is put through max(scene, 0):
+// one quad of colour 0 with the blend operation MAX. Once a frame, not per particle as on the console.
+namespace {
+void* g_zeroShader = nullptr;
+bool g_zeroFailed = false;
+const char kZeroSource[] = "float4 main() : COLOR { return float4(0.0, 0.0, 0.0, 0.0); }\n";
+}  // namespace
+
+void SceneFloorPass(void* dev) {
+    if (g_zeroFailed) return;
+    typedef HRESULT(WINAPI * GetTexFn)(void*, DWORD, void**);
+    typedef HRESULT(WINAPI * GetLevelDescFn)(void*, UINT, u32*);
+    typedef HRESULT(WINAPI * GetSurfFn)(void*, UINT, void**);
+    typedef HRESULT(WINAPI * GetRtFn2)(void*, DWORD, void**);
+    typedef HRESULT(WINAPI * GetDsFn)(void*, void**);
+    typedef HRESULT(WINAPI * SetDsFn)(void*, void*);
+    typedef HRESULT(WINAPI * SetRtFn2)(void*, DWORD, void*);
+    typedef HRESULT(WINAPI * SetViewportFn2)(void*, const Viewport*);
+    void *hdr = nullptr, *target = nullptr;
+    Method<GetTexFn>(dev, 64)(dev, 0, &hdr);
+    Method<GetRtFn2>(dev, kGetRenderTarget)(dev, 0, &target);
+    auto releaseAll = [&]() {
+        if (hdr) Method<ReleaseFn>(hdr, kRelease)(hdr);
+        if (target) Method<ReleaseFn>(target, kRelease)(target);
+    };
+    if (!hdr || !target) { releaseAll(); return; }
+    u32 hd[8] = {}, td[8] = {};
+    Method<GetLevelDescFn>(hdr, 17)(hdr, 0, hd);
+    Method<GetDescFn>(target, 12)(target, td);
+    UINT bw, bh, bf;
+    void* back = BackBufferInfo(dev, &bw, &bh, &bf);
+    if (back) Method<ReleaseFn>(back, kRelease)(back);
+    // the main composite only, as for the occlusion: a 16-bit float scene that is a render target
+    if (!back || td[6] != bw || td[7] != bh || hd[0] != 113 || !(hd[2] & 1)) { releaseAll(); return; }
+    if (!g_zeroShader && !BuildShader(dev, kZeroSource, sizeof(kZeroSource) - 1, &g_zeroShader, kProfilesAo, nullptr, "scene floor")) {
+        g_zeroFailed = true;
+        Log("scene floor: the shader could not be built, the pass is off");
+        releaseAll();
+        return;
+    }
+    void* hdrSurf = nullptr;
+    if (FAILED(Method<GetSurfFn>(hdr, 18)(hdr, 0, &hdrSurf)) || !hdrSurf) { releaseAll(); return; }
+    void* oldDs = nullptr;
+    Method<GetDsFn>(dev, 40)(dev, &oldDs);
+    if (!BeginOverlay(dev, false)) {
+        if (oldDs) Method<ReleaseFn>(oldDs, kRelease)(oldDs);
+        Method<ReleaseFn>(hdrSurf, kRelease)(hdrSurf);
+        releaseAll();
+        return;
+    }
+    const UINT w = hd[6], h = hd[7];
+    Method<SetRtFn2>(dev, kSetRenderTarget)(dev, 0, hdrSurf);
+    Method<SetDsFn>(dev, 39)(dev, nullptr);
+    Method<SetPsFn>(dev, kSetPixelShader)(dev, g_zeroShader);
+    Method<SetTexFn2>(dev, kSetTexture)(dev, 0, nullptr);  // the scene is the target now, it must not stay bound as a texture
+    SetRS(RS_ALPHABLENDENABLE, 1);
+    SetRS(171 /*BLENDOP*/, 5 /*MAX*/);
+    SetRS(RS_SRCBLEND, 2);   // ONE (the operation MAX takes the colours as they are)
+    SetRS(RS_DESTBLEND, 2);
+    SetRS(RS_COLORWRITEENABLE, 7);
+    Viewport vp = {0, 0, w, h, 0.f, 1.f};
+    Method<SetViewportFn2>(dev, kSetViewport)(dev, &vp);
+    Quad(0.f, 0.f, (float)w, (float)h, 0xFFFFFFFF, 0.f, 0.f, 1.f, 1.f);
+    OverlayEnd();  // puts the render target and the whole state back
+    Method<SetDsFn>(dev, 39)(dev, oldDs);
+    if (oldDs) Method<ReleaseFn>(oldDs, kRelease)(oldDs);
+    Method<ReleaseFn>(hdrSurf, kRelease)(hdrSurf);
+    releaseAll();
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        Log("scene floor: the %ux%u scene is kept at zero and above in front of the composite", w, h);
+    }
+}
+
 static volatile bool g_shotRequested = false;
 static wchar_t g_shotSuffix[48] = L"";  // added to the next file name (a batch names its filter)
 static int g_hudlessFrames = 0;         // Shift + the screenshot key: the game's HUD is hidden for a few frames, then the shot

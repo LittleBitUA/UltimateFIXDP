@@ -247,6 +247,7 @@ struct Config {
     int expCarEngine;      // the player's car: the drive torque, % of the game's (100 = the game's)
     int expTwoSided;       // a check: world models drawn from both sides (the bridge without an underside, issue 19)
     int expVoiceWait;      // seconds a talk waits for a line's voice after its text is over before the voice is cut (0 = for ever, the game)
+    int expSceneFloor;     // the HDR scene kept at zero and above before the composite (subtractive particles go black on PC, issue 41)
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
     int expCarBrakes;      // the player's car: the brake torque, % of the game's
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
