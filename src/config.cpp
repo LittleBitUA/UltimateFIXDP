@@ -505,6 +505,10 @@ static const char kDefaultIni[] =
     "TipTime=100\r\n"
     "; Where the sun's shadows end, in game units (1000 = the game, up to 3000). Farther shadows are softer. Changes at once.\r\n"
     "SunShadowDistance=1000\r\n"
+    "; How far from the camera objects still get the sun's light, 1000 (the game) to 10000. Beyond it the game draws an object\r\n"
+    "; with ambient light only, and since the distance is measured along the view, a far hillside turns dark and bright as the\r\n"
+    "; camera turns (issue 21). Never below SunShadowDistance. More objects go through one more drawing pass. Changes at once.\r\n"
+    "SunLightDistance=1000\r\n"
     "; 1 = the effects of items on hunger and sleep last by game time, as on the Xbox 360 (at 60 frames/s the port ends them\r\n"
     "; twice as early). Needs a restart.\r\n"
     "ItemTimersByTime=0\r\n"
@@ -849,6 +853,7 @@ void LoadConfig(const wchar_t* ini) {
         }
         g_cfg.expTipTime = ranged(L"TipTime", 100, 100, 400);
         g_cfg.expSunShadow = ranged(L"SunShadowDistance", 1000, 1000, 3000);
+        g_cfg.expSunLight = ranged(L"SunLightDistance", 1000, 1000, 10000);
         g_cfg.expItemTimers = ranged(L"ItemTimersByTime", 0, 0, 1);
         g_cfg.expReplayBalance = ranged(L"ReplayBalance", 0, 0, 1);
         g_cfg.expEventFade = ranged(L"EventSoundFade", 1, 1, 10);
