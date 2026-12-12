@@ -532,6 +532,10 @@ static const char kDefaultIni[] =
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
+    "; Issue 41 (the blood of the shadows is black on PC and purple on the console): 1 = the scene is kept at zero and above\r\n"
+    "; before the final picture is made, as the console's picture format does by itself. Particles that take light away then\r\n"
+    "; leave a colour instead of black. Changes at once.\r\n"
+    "SceneFloor=0\r\n"
     "; A talk whose voiced line never ends (issue 24: York's mumbling in the third storeroom job goes on until the scene is\r\n"
     "; skipped): the game waits for the voice of a line with no time limit. This is how many seconds past the end of the line's\r\n"
     "; text it may wait before the mod stops that voice and lets the talk go on. 0 = no limit (the game), up to 15. Changes at\r\n"
@@ -854,6 +858,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarBrakes = ranged(L"CarBrakes", 100, 25, 300);
         g_cfg.expCarGrip = ranged(L"CarGrip", 100, 50, 300);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
+        g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
         g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);

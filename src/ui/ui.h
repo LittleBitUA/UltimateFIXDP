@@ -98,6 +98,7 @@ float GlideTo(Glide& glide, float target, int index, int context);
 // Final-image passes, run on the finished back buffer right before the menu is drawn.
 void SharpenFrame(void* device, int percent);   // unsharp mask, 0 = off
 void AntialiasFrame(void* device, int percent); // edge-directional smoothing (FXAA-like), 0 = off
+void SceneFloorPass(void* device);  // max(scene, 0) in front of the final composite (subtractive particles, issue 41)
 void AmbientOcclusionPass(void* device, int strengthPercent, int radiusPixels);  // in front of the final composite
 void ColorFrame(void* device);                  // photo filters: brightness, contrast, saturation, tint, vignette
 // The same helpers for passes that live in other files: a pixel shader from HLSL (the first profile that compiles; with
