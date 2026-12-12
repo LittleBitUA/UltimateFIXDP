@@ -193,6 +193,7 @@ port with the Xbox 360 original:
 ### What's new in 0.8.18
 
 - **A crash after leaving a house** ([#43](https://github.com/LittleBitUA/UltimateFIXDP/issues/43)): the game looked up a ground polygon that the collision model does not have and read outside it. Such a hit is now passed over. Built from a player's crash dump; not checked in the game yet.
+- **York cut open while fishing**: the mod moves the camera's near plane away for a steadier far picture, and where the camera stands right beside York and looks past him, his face was sliced. The plane now also stays close whenever York is close to the camera. Not checked in the game yet.
 - **Tyre grip of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a third option on the Experimental tab next to engine pull and brake force: more grip, and the car slides and spins less. Not checked in the game yet.
 - **Xbox button names in the settings** ([#44](https://github.com/LittleBitUA/UltimateFIXDP/issues/44)): the texts said L1, L2, R1, R2 whatever the pad. They now say LB, RB, LT, RT on an Xbox pad and the PlayStation names on a Sony one.
 - **Right stick with the axes exchanged** when the game is started through Steam ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)): the stick is checked against XInput and read from it when Windows describes its axes wrongly. Not checked in the game yet.
@@ -555,6 +556,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 ### Що нового в 0.8.18
 
 - **Виліт після виходу з будинку** ([#43](https://github.com/LittleBitUA/UltimateFIXDP/issues/43)): гра шукала полігон землі, якого в моделі зіткнень немає, і читала за її межами. Тепер таке зіткнення пропускається. Зроблено з дампа вильоту гравця; у грі ще не перевірено.
+- **Йорк «розрізаний» під час риболовлі**: мод відсуває ближню площину камери заради стабільнішої картинки вдалині, і там, де камера стоїть упритул до Йорка й дивиться повз нього, його обличчя зрізалось. Тепер площина лишається близькою щоразу, коли Йорк близько до камери. У грі ще не перевірено.
 - **Зчеплення шин вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — третя опція у вкладці «Експериментальне» поруч із тягою двигуна й силою гальм: більше зчеплення — машину менше заносить і розвертає. У грі ще не перевірено.
 - **Назви кнопок Xbox у налаштуваннях** ([#44](https://github.com/LittleBitUA/UltimateFIXDP/issues/44)): тексти казали L1, L2, R1, R2 незалежно від ґеймпада. Тепер на ґеймпаді Xbox це LB, RB, LT, RT, а на Sony — назви PlayStation.
 - **Правий стік із переставленими осями** під час запуску через Steam ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)): стік звіряється з XInput і читається звідти, якщо Windows описує його осі неправильно. У грі ще не перевірено.
