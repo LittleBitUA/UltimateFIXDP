@@ -94,6 +94,9 @@ static const char kDefaultIni[] =
     "; 1 = the light pillar of an objective is half transparent, as its texture says. The game draws it without blending when\r\n"
     "; you stand near, so it turns into a solid white block.\r\n"
     "MarkerLightFix=1\r\n"
+    "; Brightness of that pillar in percent of its own colour, 10..200 (100 = as it is). At night the game brightens the whole\r\n"
+    "; picture and the pillar goes white: lower it until it is green again. Needs MarkerLightFix=1. Changes at once.\r\n"
+    "MarkerBrightness=100\r\n"
     "; 1 = the lock-on aims at the chest. The game aims at the waist bone and lowers the point by a tenth of the distance\r\n"
     "; (at 6 m the knees). This removes the drop and aims LockOnHeight tenths of a unit above the waist. Restart needed.\r\n"
     "LockOnAim=1\r\n"
@@ -226,6 +229,9 @@ static const char kDefaultIni[] =
     "; precision far away (default 200 = 20.0): far surfaces that lie on each other (roads, roofs, decals) stop flickering. Too high cuts what is very\r\n"
     "; close to the camera. 10..200; cutscenes keep their own. Changes at once.\r\n"
     "NearPlane=200\r\n"
+    "; The same while York is on foot (default 25 = 2.5): he walks along walls, and a higher plane cuts a hole into a wall beside\r\n"
+    "; the camera. NearPlane itself then counts behind the wheel. Never above NearPlane. 10..200. Changes at once.\r\n"
+    "NearPlaneOnFoot=25\r\n"
     "; How far the light of street lamps and other lamps reaches, in % of the game's distance (100 = the game, up to 400): the\r\n"
     "; game drops a lamp's light 200 units from the camera in the town and 140 elsewhere. The fog still ends it. Changes at once.\r\n"
     "LampLightDistance=200\r\n"
@@ -523,6 +529,14 @@ static const char kDefaultIni[] =
     "; give, along and across. More grip: the car slides and spins less. Changes at once; the first change away from 100 puts a\r\n"
     "; hook into the physics library's wheel, nothing is touched while it stays at 100.\r\n"
     "CarGrip=100\r\n"
+    "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
+    "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
+    "TwoSidedModels=0\r\n"
+    "; A talk whose voiced line never ends (issue 24: York's mumbling in the third storeroom job goes on until the scene is\r\n"
+    "; skipped): the game waits for the voice of a line with no time limit. This is how many seconds past the end of the line's\r\n"
+    "; text it may wait before the mod stops that voice and lets the talk go on. 0 = no limit (the game), up to 15. Changes at\r\n"
+    "; once. Waits over two seconds are written to ufx.log with or without a limit.\r\n"
+    "VoiceWaitLimit=0\r\n"
     "\r\n"
     "[Debug]\r\n"
     "; 1 = a run with fewer hooks: no free camera, physics hook, strafe/costume/pose/cheat bridge, alternate 3D, waypoint, icon index fix,\r\n"
@@ -828,6 +842,8 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarEngine = ranged(L"CarEngine", 100, 25, 300);
         g_cfg.expCarBrakes = ranged(L"CarBrakes", 100, 25, 300);
         g_cfg.expCarGrip = ranged(L"CarGrip", 100, 50, 300);
+        g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
+        g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
     g_cfg.waypointObjectiveKey = (int)GetPrivateProfileIntW(L"Waypoint", L"ObjectiveKey", 0x76, ini);
@@ -1020,6 +1036,9 @@ void LoadConfig(const wchar_t* ini) {
     }
     if (g_cfg.nearPlane < 10) g_cfg.nearPlane = 10;
     if (g_cfg.nearPlane > 200) g_cfg.nearPlane = 200;
+    g_cfg.nearPlaneFoot = (int)GetPrivateProfileIntW(L"Graphics", L"NearPlaneOnFoot", 25, ini);
+    if (g_cfg.nearPlaneFoot < 10) g_cfg.nearPlaneFoot = 10;
+    if (g_cfg.nearPlaneFoot > 200) g_cfg.nearPlaneFoot = 200;
     g_cfg.shadowBiasFix = GetPrivateProfileIntW(L"Graphics", L"ShadowBiasFix", 1, ini) ? 1 : 0;
     g_cfg.dollBodySet = 1;  // the residents' motions for the doll
     g_cfg.photoDollId = 6;  // Emily: the first pick of the photo page's character row (not saved)
@@ -1199,6 +1218,9 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.smokeFix = GetPrivateProfileIntW(L"Debug", L"SmokeFix", 0, ini) ? 1 : 0;  // [Fixes] SmokeFix of the 0.7.8 test builds is not read: unfinished
     g_cfg.fogFix = GetPrivateProfileIntW(L"Fixes", L"FogFix", 0, ini) ? 1 : 0;
     g_cfg.markerLightFix = GetPrivateProfileIntW(L"Fixes", L"MarkerLightFix", 1, ini) ? 1 : 0;
+    g_cfg.markerBrightness = (int)GetPrivateProfileIntW(L"Fixes", L"MarkerBrightness", 100, ini);
+    if (g_cfg.markerBrightness < 10) g_cfg.markerBrightness = 10;
+    if (g_cfg.markerBrightness > 200) g_cfg.markerBrightness = 200;
     g_cfg.lockOnAim = GetPrivateProfileIntW(L"Fixes", L"LockOnAim", 1, ini) ? 1 : 0;
     g_cfg.lockOnHeight = (int)GetPrivateProfileIntW(L"Fixes", L"LockOnHeight", 40, ini);
     if (g_cfg.lockOnHeight < -100) g_cfg.lockOnHeight = -100;

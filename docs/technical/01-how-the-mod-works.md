@@ -252,6 +252,8 @@ The keys of 0.8.2:
 | `CarEngine` | 100 | 25 to 300 (%) | at once |
 | `CarBrakes` | 100 | 25 to 300 (%) | at once |
 | `CarGrip` | 100 | 50 to 300 (%) | at once |
+| `TwoSidedModels` | 0 | 0 or 1 | at once |
+| `VoiceWaitLimit` | 0 | 0 to 15 (s) | at once |
 
 The install rule of `src/modules/experimental.cpp`: **stub-based fixes go in only when asked for at start; operand redirects are always in place with the game's own values.**
 

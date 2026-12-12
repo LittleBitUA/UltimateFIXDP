@@ -14,7 +14,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.18";
+constexpr const char* kVersion = "0.8.19";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
@@ -30,6 +30,7 @@ struct Config {
     int lockOnAim;           // the lock-on aims at the chest: no drop with distance, LockOnHeight above the waist
     int lockOnHeight;        // tenths of a game unit above the target's waist bone (40 = 4.0)
     int smokeFix;            // smoke drawn with a black DXT3 texture gets its colour back from the alpha (the prologue doorways)
+    int markerBrightness;    // the pillar's colour in % of its texture's (100 = as it is): at night the game's exposure burns it to white
     int markerLightFix;      // the light pillar of an objective is blended as its texture asks (the game draws it solid white up close)
     int fogFix;              // smoke volumes are kept out of the G-buffer (the black hole in the prologue doorways)
     int qteFix;              // the stick-waggle QTE counts a swap as at 60 FPS (restart needed)
@@ -118,6 +119,7 @@ struct Config {
     int shadowScale;         // shadow map size in percent (100 = original 512/1024)
     int scalePostBuffers;    // also enlarge the blur/bloom storage buffers with the scene
     int anisotropy;          // maximum anisotropic filtering, 1..16 (the game uses 8)
+    int nearPlaneFoot;       // the same on foot (walls beside the camera), tenths, 10..200
     int nearPlane;           // near plane of the play camera in tenths (game 10 = 1.0), 10..60: depth precision far away
     int bloomStrength;       // percent of the game's own bloom (100 = as the game)
     int smoothBloom;         // bloom and depth of field blur read with a cubic B-spline in the composite (the mod's copy of it)
@@ -243,6 +245,8 @@ struct Config {
     int expReplayBalance;  // chapter replay: enemies by the real save's chapter, difficulty of the replay menu (restart)
     int expEventFade;      // seconds the sounds of an event take to fade when it is left (1 = the game; restart from 1)
     int expCarEngine;      // the player's car: the drive torque, % of the game's (100 = the game's)
+    int expTwoSided;       // a check: world models drawn from both sides (the bridge without an underside, issue 19)
+    int expVoiceWait;      // seconds a talk waits for a line's voice after its text is over before the voice is cut (0 = for ever, the game)
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
     int expCarBrakes;      // the player's car: the brake torque, % of the game's
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)

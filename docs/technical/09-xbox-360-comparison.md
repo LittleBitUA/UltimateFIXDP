@@ -417,7 +417,11 @@ According to the release notes the play time counter is among them. A fourteenth
 
 **Finding.** The job's script has no voiced line and no bad message id, so the script is not the cause. What remains are the action voices that play by themselves during the job (effort sounds when pushing, hunger, yawning, panting) or the port's known lip-sync defect. The reporter recalls seeing the same on the PC version before the mod existed.
 
-**Status.** **no fix built; the cause is not found.** Missing: a log of which voice plays at that moment, from a save just before the job.
+**Second pass (0.8.19).** The reporter added that it also happens when the job is handed out, where every line is voiced, so the first finding looked at the wrong place: the lines of the hand-out and of the completion talk are voiced, and they are the ones whose lip data is flat. The message window (its update at 0045F170, Xbox Function_8224CC20) will not close the last page of a voiced line while the line's voice still plays: at 0045F5A4 it asks 0046B160 for the voice's state and stays on the line while the answer is "playing". There is no time limit, on either platform (Xbox: Function_8225C528). "Playing" on PC means the XACT cue is not in the stopped state. A cue that never reports its end therefore holds the talk on that line with the sound going on, and only skipping the scene gets out, which is the report. No code loops a voice; why the cue would not end is not known (the sound banks were not available; the console uses another sound driver).
+
+**What the mod does (0.8.19).** The call at 0045F5A4 goes through the mod: the game's answer is passed on, a wait of more than two seconds is written to the log (`voice wait: ...`), and with `[Experimental] VoiceWaitLimit` above 0 the voice is stopped (0046B0E0 with 0, the game's own immediate stop) and the window let go after that many seconds. The wait begins only when the page is due to close, so the limit is time on top of the text's own. `VoiceWait` in `src/modules/experimental.cpp`, site `kSiteVoiceWait`.
+
+**Status.** **experimental, not confirmed in the game.** If the log shows no `voice wait` line when it happens, the hang is elsewhere.
 
 ### 13.5 A side mission's markers stay after it is cleared (issue #17)
 
