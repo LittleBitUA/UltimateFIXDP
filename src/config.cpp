@@ -439,6 +439,10 @@ static const char kDefaultIni[] =
     "NativeDualSense=1\r\n"
     "; Pads that only XInput can see (Steam Input, DS4Windows, Xbox pads) are given to the game when WinMM has none.\r\n"
     "XInputFallback=1\r\n"
+    "; 1 = the right stick of an Xbox-layout pad is compared with XInput and read from there when Windows describes its axes\r\n"
+    "; wrongly (the camera turning sideways for up and down, mostly with the game started through Steam). Set 0 when a Steam\r\n"
+    "; Input layout already corrects the stick for this game: both together turn it again. Changes at once.\r\n"
+    "RightStickCheck=1\r\n"
     "; The game polls joystick slots 0..6 every tick but only ever uses slot 0; polling the empty ones can stall\r\n"
     "; for ~60 ms every 20 s. 1 = ask only slot 0.\r\n"
     "OnlyFirstPad=1\r\n"
@@ -969,6 +973,7 @@ void LoadConfig(const wchar_t* ini) {
         }
     }
     g_cfg.xinputFallback = (int)GetPrivateProfileIntW(L"Input", L"XInputFallback", 1, ini);
+    g_cfg.rightStickCheck = (int)GetPrivateProfileIntW(L"Input", L"RightStickCheck", 1, ini);
     g_cfg.onlyFirstPad = (int)GetPrivateProfileIntW(L"Input", L"OnlyFirstPad", 1, ini);
     g_cfg.timerResolution = (int)GetPrivateProfileIntW(L"Time", L"TimerResolution", 1, ini);
     g_cfg.autoSwitchInput = (int)GetPrivateProfileIntW(L"Input", L"AutoSwitch", 1, ini);

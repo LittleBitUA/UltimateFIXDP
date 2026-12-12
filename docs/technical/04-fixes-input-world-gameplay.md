@@ -570,6 +570,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 | 1.2 Default bindings | `[Input] DefaultPadBindings` | 1 | not confirmed |
 | 1.3 Keyboard / pad switching | `[Input] AutoSwitch` | 1 | not confirmed |
 | 1.4 XInput fallback | `[Input] XInputFallback` | 1 | confirmed (player), 0.7.7 |
+| 1.4 Right stick check | `[Input] RightStickCheck` | 1 | not confirmed; off for a Steam Input layout that already corrects the stick (0.8.22) |
 | 1.5 Sony layout | `[Input] SonyLayout` | 1 | not confirmed |
 | 1.6 Native DualSense input | `[Input] NativeDualSense` | 1 | confirmed (player) |
 | 1.7 DualSense output | follows 1.8–1.10 | on | confirmed (car effects) |

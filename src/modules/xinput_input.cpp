@@ -104,7 +104,7 @@ void XInputRightStick(void* raw) {
         }
         if (!other) return;  // not the same pad, or nothing recognisable: asked again at the next push
         g_stickMap = 2;
-        Log("input: the right stick of WinMM pad 0 does not agree with XInput (WinMM U %d R %d, XInput gives U %d R %d): its axes are exchanged or turned over, the right stick is read from XInput", U, R, u, r);
+        Log("input: the right stick of WinMM pad 0 does not agree with XInput (WinMM U %d R %d, XInput gives U %d R %d): its axes are exchanged or turned over, the right stick is read from XInput ([Input] RightStickCheck=0 leaves it as Windows gives it, for a Steam Input layout that already corrects it)", U, R, u, r);
     }
     if (off((int)j->dwXpos, (int)Axis(s.lx)) > tol || off((int)j->dwYpos, 65535 - (int)Axis(s.ly)) > tol) return;  // another pad
     j->dwUpos = (DWORD)u;
