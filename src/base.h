@@ -14,7 +14,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.20";
+constexpr const char* kVersion = "0.8.21";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
@@ -249,6 +249,7 @@ struct Config {
     int expVoiceWait;      // seconds a talk waits for a line's voice after its text is over before the voice is cut (0 = for ever, the game)
     int expSceneFloor;     // the HDR scene kept at zero and above before the composite (subtractive particles go black on PC, issue 41)
     int expSunLight;       // how far objects still get the sun's light (the depth pass frustum), units; 1000 = the game
+    int expSteerRate;      // the player's car: how fast the steering follows the stick or the keys, % of the game's
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
     int expCarBrakes;      // the player's car: the brake torque, % of the game's
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)

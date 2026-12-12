@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.20.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.21.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,9 +192,11 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.20
+### What's new in 0.8.21
 
-- **A far hillside that turns dark and bright as the camera turns** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the game gives the sun's light only to objects within 1000 units along the view; beyond that an object is drawn with ambient light alone. A new option on the Experimental tab, "Sun light distance", moves that limit (try 5000). Off by default; worked out from the code, not checked in the game yet.
+- **A crash in the collision code** ([#45](https://github.com/LittleBitUA/UltimateFIXDP/issues/45)): the same fault as in 0.8.18's fix, in a second place that reads the same list: a collision hit named a polygon its model does not have. That place is guarded too now. In the same player's session the first guard had already caught such hits ten times, so it does its job. Built from the crash dump; not checked in the game yet.
+- **Steering speed of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new option on the Experimental tab: the game swings the wheels from straight to full lock in about 0.2 seconds, which on a keyboard makes the car jerk and slide at speed. A lower number turns the wheel more gently (try 40 to 60). Not checked in the game yet.
+- 0.8.20: **A far hillside that turns dark and bright as the camera turns** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the game gives the sun's light only to objects within 1000 units along the view; beyond that an object is drawn with ambient light alone. A new option on the Experimental tab, "Sun light distance", moves that limit (try 5000). Off by default; worked out from the code, not checked in the game yet.
 - 0.8.19: **Holes in walls beside the camera, outdoors** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): on foot the camera's near plane now has a value of its own (2.5), so a wall York walks along is no longer cut open; behind the wheel the far value stays. New row "Near plane on foot". The price is a little more far flicker on foot. Not checked in the game yet.
 - 0.8.19: **A diagonal line from the ambient occlusion** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): the occlusion shaders left it to rounding which depth pixel they read, and on a road seen at a low angle they shaded the road itself. Both repaired from reading the shader; not checked in the game yet.
 - 0.8.19: **Brightness of the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): a new row under "Objective light pillar". At night the game burns the pillar to white; lower the number until it is green again. Not checked in the game yet.
@@ -388,7 +390,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.20.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.21.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -550,9 +552,11 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.20
+### Що нового в 0.8.21
 
-- **Далекий схил, що темнішає і світлішає, коли повертаєш камеру** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): гра дає сонячне світло лише об'єктам до 1000 одиниць уздовж погляду; далі об'єкт малюється тільки з розсіяним світлом. Нова опція у вкладці «Експериментальне», «Дальність світла сонця», відсуває цю межу (спробуйте 5000). Типово вимкнено; причину виведено з коду, у грі ще не перевірено.
+- **Виліт у коді зіткнень** ([#45](https://github.com/LittleBitUA/UltimateFIXDP/issues/45)): та сама вада, що й у виправленні з 0.8.18, у другому місці, яке читає той самий список: зіткнення називало полігон, якого в моделі немає. Тепер захищено й це місце. У тій самій сесії гравця перший захист уже десять разів спіймав такі зіткнення, тож він працює. Зроблено з дампа вильоту; у грі ще не перевірено.
+- **Швидкість керма вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — нова опція у вкладці «Експериментальне»: гра повертає колеса від прямого положення до упору приблизно за 0.2 секунди, через що з клавіатури машина смикається й на швидкості зривається в занос. Менше число — кермо повертається плавніше (спробуйте 40–60). У грі ще не перевірено.
+- 0.8.20: **Далекий схил, що темнішає і світлішає, коли повертаєш камеру** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): гра дає сонячне світло лише об'єктам до 1000 одиниць уздовж погляду; далі об'єкт малюється тільки з розсіяним світлом. Нова опція у вкладці «Експериментальне», «Дальність світла сонця», відсуває цю межу (спробуйте 5000). Типово вимкнено; причину виведено з коду, у грі ще не перевірено.
 - 0.8.19: **Дірки в стінах поряд із камерою надворі** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): пішки ближня площина камери тепер має власне значення (2.5), тож стіну, уздовж якої йде Йорк, більше не прорізає; за кермом лишається далеке значення. Новий рядок «Ближня площина пішки». Ціна — трохи більше блимання вдалині пішки. У грі ще не перевірено.
 - 0.8.19: **Діагональна лінія від затінення в кутках** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): шейдери затінення залишали на округлення, який саме піксель глибини читати, а на дорозі під гострим кутом затінювали саму дорогу. Обидві вади виправлено за читанням шейдера; у грі ще не перевірено.
 - 0.8.19: **Яскравість світлового стовпа цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): новий рядок під «Світловий стовп цілі». Уночі гра випалює стовп до білого; зменшуйте число, доки він знову не стане зеленим. У грі ще не перевірено.
