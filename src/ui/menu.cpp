@@ -24,6 +24,8 @@
 
 namespace ufx {
 extern bool g_dpfixPresent;             // main.cpp: DPfix manages the picture, so no preset fits
+void XInputRightStick(void* raw);       // xinput_input.cpp
+void XInputStickForget();
 bool PadHasNoSticks(unsigned id);       // sony_layout.cpp: the WinMM device in this slot has fewer than two axes
 unsigned PadAxisCount(unsigned id);
 bool PadZCarriesTriggers(unsigned id);  // sony_layout.cpp: Z of this WinMM pad is the shared trigger axis
@@ -39,7 +41,65 @@ struct Tr {
     const wchar_t* uk;
     const wchar_t* en;
 };
-const wchar_t* Tx(const Tr& t) { return (g_cfg.language == 1 && t.en) ? t.en : t.uk; }
+bool PadSony();  // below: PlayStation names (a Sony pad, or the icon theme says so)
+
+// The shoulder buttons and triggers in the menu's texts are named after the pad in use: LB RB LT RT on an Xbox pad, L1 R1 L2 R2
+// on a Sony one (issue #44: an Xbox player read "aim on L2, fire on R2"). A text that names them the other way is rewritten
+// once and kept; a text that already mixes both families (it explains both) is left as it is.
+namespace padnames {
+inline bool Alnum(wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z'); }
+// 0 = not a button name here, 1 = an Xbox name (LB RB LT RT), 2 = a Sony name (L1 R1 L2 R2)
+inline int At(const wchar_t* s, const wchar_t* at) {
+    if ((at[0] != L'L' && at[0] != L'R') || (at > s && Alnum(at[-1])) || Alnum(at[2])) return 0;
+    if (at[1] == L'B' || at[1] == L'T') return 1;
+    if (at[1] == L'1' || at[1] == L'2') return 2;
+    return 0;
+}
+struct Slot {
+    const wchar_t* from;
+    wchar_t* to;
+    bool sony;
+};
+Slot g_slots[128];
+int g_count = 0;
+SRWLOCK g_lock = SRWLOCK_INIT;
+
+const wchar_t* For(const wchar_t* s) {
+    if (!s) return s;
+    int have = 0, len = 0;
+    for (const wchar_t* p = s; *p; ++p, ++len)
+        if (p[1]) have |= At(s, p);
+    const bool sony = PadSony();
+    if (have != (sony ? 1 : 2)) return s;  // nothing to rename, or both families in one text
+    AcquireSRWLockExclusive(&g_lock);
+    const wchar_t* out = s;
+    int i = 0;
+    for (; i < g_count; ++i)
+        if (g_slots[i].from == s && g_slots[i].sony == sony) break;
+    if (i < g_count) {
+        out = g_slots[i].to;
+    } else if (g_count < 128) {
+        wchar_t* to = (wchar_t*)HeapAlloc(GetProcessHeap(), 0, (size_t)(len + 1) * sizeof(wchar_t));
+        if (to) {
+            for (int k = 0; k <= len; ++k) to[k] = s[k];
+            for (int k = 0; k + 1 < len; ++k) {
+                const int kind = At(s, s + k);
+                if (kind == 1 && sony) to[k + 1] = s[k + 1] == L'B' ? L'1' : L'2';
+                else if (kind == 2 && !sony) to[k + 1] = s[k + 1] == L'1' ? L'B' : L'T';
+            }
+            g_slots[g_count].from = s;
+            g_slots[g_count].to = to;
+            g_slots[g_count].sony = sony;
+            ++g_count;
+            out = to;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_lock);
+    return out;
+}
+}  // namespace padnames
+
+const wchar_t* Tx(const Tr& t) { return padnames::For((g_cfg.language == 1 && t.en) ? t.en : t.uk); }
 
 // "Not in the default ini": GetPrivateProfileIntW gives it back for a missing key (no <climits> here for INT_MIN).
 constexpr int kNoDefault = -999999;
@@ -444,6 +504,9 @@ Item g_pageWorld[] = {
     {{L"Сила гальм, %", L"Brake force, %"}, &g_cfg.expCarBrakes, kInt, 25, 300, 25, false, L"Experimental", L"CarBrakes", nullptr, nullptr,
      {L"Силу гальм гра так само множить на тривалість кадру: на 60 кадрах гальма вдвічі слабші, ніж на 30. Це число — сила гальм у відсотках від тієї, яку гра дає на вашій частоті кадрів: 100 — як у грі, 200 на 60 кадрах — як на консолі. Сильніші гальма зупиняють швидше, але легше блокують колеса. Діє лише на машину, якою керуєте ви. Змінюється одразу. Експеримент: у грі ще не перевірено.",
       L"The game multiplies the brake force by the frame time in the same way: at 60 frames the brakes are half as strong as at 30. This number is the brake force in percent of what the game gives at your frame rate: 100 is the game, 200 at 60 frames is the console. Stronger brakes stop sooner but lock the wheels more easily. Only for the car you drive. Changes at once. Experimental: not yet checked in the game."}, NOTR},
+    {{L"Зчеплення шин, %", L"Tyre grip, %"}, &g_cfg.expCarGrip, kInt, 50, 300, 25, false, L"Experimental", L"CarGrip", nullptr, nullptr,
+     {L"Наскільки сильно шини вашої машини тримають дорогу, у відсотках від того, що дає гра: 100 — як у грі. Більше — машину менше заносить і розвертає на нерівностях і в поворотах; спробуйте 150–200. Діє лише на машину, якою керуєте ви. Змінюється одразу. Доки стоїть 100, мод нічого не чіпає. Експеримент: у грі ще не перевірено.",
+      L"How hard the tyres of your car hold the road, in percent of what the game gives: 100 is the game. More means the car slides and spins less on bumps and in turns; try 150 to 200. Only for the car you drive. Changes at once. While it stays at 100 the mod touches nothing. Experimental: not yet checked in the game."}, NOTR},
     {{L"Ще 13 лічильників для високого FPS", L"13 more counters for high FPS"}, &g_cfg.expMoreTicks, kBool, 0, 1, 1, true, L"Experimental", L"MoreTickCounters", nullptr, nullptr,
      {L"Гра рахує частину таймерів цілими кроками кадру; понад 120 кадрів/с такі лічильники стоять. Мод уже виправляє 88 з них, тут ще 13, знайдених пізніше (серед них лічильник часу гри). Працює разом із «Фізика в реальному часі понад 120 к/с». Потрібен перезапуск гри. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
       L"The game counts some timers in whole frame steps; above 120 frames/s such counters stand still. The mod already fixes 88 of them, these are 13 more found later (the play time counter among them). Works together with \"Real-time physics above 120 fps\". Needs a restart of the game. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
@@ -5297,6 +5360,9 @@ MMRESULT WINAPI H_joyGetPosEx(UINT id, LPJOYINFOEX info) {
                 }
             }
             if (asked && r == JOYERR_NOERROR && info && !replaced) ConvertSonyLayout(id, info);
+            if (id == 0 && r != JOYERR_NOERROR) XInputStickForget();
+            if (id == 0 && r == JOYERR_NOERROR && info && !replaced && g_cfg.xinputFallback && PadZCarriesTriggers(0) && !SonyPadActive())
+                XInputRightStick(info);  // xinput_input.cpp: a WinMM Xbox-layout pad whose right stick axes are described wrongly
             if (r == JOYERR_NOERROR && !replaced) source = kPadFromWinmm;
             if (r != JOYERR_NOERROR && id == 0 && g_cfg.xinputFallback && XInputToJoy(info)) {
                 r = JOYERR_NOERROR;

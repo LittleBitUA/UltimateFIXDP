@@ -246,6 +246,12 @@ constexpr uint32_t kNavLookupContinue = 0x5E1EDB;
 // A player's crash after a long session (issue #11, DP.exe+1E1A3C): the NPC code (FUN_004D89C0) asked it for node FFFFh.
 constexpr SiteDef kSiteNavPosLookup = {"navigation node position", 0x5E19E0, 6, {0x80, 0x79, 0x04, 0x00, 0x74, 0x7B}};
 constexpr uint32_t kNavPosContinue = 0x5E19E6, kNavPosReturn = 0x5E1A61;
+// The ground summary of a body's collision hits, FUN_006CA310 (issue #43, a crash at this place in the GOG build after leaving a
+// house): each hit names a polygon of a collision model, and the polygon number indexes the model's tables 8 (6 bytes each) and
+// 9 (10 bytes each) with no check. `mov [ebp-1B4h],edx` at 006CA4EB stores the number; table 8 is at [ebp-1B8h], table 9 at
+// [ebp-1BCh]; the loop's "next hit" is at 006CA36F.
+constexpr SiteDef kSiteHitPolygon = {"collision hit polygon number", 0x6CA4EB, 6, {0x89, 0x95, 0x4C, 0xFE, 0xFF, 0xFF}};
+constexpr uint32_t kHitPolygonContinue = 0x6CA4F1, kHitPolygonNext = 0x6CA36F;
 constexpr SiteDef kSiteNavNullCheck = {"navigation node NULL check", 0x47F1CB, 5, {0x66, 0x83, 0x7F, 0x04, 0x00}};
 constexpr uint32_t kNavNullContinue = 0x47F1D0;
 
@@ -997,6 +1003,12 @@ constexpr SiteDef kSiteCarTorque[11] = {
     UFX_TORQUE_SITE("car brake torque 6", 0x557115)};
 #undef UFX_TORQUE_SITE
 constexpr int kCarDriveTorqueSites = 5;
+// The same function hands each wheel its two tyre force curves through the wheel's vtable slots +B4h and +B8h: a 18h-byte record
+// by value, the game's vtable 00773EA8h first, then five floats, the last one the overall force scale. The car's physics body is
+// *[car+26Ch]; its slot +4Ch gives the number of shapes, +50h their array, and a shape whose slot +5Ch answers 4 is a wheel.
+// The player's driving function spans 00555B50h..005577D0h.
+constexpr uint32_t kTyreCurveVtable = 0x773EA8, kPlayerDriveBegin = 0x555B50, kPlayerDriveEnd = 0x5577D0;
+constexpr uint32_t kCarBodyOffset = 0x26C, kCarFlagsOffset = 0x434, kCarNoBodyFlag = 0x800000;
 // Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
 constexpr SiteDef kSiteItemTimers[2] = {
     {"item effect timer (hunger rate)", 0x505504, 6, {0xDC, 0x25, 0xA8, 0xFC, 0x76, 0x00}},
@@ -1067,7 +1079,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kOutHudDepthBind, &kOutViewport1, &kOutViewport2, &kOutViewport3, &kOutReset1, &kOutReset2, &kOutMap1,
     &kOutMap2, &kOutMap3, &kOutMap4, &kFarPlane[0], &kFarPlane[1], &kFarPlane[2], &kFarPlane[3], &kFarPlane[4],
     &kFarPlane[5], &kSiteLanguageCall, &kSiteDifficultyNewGame, &kSiteDifficultyLoadClear,
-    &kSiteNavPosLookup, &kSiteDifficultyDialog1, &kSiteDifficultyDialog2, &kSiteFrameClockCall, &kSiteWheelRead, &kSiteGlyphIndexCall, &kSiteEffectStepA, &kSiteEffectStepB, &kSitePhysicsStepCall, &kSiteMapDrawCall, &kSiteTextDrawEntry, &kSiteSpriteDrawEntry, &kSiteSpotAccessor, &kSiteSpotRebuild[0], &kSiteSpotRebuild[1], &kSiteSpotRebuild[2], &kAltPhaseCalls[0], &kAltPhaseCalls[1], &kAltPhaseCalls[2], &kSiteResidencyEntry, &kSiteSetTargetEntry, &kSiteResourceOfSlot, &kSiteStateEntry, &kSiteSuitChange, &kSiteStrafeTail, &kSiteFullscreenArg[0], &kSiteFullscreenArg[1], &kSiteByteText, &kGaussCalls[0], &kGaussCalls[1], &kGaussCalls[2], &kGaussCalls[3], &kGaussCalls[4], &kGaussCalls[5], &kSiteCompositeDraw, &kSiteCameraCall, &kSiteExposure85, &kSiteExposure75, &kMapZoomFloor, &kMapZoomClampCall, &kMapZoomInit, &kMapPanX, &kMapPanZ, &kMapTileLookup, &kMapTileLimit, &kMapDeleteResource, &kMapReleaseResource, &kMapFindResource, &kMapHeading[0], &kMapHeading[1], &kMapHeading[2], &kMapHeading[3], &kMapHeading[4], &kMapHeading[5], &kMapHeading[6], &kMapArrow, &kSiteNavLookup, &kSiteNavNullCheck, &kSiteTrig1, &kSiteTrig2, &kSiteTrig3, &kSiteActivation, &kSiteLodFactor, &kSiteHighDetail1, &kSiteHighDetail2, &kSiteHighDetail3, &kSiteVisibility1, &kSiteVisibility2, &kSiteInputCommit, &kSiteInputPoll, &kSiteStickEval, &kSiteAimStick[0], &kSiteAimStick[1], &kSiteAimStick[2], &kSiteAimStick[3], &kSiteWetGate, &kSiteAimH, &kSiteAimV, &kSiteFullscreenArg[2], &kSiteVisibilityTestEntry,
+    &kSiteNavPosLookup, &kSiteHitPolygon, &kSiteDifficultyDialog1, &kSiteDifficultyDialog2, &kSiteFrameClockCall, &kSiteWheelRead, &kSiteGlyphIndexCall, &kSiteEffectStepA, &kSiteEffectStepB, &kSitePhysicsStepCall, &kSiteMapDrawCall, &kSiteTextDrawEntry, &kSiteSpriteDrawEntry, &kSiteSpotAccessor, &kSiteSpotRebuild[0], &kSiteSpotRebuild[1], &kSiteSpotRebuild[2], &kAltPhaseCalls[0], &kAltPhaseCalls[1], &kAltPhaseCalls[2], &kSiteResidencyEntry, &kSiteSetTargetEntry, &kSiteResourceOfSlot, &kSiteStateEntry, &kSiteSuitChange, &kSiteStrafeTail, &kSiteFullscreenArg[0], &kSiteFullscreenArg[1], &kSiteByteText, &kGaussCalls[0], &kGaussCalls[1], &kGaussCalls[2], &kGaussCalls[3], &kGaussCalls[4], &kGaussCalls[5], &kSiteCompositeDraw, &kSiteCameraCall, &kSiteExposure85, &kSiteExposure75, &kMapZoomFloor, &kMapZoomClampCall, &kMapZoomInit, &kMapPanX, &kMapPanZ, &kMapTileLookup, &kMapTileLimit, &kMapDeleteResource, &kMapReleaseResource, &kMapFindResource, &kMapHeading[0], &kMapHeading[1], &kMapHeading[2], &kMapHeading[3], &kMapHeading[4], &kMapHeading[5], &kMapHeading[6], &kMapArrow, &kSiteNavLookup, &kSiteNavNullCheck, &kSiteTrig1, &kSiteTrig2, &kSiteTrig3, &kSiteActivation, &kSiteLodFactor, &kSiteHighDetail1, &kSiteHighDetail2, &kSiteHighDetail3, &kSiteVisibility1, &kSiteVisibility2, &kSiteInputCommit, &kSiteInputPoll, &kSiteStickEval, &kSiteAimStick[0], &kSiteAimStick[1], &kSiteAimStick[2], &kSiteAimStick[3], &kSiteWetGate, &kSiteAimH, &kSiteAimV, &kSiteFullscreenArg[2], &kSiteVisibilityTestEntry,
     &kSiteCueMatrix3d, &kSiteCueMatrix2d, &kSiteX3dMatrixClear, &kSiteX3dDspSetup, &kSiteCueUpdateDsp,
     &kSiteArchiveRetry, &kSiteArchiveMissing, &kSiteLooseRetry, &kSiteLooseMissing, &kSiteInflateRoomFirst, &kSiteInflateRoomRefill,
     &kSiteArchiveInflateCall, &kSiteLooseInflateCall, &kSiteArchiveBufferSize, &kSiteLooseBufferSize,

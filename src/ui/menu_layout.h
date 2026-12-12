@@ -149,6 +149,7 @@ const Place kPlaces[] = {
     {L"Кермо м'якшає зі швидкістю, %", kWorldExperimental, 0, {L"Менш різка машина на швидкості", L"A less twitchy car at speed"}},
     {L"Тяга двигуна, %", kWorldExperimental, 0, {L"На 60 к/с тяга вдвічі слабша, ніж на консолі", L"At 60 fps the pull is half the console's"}},
     {L"Сила гальм, %", kWorldExperimental, 0, {L"На 60 к/с гальма вдвічі слабші, ніж на консолі", L"At 60 fps the brakes are half the console's"}},
+    {L"Зчеплення шин, %", kWorldExperimental, 0, {L"Машину менше заносить і розвертає", L"The car slides and spins less"}},
     {L"Ще 13 лічильників для високого FPS", kWorldExperimental, 0, {L"Таймери, що стоять понад 120 к/с", L"Timers that stand still above 120 fps"}},
     // ---- cheats
     {L"Невразливість (повне здоров'я)", kCheatPlayer, 0, {L"Здоров'я завжди повне", L"Health stays full"}},

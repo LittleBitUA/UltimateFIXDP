@@ -519,6 +519,10 @@ static const char kDefaultIni[] =
     "; (100 = the game's, 25 to 300; at 60 frames/s 200 is the console's car). Change at once.\r\n"
     "CarEngine=100\r\n"
     "CarBrakes=100\r\n"
+    "; Tyre grip of the player's car in % of the game's (100 = the game's, 50 to 300): the overall scale of the force the tyres\r\n"
+    "; give, along and across. More grip: the car slides and spins less. Changes at once; the first change away from 100 puts a\r\n"
+    "; hook into the physics library's wheel, nothing is touched while it stays at 100.\r\n"
+    "CarGrip=100\r\n"
     "\r\n"
     "[Debug]\r\n"
     "; 1 = a run with fewer hooks: no free camera, physics hook, strafe/costume/pose/cheat bridge, alternate 3D, waypoint, icon index fix,\r\n"
@@ -823,6 +827,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expSteerEase = ranged(L"SteerEase", 0, 0, 80);
         g_cfg.expCarEngine = ranged(L"CarEngine", 100, 25, 300);
         g_cfg.expCarBrakes = ranged(L"CarBrakes", 100, 25, 300);
+        g_cfg.expCarGrip = ranged(L"CarGrip", 100, 50, 300);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
     g_cfg.waypointObjectiveKey = (int)GetPrivateProfileIntW(L"Waypoint", L"ObjectiveKey", 0x76, ini);

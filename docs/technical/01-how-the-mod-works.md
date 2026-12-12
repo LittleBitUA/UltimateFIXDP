@@ -251,6 +251,7 @@ The keys of 0.8.2:
 | `SteerEase` | 0 | 0 to 80 (%) | at once |
 | `CarEngine` | 100 | 25 to 300 (%) | at once |
 | `CarBrakes` | 100 | 25 to 300 (%) | at once |
+| `CarGrip` | 100 | 50 to 300 (%) | at once |
 
 The install rule of `src/modules/experimental.cpp`: **stub-based fixes go in only when asked for at start; operand redirects are always in place with the game's own values.**
 

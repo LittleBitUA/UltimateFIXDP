@@ -461,6 +461,32 @@ inline size_t BuildNavPosGuard(uint8_t* out, uint32_t va, uint32_t continueVa, u
     return (size_t)(p - out);
 }
 
+// 006CA4EB in FUN_006CA310: replaces `mov [ebp-1B4h],edx` (the polygon number of a collision hit, sign-extended in edx). Table 8
+// of the model (6 bytes a polygon, at [ebp-1B8h]) lies right before table 9 (at [ebp-1BCh]) in the model's data, so a number
+// whose table-8 entry would start at or past table 9 is outside the model: `report(number)` (cdecl) is called and the loop goes
+// to its next hit. When table 9 is not after table 8 nothing is checked. eax, ecx and edx are free here (reloaded right after).
+inline size_t BuildHitPolygonGuard(uint8_t* out, uint32_t va, uint32_t continueVa, uint32_t nextVa, uint32_t reportFn) {
+    uint8_t* p = out;
+    *p++ = 0x89; *p++ = 0x95; StubPut32(p, 0xFFFFFE4C);     // mov [ebp-1B4h], edx   (the replaced instruction)
+    *p++ = 0x8B; *p++ = 0x85; StubPut32(p, 0xFFFFFE44);     // mov eax, [ebp-1BCh]   (table 9)
+    *p++ = 0x2B; *p++ = 0x85; StubPut32(p, 0xFFFFFE48);     // sub eax, [ebp-1B8h]   (minus table 8: its size in bytes)
+    StubJcc(p, out, va, 0xE /*jle*/, continueVa);           // jle original (no order to rely on)
+    *p++ = 0x8D; *p++ = 0x0C; *p++ = 0x52;                  // lea ecx, [edx+edx*2]
+    *p++ = 0x03; *p++ = 0xC9;                               // add ecx, ecx          (number * 6)
+    *p++ = 0x3B; *p++ = 0xC8;                               // cmp ecx, eax
+    StubJcc(p, out, va, 0x2 /*jb*/, continueVa);            // jb original (unsigned: a negative number fails too)
+    *p++ = 0x60;                                            // pushad
+    *p++ = 0x52;                                            // push edx
+    {
+        uint32_t nextInstr = va + (uint32_t)(p - out) + 5;
+        *p++ = 0xE8; StubPut32(p, reportFn - nextInstr);    // call report
+    }
+    *p++ = 0x83; *p++ = 0xC4; *p++ = 0x04;                  // add esp, 4
+    *p++ = 0x61;                                            // popad
+    StubJmp(p, out, va, nextVa);                            // jmp the loop's next hit
+    return (size_t)(p - out);
+}
+
 // 0047F1CB: `cmp word [edi+4],0` followed by `jne`. A NULL edi makes the compare fail with ZF = 0 -> clear ZF path:
 //     test edi,edi / jz zero / cmp word [edi+4],0 / jmp cont / zero: xor ecx,ecx (ZF = 1) / jmp cont
 inline size_t BuildNavNullGuard(uint8_t* out, uint32_t va, uint32_t continueVa) {

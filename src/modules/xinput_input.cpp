@@ -67,6 +67,50 @@ bool XInputTriggers(unsigned char* lt, unsigned char* rt) {
     return true;
 }
 
+// The right stick of a WinMM pad in the Xbox layout, checked against XInput (issue #42: with the game started through Steam, the
+// virtual Xbox pad came through WinMM with the right stick's two axes exchanged and the vertical one turned over; which axis
+// WinMM calls U and which R comes from what Windows has recorded for the device, and that record can be wrong). The first time
+// the XInput pad's right stick is pushed well off centre, the WinMM values are compared with it: if they agree, nothing is ever
+// changed; if they agree only with the axes exchanged or turned over, it is the same pad with a wrong description, and from
+// then on U and R are written from XInput while its left stick still agrees with WinMM's (so a second, idle pad in XInput never
+// takes the stick over). XInputStickForget starts over when the pad goes away.
+static int g_stickMap = 0;  // 0 = not known yet, 1 = WinMM is right, 2 = take the right stick from XInput
+static int g_stickAgreed = 0;
+void XInputStickForget() { g_stickMap = g_stickAgreed = 0; }
+void XInputRightStick(void* raw) {
+    JOYINFOEX* j = (JOYINFOEX*)raw;
+    if (!j || j->dwSize != sizeof(JOYINFOEX) || g_stickMap == 1) return;
+    XState s;
+    if (!Poll(&s)) return;
+    const int u = (int)Axis(s.rx), r = 65535 - (int)Axis(s.ry);  // what WinMM should say
+    auto off = [](int a, int b) { int d = a - b; return d < 0 ? -d : d; };
+    const int tol = 9000;
+    if (g_stickMap == 0) {
+        // one axis pushed far and the other near its centre: only such a reading tells the axes apart
+        const int ax = s.rx < 0 ? -(int)s.rx : s.rx, ay = s.ry < 0 ? -(int)s.ry : s.ry;
+        const int which = ax >= 20000 && ay <= 8000 ? 1 : ay >= 20000 && ax <= 8000 ? 2 : 0;
+        if (!which) return;
+        const int U = (int)j->dwUpos, R = (int)j->dwRpos;
+        if (off(U, u) < tol && off(R, r) < tol) {
+            g_stickAgreed |= which;  // right only when both a sideways and an up-down push agreed
+            if (g_stickAgreed == 3) g_stickMap = 1;
+            return;
+        }
+        bool other = false;  // every way of exchanging the two axes and turning each over, the right one aside
+        for (int k = 1; k < 8; ++k) {
+            const int first = (k & 4) ? r : u, second = (k & 4) ? u : r;
+            const int wantU = (k & 1) ? 65535 - first : first, wantR = (k & 2) ? 65535 - second : second;
+            other = other || (off(U, wantU) < tol && off(R, wantR) < tol);
+        }
+        if (!other) return;  // not the same pad, or nothing recognisable: asked again at the next push
+        g_stickMap = 2;
+        Log("input: the right stick of WinMM pad 0 does not agree with XInput (WinMM U %d R %d, XInput gives U %d R %d): its axes are exchanged or turned over, the right stick is read from XInput", U, R, u, r);
+    }
+    if (off((int)j->dwXpos, (int)Axis(s.lx)) > tol || off((int)j->dwYpos, 65535 - (int)Axis(s.ly)) > tol) return;  // another pad
+    j->dwUpos = (DWORD)u;
+    j->dwRpos = (DWORD)r;
+}
+
 // Returns true and fills `j` when an XInput pad is connected.
 bool XInputToJoy(void* raw) {
     JOYINFOEX* j = (JOYINFOEX*)raw;
