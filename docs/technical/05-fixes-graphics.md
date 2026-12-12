@@ -188,6 +188,8 @@ History: the default of the first test builds was 3.0; the tester then reported 
 
 Two more changes of 0.7.0 belong to the same complaint: mipmaps for textures without them (section 18) and the shadow bias (section 8.3).
 
+**York close to the camera (0.8.18).** The limit of 30 % of the way to the point the camera looks at does not help when the camera looks past York at something far: at the fishing spot a player saw York's face sliced open. The same 30 % now also applies to the distance from the camera to York himself (the nearest point between his feet and 20 units above them, `PlayerPlace`). Not confirmed in the game.
+
 **Code.** `GameNearBeforeBuild` in `src/modules/freecam.cpp`; site `kSiteCameraCall`. Setting: `[Graphics] NearPlane=200` (tenths, 10..200), changes at once.
 
 **Status.** confirmed in the game by the tester (the flicker is gone at 20.0). The 30 % guard has no separate confirmation on record. The indoor rule of 0.7.20 is not confirmed in the game: the reporter of #4 has not answered yet.

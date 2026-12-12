@@ -126,6 +126,19 @@ void GameNearBeforeBuild() {
     // camera right behind him)
     const float kShare = 0.3f;
     if (d2 > 0.f && d2 * kShare * kShare < want * want) want = Sqrt(d2) * kShare;
+    // The same share of the way to York himself, from his feet to above his head: a camera that looks past him at something far
+    // (fishing: it looks out over the water with York right in front of it) otherwise cut his face open.
+    {
+        float place[4];
+        if (PlayerPlace(place)) {
+            float py = eye[1];
+            if (py < place[1]) py = place[1];
+            if (py > place[1] + 20.f) py = place[1] + 20.f;
+            const float ex = place[0] - eye[0], ey = py - eye[1], ez = place[2] - eye[2];
+            const float p2 = ex * ex + ey * ey + ez * ez;
+            if (p2 * kShare * kShare < want * want) want = Sqrt(p2) * kShare;
+        }
+    }
     // the free camera flies close to things on purpose: the game's own plane there
     if (want <= v || v <= 0.f || v > 50.f || InCutscene() || g_active) {
         *nearPlane = v;
