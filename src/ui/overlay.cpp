@@ -1964,7 +1964,8 @@ const char kAoSource[] =
     "  return floor(c.r * 256.0 + 0.5) * 256.0 + floor(c.g * 256.0 + 0.5) + c.b;\n"
     "}\n"
     "#define TAP(ox, oy) { float2 o = float2((ox) * r.x - (oy) * r.y, (ox) * r.y + (oy) * r.x) * c0.w;"
-    " float2 q = uv + o * c0.xy; float ds = Dep(q); float rel = max(dc + dot(g, o) - ds - 1.6, 0.0) / dc;"
+    " float2 q = (floor((uv + o * c0.xy) * c1.xy) + 0.5) * c0.xy; o = (q - uv) * c1.xy;"
+    " float ds = Dep(q); float rel = max(dc + dot(g, o) - ds - 1.6, 0.0) / dc;"
     " float2 e = abs(q - 0.5); float inside = (e.x < 0.5 && e.y < 0.5) ? 1.0 : 0.0;"
     " occ += inside * smoothstep(0.004, 0.03, rel) * (1.0 - smoothstep(0.10, 0.30, rel)); }\n"
     "float4 main(float2 uv : TEXCOORD0) : COLOR {\n"
@@ -2008,7 +2009,12 @@ const char kHbaoSource[] =
     "  float3 c = tex2Dlod(s0, float4(uv, 0, 0)).rgb;\n"
     "  return floor(c.r * 256.0 + 0.5) * 256.0 + floor(c.g * 256.0 + 0.5) + c.b;\n"
     "}\n"
-    "float4 main(float2 uv : TEXCOORD0) : COLOR {\n"
+    // Every depth is read at the centre of a texel that the shader names itself. With the occlusion worked out at half the
+    // scene's size the pixel falls on the corner of four depth texels, and which of them the point filter took hung on the
+    // last bit of the interpolated coordinate: it differed between the two triangles of the screen quad, a diagonal line with
+    // a different look on either side (issue #34).
+    "float4 main(float2 uv0 : TEXCOORD0) : COLOR {\n"
+    "  float2 uv = (floor(uv0 * c1.xy + 0.25) + 0.5) * c0.xy;\n"
     "  float dc = max(Dep(uv), 1.0);\n"
     "  if (dc > 30000.0) return float4(1, 1, 1, 1);\n"
     // the surface slope from the next texels, taken from the side that continues the surface: each side is tested by how well
@@ -2032,13 +2038,16 @@ const char kHbaoSource[] =
     "    float best = 0.0;\n"
     "    for (int j = 1; j <= 4; ++j) {\n"
     "      float t = (j - jit) * 0.25 * c0.w;\n"
-    "      float2 o = dir * t;\n"
-    "      float2 q = uv + o * c0.xy;\n"
+    "      float2 q = uv + dir * t * c0.xy;\n"
     // beyond the frame the texture clamps to its edge row: those samples are not geometry and drew lines along the edges
     "      if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) continue;\n"
+    // the sample is the texel under q, so the tangent plane is followed to that texel's centre, not to q: on a road seen at
+    // a low angle half a texel is many units of depth, and the difference read as occlusion from a certain distance on
+    "      q = (floor(q * c1.xy) + 0.5) * c0.xy;\n"
+    "      float2 o = (q - uv) * c1.xy;\n"
     "      float ds = Dep(q);\n"
     "      float dz = dc + dot(g, o) - ds - (1.0 + dc * 0.002);\n"   // above the tangent plane; 1 unit for the packing's steps
-    "      float lat = t * dc * c1.z;\n"
+    "      float lat = length(o) * dc * c1.z;\n"
     "      float len2 = dz * dz + lat * lat;\n"
     "      float s = dz / sqrt(len2 + 1e-4);\n"
     "      float fall = saturate(1.0 - len2 / (worldR * worldR + 1e-4));\n"
@@ -2054,8 +2063,10 @@ const char kAoBlurSource[] =
     "sampler s0 : register(s0);\n"  // occlusion
     "sampler s1 : register(s1);\n"  // depth
     "float4 c0 : register(c0);\n"
+    "float4 c1 : register(c1);\n"
     "float4 c2 : register(c2);\n"
     "float Dep(float2 uv) {\n"
+    "  uv = (floor(uv * c1.xy + 0.25) + 0.5) * c0.xy;\n"  // the texel is named here, not left to the filter (see above)
     "  float3 c = tex2Dlod(s1, float4(uv, 0, 0)).rgb;\n"
     "  return floor(c.r * 256.0 + 0.5) * 256.0 + floor(c.g * 256.0 + 0.5) + c.b;\n"
     "}\n"
@@ -2159,6 +2170,10 @@ bool HbaoPass(void* dev, void* hdr, void* depth, UINT w, UINT h, int strengthPer
     Method<SetRtFn2>(dev, kSetRenderTarget)(dev, 0, g_aoSurf[1]);
     Method<SetViewportFn2>(dev, kSetViewport)(dev, &avp);
     Method<SetPsFn>(dev, kSetPixelShader)(dev, g_aoBlurShader);
+    // the blur steps by one and a half texels, half-way between two of them: read with the linear filter (their mean), a point
+    // filter there picked one of the two by rounding
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, SAMP_MINFILTER, 2 /*LINEAR*/);
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, SAMP_MAGFILTER, 2);
     Method<SetTexFn2>(dev, kSetTexture)(dev, 0, g_aoTex[0]);
     Method<SetTexFn2>(dev, kSetTexture)(dev, 1, depth);
     Method<SetPsConstFn>(dev, 109)(dev, 2, across, 1);
@@ -2168,10 +2183,6 @@ bool HbaoPass(void* dev, void* hdr, void* depth, UINT w, UINT h, int strengthPer
     Method<SetViewportFn2>(dev, kSetViewport)(dev, &vp);
     Method<SetTexFn2>(dev, kSetTexture)(dev, 0, g_aoTex[1]);
     Method<SetPsConstFn>(dev, 109)(dev, 2, down, 1);
-    if (div > 1) {  // the smaller occlusion stretched smoothly over the scene
-        Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, SAMP_MINFILTER, 2 /*LINEAR*/);
-        Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, SAMP_MAGFILTER, 2);
-    }
     SetRS(RS_ALPHABLENDENABLE, g_cfg.aoView ? 0 : 1);  // the check view: the occlusion alone in place of the scene
     SetRS(RS_SRCBLEND, 9);   // DESTCOLOR: result = scene * occlusion
     SetRS(RS_DESTBLEND, 1);  // ZERO

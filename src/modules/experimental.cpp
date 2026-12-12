@@ -151,6 +151,46 @@ const void* ReplayDifficultyStub(bool clearElse) {
     return st;
 }
 
+// In place of the game's call to its "cull clockwise" setter (both setters take nothing and return nothing).
+void __cdecl CullDefault() {
+    ((void(__cdecl*)())(uintptr_t)(g_cfg.expTwoSided ? kCullNoneFn : kCullClockwiseFn))();
+}
+
+// In place of the message window's "is the voice of this line still playing?" (see kSiteVoiceWait). The game's answer is
+// passed on; a wait that goes past two seconds is written to the log (once a second, a few lines), and with VoiceWaitLimit set
+// the voice is stopped and the window let go after that many seconds. The wait only begins when the page is already due to
+// close, so this is time on top of the text's own.
+u32 __stdcall VoiceWait(u32 handle) {
+    static u32 waiting = 0xFFFFFFFFu, since = 0, last = 0, told = 0;
+    static int lines = 0;
+    const u32 playing = ((u32(__stdcall*)(u32))(uintptr_t)kVoicePlayingFn)(handle);
+    if (!playing) {
+        waiting = 0xFFFFFFFFu;
+        return 0;
+    }
+    const u32 now = GetTickCount();
+    if (handle != waiting || now - last > 500) {  // another line, or the same handle asked about again after a pause
+        waiting = handle;
+        since = now;
+        told = 1;
+    }
+    last = now;
+    const u32 seconds = (now - since) / 1000;
+    if (seconds > told && lines < 40) {
+        told = seconds;
+        ++lines;
+        Log("voice wait: the message window has waited %u s for voice %08X to end after its text was over (limit %d s, 0 = none)", seconds, handle,
+            g_cfg.expVoiceWait);
+    }
+    if (g_cfg.expVoiceWait > 0 && seconds >= (u32)g_cfg.expVoiceWait) {
+        ((void(__stdcall*)(u32, u32))(uintptr_t)kVoiceStopFn)(handle, 0);
+        Log("voice wait: voice %08X stopped after %u s, the talk goes on", handle, seconds);
+        waiting = 0xFFFFFFFFu;
+        return 0;
+    }
+    return playing;
+}
+
 bool InstallExperimental() {
     int on = 0;
     {   // lamp lights: all six operands or none
@@ -214,6 +254,16 @@ bool InstallExperimental() {
                 ++on;
             }
         }
+    }
+    if (Matches(kSiteCullDefault)) {  // always hooked, so the row works at once; off = the game's own call
+        const bool ok = PatchCall(kSiteCullDefault.va, kSiteCullDefault.bytes, kSiteCullDefault.len, (const void*)CullDefault);
+        Log("experimental: the default cull mode of model parts %s (two-sided check: %d)", ok ? "goes through the mod" : "could not be hooked",
+            g_cfg.expTwoSided);
+    }
+    if (Matches(kSiteVoiceWait)) {  // always hooked: the log line is what tells a stuck voice from another kind of hang
+        const bool ok = PatchCall(kSiteVoiceWait.va, kSiteVoiceWait.bytes, kSiteVoiceWait.len, (const void*)VoiceWait);
+        Log("experimental: the message window's wait for a line's voice %s (limit %d s, 0 = none)", ok ? "is watched" : "could not be hooked",
+            g_cfg.expVoiceWait);
     }
     ApplyExperimental();
     Log("experimental: lamp light distance %d %% (%s), tip time %d %% (%s), sun shadow reach %d (%s), event sound fade %d s (%s), "

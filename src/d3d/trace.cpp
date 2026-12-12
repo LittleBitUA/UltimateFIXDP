@@ -1353,6 +1353,105 @@ bool IsMarkerTexture(void* tex) {
     return marker;
 }
 
+// ---- MarkerBrightness: the pillar's own colour, dimmed or raised (issue 28) ---------------------------------------------------
+// At night the game's exposure lifts the whole picture and the pillar's green goes past white. The blend states cannot scale a
+// colour that is also weighted by its alpha, and the pixel shader is the game's, so the pillar is drawn with a copy of its
+// texture whose colours are scaled; the alpha stays. The copy is made again when the game's texture or the number changes, and
+// every few seconds (the pointer of a freed texture can come back as another one).
+void* g_markerDim = nullptr;
+void* g_markerDimOf = nullptr;
+int g_markerDimPercent = 0;
+u32 g_markerDimWhen = 0;
+
+static u16 Scale565(u16 c, int percent) {
+    u32 r = ((c >> 11) & 31u) * (u32)percent / 100u, g = ((c >> 5) & 63u) * (u32)percent / 100u, b = (c & 31u) * (u32)percent / 100u;
+    if (r > 31) r = 31;
+    if (g > 63) g = 63;
+    if (b > 31) b = 31;
+    return (u16)((r << 11) | (g << 5) | b);
+}
+
+// The texture to draw the pillar with in place of `tex`, or null for `tex` itself (100 %, or the copy could not be made).
+void* MarkerDimmed(void* dev, void* tex) {
+    const int percent = g_cfg.markerBrightness;
+    if (percent == 100 || !tex || tex == g_markerDim) return nullptr;
+    const u32 now = GetTickCount();
+    if (g_markerDim && g_markerDimOf == tex && g_markerDimPercent == percent && now - g_markerDimWhen < 3000) return g_markerDim;
+    typedef ULONG(WINAPI * RelFn)(void*);
+    typedef DWORD(WINAPI * CountFn)(void*);
+    typedef HRESULT(WINAPI * DescFn)(void*, UINT, void*);
+    typedef HRESULT(WINAPI * LockFn)(void*, UINT, void*, const RECT*, DWORD);
+    typedef HRESULT(WINAPI * UnlockFn)(void*, UINT);
+    if (g_markerDim) ((RelFn)(*(void***)g_markerDim)[2])(g_markerDim);
+    g_markerDim = nullptr;
+    g_markerDimOf = tex;
+    g_markerDimPercent = percent;
+    g_markerDimWhen = now;
+    void** vt = *(void***)tex;
+    u32 desc[8] = {0};
+    if (FAILED(((DescFn)vt[17])(tex, 0, desc))) return nullptr;
+    const u32 fmt = desc[0];
+    const bool blocks = fmt == 0x35545844 || fmt == 0x34545844;  // DXT5, DXT3: the colours sit at byte 8 of a 16-byte block
+    if (!blocks && fmt != 21) return nullptr;
+    DWORD levels = ((CountFn)vt[13])(tex);
+    if (levels < 1 || levels > 12 || !r_CreateTexture) return nullptr;
+    void* copy = nullptr;
+    if (FAILED(r_CreateTexture(dev, desc[6], desc[7], levels, 0, fmt, 1 /*MANAGED*/, &copy, nullptr)) || !copy) return nullptr;
+    void** cvt = *(void***)copy;
+    bool good = true;
+    for (DWORD level = 0; level < levels && good; ++level) {
+        u32 ld[8] = {0};
+        struct { INT pitch; void* bits; } from = {0, nullptr}, to = {0, nullptr};
+        if (FAILED(((DescFn)vt[17])(tex, level, ld)) || FAILED(((LockFn)vt[19])(tex, level, &from, nullptr, 0x10 /*READONLY*/))) {
+            good = false;
+            break;
+        }
+        if (SUCCEEDED(((LockFn)cvt[19])(copy, level, &to, nullptr, 0))) {
+            const u32 rows = blocks ? (ld[7] + 3) / 4 : ld[7];
+            const u32 rowBytes = blocks ? ((ld[6] + 3) / 4) * 16 : ld[6] * 4;
+            if (from.bits && to.bits && from.pitch >= (INT)rowBytes && to.pitch >= (INT)rowBytes) {
+                for (u32 y = 0; y < rows; ++y) {
+                    const u8* s = (const u8*)from.bits + (size_t)y * from.pitch;
+                    u8* d = (u8*)to.bits + (size_t)y * to.pitch;
+                    __builtin_memcpy(d, s, rowBytes);
+                    if (blocks) {
+                        for (u32 x = 0; x + 16 <= rowBytes; x += 16) {
+                            const u16 c0 = Scale565((u16)(d[x + 8] | (d[x + 9] << 8)), percent);
+                            const u16 c1 = Scale565((u16)(d[x + 10] | (d[x + 11] << 8)), percent);
+                            d[x + 8] = (u8)c0; d[x + 9] = (u8)(c0 >> 8);
+                            d[x + 10] = (u8)c1; d[x + 11] = (u8)(c1 >> 8);
+                        }
+                    } else {
+                        for (u32 x = 0; x + 4 <= rowBytes; x += 4)
+                            for (int ch = 0; ch < 3; ++ch) {
+                                const u32 v = (u32)d[x + ch] * (u32)percent / 100u;
+                                d[x + ch] = (u8)(v > 255 ? 255 : v);
+                            }
+                    }
+                }
+            } else {
+                good = false;
+            }
+            ((UnlockFn)cvt[20])(copy, level);
+        } else {
+            good = false;
+        }
+        ((UnlockFn)vt[20])(tex, level);
+    }
+    static int said = 0;
+    if (said < 4) {
+        ++said;
+        Log("marker: brightness %d%%: a copy of the pillar's texture %08X (format %08X, %ux%u, %u levels) %s", percent, (u32)(uintptr_t)tex, fmt,
+            desc[6], desc[7], (u32)levels, good ? "made" : "could not be filled, the game's texture is used");
+    }
+    if (!good) {
+        ((RelFn)cvt[2])(copy);
+        return nullptr;
+    }
+    g_markerDim = copy;
+    return copy;
+}
+
 // Draws what was put aside, blended, and puts the device back as it was.
 void MarkerFlush(void* dev) {
     if (!g_markerCount) return;
@@ -1389,6 +1488,15 @@ void MarkerFlush(void* dev) {
             set(dev, 20, 6);   // DESTBLEND = INVSRCALPHA
             set(dev, 14, 0);   // ZWRITEENABLE
             set(dev, 23, 4);   // ZFUNC = LESSEQUAL (the model is no longer in the depth pre-pass)
+            {   // the texture of the put-aside draw came back with its state; the block taken above puts the stage back after
+                typedef HRESULT(WINAPI * GetTexFn)(void*, DWORD, void**);
+                void* own = nullptr;
+                if (g_cfg.markerBrightness != 100 && SUCCEEDED(((GetTexFn)dvt[64])(dev, 0, &own)) && own) {
+                    void* dim = MarkerDimmed(dev, own);
+                    if (dim) r_SetTexture(dev, 0, dim);
+                    ((RelFn)(*(void***)own)[2])(own);
+                }
+            }
             r_DrawIp(dev, m.prim, m.base, m.minIdx, m.verts, m.start, m.count);
         }
         ((RelFn)(*(void***)m.state)[2])(m.state);
@@ -1474,12 +1582,19 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
         // Added to the picture (destination ONE) the pillar's light bands burn out to white where its front and back overlap; on
         // the console they stay yellow-green over a green that lets the wall through (a frame of a player's video, issue #28):
         // plain blending by the texture's alpha. Only the destination factor is changed, and only for this draw.
-        if (dst != 2) return false;
-        set(dev, 19, 5);  // SRCALPHA
-        set(dev, 20, 6);  // INVSRCALPHA
+        void* const dimmed = MarkerDimmed(dev, g_stageTex[0]);
+        if (dst != 2 && !dimmed) return false;
+        if (dimmed) r_SetTexture(dev, 0, dimmed);
+        if (dst == 2) {
+            set(dev, 19, 5);  // SRCALPHA
+            set(dev, 20, 6);  // INVSRCALPHA
+        }
         *result = r_DrawIp(dev, prim, base, minIdx, verts, start, count);
-        set(dev, 19, src);
-        set(dev, 20, dst);
+        if (dst == 2) {
+            set(dev, 19, src);
+            set(dev, 20, dst);
+        }
+        if (dimmed) r_SetTexture(dev, 0, g_stageTex[0]);
         return true;
     }
     if (zWrite) {  // the opaque pass: put aside
@@ -1504,7 +1619,10 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
     set(dev, 27, 1);
     set(dev, 19, 5);
     set(dev, 20, 6);
+    void* const dimmed = MarkerDimmed(dev, g_stageTex[0]);
+    if (dimmed) r_SetTexture(dev, 0, dimmed);
     *result = r_DrawIp(dev, prim, base, minIdx, verts, start, count);
+    if (dimmed) r_SetTexture(dev, 0, g_stageTex[0]);
     set(dev, 27, 0);
     set(dev, 19, src);
     set(dev, 20, dst);

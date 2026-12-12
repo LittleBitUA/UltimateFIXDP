@@ -53,6 +53,7 @@ const Place kPlaces[] = {
     {L"Розмір мап тіней, % (100 = оригінал)", kGfxLight, 0, {L"Чіткість тіней", L"Shadow sharpness"}},
     {L"Дальність світла ліхтарів, %", kGfxLight, 0, {L"Ліхтарі світять здалеку", L"Lamps shine from farther away"}},
     {L"Світловий стовп цілі", kGfxLight, 0, {L"Напівпрозорий, не білий блок", L"Half transparent, not a white block"}},
+    {L"Яскравість стовпа цілі, %", kGfxLight, 0, {L"Щоб уночі був зелений, не білий", L"Green at night, not white"}},
     {L"Згладжені далекі тіні", kGfxLight, 0, {L"М'які краї тіней сонця вдалині", L"Soft edges on far sun shadows"}},
     {L"Сила світіння (bloom), %", kGfxLight, 0, {L"Світіння навколо яскравих місць", L"Glow around bright places"}},
     {L"Плавне світіння й розфокус", kGfxLight, 0, {L"Без квадратиків навколо ламп і фар", L"No blocks around lamps and headlights"}},
@@ -62,6 +63,7 @@ const Place kPlaces[] = {
     {L"Показати лише затінення (перевірка)", kGfxLight, 1, {L"Перевірка: видно тільки затінення", L"A check: only the occlusion"}},
     {L"Стабільніші далекі тіні", kGfxLight, 1, {L"Без повзучих смуг удалині", L"No crawling bands far away"}},
     {L"Ближня площина камери", kGfxLight, 1, {L"Проти блимання далеких поверхонь", L"Against flickering far surfaces"}},
+    {L"Ближня площина пішки", kGfxLight, 1, {L"Щоб стіни поряд не прорізало", L"So walls beside you are not cut"}},
     // ---- graphics: colour and style
     {L"Вигляд кадру в грі", kGfxStyle, 0, {L"Фільтр, що діє весь час", L"A filter that is always on"}},
     {L"Експозиція (яскравість сцени)", kGfxStyle, 0, {L"Яскравість сцени в кроках діафрагми", L"Scene brightness in stops"}},
@@ -150,6 +152,8 @@ const Place kPlaces[] = {
     {L"Тяга двигуна, %", kWorldExperimental, 0, {L"На 60 к/с тяга вдвічі слабша, ніж на консолі", L"At 60 fps the pull is half the console's"}},
     {L"Сила гальм, %", kWorldExperimental, 0, {L"На 60 к/с гальма вдвічі слабші, ніж на консолі", L"At 60 fps the brakes are half the console's"}},
     {L"Зчеплення шин, %", kWorldExperimental, 0, {L"Машину менше заносить і розвертає", L"The car slides and spins less"}},
+    {L"Зависла репліка: чекати голос, с", kWorldExperimental, 0, {L"Щоб розмова не застрягала", L"So a talk does not get stuck"}},
+    {L"Двобічні поверхні (перевірка)", kWorldExperimental, 0, {L"Чи є в мосту низ", L"Whether the bridge has an underside"}},
     {L"Ще 13 лічильників для високого FPS", kWorldExperimental, 0, {L"Таймери, що стоять понад 120 к/с", L"Timers that stand still above 120 fps"}},
     // ---- cheats
     {L"Невразливість (повне здоров'я)", kCheatPlayer, 0, {L"Здоров'я завжди повне", L"Health stays full"}},

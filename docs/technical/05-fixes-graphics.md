@@ -190,7 +190,9 @@ Two more changes of 0.7.0 belong to the same complaint: mipmaps for textures wit
 
 **York close to the camera (0.8.18).** The limit of 30 % of the way to the point the camera looks at does not help when the camera looks past York at something far: at the fishing spot a player saw York's face sliced open. The same 30 % now also applies to the distance from the camera to York himself (the nearest point between his feet and 20 units above them, `PlayerPlace`). Not confirmed in the game.
 
-**Code.** `GameNearBeforeBuild` in `src/modules/freecam.cpp`; site `kSiteCameraCall`. Setting: `[Graphics] NearPlane=200` (tenths, 10..200), changes at once.
+**On foot (0.8.19).** The reporter of #4 confirmed the indoor rule and showed the same hole outdoors: York beside the diner's wall, the wall next to the camera cut open. A wall that runs along the view at a distance L to the side of the camera is cut as soon as the near plane is farther than about L divided by the tangent of half the horizontal view angle, which is a little under L at 16:9. York walks along walls a few units away, so no plane much above 2 or 3 units is safe on foot, whatever the distance to York. While York is on foot (his state at player+654h is not 87h or 88h, the two driving states) the plane is therefore at most `NearPlaneOnFoot / 10`, 2.5 by default; `NearPlane` itself counts behind the wheel, where the camera sits far back over the road and the long views that flicker are. The price is depth precision on foot: 2.5 times the game's instead of up to 20 times. Not confirmed in the game.
+
+**Code.** `GameNearBeforeBuild` in `src/modules/freecam.cpp`; site `kSiteCameraCall`. Settings: `[Graphics] NearPlane=200` and `NearPlaneOnFoot=25` (tenths, 10..200), change at once.
 
 **Status.** confirmed in the game by the tester (the flicker is gone at 20.0). The 30 % guard has no separate confirmation on record. The indoor rule of 0.7.20 is not confirmed in the game: the reporter of #4 has not answered yet.
 
@@ -289,6 +291,13 @@ Two settings of 0.8.1 touch lighting distances. Both came out of the comparison 
 On a scene of 5760x3240 (render scale 300 %) a full-size horizon pass cost 11 ms, so the occlusion is worked out on at most 1080 rows and stretched over the scene with bilinear filtering; the depth is still read at full size.
 
 Known defect and its repair: 0.7.1 listed "a light strip along some wall corners with HBAO". The surface slope was taken from the nearer one-sided difference, which near a corner of two walls could belong to the other wall; those pixels got a tilted plane and saw no occlusion. The shader now tests each side by how well its two texels extrapolate to the centre and takes the side that continues the surface. Whether the strip is gone in the game is not on record.
+
+**A diagonal line across the picture (0.8.19, [#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)).** A player saw a faint line across the road that followed the camera, with a different look on either side; it went away with the occlusion at 0. His scene was 2880x1620, so the occlusion was worked out at half size. Two flaws in the shaders fit that, both about which depth texel a point-filtered read lands on:
+
+- At half size each occlusion pixel sits exactly on the corner of four depth texels. Which of the four the point filter took hung on the last bit of the interpolated coordinate, and that differs between the two triangles of the full-screen quad: a diagonal seam. The blur had the same flaw twice: its depth reads, and its steps of one and a half texels through the occlusion texture, which fall half-way between two texels. Now the shaders name the texel themselves (`floor(uv * size + 0.25) + 0.5`), and the occlusion texture is read with the linear filter in the blur, which at a half-way point is the mean of the two.
+- A sample was read at the texel under the sample point, but the tangent plane was followed to the point itself. On a road seen at a low angle half a texel is many units of depth, more than the pass's tolerance (1 unit + 0.2 % of the depth), so from a certain distance on the road shaded itself: a border across the road at a fixed distance from the camera. The plane is now followed to the centre of the texel that is read, in both passes.
+
+Both come from reading the shader, not from a capture; not confirmed in the game.
 
 **Code.** `src/modules/ssao.cpp` (the hook), `AmbientOcclusionPass` and `HbaoPass` in `src/ui/overlay.cpp`; site `kSiteCompositeDraw`. Settings: `[Graphics] AmbientOcclusion` (0..100, 0 = off, the default), `AoRadius`, `AoMode`.
 
@@ -650,6 +659,8 @@ The extra swap chain is created, used and released under one lock, because the l
 Where the game blends the model itself, nothing is changed. The log says once: `marker: the objective's light pillar (N triangles) is taken out of the opaque pass and blended by its alpha`. Nothing in `DP.exe` is patched.
 
 **Code.** `MarkerDrawHook`, `MarkerFlush`, `IsMarkerTexture` in `src/d3d/trace.cpp`; the render target hook `H_SetRt` is installed always for it. Setting: `[Fixes] MarkerLightFix=1`, in the panel under Graphics → Light and shadows; changes at once.
+
+**Brightness (0.8.19).** The reporter showed that the unmodded game draws a solid white block at night: the game's exposure lifts the whole picture and the pillar's green goes past white. How the console keeps it green is not known. `[Fixes] MarkerBrightness` (10..200 %, default 100 = unchanged) scales the pillar's colour so a player can set it by eye. The blend states cannot scale a colour that is also weighted by its alpha, and the pixel shader is the game's, so the pillar is drawn with a copy of its texture whose colours are scaled (DXT5 and DXT3: the two 5:6:5 end colours of each block; A8R8G8B8: the bytes) and whose alpha is kept. The copy is made again when the game's texture or the number changes and every three seconds. `MarkerDimmed` in `src/d3d/trace.cpp`. Not confirmed in the game.
 
 **0.8.5.** On the reporter's computer the 0.8.3 version changed nothing and his log had no `marker:` line: the texture was never recognised. The recognition was loosened (DXT3 and A8R8G8B8 are accepted beside DXT5) and the log now records what the fix sees: the first 128x128 textures of a model draw with their format, the result of the lock and six sampled alpha values, then the draws themselves. His next log showed alpha values `1 128 1 123 | 3 1`, which do not fit the expected picture of the texture (a flat 117 in the upper half), so the sampling places are still wrong for his copy of the texture. Open.
 

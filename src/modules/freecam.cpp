@@ -115,6 +115,16 @@ void GameNearBeforeBuild() {
         const u8* game = *(const u8* volatile*)(uintptr_t)kGameManagerPtrVa;
         if (game && *(volatile u32*)(game + 0x834FE0) != 0) want = 0.f;
     }
+    // On foot a plane of its own (default 2.5): York walks along walls, and a wall beside the camera is cut as soon as the plane
+    // is farther than about the wall's distance to the side (the view is wider than it is deep there), a hole in the hotel's or
+    // the diner's wall at certain angles (issue #4, outdoors). Behind the wheel the camera sits far back over a road and the
+    // full value stays; the far flicker it is for shows most on the long views of a drive.
+    {
+        u32 state = 0;
+        const bool driving = PlayerStateNow(&state) && (state == 0x87 || state == 0x88);
+        const float foot = (float)g_cfg.nearPlaneFoot / 10.f;
+        if (!driving && want > foot) want = foot;
+    }
     // Never farther than 30 % of the way to the point the camera looks at (York, mostly): close cameras (the save phone, a
     // wall behind York, a tight room) pull the plane in with them, so nothing near the camera is cut; far away the
     // precision stays.
