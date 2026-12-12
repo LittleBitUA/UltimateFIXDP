@@ -144,6 +144,7 @@ const Place kPlaces[] = {
     {L"Видимість в інтер'єрах", kWorldDistance, 1, {L"Якщо зникають речі біля стін", L"If things by walls disappear"}},
     // ---- world: experimental (found against the Xbox 360 code, not yet checked in the game)
     {L"Час підказки на екрані, %", kWorldExperimental, 0, {L"Довгі підказки можна дочитати", L"Time to read long tips"}},
+    {L"Дальність світла сонця", kWorldExperimental, 0, {L"Далекі схили не темніють", L"Far hills do not go dark"}},
     {L"Дальність тіней сонця", kWorldExperimental, 0, {L"Далекі об'єкти не міняють яскравість", L"Far objects keep their brightness"}},
     {L"Ефекти предметів за часом, а не кадрами", kWorldExperimental, 0, {L"Їжа й напої діють стільки ж, як на Xbox", L"Food and drinks last as on the Xbox"}},
     {L"Повтор розділу: баланс, як на Xbox 360", kWorldExperimental, 0, {L"Сила ворогів і складність у повторах", L"Enemy strength and difficulty in replays"}},

@@ -28,7 +28,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.19.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.20.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -192,14 +192,15 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.19
+### What's new in 0.8.20
 
-- **Holes in walls beside the camera, outdoors** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): on foot the camera's near plane now has a value of its own (2.5), so a wall York walks along is no longer cut open; behind the wheel the far value stays. New row "Near plane on foot". The price is a little more far flicker on foot. Not checked in the game yet.
-- **A diagonal line from the ambient occlusion** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): the occlusion shaders left it to rounding which depth pixel they read, and on a road seen at a low angle they shaded the road itself. Both repaired from reading the shader; not checked in the game yet.
-- **Brightness of the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): a new row under "Objective light pillar". At night the game burns the pillar to white; lower the number until it is green again. Not checked in the game yet.
-- **A talk stuck on a line whose voice never ends** ([#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24), York's mumbling in the third storeroom job): the wait is now written to the log, and a new option on the Experimental tab stops such a voice after a number of seconds. Off by default; not checked in the game yet.
-- **The shadows' black spray** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): on the console it is purple. A likely cause from the code: effects that take light away push the PC picture below zero, where the console stops at zero. A new option on the Experimental tab, "Dark particles as on the console", stops it at zero too. Off by default; not checked in the game yet.
-- **A check for the bridge without an underside** ([#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): an option on the Experimental tab draws every model from both sides, to tell whether the underside is there. For testing only.
+- **A far hillside that turns dark and bright as the camera turns** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the game gives the sun's light only to objects within 1000 units along the view; beyond that an object is drawn with ambient light alone. A new option on the Experimental tab, "Sun light distance", moves that limit (try 5000). Off by default; worked out from the code, not checked in the game yet.
+- 0.8.19: **Holes in walls beside the camera, outdoors** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): on foot the camera's near plane now has a value of its own (2.5), so a wall York walks along is no longer cut open; behind the wheel the far value stays. New row "Near plane on foot". The price is a little more far flicker on foot. Not checked in the game yet.
+- 0.8.19: **A diagonal line from the ambient occlusion** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): the occlusion shaders left it to rounding which depth pixel they read, and on a road seen at a low angle they shaded the road itself. Both repaired from reading the shader; not checked in the game yet.
+- 0.8.19: **Brightness of the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): a new row under "Objective light pillar". At night the game burns the pillar to white; lower the number until it is green again. Not checked in the game yet.
+- 0.8.19: **A talk stuck on a line whose voice never ends** ([#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24), York's mumbling in the third storeroom job): the wait is now written to the log, and a new option on the Experimental tab stops such a voice after a number of seconds. Off by default; not checked in the game yet.
+- 0.8.19: **The shadows' black spray** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): on the console it is purple. A likely cause from the code: effects that take light away push the PC picture below zero, where the console stops at zero. A new option on the Experimental tab, "Dark particles as on the console", stops it at zero too. Off by default; not checked in the game yet.
+- 0.8.19: **A check for the bridge without an underside** ([#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): an option on the Experimental tab draws every model from both sides, to tell whether the underside is there. For testing only.
 - 0.8.18: **a crash after leaving a house** ([#43](https://github.com/LittleBitUA/UltimateFIXDP/issues/43)): the game looked up a ground polygon that the collision model does not have and read outside it. Such a hit is now passed over. Built from a player's crash dump; not checked in the game yet.
 - 0.8.18: **York cut open while fishing**: the mod moves the camera's near plane away for a steadier far picture, and where the camera stands right beside York and looks past him, his face was sliced. The plane now also stays close whenever York is close to the camera. Not checked in the game yet.
 - 0.8.18: **tyre grip of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a third option on the Experimental tab next to engine pull and brake force: more grip, and the car slides and spins less. Not checked in the game yet.
@@ -387,7 +388,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.19.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.20.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -549,14 +550,15 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.19
+### Що нового в 0.8.20
 
-- **Дірки в стінах поряд із камерою надворі** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): пішки ближня площина камери тепер має власне значення (2.5), тож стіну, уздовж якої йде Йорк, більше не прорізає; за кермом лишається далеке значення. Новий рядок «Ближня площина пішки». Ціна — трохи більше блимання вдалині пішки. У грі ще не перевірено.
-- **Діагональна лінія від затінення в кутках** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): шейдери затінення залишали на округлення, який саме піксель глибини читати, а на дорозі під гострим кутом затінювали саму дорогу. Обидві вади виправлено за читанням шейдера; у грі ще не перевірено.
-- **Яскравість світлового стовпа цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): новий рядок під «Світловий стовп цілі». Уночі гра випалює стовп до білого; зменшуйте число, доки він знову не стане зеленим. У грі ще не перевірено.
-- **Розмова, що застрягла на репліці, голос якої не закінчується** ([#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24), бурмотіння Йорка в третьому завданні з коморою): очікування тепер записується в журнал, а нова опція у вкладці «Експериментальне» зупиняє такий голос через задану кількість секунд. Типово вимкнено; у грі ще не перевірено.
-- **Чорні бризки з тіней** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): на консолі вони пурпурові. Імовірна причина з коду: ефекти, що забирають світло, заганяють картинку на ПК нижче нуля, а консоль зупиняється на нулі. Нова опція у вкладці «Експериментальне», «Темні частинки, як на консолі», теж зупиняє на нулі. Типово вимкнено; у грі ще не перевірено.
-- **Перевірка для мосту без низу** ([#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): опція у вкладці «Експериментальне» малює всі моделі з обох боків, щоб з'ясувати, чи є в мосту низ. Лише для перевірки.
+- **Далекий схил, що темнішає і світлішає, коли повертаєш камеру** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): гра дає сонячне світло лише об'єктам до 1000 одиниць уздовж погляду; далі об'єкт малюється тільки з розсіяним світлом. Нова опція у вкладці «Експериментальне», «Дальність світла сонця», відсуває цю межу (спробуйте 5000). Типово вимкнено; причину виведено з коду, у грі ще не перевірено.
+- 0.8.19: **Дірки в стінах поряд із камерою надворі** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): пішки ближня площина камери тепер має власне значення (2.5), тож стіну, уздовж якої йде Йорк, більше не прорізає; за кермом лишається далеке значення. Новий рядок «Ближня площина пішки». Ціна — трохи більше блимання вдалині пішки. У грі ще не перевірено.
+- 0.8.19: **Діагональна лінія від затінення в кутках** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): шейдери затінення залишали на округлення, який саме піксель глибини читати, а на дорозі під гострим кутом затінювали саму дорогу. Обидві вади виправлено за читанням шейдера; у грі ще не перевірено.
+- 0.8.19: **Яскравість світлового стовпа цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): новий рядок під «Світловий стовп цілі». Уночі гра випалює стовп до білого; зменшуйте число, доки він знову не стане зеленим. У грі ще не перевірено.
+- 0.8.19: **Розмова, що застрягла на репліці, голос якої не закінчується** ([#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24), бурмотіння Йорка в третьому завданні з коморою): очікування тепер записується в журнал, а нова опція у вкладці «Експериментальне» зупиняє такий голос через задану кількість секунд. Типово вимкнено; у грі ще не перевірено.
+- 0.8.19: **Чорні бризки з тіней** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): на консолі вони пурпурові. Імовірна причина з коду: ефекти, що забирають світло, заганяють картинку на ПК нижче нуля, а консоль зупиняється на нулі. Нова опція у вкладці «Експериментальне», «Темні частинки, як на консолі», теж зупиняє на нулі. Типово вимкнено; у грі ще не перевірено.
+- 0.8.19: **Перевірка для мосту без низу** ([#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): опція у вкладці «Експериментальне» малює всі моделі з обох боків, щоб з'ясувати, чи є в мосту низ. Лише для перевірки.
 - 0.8.18: **виліт після виходу з будинку** ([#43](https://github.com/LittleBitUA/UltimateFIXDP/issues/43)): гра шукала полігон землі, якого в моделі зіткнень немає, і читала за її межами. Тепер таке зіткнення пропускається. Зроблено з дампа вильоту гравця; у грі ще не перевірено.
 - 0.8.18: **Йорк «розрізаний» під час риболовлі**: мод відсуває ближню площину камери заради стабільнішої картинки вдалині, і там, де камера стоїть упритул до Йорка й дивиться повз нього, його обличчя зрізалось. Тепер площина лишається близькою щоразу, коли Йорк близько до камери. У грі ще не перевірено.
 - 0.8.18: **зчеплення шин вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — третя опція у вкладці «Експериментальне» поруч із тягою двигуна й силою гальм: більше зчеплення — машину менше заносить і розвертає. У грі ще не перевірено.

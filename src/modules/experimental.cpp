@@ -12,6 +12,11 @@ alignas(8) double g_lampTown = 200.0, g_lampTownBand = 50.0, g_lampElse = 140.0,
 float g_lampTownF = 200.f, g_lampElseF = 140.f;
 float g_tipLife = 120.f;
 float g_shadowFar = 1000.f;
+// The far plane of the frustum that lets an object into the depth and normal pass (FUN_006D32E0, kSiteSunShadowFar[2]). The
+// sun's light is worked out from that pass alone, so an object whose box lies beyond the plane is drawn with ambient light
+// only; the plane is measured along the view, so a far hillside goes dark and bright as the camera turns (issue 21). Its own
+// value: never nearer than the shadow's reach, farther with SunLightDistance.
+float g_lightFar = 1000.f;
 float g_itemScale = 0.5f, g_itemStep = 0.f;  // the Xbox 360 loses 1.0 per frame at 30 frames/s: half a delta unit
 int g_fadeUnits = 60;
 u8 g_replayOn = 1;
@@ -138,7 +143,10 @@ void ApplyExperimental() {
         g_lampElseF = (float)g_lampElse;
     }
     if (g_tipReady) g_tipLife = 120.f * (float)g_cfg.expTipTime / 100.f;
-    if (g_shadowReady) g_shadowFar = (float)g_cfg.expSunShadow;
+    if (g_shadowReady) {
+        g_shadowFar = (float)g_cfg.expSunShadow;
+        g_lightFar = (float)(g_cfg.expSunLight > g_cfg.expSunShadow ? g_cfg.expSunLight : g_cfg.expSunShadow);
+    }
     if (g_fadeReady) g_fadeUnits = g_cfg.expEventFade * 60;
 }
 
@@ -223,7 +231,7 @@ bool InstallExperimental() {
         bool ok = true;
         for (const SiteDef& s : kSiteSunShadowFar) ok = ok && Matches(s);
         if (ok) {
-            for (const SiteDef& s : kSiteSunShadowFar) ok = Point(s, &g_shadowFar) && ok;
+            for (int i = 0; i < 7; ++i) ok = Point(kSiteSunShadowFar[i], i == 2 ? &g_lightFar : &g_shadowFar) && ok;
             g_shadowReady = ok;
         }
     }
