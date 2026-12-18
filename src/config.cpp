@@ -540,6 +540,11 @@ static const char kDefaultIni[] =
     "; give, along and across. More grip: the car slides and spins less. Changes at once; the first change away from 100 puts a\r\n"
     "; hook into the physics library's wheel, nothing is touched while it stays at 100.\r\n"
     "CarGrip=100\r\n"
+    "; The car you drive, as the Xbox 360 version sets it up. The port multiplies the car's suspension spring by 0.9, its damper by\r\n"
+    "; 12 and both tyre forces by 15; the console uses the numbers of the car's record as they are. 0 = the port, 1 = the\r\n"
+    "; console's suspension, 2 = the console's suspension and tyre force. The suspension is read when you get into a car, the\r\n"
+    "; tyre force changes at once. Found by comparing the two versions' code; not checked in the game.\r\n"
+    "CarSetup=0\r\n"
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
@@ -858,6 +863,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarEngine = ranged(L"CarEngine", 100, 25, 300);
         g_cfg.expCarBrakes = ranged(L"CarBrakes", 100, 25, 300);
         g_cfg.expCarGrip = ranged(L"CarGrip", 100, 50, 300);
+        g_cfg.expCarSetup = ranged(L"CarSetup", 0, 0, 2);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);

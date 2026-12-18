@@ -253,6 +253,7 @@ The keys of 0.8.2:
 | `CarBrakes` | 100 | 25 to 300 (%) | at once |
 | `CarGrip` | 100 | 50 to 300 (%) | at once |
 | `SteerRate` | 100 | 25 to 200 (%) | at once |
+| `CarSetup` | 0 | 0 the port, 1 console suspension, 2 console suspension and tyre force | suspension on getting into a car, tyres at once |
 | `SunLightDistance` | 1000 | 1000 to 10000 | at once |
 | `TwoSidedModels` | 0 | 0 or 1 | at once |
 | `SceneFloor` | 0 | 0 or 1 | at once |

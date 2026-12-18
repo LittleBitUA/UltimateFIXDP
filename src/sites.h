@@ -1022,6 +1022,16 @@ constexpr SiteDef kSiteCarTorque[11] = {
     UFX_TORQUE_SITE("car brake torque 6", 0x557115)};
 #undef UFX_TORQUE_SITE
 constexpr int kCarDriveTorqueSites = 5;
+// The setup of the car the player boards (FUN_00554900) multiplies the suspension numbers of the car's record (CARSPEC.PRM: spring
+// 9000 or 7000, damper 400 or 500, the console's own numbers) by factors the console does not have: spring x 0.5 x [00776F18h]
+// (1.8), damper x 3.0 x [00776F1Ch] (4.0), and the hand brake's centre of mass offset x [00776F24h] (1.1). So the port's car has a
+// spring of 0.9 and a damper of 12 times the console's. The five reads in that function go to floats of the mod.
+constexpr SiteDef kSiteCarSuspension[5] = {
+    {"car spring factor 1", 0x554E32, 6, {0xD9, 0x05, 0x18, 0x6F, 0x77, 0x00}},
+    {"car damper factor 1", 0x554E4C, 6, {0xD9, 0x05, 0x1C, 0x6F, 0x77, 0x00}},
+    {"car spring factor 2", 0x554E66, 6, {0xD9, 0x05, 0x18, 0x6F, 0x77, 0x00}},
+    {"car damper factor 2", 0x554E7E, 6, {0xD8, 0x0D, 0x1C, 0x6F, 0x77, 0x00}},
+    {"car hand brake mass centre factor", 0x554EA0, 6, {0xD8, 0x0D, 0x24, 0x6F, 0x77, 0x00}}};
 // The same function hands each wheel its two tyre force curves through the wheel's vtable slots +B4h and +B8h: a 18h-byte record
 // by value, the game's vtable 00773EA8h first, then five floats, the last one the overall force scale. The car's physics body is
 // *[car+26Ch]; its slot +4Ch gives the number of shapes, +50h their array, and a shape whose slot +5Ch answers 4 is a wheel.
@@ -1074,7 +1084,7 @@ constexpr SiteDef kSiteMoreTicks[13] = {
 };
 
 constexpr const SiteDef* kAllSites[] = {
-    &kSiteSteerLimit, &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
+    &kSiteSteerLimit, &kSiteCarSuspension[0], &kSiteCarSuspension[1], &kSiteCarSuspension[2], &kSiteCarSuspension[3], &kSiteCarSuspension[4], &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,
     &kSiteNanTrap,
     &kSiteToolboxHold, &kSiteMenuHold, &kSiteToolboxHoldAround, &kSiteMenuHoldAround, &kSiteSideListClose, &kSiteSideListResume,

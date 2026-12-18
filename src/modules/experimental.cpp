@@ -14,6 +14,9 @@ float g_tipLife = 120.f;
 // radians the player's steering may move per 1/60 s (the game's 0.04538), scaled by SteerRate
 alignas(8) double g_steerRate = 0.045378558337688446;
 bool g_steerRateReady = false;
+// the port's own factors on the suspension of the car the player boards (kSiteCarSuspension); the console has none of them
+float g_carSpring = 1.8f, g_carDamper = 4.0f, g_carHandMass = 1.1f;
+bool g_carSetupReady = false;
 float g_shadowFar = 1000.f;
 // The far plane of the frustum that lets an object into the depth and normal pass (FUN_006D32E0, kSiteSunShadowFar[2]). The
 // sun's light is worked out from that pass alone, so an object whose box lies beyond the plane is drawn with ambient light
@@ -86,8 +89,9 @@ int g_gripState = 0;  // 0 = not hooked, 1 = hooked, -1 = could not
 inline void ScaleCurve(TyreCurve* c, const void* from) {
     const u32 at = (u32)(uintptr_t)from;
     const int pct = g_cfg.expCarGrip;
-    if (pct == 100 || at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
-    c->scale *= (float)pct / 100.f;
+    const bool console = g_cfg.expCarSetup == 2;  // the port scales both tyre forces by 15, the console by nothing
+    if ((pct == 100 && !console) || at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
+    c->scale *= (float)pct / 100.f * (console ? 1.0f / 15.0f : 1.0f);
 }
 void __attribute__((thiscall)) TyreHook0(void* wheel, TyreCurve curve) {
     ScaleCurve(&curve, __builtin_return_address(0));
@@ -101,7 +105,7 @@ void __attribute__((thiscall)) TyreHook1(void* wheel, TyreCurve curve) {
 
 // Called before the control of each car (phys_freeze.cpp), on the game's main thread.
 void CarGripForCar(const void* car) {
-    if (g_gripState != 0 || g_cfg.expCarGrip == 100 || !car) return;
+    if (g_gripState != 0 || (g_cfg.expCarGrip == 100 && g_cfg.expCarSetup != 2) || !car) return;
     const u8* c = (const u8*)car;
     if (*(const u32*)(c + kCarFlagsOffset) & kCarNoBodyFlag) return;
     void** holder = *(void** const*)(c + kCarBodyOffset);
@@ -152,6 +156,12 @@ void ApplyExperimental() {
     }
     if (g_fadeReady) g_fadeUnits = g_cfg.expEventFade * 60;
     if (g_steerRateReady) g_steerRate = 0.045378558337688446 * (double)g_cfg.expSteerRate / 100.0;
+    if (g_carSetupReady) {  // read when the player gets into a car: 2.0 and 1/3 cancel the game's x 0.5 and x 3.0 next to them
+        const bool console = g_cfg.expCarSetup != 0;
+        g_carSpring = console ? 2.0f : 1.8f;
+        g_carDamper = console ? 1.0f / 3.0f : 4.0f;
+        g_carHandMass = console ? 1.0f : 1.1f;
+    }
 }
 
 // The stub the difficulty code (gameplay.cpp) puts over the clear after loading a slot, or null when ReplayBalance is off.
@@ -233,6 +243,17 @@ bool InstallExperimental() {
     }
     if (Matches(kSiteSteerRate)) g_steerRateReady = Point(kSiteSteerRate, &g_steerRate);
     Log("experimental: steering rate %d %% (%s)", g_cfg.expSteerRate, g_steerRateReady ? "ready" : "not available");
+    {   // the suspension factors of the boarded car: all five reads or none
+        bool ok = true;
+        for (const SiteDef& s : kSiteCarSuspension) ok = ok && Matches(s);
+        if (ok) {
+            const float* to[5] = {&g_carSpring, &g_carDamper, &g_carSpring, &g_carDamper, &g_carHandMass};
+            for (int i = 0; i < 5; ++i) ok = Point(kSiteCarSuspension[i], to[i]) && ok;
+            g_carSetupReady = ok;
+        }
+        Log("experimental: car setup %d (0 = the port's, 1 = the console's suspension, 2 = and the console's tyre force) (%s)", g_cfg.expCarSetup,
+            g_carSetupReady ? "ready" : "not available");
+    }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;
         for (const SiteDef& s : kSiteSunShadowFar) ok = ok && Matches(s);
