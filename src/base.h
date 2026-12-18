@@ -256,6 +256,7 @@ struct Config {
     int expSunLight;       // how far objects still get the sun's light (the depth pass frustum), units; 1000 = the game
     int expSteerRate;      // the player's car: how fast the steering follows the stick or the keys, % of the game's
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
+    int expCarSetup;       // the player's car: 0 = the port's setup, 1 = the console's suspension, 2 = and the console's tyre force scale
     int expCarBrakes;      // the player's car: the brake torque, % of the game's
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
     int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)

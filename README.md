@@ -26,7 +26,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.22.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.23.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -190,9 +190,10 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.22
+### What's new in 0.8.23
 
-- **The right stick turned by 90 degrees after an update** (a player's report): since 0.8.18 the mod corrects the right stick of an Xbox pad when Windows describes its axes wrongly, which mostly happens with the game started through Steam. Players who had already corrected the stick with a Steam Input layout got it turned twice. There is a switch for it now, "Correct the right stick's axes" (F10, Controls): turn it off to keep your Steam layout, or leave it on and put the default layout back in Steam. Not checked in the game yet.
+- **The car you drive, set up as on the Xbox 360** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): comparing the car code of the two versions showed that the port multiplies the suspension spring by 0.9, the damper by 12 and the tyre force by 15, while the car's numbers in the game files are still the console's. A new row on the Experimental tab, "Car setup", takes those factors out: the suspension alone, or the suspension and the tyres (the second is a test). Not checked in the game yet.
+- 0.8.22: **The right stick turned by 90 degrees after an update** (a player's report): since 0.8.18 the mod corrects the right stick of an Xbox pad when Windows describes its axes wrongly, which mostly happens with the game started through Steam. Players who had already corrected the stick with a Steam Input layout got it turned twice. There is a switch for it now, "Correct the right stick's axes" (F10, Controls): turn it off to keep your Steam layout, or leave it on and put the default layout back in Steam. Not checked in the game yet.
 - 0.8.21: **A crash in the collision code** ([#45](https://github.com/LittleBitUA/UltimateFIXDP/issues/45)): the same fault as in 0.8.18's fix, in a second place that reads the same list: a collision hit named a polygon its model does not have. That place is guarded too now. In the same player's session the first guard had already caught such hits ten times, so it does its job. Built from the crash dump; not checked in the game yet.
 - 0.8.21: **Steering speed of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new option on the Experimental tab: the game swings the wheels from straight to full lock in about 0.2 seconds, which on a keyboard makes the car jerk and slide at speed. A lower number turns the wheel more gently (try 40 to 60). Not checked in the game yet.
 - 0.8.20: **A far hillside that turns dark and bright as the camera turns** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the game gives the sun's light only to objects within 1000 units along the view; beyond that an object is drawn with ambient light alone. A new option on the Experimental tab, "Sun light distance", moves that limit (try 5000). Off by default; worked out from the code, not checked in the game yet.
@@ -401,7 +402,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.22.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.23.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -563,9 +564,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.22
+### Що нового в 0.8.23
 
-- **Правий стік, повернутий на 90 градусів після оновлення** (звіт гравця): від 0.8.18 мод виправляє правий стік ґеймпада Xbox, коли Windows описує його осі неправильно, що найчастіше буває, коли гру запущено через Steam. У гравців, які вже виправили стік розкладкою Steam Input, він повертався двічі. Тепер для цього є перемикач «Виправляти осі правого стіка» (F10, Керування): вимкніть його, щоб лишити свою розкладку Steam, або лишіть увімкненим і поверніть у Steam типову розкладку. У грі ще не перевірено.
+- **Машина, налаштована як на Xbox 360** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): порівняння коду машини у двох версіях показало, що порт множить пружини підвіски на 0.9, амортизатори на 12, а силу шин на 15, хоча числа самої машини у файлах гри лишилися консольні. Новий рядок у вкладці «Експериментальне», «Налаштування машини», прибирає ці множники: лише підвіску або підвіску й шини (друге — перевірка). У грі ще не перевірено.
+- 0.8.22: **Правий стік, повернутий на 90 градусів після оновлення** (звіт гравця): від 0.8.18 мод виправляє правий стік ґеймпада Xbox, коли Windows описує його осі неправильно, що найчастіше буває, коли гру запущено через Steam. У гравців, які вже виправили стік розкладкою Steam Input, він повертався двічі. Тепер для цього є перемикач «Виправляти осі правого стіка» (F10, Керування): вимкніть його, щоб лишити свою розкладку Steam, або лишіть увімкненим і поверніть у Steam типову розкладку. У грі ще не перевірено.
 - 0.8.21: **Виліт у коді зіткнень** ([#45](https://github.com/LittleBitUA/UltimateFIXDP/issues/45)): та сама вада, що й у виправленні з 0.8.18, у другому місці, яке читає той самий список: зіткнення називало полігон, якого в моделі немає. Тепер захищено й це місце. У тій самій сесії гравця перший захист уже десять разів спіймав такі зіткнення, тож він працює. Зроблено з дампа вильоту; у грі ще не перевірено.
 - 0.8.21: **Швидкість керма вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — нова опція у вкладці «Експериментальне»: гра повертає колеса від прямого положення до упору приблизно за 0.2 секунди, через що з клавіатури машина смикається й на швидкості зривається в занос. Менше число — кермо повертається плавніше (спробуйте 40–60). У грі ще не перевірено.
 - 0.8.20: **Далекий схил, що темнішає і світлішає, коли повертаєш камеру** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): гра дає сонячне світло лише об'єктам до 1000 одиниць уздовж погляду; далі об'єкт малюється тільки з розсіяним світлом. Нова опція у вкладці «Експериментальне», «Дальність світла сонця», відсуває цю межу (спробуйте 5000). Типово вимкнено; причину виведено з коду, у грі ще не перевірено.
