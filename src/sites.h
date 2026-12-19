@@ -1038,6 +1038,14 @@ constexpr SiteDef kSiteCarSuspension[5] = {
 // The player's driving function spans 00555B50h..005577D0h.
 constexpr uint32_t kTyreCurveVtable = 0x773EA8, kPlayerDriveBegin = 0x555B50, kPlayerDriveEnd = 0x5577D0;
 constexpr uint32_t kCarBodyOffset = 0x26C, kCarFlagsOffset = 0x434, kCarNoBodyFlag = 0x800000;
+// Which car the player drives: the control function FUN_0054AAE0 runs a car only while the byte car+12F0h is set, and sends it to
+// the player's driving function when flag 8000h is on (10000h and 20000h are the two computer drivers). The body (the physics
+// library's actor, version 2.8.1) is called through its table as the game does it: +E8h reads the velocity into three floats
+// and +E0h sets it (00557F1D..00557F6C: with no wheel on the ground the game takes 70 % off an upward speed above 5). The turn
+// rate has the next slot of each pair, +ECh to read and +E4h to set: the game itself never calls them, so these two follow
+// from the order of the library's interface (which agrees with every slot the game does use, from +4Ch to +160h).
+constexpr uint32_t kCarDrivenOffset = 0x12F0, kCarPlayerFlag = 0x8000;
+constexpr uint32_t kBodyGetVelocitySlot = 0xE8, kBodyGetTurnSlot = 0xEC, kBodySetTurnSlot = 0xE4;
 // Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
 constexpr SiteDef kSiteItemTimers[2] = {
     {"item effect timer (hunger rate)", 0x505504, 6, {0xDC, 0x25, 0xA8, 0xFC, 0x76, 0x00}},

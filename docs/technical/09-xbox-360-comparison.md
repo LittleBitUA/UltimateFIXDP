@@ -37,6 +37,7 @@ Conventions: addresses are virtual addresses in the Steam `DP.exe` 1.01b, writte
     - [13.8 Steering at speed (issue #38)](#138-steering-at-speed-issue-38)
     - [13.9 Wheel torques and the frame rate (issue #38)](#139-wheel-torques-and-the-frame-rate-issue-38)
     - [13.10 The car's setup factors (issue #38)](#1310-the-cars-setup-factors-issue-38)
+    - [13.11 A stability aid for the car (issue #38)](#1311-a-stability-aid-for-the-car-issue-38)
 14. [The console's own files (2026-12-19)](#14-the-consoles-own-files-2026-12-19)
     - [14.1 What was compared](#141-what-was-compared)
     - [14.2 The picture table SCREEN.PEA](#142-the-picture-table-screenpea)
@@ -110,7 +111,8 @@ Every site named below is listed in `kAllSites` and is therefore checked against
 | Cut items | — | — | — | — | no fix built |
 | Final composite shader (grading, no night tone) | — | `[Graphics] XboxLook`, `XboxNightTint` | 0, 0 | the mod's copy of the shader | formula read from a console frame capture and, since 2026-12-19, from the console's shader file; the result not compared with the console in the game |
 | The console's blur (depth of field, soft focus) | — | `[Experimental] ConsoleBlur`, `ConsoleBlurRows` | 0, 144 | a pass in front of the composite and one line of the mod's copy of the shader | tried by the project owner on 2026-12-19 ("seems to work"); not compared with the console side by side |
-| The car's setup factors | [#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38) | `[Experimental] CarSetup` | 0 | operand redirect, 5 sites; the tyre hook | not run in the game |
+| The car's setup factors | [#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38) | `[Experimental] CarSetup` | 0 | operand redirect, 5 sites; the tyre hook | tried by the reporter: worse than the port's own setup |
+| A stability aid for the car (not a console difference) | [#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38) | `[Experimental] CarStability` | 0 | calls of the physics body from the car control hook | the rule host-tested on a model; not run in the game |
 
 ---
 
@@ -503,6 +505,24 @@ The record file itself was not retuned: it is resource 39B3h (a u32 count of 42,
 Two more differences that the mod does not touch: the console links PhysX 2.6.0 and the port 2.8.1, and the console runs the drive function once per frame with a delta of 2.0 at 30 frames/s and a digital steering target, where the port has a cubic analog steering path (chosen by the byte CGame+82EB0Ah). The console's drive function (`Function_82354198`) could not be decompiled, so it was not compared line by line.
 
 `[Experimental] CarSetup` (0.8.23): `1` points the five reads of the suspension factors in `FUN_00554900` (0x554E32, 0x554E4C, 0x554E66, 0x554E7E, 0x554EA0) at floats of the mod holding 2.0, 1/3 and 1.0, so the products are 1 as on the console; `2` also divides the scale of the tyre curves by 15 in the wheel hook of `CarGrip`. The suspension is applied when the player gets into a car. The other readers of the same constants (`FUN_00552CB0`, `FUN_0055CA70`) are left alone. Mode 2 is a test: with the console's tyre force but the newer physics library and the port's torques the car may be worse, not better.
+
+**Status.** tried by the reporter of issue #38 on 0.8.23: "way worse, not better". With the console's suspension the body is "like a jello"; with the console's tyre force as well the car "won't accelerate well", least of all in reverse. So the port's factors are compensation for the newer physics library, and the console's numbers cannot be carried over one by one. The option stays for anyone who wants to see it; it is not a fix.
+
+### 13.11 A stability aid for the car (issue #38)
+
+This is not a difference between the two versions but what was built once the comparisons were exhausted. Everything tried before acts on what goes into the car (the steering limit and rate, the torques, the tyre force, the suspension), and the reporter's verdict on all of it was that the numbers change and the fault stays: on a bump or in a quick move at speed the car comes round by 90 or 180 degrees. The aid of 0.8.26 acts on the result instead.
+
+**The rule.** A car spins when its body turns faster than its path does; the difference of the two rates is how fast the slide angle (between where the car points and where it goes) grows. Before every physics step the mod reads two things from the body of the car the player drives: its turn rate about the vertical, and its horizontal velocity. The turn of the path is the angle between the velocity now and the velocity at the previous call, over the time between them. The difference of the rates, summed over time, is the slide angle; the sum fades with a time constant of 8 s, so an error cannot stay in it, and it starts again when the car is slow or the velocity jumps (a hit). The slide may grow at up to 1.2 rad/s (mild) or 0.7 (strong) while it is small; that allowance shrinks to nothing as the angle nears 30 degrees (mild) or 15 (strong), and a little past the limit the body is turned back slowly. Turning back towards the path is never held. When the body's turn rate is over what is allowed, the mod writes the allowed one; nothing else of the car is touched. Below 15 % of the car's top speed (`|car+13E4h| / car+4BCh`, the ratio the game's own steering limit uses) nothing is done, and up to 35 % the limits are looser. Lengths cancel out of all of it, so the world's unit does not matter. The rule lives in `src/carstab.h` without any dependency.
+
+**Reaching the body.** The car's body is the physics library's actor at `*[car+26Ch]`. The game reads its velocity through slot +E8h of the actor's table and sets it through +E0h (0x557F1D..0x557F6C: with no wheel on the ground it takes 70 % off an upward speed above 5), with the address of three floats as the one argument. The game never asks for the turn rate. In the library's interface (version 2.8.1) the four calls stand in the order set velocity, set turn rate, get velocity, get turn rate, so the turn rate is at +E4h (set) and +ECh (get). That order agrees with every slot the game does use around them (+4Ch and +50h the shapes, +120h and +128h force and torque, +140h asleep, +15Ch and +160h wake and sleep), but the two slots themselves are a deduction, not something read in the game's code; the library's file was not at hand to look inside. If the body answers with numbers that cannot be a speed, the mod writes that to the log and leaves the option off until the game restarts.
+
+**Which car.** The control function `FUN_0054AAE0` runs a car only while the byte car+12F0h is set and sends it to the player's driving function when flag 8000h of car+434h is on; the mod's hook of that call (`CarDriveHook`, phys_freeze.cpp) uses the same two tests. The GOG build has the same code at both places.
+
+**The test.** `tests/test_carstab.cpp` drives a single-track car model with tyres that saturate (not the game's car: only the same kind of behaviour). A steady turn and a quick lane change within the grip are left alone; when the rear tyres lose three quarters of their grip for 0.4 s in a turn, the model without the aid comes round, and with it the slide stays at 0.72 rad in the mild mode and 0.25 in the strong one with nobody correcting at the wheel; the same to both sides and at frame deltas of 0.5, 1 and 2.
+
+**Log.** `experimental: car stability: watching the car you drive ...` when the option first sees a car, and `... held a spin at N % of the top speed: the body turned at A mrad/s, the path at B, now C (slide D mrad of E)` at the start of a correction (not more often than every two seconds, 40 lines at most).
+
+**Not known.** Whether the aid feels right: the two rates and the two angles are first guesses and were never driven. Whether a turn with the hand brake at speed is still usable (the aid holds it like any other slide). How the car behaves when it is held on a slope or in the air. Rolling onto the side is not addressed, only the turn about the vertical.
 
 **Status.** not run in the game.
 

@@ -19,6 +19,7 @@ namespace ufx {
 void SteerEaseForCar(const void* car);  // experimental.cpp
 void CarTorqueForCall();                // experimental.cpp
 void CarGripForCar(const void* car);    // experimental.cpp
+void CarStabilityForCar(const void* car, float units);  // experimental.cpp
 
 namespace {
 volatile bool g_frozen = false;  // the call is replaced only when the bytes matched, so the flag alone does nothing otherwise
@@ -127,15 +128,17 @@ void __attribute__((thiscall)) CarDriveHook(void* car) {
     SteerEaseForCar(car);  // experimental.cpp: the steering limit for this car's speed
     CarGripForCar(car);    // experimental.cpp: hooks the wheel's tyre curves once CarGrip is not 100
     CarFn drive = (CarFn)(uintptr_t)kCarDriveFn;
+    volatile float* delta = (volatile float*)(uintptr_t)kFrameDeltaVa;
     if (steps < 0) {
-        CarTorqueForCall();  // experimental.cpp: the wheel torques read the delta through the mod
+        CarTorqueForCall();               // experimental.cpp: the wheel torques read the delta through the mod
+        CarStabilityForCar(car, *delta);  // experimental.cpp: holds the body of the player's car back from a spin
         drive(car);
         return;
     }
-    volatile float* delta = (volatile float*)(uintptr_t)kFrameDeltaVa;
     float real = *delta;
     *delta = (float)steps;
     CarTorqueForCall();
+    CarStabilityForCar(car, (float)steps);
     drive(car);
     *delta = real;
 }
