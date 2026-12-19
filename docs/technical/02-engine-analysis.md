@@ -530,7 +530,8 @@ Event 1 is the per-frame update. It runs only in gameplay (`DAT_013936F8 & 0x268
 | +0x80C | embedded `CMustachesAdmin` | confirmed |
 | +0x864 | handle of the carried object (states 0x10, 0x11) | confirmed |
 | +0x878 | pointer to the lock-on target of camera mode 1 | confirmed |
-| +0x94C, +0x950, +0x958 | two PhysX shapes; fall | confirmed |
+| +0x94C, +0x950 | slots of the player's two character controllers: a box and a capsule (see "The player's collision shapes") | confirmed |
+| +0x954, +0x958 | vertical offsets of the two: the capsule's centre is +0x958 (7.4 or 8.1) above the feet, the box's centre +0x954 (2.0) above that | confirmed |
 | +0xA11 | state to return to after a quick turn | confirmed |
 | +0xA14 | queued hit record, 0x50 bytes, one slot | confirmed |
 | +0xAB0, +0xD30 | 8 action candidates of 0x50 bytes; their count | confirmed |
@@ -598,6 +599,57 @@ Handler addresses and camera modes are confirmed from the tables; the meanings c
 | 0x7F..0x86 | 0x4E4A00 .. 0x4EBCB0 | 0, 7, 8 | knocked down, lying, crawling, rising | low |
 | 0x87 | 0x4DD160 | 9 | at the wheel | high |
 | 0x88 | 0x4DCFE0 | 9 | leaving the car (door) | medium |
+
+### The player's collision shapes
+
+The player does not walk on a rigid body. York is moved by his state code and animation, and afterwards two PhysX character controllers decide how much of that movement the world allows (confirmed). A character controller is a shape that is swept through the static world and slides along what it meets; it lives in `NxCharacter.dll` 2.8.1.21, which ships in the game folder. That library carries run-time type information but no function names, so its method slots were named by reading each method.
+
+| Slot | `NxController` method (thiscall) |
+|---|---|
+| +0x04 | `move(disp, activeGroups, minDist, &collisionFlags, sharpness, groupsMask)`, six arguments |
+| +0x08 | `setPosition(const NxExtendedVec3&)`, three doubles |
+| +0x0C, +0x10 | `getPosition`, `getFilteredPosition` (both return the copy that `updateControllers` refreshes) |
+| +0x14 | `getDebugPosition` |
+| +0x18 | `getActor`, the kinematic body that follows the controller |
+| +0x1C | `setStepOffset(float)` |
+| +0x20 | `setCollision(bool)` |
+| +0x24, +0x28 | `setInteraction`, `getInteraction` |
+| +0x2C | `reportSceneChanged`, drops the cached surroundings |
+| +0x30, +0x34 | `getUserData`, `getType` (0 box, 1 capsule) |
+| +0x38, +0x3C, +0x40, +0x48 | capsule only: `getRadius`, `setRadius`, `getHeight`, `setHeight` |
+| +0x44, +0x4C | capsule only: `getClimbingMode`, `setClimbingMode` |
+
+The manager (`NxControllerManager`): +0x08 `createController(scene, desc)`, +0x0C `releaseController`, +0x10 `purgeControllers`, +0x14 `updateControllers`. The descriptor the library reads: +0x0C type, +0x10 position (three doubles), +0x28 up axis, +0x2C slope limit (a cosine), +0x30 skin width, +0x34 step offset, +0x38 hit callback, +0x3C interaction flag, +0x40 user data, then +0x48 radius and +0x4C height for a capsule or +0x48 three half extents for a box (confirmed in the library's constructors). The body that follows a capsule controller has 0.8 of its radius and height.
+
+The game keeps the manager in the physics world object (`FUN_0040E470` returns it): the scene at +0x50, the manager's wrapper at +0x67CD4, and a table of 128 controller pointers from +0x67CD8; game code names a controller by its slot number in that table (confirmed).
+
+| Function | What it does |
+|---|---|
+| `FUN_006F98C0(desc)` | creates a controller from the game's own record {+0 type, +4 position, +0x14 slope limit, +0x18 step offset, +0x1C skin width, +0x20.. radius and height, or three half extents} and returns its slot or -1; right after creation it switches the body's collision off (`setCollision(false)`) and gives the body to `FUN_00561D20` with 0x2000 |
+| `FUN_006F9CE0(slot, vec)` | `setPosition` |
+| `FUN_006F9D70(slot, on)` | `setCollision` |
+| `FUN_006F9DC0(slot, disp, out, minDist)` | `move` with active groups 1, sharpness 1.0 (no smoothing of steps) and a groups mask of 0x70F in its third word, then `reportSceneChanged`, then the manager's `updateControllers`, then the new position into `out`; returns the collision flags (1 sides, 2 above, 4 below) |
+| `FUN_006FA1F0(slot, out)` | `getPosition` |
+| `FUN_006F97B0(slot)` | releases the controller |
+
+The player gets two controllers in his set-up code at `0x5083DE..0x50859B` (confirmed):
+
+| | Slot kept at | Shape | Step offset | Skin width | Centre |
+|---|---|---|---|---|---|
+| Capsule | +0x950 | radius 4, height 4 | 2.2 | 1.5 | feet + 7.4 (+0x958) |
+| Box | +0x94C | half extents 3.2 x 2.0 x 3.2 | 2.0 | 0.004 | capsule's centre + 2.0 (+0x954), so feet + 9.4 |
+
+With about 10 units to a metre the capsule is 0.8 m wide and reaches from 0.14 m to 1.34 m above the ground (its lower end is about its skin width above the feet), and the box is a 0.64 m square between 0.74 m and 1.14 m: nothing covers York's head. The box is created at feet + 2.0 and `FUN_004E3110` also leaves it there; the per-frame function and `FUN_004E31F0` put it at feet + 9.4. Both take the slope limit from the float at `0x88EF98` (0.695271, the cosine of 46 degrees), which only these two places read. One branch of the set-up (`FUN_004508D0` not zero) uses 8.1 and a skin of 2.2 for the capsule, and one case (`FUN_004508D0` zero and the dword at `FUN_0040A320() + 0x834FE0` equal to 0x12) uses 8.1, radius 5, height 5 and a skin of 0.5.
+
+Every frame `FUN_004E3280` (called from the player event) takes the movement of this frame as the difference between York's position (+0x58) and his position of the frame before (+0x3B0), and resolves it in two sweeps (confirmed):
+
+1. The capsule is put 10000 units up, out of the way, and the box is moved by the displacement with a smallest distance of 0.001. Only the x and z of the result are kept.
+2. The displacement is taken again from the corrected x and z, the box is put out of the way and the capsule back, and the capsule is moved by it. Its result becomes York's position, and the height +0x958 is subtracted to get the feet.
+3. The collision flags of both sweeps are used: value 1 (sides) from the capsule's sets flag 0x2000 through `FUN_004FD820`, value 4 (below) from either clears value 2 of +0xDC. The shapes the capsule touched arrive through the hit callback (the world object +0x40) in a per-thread list, which the function then walks.
+
+While bit 0 of +0x638 is set, 1.6 units are subtracted from the vertical displacement of both sweeps, which would keep York on the ground on the way down a slope or a stair (the purpose is a guess). That number is a constant per call and is not multiplied by the frame delta (confirmed), so it amounts to 48 units a second at 30 frames a second and 320 at 200. Whether this is visible anywhere was not looked at. `FUN_004E3110` (after a teleport) lifts the capsule 9.9 units and sweeps it 12 down with a smallest distance of 0; `FUN_004E31F0(dy)` only puts both shapes where York is.
+
+A third caller of the move, `FUN_00481C60`, sweeps another object's controller (slot at +0x6D4 of that object) with a smallest distance of 0 and uses the result as a hit test (confirmed call, purpose a guess). The second creator of controllers is at `0x4D56DA` (not read).
 
 ### Animation
 
@@ -1325,6 +1377,11 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x6E9F60` | function | Final composite and tone-map quad | confirmed |
 | `0x6EAB60` | function | Physics step of all scenes with the native pause gate | confirmed |
 | `0x6EACE0` | function | Picks 1 to 4 substeps from the delta, sets scene timing, queues the scene | confirmed |
+| `0x6F98C0` | function | Creates a character controller from the game's record, returns its slot (128 slots at world+0x67CD8) | confirmed |
+| `0x6F9CE0` | function | Character controller: set position (slot, vector) | confirmed |
+| `0x6F9D70` | function | Character controller: collision of its body on or off | confirmed |
+| `0x6F9DC0` | function | Character controller: sweep by a displacement (slot, displacement, result, smallest distance), returns collision flags | confirmed |
+| `0x6FE760` | function | Creates the controller manager (`NxCreateControllerManager`) | confirmed |
 | `0x700650` | function | WinMain: Steam init, window, message loop, frame delta, calls the tick | confirmed |
 | `0x700A1A` | code | Call of the clock in the main loop; the frame delta is computed after it | confirmed |
 | `0x700B92` | code | Compare of the delta's fractional part with 0.5 before rounding up | confirmed |
@@ -1342,6 +1399,7 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x773F74` | vtable | CObjectCar, the physics-driven car (0x2008 bytes) | confirmed |
 | `0x7767FC` | vtable | CPlayer (differs from CCharacter only in the destructor slot) | confirmed |
 | `0x77D854` | vtable | CObjectTarget, the objective object (model 0x4A7) | confirmed |
+| `0x88EF98` | global | Slope limit of the player's two character controllers, 0.695271 (cosine of 46 degrees) | confirmed |
 | `0x8A4578` | global | Number of requests waiting in the SetThread object queue (4096 entries) | confirmed |
 | `0x8A6070` | global | CDemo, the real-time scene player; bit 31 of the dword at +4 (0x8A6074) = active | confirmed |
 | `0x8A6074` | global | Bit 31 = an engine-rendered story scene is running (delta rounded down) | confirmed |
@@ -1438,6 +1496,8 @@ These are the points the notes themselves leave unanswered. Nothing here was ver
 - Which stages have fixed camera areas, which of them use rails instead of an eye point, and how the console's rail camera moves.
 - The exact meaning of the hit record fields +0x3C, +0x40, +0x46, +0x48, and whether a type 0x13 object stops the attack ray or collides with the world.
 - Which motor of CInput_Actuator (+0x28, +0x2C) is the left and which the right.
+- What sets bit 0 of player +0x638 (the 1.6 units of downward pull per frame), and whether that pull, being per frame, shows at high frame rates.
+- Whether the console sets the player's two character controllers up with the same sizes (its PhysX is 2.6.0 and linked into the executable; not compared).
 
 ### World, NPCs, time, weather
 
