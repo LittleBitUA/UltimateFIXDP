@@ -114,6 +114,7 @@ struct CarRecWheel {
 struct CarRecStep {
     float v[3], w[3];  // the body's velocity and turn rate
     float ratio, units, steer;
+    float sideHold;  // the share of the game's sideways tyre force the two-wheel rule left for this step (1 = all of it)
     unsigned flags;
     int wheels;
     CarRecWheel wheel[kCarRecWheels];
@@ -159,6 +160,65 @@ inline bool CarRecAdd(CarRec& r, const CarRecStep& s) {
 }
 inline const CarRecStep& CarRecAt(const CarRec& r, int i) {
     return r.step[(r.next - r.count + i + 2 * kCarRecSteps) % kCarRecSteps];
+}
+
+// ---- Sideways tyre force while the car is not standing on its wheels (CarTwoWheelGrip, issue 38).
+//
+// A player's record of ten spins (0.8.28, the game's own settings) shows what goes before each: in nine of ten at least two
+// wheels are in the air, the car rides on the outer pair or on one wheel or is tumbling, and the wheel that still touches
+// passes on a sideways force far beyond its load. Measured ceiling of that force: about 240 times the load for one pair of
+// wheels (five steps of one record with a slip of 166 to 227 units/s give 228 to 276); a wheel that carried a twelfth of the car's weight
+// turned the whole car's velocity by 16 units/s in one step. With four wheels on the ground the same grip per load is what
+// the game's handling is made of, so it is left alone there. The rule: while fewer than three wheels carry load, the
+// sideways force scale of the tyres goes down to a floor in three steps; when three or more carry load again, it comes back
+// by a constant factor per step over twenty steps (a third of a second), so a wheel that lands does not grab at once. The
+// scale is only ever lowered: the result is between the floor and 1, which the tyre hook multiplies the game's number by.
+constexpr int kCarGroundWheels = 3;      // with this many loaded wheels the game's force stands
+constexpr int kCarGroundFallSteps = 3;   // steps from the game's force down to the floor
+constexpr int kCarGroundRiseSteps = 20;  // steps from the floor back to the game's force
+constexpr float kCarGroundFloorLeast = 0.01f;
+constexpr float kCarLoadPerMass = 0.5f;  // a wheel carries load when its force is above the car's mass times this (about 4 % of
+                                         // its share of the weight: the measured gravity is 49.8 units/s^2)
+
+struct CarGround {
+    float k = 1.f;  // the share of the game's sideways force scale in use
+};
+
+// The option's levels as the floor in % of the game's force: 0 = off, 1 = mild, 2 = medium, 3 = strong. At the measured ceiling
+// (240 and about 430 times the load for the two pairs of wheels) they leave about 24 / 43, 7 / 13 and 2.4 / 4.3 times the load.
+inline int CarGroundPercent(int level) {
+    return level == 1 ? 10 : level == 2 ? 3 : level == 3 ? 1 : 100;
+}
+
+// The n-th root of x (0 < x <= 1) without the C library: bisection on y^n = x.
+inline float CarGroundRoot(float x, int n) {
+    float lo = 0.f, hi = 1.f;
+    for (int i = 0; i < 30; ++i) {
+        const float mid = (lo + hi) * 0.5f;
+        float p = 1.f;
+        for (int j = 0; j < n; ++j) p *= mid;
+        if (p < x) lo = mid; else hi = mid;
+    }
+    return (lo + hi) * 0.5f;
+}
+
+// One call of the car's control. `loaded`: wheels that carry load, of `wheels`; `floor`: the share kept on two wheels or fewer
+// (1 = the rule is off); `units`: the length of the step (1 = 1/60 s). Returns the share to use, always in [floor, 1].
+inline float CarGroundStep(CarGround& g, int loaded, int wheels, float floor, float units) {
+    if (!(floor < 1.f) || wheels != 4) {  // off (also a NaN), or not a four-wheeled car
+        g.k = 1.f;
+        return 1.f;
+    }
+    if (floor < kCarGroundFloorLeast) floor = kCarGroundFloorLeast;
+    int steps = units > 0.f && units < 100.f ? (int)(units + 0.5f) : 1;
+    if (steps < 1) steps = 1;
+    if (steps > 4) steps = 4;
+    if (!(g.k >= floor && g.k <= 1.f)) g.k = 1.f;  // also a NaN
+    const float fall = CarGroundRoot(floor, kCarGroundFallSteps), rise = 1.f / CarGroundRoot(floor, kCarGroundRiseSteps);
+    for (int i = 0; i < steps; ++i) g.k *= loaded >= kCarGroundWheels ? rise : fall;
+    if (g.k < floor) g.k = floor;
+    if (g.k > 1.f) g.k = 1.f;
+    return g.k;
 }
 
 }  // namespace ufx
