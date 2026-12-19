@@ -87,26 +87,28 @@ typedef void**(__attribute__((thiscall)) * BodyShapesFn)(void* self);
 TyreFn g_tyreOrig[2] = {nullptr, nullptr};
 int g_gripState = 0;  // 0 = not hooked, 1 = hooked, -1 = could not
 
-inline void ScaleCurve(TyreCurve* c, const void* from) {
+// `side`: the curve goes to the second of the wheel's two functions (+B8h), which by the order of the physics library's interface
+// (lengthwise first, then sideways) is the sideways one; CarSideGrip scales that one alone.
+inline void ScaleCurve(TyreCurve* c, const void* from, bool side) {
     const u32 at = (u32)(uintptr_t)from;
-    const int pct = g_cfg.expCarGrip;
+    const int pct = g_cfg.expCarGrip, sidePct = side ? g_cfg.expCarSideGrip : 100;
     const bool console = g_cfg.expCarSetup == 2;  // the port scales both tyre forces by 15, the console by nothing
-    if ((pct == 100 && !console) || at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
-    c->scale *= (float)pct / 100.f * (console ? 1.0f / 15.0f : 1.0f);
+    if ((pct == 100 && sidePct == 100 && !console) || at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
+    c->scale *= (float)pct / 100.f * (float)sidePct / 100.f * (console ? 1.0f / 15.0f : 1.0f);
 }
 void __attribute__((thiscall)) TyreHook0(void* wheel, TyreCurve curve) {
-    ScaleCurve(&curve, __builtin_return_address(0));
+    ScaleCurve(&curve, __builtin_return_address(0), false);
     g_tyreOrig[0](wheel, curve);
 }
 void __attribute__((thiscall)) TyreHook1(void* wheel, TyreCurve curve) {
-    ScaleCurve(&curve, __builtin_return_address(0));
+    ScaleCurve(&curve, __builtin_return_address(0), true);
     g_tyreOrig[1](wheel, curve);
 }
 }  // namespace
 
 // Called before the control of each car (phys_freeze.cpp), on the game's main thread.
 void CarGripForCar(const void* car) {
-    if (g_gripState != 0 || (g_cfg.expCarGrip == 100 && g_cfg.expCarSetup != 2) || !car) return;
+    if (g_gripState != 0 || (g_cfg.expCarGrip == 100 && g_cfg.expCarSideGrip == 100 && g_cfg.expCarSetup != 2) || !car) return;
     const u8* c = (const u8*)car;
     if (*(const u32*)(c + kCarFlagsOffset) & kCarNoBodyFlag) return;
     void** holder = *(void** const*)(c + kCarBodyOffset);
@@ -134,8 +136,8 @@ void CarGripForCar(const void* car) {
         slot[1] = (void*)TyreHook1;
         VirtualProtect(slot, 2 * sizeof(void*), old, &old);
         g_gripState = 1;
-        Log("experimental: tyre grip: the wheel's two tyre curve functions hooked (%08X, %08X), grip %d %%", (u32)(uintptr_t)g_tyreOrig[0],
-            (u32)(uintptr_t)g_tyreOrig[1], g_cfg.expCarGrip);
+        Log("experimental: tyre grip: the wheel's two tyre curve functions hooked (%08X, %08X), grip %d %%, sideways grip %d %%",
+            (u32)(uintptr_t)g_tyreOrig[0], (u32)(uintptr_t)g_tyreOrig[1], g_cfg.expCarGrip, g_cfg.expCarSideGrip);
         return;
     }
 }
@@ -149,6 +151,14 @@ const void* g_stabCar = nullptr;  // the car g_stab belongs to
 u32 g_stabHeld = 0;               // GetTickCount of the last correction, for the log
 bool g_stabBroken = false;        // the body's answers made no sense: off until the game restarts
 int g_stabLines = 0;
+// What the car did in the last stretch of driving, for the log: the largest turn rates, slide and speed, and the corrections.
+struct CarSeen {
+    u32 since;
+    float body, path, slide, ratio;
+    int steps, held;
+} g_seen = {0, 0.f, 0.f, 0.f, 0.f, 0, 0};
+int g_seenLines = 0;
+inline float Size(float x) { return x < 0.f ? -x : x; }
 
 inline bool Finite(float x, float most) { return x == x && x > -most && x < most; }
 inline int Milli(float x) { return (int)(x * 1000.f); }
@@ -171,7 +181,8 @@ void CarStabilityForCar(const void* car, float units) {
     const int mode = g_cfg.expCarStability;
     void** holder = *(void** const*)(c + kCarBodyOffset);
     void* body = holder ? *holder : nullptr;
-    if (mode <= 0 || g_stabBroken || (flags & kCarNoBodyFlag) || !body || !(units > 0.f)) {
+    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100;  // with either option the car's motion is measured for the log
+    if (!watch || g_stabBroken || (flags & kCarNoBodyFlag) || !body || !(units > 0.f)) {
         g_stabCar = nullptr;
         return;
     }
@@ -202,11 +213,32 @@ void CarStabilityForCar(const void* car, float units) {
         }
     }
     const CarStabOut out = CarStabStep(g_stab, mode, v[0], v[2], w[1], ratio, units);
+    const u32 tick = GetTickCount();
+    if (ratio >= kCarStabFrom) {
+        if (g_seen.steps == 0) g_seen.since = tick;
+        ++g_seen.steps;
+        if (Size(w[1]) > g_seen.body) g_seen.body = Size(w[1]);
+        if (Size(out.path) > g_seen.path) g_seen.path = Size(out.path);
+        if (Size(out.slide) > g_seen.slide) g_seen.slide = Size(out.slide);
+        if (ratio > g_seen.ratio) g_seen.ratio = ratio;
+        if (out.set) ++g_seen.held;
+    }
+    if (g_seen.steps > 0 && tick - g_seen.since > 10000) {
+        if (g_seenLines < 60) {
+            ++g_seenLines;
+            Log("experimental: car: %d physics steps at speed in the last %u s, up to %d %% of the top speed: the body turned at up to %d mrad/s, "
+                "its path at up to %d, the slide reached %d mrad; stability %d (took rotation off in %d steps), sideways grip %d %%, grip %d %%, "
+                "car setup %d",
+                g_seen.steps, (tick - g_seen.since) / 1000, (int)(g_seen.ratio * 100.f), Milli(g_seen.body), Milli(g_seen.path), Milli(g_seen.slide),
+                mode, g_seen.held, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup);
+        }
+        g_seen = CarSeen{tick, 0.f, 0.f, 0.f, 0.f, 0, 0};
+    }
     if (!out.set) return;
     const float before = w[1];
     w[1] = out.yaw;
     ((BodySetVecFn)vt[kBodySetTurnSlot / 4])(body, w);
-    const u32 now = GetTickCount();
+    const u32 now = tick;
     if (now - g_stabHeld > 2000 && g_stabLines < 40) {  // the first frame of a correction, not every frame of it
         ++g_stabLines;
         Log("experimental: car stability: held a spin at %d %% of the top speed: the body turned at %d mrad/s, the path at %d, now %d "
@@ -330,7 +362,7 @@ bool InstallExperimental() {
         }
         Log("experimental: car setup %d (0 = the port's, 1 = the console's suspension, 2 = and the console's tyre force) (%s)", g_cfg.expCarSetup,
             g_carSetupReady ? "ready" : "not available");
-        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong)", g_cfg.expCarStability);
+        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%", g_cfg.expCarStability, g_cfg.expCarSideGrip);
     }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;

@@ -4,9 +4,9 @@
 // angle between where the car points and where it goes) grows. Both rates come from the physics body before every step: the
 // body's turn rate about the world's vertical, and the turn of the path from the change of the horizontal velocity between two
 // calls. The slide angle is the sum of the difference over time; the sum fades (kCarStabFade), so an error cannot stay in it.
-// The rate at which the slide may still grow shrinks to nothing as the angle nears the mode's limit (a little past the limit
-// the body is turned back slowly, which cancels what the tyres add during a step), and turning back towards the path is never
-// held. Only the body's turn rate is changed, and only while it is over the allowed one.
+// The rate at which the slide may still grow shrinks to nothing as the angle nears the mode's limit, and turning back towards
+// the path is never held. Only the body's turn rate is changed, only while it is over the allowed one, and only downwards: the rule never adds
+// rotation and never turns it the other way.
 //
 // Lengths cancel out (the path's turn is a ratio of velocities), so the unit of the world does not matter. Both rates are about
 // the same +Y axis with the same handedness: for a velocity turning about +Y at a rate w, dv/dt = (w * vz, 0, -w * vx).
@@ -35,7 +35,7 @@ struct CarStabOut {
     float most;   // the angle limit in force
 };
 
-// One call before a physics step. `mode` 1 = mild, 2 = strong; `vx`, `vz` the body's horizontal velocity, `yaw` its turn rate
+// One call before a physics step. `mode` 0 = only measure (nothing is ever written), 1 = mild, 2 = strong; `vx`, `vz` the body's horizontal velocity, `yaw` its turn rate
 // about +Y in radians/s, `ratio` the car's speed as a share of its top speed, `units` the frame delta of the coming step.
 inline CarStabOut CarStabStep(CarStab& s, int mode, float vx, float vz, float yaw, float ratio, float units) {
     CarStabOut out = {false, yaw, 0.f, 0.f, 0.f};
@@ -64,22 +64,34 @@ inline CarStabOut CarStabStep(CarStab& s, int mode, float vx, float vz, float ya
     if (slide > 1.5f) slide = 1.5f;
     if (slide < -1.5f) slide = -1.5f;
     s.slide = out.slide = slide;
+    if (mode <= 0) return out;
     float in = (ratio - kCarStabFrom) / (kCarStabFull - kCarStabFrom);  // the aid comes in gradually over the low speeds
     if (in > 1.f) in = 1.f;
     if (in < 0.05f) in = 0.05f;
     const int m = mode >= 2 ? 1 : 0;
     out.most = kCarStabAngle[m] / in;
     const float away = slide < 0.f ? -slide : slide;
-    float room = 1.f - away / out.most;  // below zero past the limit: the body is then turned back, at a quarter of the rate at most
+    float room = 1.f - away / out.most;  // below zero past the limit: the body may then be slowed to a little under the path's rate
     if (room < -0.25f) room = -0.25f;
     const float allowed = kCarStabRate[m] / in * room;
     float wanted = growth;
     if (slide >= 0.f && wanted > allowed) wanted = allowed;
     if (slide <= 0.f && wanted < -allowed) wanted = -allowed;
-    if (wanted != growth) {
-        out.set = true;
-        out.yaw = out.path + wanted;
+    if (wanted == growth) return out;
+    // The aid only ever takes rotation off the body: the rate it writes lies between the body's own and zero. Without this
+    // the rule made the body chase a path that turned faster than the body did (0.8.26: a player's log shows a body turning
+    // at 1.2 rad/s sent to 5.3 because its path turned at 6.3), which is the opposite of holding it.
+    float to = out.path + wanted;
+    if (yaw >= 0.f) {
+        if (to > yaw) to = yaw;
+        if (to < 0.f) to = 0.f;
+    } else {
+        if (to < yaw) to = yaw;
+        if (to > 0.f) to = 0.f;
     }
+    if (to == yaw) return out;
+    out.set = true;
+    out.yaw = to;
     return out;
 }
 

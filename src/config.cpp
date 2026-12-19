@@ -540,6 +540,12 @@ static const char kDefaultIni[] =
     "; give, along and across. More grip: the car slides and spins less. Changes at once; the first change away from 100 puts a\r\n"
     "; hook into the physics library's wheel, nothing is touched while it stays at 100.\r\n"
     "CarGrip=100\r\n"
+    "; Sideways tyre grip of the player's car alone, in % of the game's (100 = the game's, 5 to 100); the pull and the brakes\r\n"
+    "; keep their grip. The port gives the tyres 15 times the console's force, and by a player's log and report the car does not\r\n"
+    "; slide: its path turns as fast as its body or faster. With less sideways force the tyres can give way before the car pivots\r\n"
+    "; or tips. 7 is about the console's number. Which of the wheel's two curves is the sideways one follows from the order of\r\n"
+    "; the physics library's interface and is not confirmed. Changes at once. Not checked in the game.\r\n"
+    "CarSideGrip=100\r\n"
     "; The car you drive, as the Xbox 360 version sets it up. The port multiplies the car's suspension spring by 0.9, its damper by\r\n"
     "; 12 and both tyre forces by 15; the console uses the numbers of the car's record as they are. 0 = the port, 1 = the\r\n"
     "; console's suspension, 2 = the console's suspension and tyre force. The suspension is read when you get into a car, the\r\n"
@@ -880,6 +886,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarGrip = ranged(L"CarGrip", 100, 50, 300);
         g_cfg.expCarSetup = ranged(L"CarSetup", 0, 0, 2);
         g_cfg.expCarStability = ranged(L"CarStability", 0, 0, 2);
+        g_cfg.expCarSideGrip = ranged(L"CarSideGrip", 100, 5, 100);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
