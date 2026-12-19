@@ -543,8 +543,15 @@ static const char kDefaultIni[] =
     "; The car you drive, as the Xbox 360 version sets it up. The port multiplies the car's suspension spring by 0.9, its damper by\r\n"
     "; 12 and both tyre forces by 15; the console uses the numbers of the car's record as they are. 0 = the port, 1 = the\r\n"
     "; console's suspension, 2 = the console's suspension and tyre force. The suspension is read when you get into a car, the\r\n"
-    "; tyre force changes at once. Found by comparing the two versions' code; not checked in the game.\r\n"
+    "; tyre force changes at once. Found by comparing the two versions' code. A player who tried it found the car worse (the\r\n"
+    "; body sways too much, with the console's tyre force it pulls badly); see CarStability below instead.\r\n"
     "CarSetup=0\r\n"
+    "; Stability aid for the car you drive: 0 = off, 1 = mild, 2 = strong. Before every physics step the mod compares how fast\r\n"
+    "; the body turns with how fast the car's path turns; the difference is the slide. A small one is left alone. When the body\r\n"
+    "; turns much faster than the path (a spin starting on a bump or in a sharp move), the extra turn is taken off, and the\r\n"
+    "; slide angle is kept near 30 degrees (mild) or 15 (strong). Steering, engine, tyres and suspension stay the game's. Off\r\n"
+    "; below about a sixth of the car's top speed. Changes at once. Not checked in the game.\r\n"
+    "CarStability=0\r\n"
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
@@ -872,6 +879,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarBrakes = ranged(L"CarBrakes", 100, 25, 300);
         g_cfg.expCarGrip = ranged(L"CarGrip", 100, 50, 300);
         g_cfg.expCarSetup = ranged(L"CarSetup", 0, 0, 2);
+        g_cfg.expCarStability = ranged(L"CarStability", 0, 0, 2);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);

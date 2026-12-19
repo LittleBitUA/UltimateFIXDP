@@ -1,0 +1,164 @@
+// Host test of the car stability rule (src/carstab.h) on a single-track car model with tyres that saturate. The model is not
+// the game's car: it only has the same kind of behaviour (it corners, and it spins when the rear tyres lose grip for a moment),
+// which is enough to check the signs, the limits and that a car driven within its grip is left alone.
+#include <cmath>
+#include <cstdio>
+#include <initializer_list>
+
+#include "carstab.h"
+
+using namespace ufx;
+
+namespace {
+int g_failed = 0;
+void Check(bool ok, const char* what, double got) {
+    if (ok) return;
+    ++g_failed;
+    std::printf("FAILED: %s (got %g)\n", what, got);
+}
+
+struct Car {
+    double psi = 0, vy = 0, r = 0;  // heading about +Y, sideways speed in the body's frame, turn rate
+};
+
+struct Run {
+    int held = 0;         // calls in which the rule changed the turn rate
+    double slide = 0;     // largest slide angle, radians
+    double peakYaw = 0;   // largest turn rate, radians/s
+    double turned = 0;    // heading at the end
+    double sumSlide = 0;  // the rule's own estimate at the end
+};
+
+constexpr double kMass = 1400, kInertia = 2200, kFront = 1.2, kRear = 1.4, kTop = 33.0;
+
+double Tyre(double slip, double load, double grip) { return grip * load * std::sin(1.4 * std::atan(10.0 * slip)); }
+
+// `steer(t)` in radians, `rearGrip(t)` the rear tyres' grip (1 = full); `mode` 0 = no aid; `units` the frame delta per call.
+template <class Steer, class Grip>
+Run Drive(int mode, double speed, double seconds, double units, Steer steer, Grip rearGrip, bool mirror = false) {
+    Car car;
+    CarStab st;
+    Run run;
+    const double frame = units / 60.0, dt = 1.0 / 600.0;
+    const int inner = (int)std::lround(frame / dt);
+    for (double t = 0; t < seconds; t += frame) {
+        // world velocity: forward (sin psi, cos psi), left (cos psi, -sin psi) in (x, z)
+        const double vx = speed * std::sin(car.psi) + car.vy * std::cos(car.psi);
+        const double vz = speed * std::cos(car.psi) - car.vy * std::sin(car.psi);
+        if (mode) {
+            const CarStabOut out = CarStabStep(st, mode, (float)vx, (float)vz, (float)car.r, (float)(speed / kTop), (float)units);
+            if (out.set) {
+                car.r = out.yaw;
+                ++run.held;
+            }
+            run.sumSlide = out.slide;
+        }
+        for (int i = 0; i < inner; ++i) {
+            const double now = t + i * dt;
+            const double d = (mirror ? -1.0 : 1.0) * steer(now);
+            const double slipF = d - std::atan2(car.vy + kFront * car.r, speed);
+            const double slipR = -std::atan2(car.vy - kRear * car.r, speed);
+            const double loadF = kMass * 9.81 * kRear / (kFront + kRear), loadR = kMass * 9.81 * kFront / (kFront + kRear);
+            const double forceF = Tyre(slipF, loadF, 1.0), forceR = Tyre(slipR, loadR, rearGrip(now));
+            car.vy += ((forceF + forceR) / kMass - speed * car.r) * dt;
+            car.r += (kFront * forceF - kRear * forceR) / kInertia * dt;
+            car.psi += car.r * dt;
+            const double slide = std::fabs(std::atan2(car.vy, speed));
+            if (slide > run.slide) run.slide = slide;
+            if (std::fabs(car.r) > run.peakYaw) run.peakYaw = std::fabs(car.r);
+        }
+    }
+    run.turned = car.psi;
+    return run;
+}
+
+double Full(double) { return 1.0; }
+}  // namespace
+
+int main() {
+    // 1. A steady turn within the grip: the body and the path turn together, the rule has nothing to do. A wrong sign anywhere
+    //    would read the turn as a slide twice its size and hold it at once.
+    for (int mode = 1; mode <= 2; ++mode)
+        for (double units : {0.5, 1.0, 2.0}) {
+            const Run a = Drive(mode, 25.0, 6.0, units, [](double) { return 0.03; }, Full);
+            const Run free = Drive(0, 25.0, 6.0, units, [](double) { return 0.03; }, Full);
+            Check(a.held == 0, "a steady turn is left alone", a.held);
+            Check(std::fabs(a.turned - free.turned) < 1e-6, "a steady turn ends at the same heading", a.turned - free.turned);
+            Check(free.turned > 1.0, "the model does turn", free.turned);
+        }
+    // 2. A quick lane change within the grip (the wheel swung both ways in a second): left alone in the mild mode, and in the
+    //    strong mode the car still turns as hard.
+    {
+        auto swing = [](double t) { return t < 1.0 ? 0.05 * std::sin(6.2831853 * t) : 0.0; };
+        const Run free = Drive(0, 25.0, 3.0, 1.0, swing, Full);
+        const Run mild = Drive(1, 25.0, 3.0, 1.0, swing, Full);
+        const Run strong = Drive(2, 25.0, 3.0, 1.0, swing, Full);
+        Check(free.slide < 0.1, "the lane change is within the grip", free.slide);
+        Check(mild.held == 0, "mild leaves a lane change alone", mild.held);
+        Check(strong.peakYaw > 0.9 * free.peakYaw, "strong still lets the car turn in a lane change", strong.peakYaw / free.peakYaw);
+    }
+    // 3. The spin: in a turn the rear tyres lose three quarters of their grip for 0.4 s (a bump). Without the aid the car
+    //    comes round; with it the slide stays near the mode's angle, to either side, at any frame rate.
+    for (double units : {0.5, 1.0, 2.0})
+        for (int side = 0; side < 2; ++side) {
+            auto turn = [](double) { return 0.04; };
+            auto bump = [](double t) { return t > 2.0 && t < 2.4 ? 0.25 : 1.0; };
+            const Run free = Drive(0, 28.0, 6.0, units, turn, bump, side == 1);
+            const Run mild = Drive(1, 28.0, 6.0, units, turn, bump, side == 1);
+            const Run strong = Drive(2, 28.0, 6.0, units, turn, bump, side == 1);
+            Check(free.slide > 1.2, "without the aid the model spins", free.slide);
+            Check(mild.held > 0 && strong.held > 0, "the aid acts on a spin", mild.held);
+            std::printf("  spin, delta %.1f, side %d: slide without the aid %.2f rad, mild %.2f, strong %.2f\n", units, side, free.slide, mild.slide,
+                        strong.slide);
+            Check(mild.slide < 0.75, "mild holds the slide (limit 0.52 plus the fade)", mild.slide);
+            Check(strong.slide < 0.45, "strong holds the slide (limit 0.26 plus the fade)", strong.slide);
+            Check(strong.slide < mild.slide, "strong holds tighter than mild", strong.slide - mild.slide);
+        }
+    // 4. Below the speed threshold nothing is done, whatever the car does.
+    {
+        auto bump = [](double t) { return t > 1.0 && t < 1.6 ? 0.1 : 1.0; };
+        const Run slow = Drive(2, 4.0, 4.0, 1.0, [](double) { return 0.5; }, bump);
+        Check(slow.held == 0, "nothing below 15 % of the top speed", slow.held);
+    }
+    // 5. The rule itself: a first call, a standing car and a jump of the velocity never write; the sum starts again.
+    {
+        CarStab s;
+        CarStabOut o = CarStabStep(s, 2, 0.f, 20.f, 5.f, 0.8f, 1.f);
+        Check(!o.set && s.slide == 0.f, "the first call writes nothing", o.set);
+        float yaw = 5.f;  // a straight path, and the tyres keep adding 0.1 rad/s to the body's turn in every step (6 rad/s2)
+        for (int i = 0; i < 240; ++i) {
+            o = CarStabStep(s, 2, 0.f, 20.f, yaw, 0.8f, 1.f);
+            yaw = o.yaw + 0.1f;
+        }
+        Check(o.set && o.yaw < 0.f && o.yaw > -0.2f, "a body spinning on a straight path is held, and turned back a little", o.yaw);
+        Check(s.slide > 0.2f && s.slide < 0.32f, "the sum stops near the strong limit", s.slide);
+        o = CarStabStep(s, 2, 0.f, 20.f, -5.f, 0.8f, 1.f);
+        Check(!o.set, "turning back towards the path is never held", o.set);
+        o = CarStabStep(s, 2, 20.f, 0.f, 5.f, 0.8f, 1.f);  // the velocity turned 90 degrees in one call: a hit
+        Check(!o.set && s.slide == 0.f, "a jump of the velocity starts the sum again", s.slide);
+        o = CarStabStep(s, 2, 0.f, 0.f, 5.f, 0.8f, 1.f);
+        o = CarStabStep(s, 2, 0.f, 0.f, 5.f, 0.8f, 1.f);
+        Check(!o.set && s.slide == 0.f, "a standing body is left alone", o.set);
+        const float nan = std::nanf("");
+        o = CarStabStep(s, 2, 0.f, 20.f, 5.f, nan, 1.f);
+        Check(!o.set, "a speed that is not a number is left alone", o.set);
+    }
+    // 6. Both sides alike: the mirrored call gives the mirrored answer.
+    {
+        CarStab a, b;
+        CarStabOut oa = {}, ob = {};
+        for (int i = 0; i < 20; ++i) {
+            const float ang = 0.01f * (float)i;
+            oa = CarStabStep(a, 1, 20.f * std::sin(ang), 20.f * std::cos(ang), 4.f, 0.9f, 1.f);
+            ob = CarStabStep(b, 1, -20.f * std::sin(ang), 20.f * std::cos(ang), -4.f, 0.9f, 1.f);
+        }
+        Check(oa.set && ob.set && std::fabs(oa.yaw + ob.yaw) < 1e-4f, "left and right are treated alike", oa.yaw + ob.yaw);
+        Check(std::fabs(oa.path - 0.6f) < 0.01f, "the path's turn rate is read right (0.01 rad per 1/60 s)", oa.path);
+    }
+    if (g_failed) {
+        std::printf("carstab: %d checks FAILED\n", g_failed);
+        return 1;
+    }
+    std::printf("carstab: all checks passed\n");
+    return 0;
+}

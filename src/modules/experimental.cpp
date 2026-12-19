@@ -1,6 +1,7 @@
 // Experimental ([Experimental], the menu's tab of that name): differences from the Xbox 360 build found by reading both builds'
 // code. None of it has been run in the game yet; everything is off (or the game's own value) until the player asks for it.
 #include "../base.h"
+#include "../carstab.h"
 #include "../sites.h"
 #include "../stubs.h"
 
@@ -139,6 +140,82 @@ void CarGripForCar(const void* car) {
     }
 }
 
+// ---- Stability of the player's car (CarStability, issue 38): the rule is in carstab.h; here the body is read and written.
+namespace {
+typedef void*(__attribute__((thiscall)) * BodyGetVecFn)(void* self, float* out);  // the result's address is the one argument
+typedef void(__attribute__((thiscall)) * BodySetVecFn)(void* self, const float* v);
+CarStab g_stab;
+const void* g_stabCar = nullptr;  // the car g_stab belongs to
+u32 g_stabHeld = 0;               // GetTickCount of the last correction, for the log
+bool g_stabBroken = false;        // the body's answers made no sense: off until the game restarts
+int g_stabLines = 0;
+
+inline bool Finite(float x, float most) { return x == x && x > -most && x < most; }
+inline int Milli(float x) { return (int)(x * 1000.f); }
+inline u32 Bits(float x) {
+    union {
+        float f;
+        u32 u;
+    } b = {x};
+    return b.u;
+}
+}  // namespace
+
+// Called before the control of each car (phys_freeze.cpp), on the game's main thread. `units` is the frame delta that control
+// and the physics step after it will see (1.0 = 1/60 s).
+void CarStabilityForCar(const void* car, float units) {
+    if (!car) return;
+    const u8* c = (const u8*)car;
+    const u32 flags = *(const volatile u32*)(c + kCarFlagsOffset);
+    if (!*(const volatile u8*)(c + kCarDrivenOffset) || !(flags & kCarPlayerFlag)) return;  // not the car the player drives
+    const int mode = g_cfg.expCarStability;
+    void** holder = *(void** const*)(c + kCarBodyOffset);
+    void* body = holder ? *holder : nullptr;
+    if (mode <= 0 || g_stabBroken || (flags & kCarNoBodyFlag) || !body || !(units > 0.f)) {
+        g_stabCar = nullptr;
+        return;
+    }
+    void** vt = *(void***)body;
+    float v[3] = {0.f, 0.f, 0.f}, w[3] = {0.f, 0.f, 0.f};
+    ((BodyGetVecFn)vt[kBodyGetVelocitySlot / 4])(body, v);
+    ((BodyGetVecFn)vt[kBodyGetTurnSlot / 4])(body, w);
+    if (!Finite(v[0], 1e6f) || !Finite(v[1], 1e6f) || !Finite(v[2], 1e6f) || !Finite(w[0], 100.f) || !Finite(w[1], 100.f) || !Finite(w[2], 100.f)) {
+        g_stabBroken = true;
+        g_stabCar = nullptr;
+        Log("experimental: car stability: the body answered with numbers that cannot be a speed (%08X %08X %08X, turn %08X %08X %08X), "
+            "the option is off until the game is restarted",
+            Bits(v[0]), Bits(v[1]), Bits(v[2]), Bits(w[0]), Bits(w[1]), Bits(w[2]));
+        return;
+    }
+    const float speed = *(const volatile float*)(c + kCarSpeedOffset);
+    const float top = *(const volatile float*)(c + kCarTopSpeedOffset);
+    float ratio = top > 1.f ? (speed < 0.f ? -speed : speed) / top : 0.f;
+    if (!(ratio >= 0.f)) ratio = 0.f;  // also a NaN
+    if (ratio > 4.f) ratio = 4.f;
+    if (g_stabCar != car) {
+        g_stabCar = car;
+        g_stab = CarStab();
+        if (g_stabLines < 12) {
+            ++g_stabLines;
+            Log("experimental: car stability: watching the car you drive (mode %d): %d %% of its top speed, the body turns at %d mrad/s", mode,
+                (int)(ratio * 100.f), Milli(w[1]));
+        }
+    }
+    const CarStabOut out = CarStabStep(g_stab, mode, v[0], v[2], w[1], ratio, units);
+    if (!out.set) return;
+    const float before = w[1];
+    w[1] = out.yaw;
+    ((BodySetVecFn)vt[kBodySetTurnSlot / 4])(body, w);
+    const u32 now = GetTickCount();
+    if (now - g_stabHeld > 2000 && g_stabLines < 40) {  // the first frame of a correction, not every frame of it
+        ++g_stabLines;
+        Log("experimental: car stability: held a spin at %d %% of the top speed: the body turned at %d mrad/s, the path at %d, now %d "
+            "(slide %d mrad of %d)",
+            (int)(ratio * 100.f), Milli(before), Milli(out.path), Milli(out.yaw), Milli(out.slide), Milli(out.most));
+    }
+    g_stabHeld = now;
+}
+
 void ApplyExperimental() {
     if (g_lampReady) {
         const double k = (double)g_cfg.expLampLight / 100.0;
@@ -253,6 +330,7 @@ bool InstallExperimental() {
         }
         Log("experimental: car setup %d (0 = the port's, 1 = the console's suspension, 2 = and the console's tyre force) (%s)", g_cfg.expCarSetup,
             g_carSetupReady ? "ready" : "not available");
+        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong)", g_cfg.expCarStability);
     }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;

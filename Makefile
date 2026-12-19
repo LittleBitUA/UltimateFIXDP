@@ -92,6 +92,15 @@ test: test-stepplan
 test-stepplan: $(OUT)/test_stepplan
 	$(OUT)/test_stepplan
 
+# The car stability rule (src/carstab.h) on a single-track car model: signs, limits, a car within its grip is left alone.
+$(OUT)/test_carstab: tests/test_carstab.cpp src/carstab.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_carstab.cpp
+
+test: test-carstab
+test-carstab: $(OUT)/test_carstab
+	$(OUT)/test_carstab
+
 # The F10 menu's pad reader (src/menupad.h): edges, hold-to-repeat, the stick's hysteresis; part of `make test`.
 $(OUT)/test_menupad: tests/test_menupad.cpp src/menupad.h
 	@mkdir -p $(OUT)
@@ -213,4 +222,4 @@ test: test-farshadow
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all test test-stepplan test-menupad clean hlslcheck test-schedule
+.PHONY: all test test-stepplan test-menupad test-carstab clean hlslcheck test-schedule

@@ -155,6 +155,7 @@ const Place kPlaces[] = {
     {L"Тяга двигуна, %", kWorldExperimental, 0, {L"На 60 к/с тяга вдвічі слабша, ніж на консолі", L"At 60 fps the pull is half the console's"}},
     {L"Сила гальм, %", kWorldExperimental, 0, {L"На 60 к/с гальма вдвічі слабші, ніж на консолі", L"At 60 fps the brakes are half the console's"}},
     {L"Налаштування машини", kWorldExperimental, 0, {L"Підвіска й шини, як на Xbox 360", L"Suspension and tyres as on the Xbox 360"}},
+    {L"Стабілізація машини", kWorldExperimental, 0, {L"Гасить занос, решта машини як у грі", L"Damps the slide, the rest stays the game's"}},
     {L"Зчеплення шин, %", kWorldExperimental, 0, {L"Машину менше заносить і розвертає", L"The car slides and spins less"}},
     {L"Зависла репліка: чекати голос, с", kWorldExperimental, 0, {L"Щоб розмова не застрягала", L"So a talk does not get stuck"}},
     {L"Темні частинки, як на консолі", kWorldExperimental, 0, {L"Бризки тіней не чорні", L"The shadows' spray is not black"}},
