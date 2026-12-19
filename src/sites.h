@@ -1047,6 +1047,19 @@ constexpr uint32_t kCarBodyOffset = 0x26C, kCarFlagsOffset = 0x434, kCarNoBodyFl
 // Actor::getAngularVelocity), and a player's log of 0.8.26 shows them at work.
 constexpr uint32_t kCarDrivenOffset = 0x12F0, kCarPlayerFlag = 0x8000;
 constexpr uint32_t kBodyGetVelocitySlot = 0xE8, kBodyGetTurnSlot = 0xEC, kBodySetTurnSlot = 0xE4;
+// What the car record (CarLog) reads, every slot named by the library itself (PhysXCore.dll 2.8.1). Of the body: +B8h getMass,
+// +D4h getLinearDamping, +DCh getAngularDamping, +F4h getMaxAngularVelocity (each returns a float, no argument), +178h
+// getSolverIterationCount, +A0h getCMassLocalPosition and +C0h getMassSpaceInertiaTensor (three floats to the address given).
+// Of a wheel: +A8h getRadius, +ACh getSuspensionTravel, +D0h getInverseWheelMass, +F4h getAxleSpeed (floats), +D4h
+// getWheelFlags, +C4h getSuspension (spring, damper, target to the address given) and +F8h getContact, which fills a record of
+// 4Ch bytes and returns the shape the wheel stands on, or null and an untouched record when it stands on nothing. The game
+// calls +F8h itself for every wheel after each step (00557DD8) and does not look at what it returns.
+constexpr uint32_t kBodyMassSlot = 0xB8, kBodyLinearDampingSlot = 0xD4, kBodyAngularDampingSlot = 0xDC, kBodyMaxTurnSlot = 0xF4;
+constexpr uint32_t kBodyIterationsSlot = 0x178, kBodyMassCentreSlot = 0xA0, kBodyInertiaSlot = 0xC0;
+constexpr uint32_t kBodyShapeCountSlot = 0x4C, kBodyShapesSlot = 0x50, kShapeTypeSlot = 0x5C, kShapeTypeWheel = 4;
+constexpr uint32_t kWheelRadiusSlot = 0xA8, kWheelTravelSlot = 0xAC, kWheelSuspensionSlot = 0xC4, kWheelInverseMassSlot = 0xD0;
+constexpr uint32_t kWheelFlagsSlot = 0xD4, kWheelAxleSpeedSlot = 0xF4, kWheelContactSlot = 0xF8;
+constexpr uint32_t kCarSteerOffset = 0x4E0;  // the steering angle the car is at, radians
 // Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
 constexpr SiteDef kSiteItemTimers[2] = {
     {"item effect timer (hunger rate)", 0x505504, 6, {0xDC, 0x25, 0xA8, 0xFC, 0x76, 0x00}},

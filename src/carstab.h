@@ -95,4 +95,70 @@ inline CarStabOut CarStabStep(CarStab& s, int mode, float vx, float vz, float ya
     return out;
 }
 
+// ---- A record of the car around a sudden turn (CarLog, issue 38). The last steps of the car are kept; when the body's turn
+// rate jumps, a few more steps are taken and then the whole stretch is due for the log, so that the steps before and after the
+// jump can be read side by side. It only reads the car.
+constexpr int kCarRecSteps = 16;        // steps kept
+constexpr int kCarRecAfter = 5;         // steps taken after the jump before the record is due
+constexpr int kCarRecGap = 120;         // steps after a record in which no new one starts
+constexpr int kCarRecWheels = 4;
+constexpr float kCarRecJump = 1.0f;     // a change of the turn rate in one step that counts as a jump, radians/s
+constexpr float kCarRecFast = 5.0f;     // and a turn rate that counts as one when it is first passed
+
+struct CarRecWheel {
+    bool on;       // the wheel reported a contact
+    int material;  // the material of what it stands on
+    float force, sideSlip, alongSlip, sideImpulse, alongImpulse, travel;  // as the physics library reports them
+    float spin;    // the wheel's own turn rate about its axle
+};
+struct CarRecStep {
+    float v[3], w[3];  // the body's velocity and turn rate
+    float ratio, units, steer;
+    unsigned flags;
+    int wheels;
+    CarRecWheel wheel[kCarRecWheels];
+};
+struct CarRec {
+    CarRecStep step[kCarRecSteps];
+    int count = 0, next = 0;  // how many are kept, and where the next one goes
+    int wait = 0;             // steps still to take before the record is due (0 = no jump seen)
+    int quiet = 0;            // steps in which a jump does not start a record
+    int jumpAgo = 0;          // when a record is due: how many steps back the jump was
+    bool known = false;
+    float yaw = 0.f;          // the turn rate of the step before
+};
+
+// Adds one step. True when a record is due: then CarRecAt(r, 0..r.count-1) are the kept steps, oldest first, and the jump is
+// the step r.count - 1 - r.jumpAgo.
+inline bool CarRecAdd(CarRec& r, const CarRecStep& s) {
+    const float yaw = s.w[1];
+    bool jump = false;
+    if (r.known && s.ratio >= kCarStabFrom) {
+        float change = yaw - r.yaw;
+        if (change < 0.f) change = -change;
+        const float now = yaw < 0.f ? -yaw : yaw, was = r.yaw < 0.f ? -r.yaw : r.yaw;
+        jump = change >= kCarRecJump || (now >= kCarRecFast && was < kCarRecFast);  // both false for a NaN
+    }
+    r.known = true;
+    r.yaw = yaw;
+    r.step[r.next] = s;
+    r.next = (r.next + 1) % kCarRecSteps;
+    if (r.count < kCarRecSteps) ++r.count;
+    if (r.wait > 0) {
+        if (--r.wait > 0) return false;
+        r.quiet = kCarRecGap;
+        r.jumpAgo = kCarRecAfter;
+        return true;
+    }
+    if (r.quiet > 0) {
+        --r.quiet;
+        return false;
+    }
+    if (jump) r.wait = kCarRecAfter;
+    return false;
+}
+inline const CarRecStep& CarRecAt(const CarRec& r, int i) {
+    return r.step[(r.next - r.count + i + 2 * kCarRecSteps) % kCarRecSteps];
+}
+
 }  // namespace ufx

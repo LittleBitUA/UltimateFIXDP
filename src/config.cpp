@@ -558,6 +558,11 @@ static const char kDefaultIni[] =
     "; slide angle is kept near 30 degrees (mild) or 15 (strong). Steering, engine, tyres and suspension stay the game's. Off\r\n"
     "; below about a sixth of the car's top speed. Changes at once. Not checked in the game.\r\n"
     "CarStability=0\r\n"
+    "; A record of the car you drive, for reports about its handling: 1 = on. It changes nothing in the game. When the body's\r\n"
+    "; turn rate jumps (a spin starting), the log gets the sixteen physics steps around that moment: speed, velocity, turn rate,\r\n"
+    "; steering, and for every wheel whether it stands on the ground, its load, slip and the force it passed on. Ten such\r\n"
+    "; records a session at most, and once what the game gave the car's body and wheels. Changes at once.\r\n"
+    "CarLog=0\r\n"
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
@@ -898,6 +903,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarSetup = ranged(L"CarSetup", 0, 0, 2);
         g_cfg.expCarStability = ranged(L"CarStability", 0, 0, 2);
         g_cfg.expCarSideGrip = ranged(L"CarSideGrip", 100, 5, 100);
+        g_cfg.expCarLog = ranged(L"CarLog", 0, 0, 1);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);

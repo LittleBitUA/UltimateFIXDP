@@ -197,6 +197,59 @@ int main() {
         }
         Check(written > 1000, "the random run does exercise the rule", written);
     }
+    // 9. The record around a jump of the turn rate: nothing for smooth driving, one record five steps after a jump with the
+    // jump at its place, the steps oldest first, no second record straight after, nothing at low speed.
+    {
+        auto step = [](float yaw, float ratio, float mark) {
+            CarRecStep s = {};
+            s.w[1] = yaw;
+            s.ratio = ratio;
+            s.units = mark;  // only a label here
+            return s;
+        };
+        CarRec r;
+        int due = 0;
+        for (int i = 0; i < 400; ++i) due += CarRecAdd(r, step(2.5f * std::sin(i * 0.05f), 0.6f, (float)i)) ? 1 : 0;
+        Check(due == 0, "a slalom's turn rate starts no record", (float)due);
+        CarRec one;
+        int at = -1;
+        for (int i = 380; i < 420; ++i) {
+            const float yaw = i < 405 ? 0.5f : 6.0f;  // the jump is step 405
+            if (CarRecAdd(one, step(yaw, 0.6f, (float)i)) && at < 0) at = i;
+        }
+        Check(at == 410, "the record is due five steps after the jump", (float)at);
+        // (the ring has moved on since: take a fresh one to look inside)
+        CarRec q;
+        bool got = false;
+        for (int i = 0; i < 40 && !got; ++i) got = CarRecAdd(q, step(i < 30 ? 0.2f : -4.0f, 0.5f, (float)i));
+        Check(got && q.count == kCarRecSteps, "a record holds the kept steps", (float)q.count);
+        Check(CarRecAt(q, 0).units == 20.f && CarRecAt(q, q.count - 1).units == 35.f, "oldest first, newest last", CarRecAt(q, 0).units);
+        Check(CarRecAt(q, q.count - 1 - q.jumpAgo).units == 30.f, "the jump is where the record says", CarRecAt(q, q.count - 1 - q.jumpAgo).units);
+        int more = 0;
+        for (int i = 40; i < 40 + kCarRecGap - 10; ++i) more += CarRecAdd(q, step((i & 1) ? 7.f : -7.f, 0.5f, (float)i)) ? 1 : 0;
+        Check(more == 0, "no second record straight after the first", (float)more);
+        for (int i = 0; i < 40; ++i) more += CarRecAdd(q, step((i & 1) ? 7.f : -7.f, 0.5f, 0.f)) ? 1 : 0;
+        Check(more == 1, "and one again after the gap", (float)more);
+        CarRec slow;
+        int low = 0;
+        for (int i = 0; i < 60; ++i) low += CarRecAdd(slow, step((i & 1) ? 7.f : -7.f, 0.05f, 0.f)) ? 1 : 0;
+        Check(low == 0, "nothing below the speed limit", (float)low);
+        CarRec few;
+        bool early = false;
+        early = CarRecAdd(few, step(0.f, 0.5f, 0.f));
+        early = CarRecAdd(few, step(6.f, 0.5f, 1.f)) || early;
+        int n = 0;
+        for (int i = 2; i < 8 && !early; ++i) {
+            early = CarRecAdd(few, step(6.f, 0.5f, (float)i));
+            n = few.count;
+        }
+        Check(early && n == 7 && CarRecAt(few, 0).units == 0.f, "a record right after the start holds only what was seen", (float)n);
+        const float nan = std::nanf("");
+        CarRec bad;
+        int nans = 0;
+        for (int i = 0; i < 40; ++i) nans += CarRecAdd(bad, step(nan, 0.5f, 0.f)) ? 1 : 0;
+        Check(nans == 0, "a NaN turn rate starts nothing", (float)nans);
+    }
     if (g_failed) {
         std::printf("carstab: %d checks FAILED\n", g_failed);
         return 1;
