@@ -158,6 +158,7 @@ const Place kPlaces[] = {
     {L"Зчеплення шин, %", kWorldExperimental, 0, {L"Машину менше заносить і розвертає", L"The car slides and spins less"}},
     {L"Зависла репліка: чекати голос, с", kWorldExperimental, 0, {L"Щоб розмова не застрягала", L"So a talk does not get stuck"}},
     {L"Темні частинки, як на консолі", kWorldExperimental, 0, {L"Бризки тіней не чорні", L"The shadows' spray is not black"}},
+    {L"Консольне розмиття", kWorldExperimental, 0, {L"Глибина різкості й м'який фокус, як на Xbox 360", L"Depth of field and soft focus as on the Xbox 360"}},
     {L"Двобічні поверхні (перевірка)", kWorldExperimental, 0, {L"Чи є в мосту низ", L"Whether the bridge has an underside"}},
     {L"Ще 13 лічильників для високого FPS", kWorldExperimental, 0, {L"Таймери, що стоять понад 120 к/с", L"Timers that stand still above 120 fps"}},
     // ---- cheats

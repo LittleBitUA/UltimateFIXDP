@@ -424,6 +424,29 @@ Only variant 30 is ported. Another variant, or another mod's shader, is reported
 
 **Status.** not confirmed in the game.
 
+### 13.7 The console's blur: depth of field and soft focus
+
+**Symptom.** Players who know the Xbox 360 version miss its depth of field and its soft picture; on PC the background and the whole frame are sharp.
+
+**How both versions do it.** The composite mixes the sharp scene with a blurred copy of it. The share of the copy comes from the depth (1 nearer than `a`, 0 from `b` to `c`, 1 beyond `d`; the four distances are fields 9 to 12 of the hour's record in `SCREEN.PEA`) and from the soft focus of the hour (field 5; 0.24 in the town by day), which blurs a little everywhere. The table is byte for byte the same on both machines.
+
+**Cause.** Two differences, found by decoding the console's composite from the shaders on its disc (`compiled.pkg` of the user's own dump, container at 7E40h) and checking it against a frame capture of the console version:
+
+1. **The size of the copy.** The filter that makes the copy is weak on both machines: 3 taps of sigma 0.5 on PC (FUN_006E9AD0); on the console a loop over up to 8 weights whose values are set by code that is not on this machine, but the capture measures it: the sharp scene put through a box and 3 taps of about 0.2 / 0.6 / 0.2 gives the captured copy to 2.8 levels of 255, and wider kernels fit worse. The softness is the size of the copy. On the console it is 256x144 for a 1024x576 scene. On PC it is 0.35 of the scene: 448x252 at the game's own 1280x720, and it grows with the mod's 3D resolution (672x378 at 1920, 1344x756 at 3840). One of its texels covers 1.75 to 5 times less of the screen, so mixing it in changes little.
+2. **The mix.** The console takes `t = d + (1 - d) * soft` (`d` = the depth curve), the PC `max(d, soft)`: equal where `d` is 0 or 1, the console more blurred between.
+
+The depth curve itself matches (the console reads it from a 256x32 texture built from the four distances, the PC works it out from c15), apart from the guard of a zero-length slope (1 on the console, 0.1 on PC), which the mod leaves alone.
+
+**Fix.** `[Experimental] ConsoleBlur=1`. In front of the composite draw `ConsoleBlurPass` makes a copy of the game's blurred scene with the console's 144 rows (the width follows the scene's proportions; `ConsoleBlurRows` changes the rows): one pass, 8x8 bilinear fetches spread over three texels of the small copy with gaussian weights of sigma 0.7 (the console's box and 3 taps together). The mod's copy of the composite then draws with that texture at stage 3 and with the console's mix (c22.x = 1); with `SmoothBloom` it is read through the cubic B-spline, so its texels do not show as squares. Works with or without `XboxLook`. The game's copy is put back at stage 3 after the draw. Only the main composite is touched (the one whose target is as large as the back buffer).
+
+**Checked outside the game.** The pass was run as arithmetic on the console's own sharp scene from the capture, starting from a simulated PC copy of 448x252, 672x378 and 717x403: the result differs from the console's blurred copy by 2.3 to 2.8 levels of 255 (root mean square, clipped highlights left out), against 6.3 to 8.5 for the PC copy as it is.
+
+**Not done.** The bloom has the same story (256x144 on the console, 0.175 of the scene on PC: 224x126 at 1280, 672x378 at 3840) and is left as it is; `KeepBlurLook` only keeps the gaussian offsets.
+
+**Code.** `ConsoleBlurPass` in `src/ui/overlay.cpp`; `ConsoleBlurBegin` / `ConsoleBlurEnd`, the `c22` line of the shader and point 7 of the header in `src/ui/xbox_look.cpp`. Off by default.
+
+**Status.** not run in the game; the HLSL is compiled on the player's machine (a compile error is written to the log and leaves the game's picture as it is). The log names the sizes: `console blur: the blurred scene of the composite is the mod's WxH copy`.
+
 ---
 
 ## 14. Filters under the HUD

@@ -257,6 +257,8 @@ The keys of 0.8.2:
 | `SunLightDistance` | 1000 | 1000 to 10000 | at once |
 | `TwoSidedModels` | 0 | 0 or 1 | at once |
 | `SceneFloor` | 0 | 0 or 1 | at once |
+| `ConsoleBlur` | 0 | 0 or 1 | at once |
+| `ConsoleBlurRows` | 144 | 72 to 720 (144 = the console's 256x144) | at once |
 | `VoiceWaitLimit` | 0 | 0 to 15 (s) | at once |
 
 The install rule of `src/modules/experimental.cpp`: **stub-based fixes go in only when asked for at start; operand redirects are always in place with the game's own values.**

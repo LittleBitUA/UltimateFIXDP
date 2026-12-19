@@ -99,6 +99,9 @@ float GlideTo(Glide& glide, float target, int index, int context);
 void SharpenFrame(void* device, int percent);   // unsharp mask, 0 = off
 void AntialiasFrame(void* device, int percent); // edge-directional smoothing (FXAA-like), 0 = off
 void SceneFloorPass(void* device);  // max(scene, 0) in front of the final composite (subtractive particles, issue 41)
+// The console-sized blurred copy of the scene ([Experimental] ConsoleBlur), made from the game's one (`source`, the texture
+// at stage 3 of the composite) with `rows` rows. Returns the texture (no reference added) and its size, or null.
+void* ConsoleBlurPass(void* device, void* source, int rows, u32* outW, u32* outH);
 void AmbientOcclusionPass(void* device, int strengthPercent, int radiusPixels);  // in front of the final composite
 void ColorFrame(void* device);                  // photo filters: brightness, contrast, saturation, tint, vignette
 // The same helpers for passes that live in other files: a pixel shader from HLSL (the first profile that compiles; with
@@ -113,7 +116,8 @@ void FinalImagePass(void* device, void** shader, bool* failed, const char* name,
 // ([Graphics] Dither), with the Xbox look off too.
 struct LookSaved {
     void* shader;        // the game's pixel shader (a reference is held until End)
-    float constants[8];  // c20 and c21 as they were
+    float constants[12];  // c20, c21 and c22 as they were
+    void* blurTexture;    // the game's texture at stage 3, while the mod's console-sized copy is bound there (a reference is held)
     bool offset;         // c17 was changed for the game's 4-tap filter (GameAliasFilter=2)
     float aliasOffset[4];  // c17 as it was
     bool smooth;           // c23 was set for the smooth upscaling (SmoothBloom)
