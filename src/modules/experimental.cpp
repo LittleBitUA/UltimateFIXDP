@@ -87,14 +87,25 @@ typedef void**(__attribute__((thiscall)) * BodyShapesFn)(void* self);
 TyreFn g_tyreOrig[2] = {nullptr, nullptr};
 int g_gripState = 0;  // 0 = not hooked, 1 = hooked, -1 = could not
 
-// `side`: the curve goes to the second of the wheel's two functions (+B8h), which by the order of the physics library's interface
-// (lengthwise first, then sideways) is the sideways one; CarSideGrip scales that one alone.
+// `side`: the curve goes to the second of the wheel's two functions (+B8h). The physics library names its functions itself
+// (PhysXCore.dll 2.8.1: +B4h is NpWheelShape::setLongitudalTireForceFunction, +B8h setLateralTireForceFunction), so +B8h is the
+// sideways one; CarSideGrip scales that one alone.
+int g_curveLines = 0;
+inline int Parts(float x) { return (int)(x * 100000.f); }  // a curve's numbers are small: in 1/100000
 inline void ScaleCurve(TyreCurve* c, const void* from, bool side) {
     const u32 at = (u32)(uintptr_t)from;
     const int pct = g_cfg.expCarGrip, sidePct = side ? g_cfg.expCarSideGrip : 100;
     const bool console = g_cfg.expCarSetup == 2;  // the port scales both tyre forces by 15, the console by nothing
-    if ((pct == 100 && sidePct == 100 && !console) || at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
-    c->scale *= (float)pct / 100.f * (float)sidePct / 100.f * (console ? 1.0f / 15.0f : 1.0f);
+    if (at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
+    const float game = c->scale;
+    if (pct != 100 || sidePct != 100 || console) c->scale *= (float)pct / 100.f * (float)sidePct / 100.f * (console ? 1.0f / 15.0f : 1.0f);
+    if (g_curveLines < 16) {  // the first two frames of the first car: every wheel's two curves, as the game gives them
+        ++g_curveLines;
+        Log("experimental: tyre: a wheel's %s curve from the game: peak at slip %d with value %d, far end at slip %d with value %d (all in "
+            "1/100000), force scale %d; handed on with scale %d",
+            side ? "sideways" : "lengthwise", Parts(c->extremumSlip), Parts(c->extremumValue), Parts(c->asymptoteSlip), Parts(c->asymptoteValue),
+            (int)game, (int)c->scale);
+    }
 }
 void __attribute__((thiscall)) TyreHook0(void* wheel, TyreCurve curve) {
     ScaleCurve(&curve, __builtin_return_address(0), false);
@@ -136,8 +147,10 @@ void CarGripForCar(const void* car) {
         slot[1] = (void*)TyreHook1;
         VirtualProtect(slot, 2 * sizeof(void*), old, &old);
         g_gripState = 1;
-        Log("experimental: tyre grip: the wheel's two tyre curve functions hooked (%08X, %08X), grip %d %%, sideways grip %d %%",
-            (u32)(uintptr_t)g_tyreOrig[0], (u32)(uintptr_t)g_tyreOrig[1], g_cfg.expCarGrip, g_cfg.expCarSideGrip);
+        // +D4h is the wheel's own "which flags" (it only returns a field): bit 40h changes how the library limits the tyre force
+        const int wheelFlags = ((BodyIntFn)vt[0xD4 / 4])(shape);
+        Log("experimental: tyre grip: the wheel's two tyre curve functions hooked (%08X, %08X), grip %d %%, sideways grip %d %%; wheel flags %X",
+            (u32)(uintptr_t)g_tyreOrig[0], (u32)(uintptr_t)g_tyreOrig[1], g_cfg.expCarGrip, g_cfg.expCarSideGrip, (u32)wheelFlags);
         return;
     }
 }
