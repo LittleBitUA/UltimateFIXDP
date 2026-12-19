@@ -23,11 +23,11 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 
 ## 🇬🇧 In English
 
-One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix.
+One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
 > **Version 0.8.29.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: a new settings panel, interface languages, a mod library and DPQuest Studio — see [What's new](#whats-new-in-080). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> <br>Newest: an aid against the car's sudden spins, built on a player's step-by-step record of them — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -47,7 +47,9 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 - 📺 **Xbox 360 look** — the console's colour grading and TV gamma on top of the PC picture, and (experimental) the console's depth of field and soft focus
 - 🌫️ **No more flickering far textures** — the game's camera wasted depth precision; far roads, roofs and decals no longer fight each other
 - 💨 **The prologue's smoke is smoke again** — a dark smoke with grey wisps as on the console instead of a solid black blob (with a texture found by Darkanioid1997)
-- 🌊 **The river has water again** — ripples, glints and reflection as on the Xbox 360 instead of a flat blue strip (in its scene by default, everywhere if you choose)
+- 🌊 **The river has water again** — ripples, glints and reflection as on the Xbox 360 instead of a flat blue strip (in the scene by the river)
+- 💡 **Street lamps lit from farther away** — the port puts their light out close to the camera; it now reaches twice as far, and farther if you set it (confirmed by a player)
+- ↔️ **Before / after** — V (or L3) shows the picture with and without the mod's graphics, with a line you drag
 
 #### Controls and camera
 
@@ -55,6 +57,8 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 - 📳 **Rumble that works** — the PC port calculated vibration and never sent it to the gamepad
 - 🔫 **Aim on L2, shoot on R2** — like a modern shooter, on Xbox pads too; prompts switch between keyboard and gamepad by themselves
 - 🖱️ **Camera** — field of view in play, Xbox 360 quick turn, mouse sensitivity and inversion per axis
+- 🎥 **Xbox 360 scene cameras** — in some places of the stages the camera becomes a fixed view of York from above or from the side, as on the console
+- 🚙 **The car you drive** (_experimental_) — rows built on players' logs ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): steering that eases off with speed, steering speed, engine pull and brake force (the port gives half of both at 60 FPS), tyre grip, a stability aid, less sideways grip while the car rides on two wheels, and a step-by-step record of a spin for reports
 
 #### Map, story and residents
 
@@ -79,14 +83,18 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 #### Mission editor
 
 - 📝 **Quest editor** (_experimental_) — quests of your own, built in a browser page beside the running game: up to 16 steps (talks with a choice, lines, places to reach, hours to wait), rewards, branches, a map and a flow graph. The texts live in a plain file you can share; the talk runs in the game's own dialogue mode with your text in the game's own font.
+- 🧱 **DPQuest Studio** (_experimental_) — a separate program that comes in the archive: blocks on a canvas, the links between them, the game's own map and "Run in the game". Quests are `.dpquest` files (data only), and a mod can bring them
 
 #### Mods, updates and tools
 
-- 🧩 **Mod manager** — `UltimateFix\mods\<mod>\`: translations (SWERY Localization Tool files), texture packs, or any game file by its name (`fontwide.xpc`, `mes_all.mes`); order and on/off in F10, each mod with its picture and description — see [Making a mod](#making-a-mod)
+- 🧩 **Mod library** — `UltimateFix\mods\<mod>\`: translations (SWERY Localization Tool files), texture packs, or any game file by its name (`fontwide.xpc`, `mes_all.mes`); order and on/off in F10, each mod a tile with its picture and description; a new mod folder appears without a restart, and a mod can name its GitHub repository to have its updates offered — see [Making a mod](#making-a-mod)
+- 🔒 **Only game files** — a mod archive is checked when it is opened and when it is installed; programs and scripts are refused
 - 🖼️ **The texture mod "Fix" by Darkanioid1997 comes with the mod** — the prologue's smoke texture and Greenvale signs from the Xbox 360 version, switched on by itself
 - 🔄 **Updates itself** — a new version is offered on the start card; F9 downloads it, replaces the files and restarts the game
+- 🎛️ **Settings panel** — F10: sections with tabs, a start page with ready presets, "Basic / All settings", a search (Ctrl+F) and a description under every row; works from a gamepad too
+- 🧪 **Experimental tab** — what came out of comparing the game's code with the Xbox 360 build or out of players' reports and nobody has checked in the game yet (tip time, sun shadow distance, item effects by time, the car rows and more), off by default
 - 📊 **Tools** — an FPS panel in the corner you choose, frame statistics panel, built-in profiler, crash dumps and a readable log for support
-- 🇺🇦🇬🇧 **Two languages** — Ukrainian and English, switched in the menu
+- 🇺🇦🇬🇧 **Interface languages** — Ukrainian and English come with the mod and are switched in the menu; every text is in a file in `UltimateFix\lang`, so anyone can add a language ([how](lang/README.md))
 
 ### Engine fixes (RE-based)
 
@@ -190,53 +198,20 @@ port with the Xbox 360 original:
   its number unchecked, and the game's character code asks it for node FFFFh
   ("none"). Guarded the same way; found from a player's crash dump.
 
-### What's new in 0.8.29
+### What's new
+
+**0.8.29**
 
 - **Grip on two wheels** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new row on the Experimental tab (Mild, Medium, Strong). The player who reports on the car's handling drove with the record of 0.8.28 on and sent ten spins, step by step. They guessed right: before nine of the ten the car is not on its wheels. It rides on the outer pair or on a single wheel, or is in the air, and the wheel that still touches the road passes on a sideways force far beyond its load, up to about 240 times it. In one record a wheel carrying a twelfth of the car's weight and then more of it turned the whole car's direction of travel by 24 degrees in a twentieth of a second. On four wheels that same grip is simply the game's handling, so the new row leaves it alone there: only while fewer than three wheels carry the car does it lower the sideways force of the tyres (to 10, 3 or 1 % of the game's), and it brings the force back over a third of a second once the car is down again, so a wheel does not grab the moment it lands. The force is only ever lowered. Not checked in the game yet; by the record's numbers Medium and Strong are the ones that should be felt.
 - With that row or the car record on, the log's ten-second line about the car also counts in how many physics steps four, three, two, one and no wheels carried it.
-- 0.8.28: **A record of the car around a spin** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), the row "Car record in the log" on the Experimental tab: the sixteen physics steps around a sudden spin go into the log with every wheel's contact, load and slip. It changes nothing in the game. Run by a player; its ten records are what the new row is built on.
-- 0.8.28: With the record on, the log also notes once what the game gives the car's body and wheels (mass, damping, the limit of the turn rate, the suspension), and with a tyre grip row in use the tyre curves as the game hands them to the library.
-- 0.8.28: The "Sideways tyre grip" row's description no longer says the two tyre curves might be the wrong way round: the physics library names its own functions, and the one this row scales is the sideways one.
-- 0.8.27: **The car stability aid of 0.8.26 had a fault** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): when the car's path turned faster than its body, the rule sped the body up to follow, so it could spin the car instead of holding it. The player who tried it found the car worse, and their log shows why. Now the rule can only take rotation off the body. If you turned "Car stability aid" on in 0.8.26, update.
-- 0.8.27: **Sideways tyre grip**, a new row on the Experimental tab. The same log is the first measurement of this car, and it shows a car that does not slide at all: its path turns as fast as its body or faster, so it pivots like a toy. The port multiplies the tyre force by 15 against the console's number; the new row lowers the sideways force alone (try 50, 25, 15), so the pull and the brakes keep their grip. Not checked in the game yet.
-- 0.8.26: **A stability aid for your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new row on the Experimental tab, "Car stability aid" (Off, Mild, Strong). The player who reported the handling tried the Xbox 360 car setup of 0.8.23 and found it worse, so carrying the console's numbers over is a dead end. The new option leaves steering, engine, tyres and suspension as the game has them and watches the car itself instead: before every physics step it compares how fast the body turns with how fast the car's path turns. While the two agree, nothing is done; when the body starts to come round much faster than the path (a spin on a bump or in a sharp move), the extra turn is taken off and the slide is held near 30 degrees (Mild) or 15 (Strong). Off at low speed. The rule is tested on a car model; it has not been driven in the game yet.
-- 0.8.25: **Console blur, after the first try**: the author ran it and the blur shows, so the row's description in the menu no longer says "not checked" (it still has not been compared with the console side by side, and stays on the Experimental tab). Nothing else changes in the game. The research behind it is now written up: [the Xbox 360 comparison, section 14](docs/technical/09-xbox-360-comparison.md#14-the-consoles-own-files-2026-12-19).
-- 0.8.24: **The console's blur: depth of field and soft focus** (asked for by players): the game mixes the sharp picture with a blurred copy of it, more far away and up close and a little everywhere. Comparing the Xbox 360's shaders and a frame of it with the PC game showed why the blur is nearly gone on PC: the copy is soft only because it is small, 256x144 on the console at any resolution, while on PC it grows with the 3D resolution (448x252 at 1280x720, 1344x756 at 4K). A new row on the Experimental tab, "Console blur", makes a copy of the console's size and mixes it by the console's formula; it works with or without the Xbox 360 look. Tried by the author (the blur shows); not yet compared with the console side by side. The whole comparison is written up in [the Xbox 360 comparison, section 14](docs/technical/09-xbox-360-comparison.md#14-the-consoles-own-files-2026-12-19).
-- 0.8.23: **The car you drive, set up as on the Xbox 360** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): comparing the car code of the two versions showed that the port multiplies the suspension spring by 0.9, the damper by 12 and the tyre force by 15, while the car's numbers in the game files are still the console's. A new row on the Experimental tab, "Car setup", takes those factors out: the suspension alone, or the suspension and the tyres (the second is a test). Not checked in the game yet.
-- 0.8.22: **The right stick turned by 90 degrees after an update** (a player's report): since 0.8.18 the mod corrects the right stick of an Xbox pad when Windows describes its axes wrongly, which mostly happens with the game started through Steam. Players who had already corrected the stick with a Steam Input layout got it turned twice. There is a switch for it now, "Correct the right stick's axes" (F10, Controls): turn it off to keep your Steam layout, or leave it on and put the default layout back in Steam. Not checked in the game yet.
-- 0.8.21: **A crash in the collision code** ([#45](https://github.com/LittleBitUA/UltimateFIXDP/issues/45)): the same fault as in 0.8.18's fix, in a second place that reads the same list: a collision hit named a polygon its model does not have. That place is guarded too now. In the same player's session the first guard had already caught such hits ten times, so it does its job. Built from the crash dump; not checked in the game yet.
-- 0.8.21: **Steering speed of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new option on the Experimental tab: the game swings the wheels from straight to full lock in about 0.2 seconds, which on a keyboard makes the car jerk and slide at speed. A lower number turns the wheel more gently (try 40 to 60). Not checked in the game yet.
-- 0.8.20: **A far hillside that turns dark and bright as the camera turns** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): the game gives the sun's light only to objects within 1000 units along the view; beyond that an object is drawn with ambient light alone. A new option on the Experimental tab, "Sun light distance", moves that limit (try 5000). Off by default; worked out from the code, not checked in the game yet.
-- 0.8.19: **Holes in walls beside the camera, outdoors** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): on foot the camera's near plane now has a value of its own (2.5), so a wall York walks along is no longer cut open; behind the wheel the far value stays. New row "Near plane on foot". The price is a little more far flicker on foot. Not checked in the game yet.
-- 0.8.19: **A diagonal line from the ambient occlusion** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): the occlusion shaders left it to rounding which depth pixel they read, and on a road seen at a low angle they shaded the road itself. Both repaired from reading the shader; not checked in the game yet.
-- 0.8.19: **Brightness of the objective's light pillar** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): a new row under "Objective light pillar". At night the game burns the pillar to white; lower the number until it is green again. Not checked in the game yet.
-- 0.8.19: **A talk stuck on a line whose voice never ends** ([#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24), York's mumbling in the third storeroom job): the wait is now written to the log, and a new option on the Experimental tab stops such a voice after a number of seconds. Off by default; not checked in the game yet.
-- 0.8.19: **The shadows' black spray** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): on the console it is purple. A likely cause from the code: effects that take light away push the PC picture below zero, where the console stops at zero. A new option on the Experimental tab, "Dark particles as on the console", stops it at zero too. Off by default; not checked in the game yet.
-- 0.8.19: **A check for the bridge without an underside** ([#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): an option on the Experimental tab draws every model from both sides, to tell whether the underside is there. For testing only.
-- 0.8.18: **a crash after leaving a house** ([#43](https://github.com/LittleBitUA/UltimateFIXDP/issues/43)): the game looked up a ground polygon that the collision model does not have and read outside it. Such a hit is now passed over. Built from a player's crash dump; not checked in the game yet.
-- 0.8.18: **York cut open while fishing**: the mod moves the camera's near plane away for a steadier far picture, and where the camera stands right beside York and looks past him, his face was sliced. The plane now also stays close whenever York is close to the camera. Not checked in the game yet.
-- 0.8.18: **tyre grip of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a third option on the Experimental tab next to engine pull and brake force: more grip, and the car slides and spins less. Not checked in the game yet.
-- 0.8.18: **Xbox button names in the settings** ([#44](https://github.com/LittleBitUA/UltimateFIXDP/issues/44)): the texts said L1, L2, R1, R2 whatever the pad. They now say LB, RB, LT, RT on an Xbox pad and the PlayStation names on a Sony one.
-- 0.8.18: **right stick with the axes exchanged** when the game is started through Steam ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)): the stick is checked against XInput and read from it when Windows describes its axes wrongly. Not checked in the game yet.
-- 0.8.17: **a gamepad that Windows also lists as a device without sticks** ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)). Some pads in the Xbox mode (an 8BitDo Ultimate 2C in the report) appear in the old Windows joystick list as a device with no axes at all. The game took that device for the gamepad: the button prompts showed, no button worked and the menu scrolled on its own. Such a device is no longer taken for a gamepad, and the pad is read through XInput instead. Not checked in the game yet.
-- The light blue patches ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)) are gone since 0.8.15, confirmed by two players.
-- 0.8.16: **engine pull and brake force of your car** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), two new options on the Experimental tab. The game multiplies the pull and the brake force of the wheels by the frame time, so at 60 frames a second the car has half the pull and half the brakes it has at 30, the console's rate (a player measured it: reversing at a 30 frame limit matches the console, at 60 it is slower). Both can now be set in percent of what the game gives: 100 is the game, 200 at 60 frames is the console's car. Not checked in the game yet.
-- 0.8.15: **light blue patches, another attempt** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)). 0.8.14 did not cure them. Every log with the patches has one thing in common: the mod's fix for the objective's light pillar had redrawn a pillar in that frame. After that redraw the shader constants are now written back one by one, and the log records whether anything had been left changed. Not checked in the game yet. Until it is confirmed: switching "Objective light pillar" off (F10 → Graphics → Light and shadows, `[Fixes] MarkerLightFix=0`) should remove the patches.
-- 0.8.14: a first attempt at the light blue patches ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)) that did not cure them. With the picture drawn at the screen's own size (render scale 100 %), a correction meant for the 2D interface also overwrote a number of the 3D scene's shaders, and some surfaces came out as flat fog colour. The correction now touches only what really is the interface's value. Not checked in the game yet.
-- **A freeze where the game reloads textures** ([#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35)): the smaller copies of textures were built again every time the game reloaded the same textures (438 of them every few seconds at one corner of the police station). They are now kept and reused. Not checked in the game yet.
-- 0.8.13: **steering that eases off with speed** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new option on the Experimental tab, off by default: the faster the car goes, the less the wheels may turn, so the car is less twitchy at speed, most of all from the keyboard. Not checked in the game yet.
-- 0.8.12: **the objective's light pillar, closer to the console** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): where the game adds the pillar to the picture, its light bands burnt out to white. It is now drawn by its own transparency, as a frame from a player's console video shows it. The log also records how the game blends the pillar. Not checked in the game yet.
-- 0.8.11: **the map's edges at once** ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)): a map that opens zoomed out did not let the cursor reach the edges until the zoom was changed. Found in the mod's own code; not checked in the game yet.
-- 0.8.10: **river water: the "Always" mode is gone.** The setting is now a plain switch and works only in the scene by the river, where the fix is needed. "Always" was what turned puddles, road markings and hair light blue ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); an ini that had it now gets the river's scene only.
 
-### What's new in 0.8.2
+**0.8.28**
 
-![The Xbox 360 scene camera on PC](docs/screenshots/scene-camera-prologue.jpg)
+- **A record of the car around a spin** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), the row "Car record in the log" on the Experimental tab: the sixteen physics steps around a sudden spin go into the log with every wheel's contact, load and slip. It changes nothing in the game. Run by a player; its ten records are what the new row is built on.
+- With the record on, the log also notes once what the game gives the car's body and wheels (mass, damping, the limit of the turn rate, the suspension), and with a tyre grip row in use the tyre curves as the game hands them to the library.
+- The "Sideways tyre grip" row's description no longer says the two tyre curves might be the wrong way round: the physics library names its own functions, and the one this row scales is the sideways one.
 
-- **The Xbox 360 scene cameras are on for everyone.** In some places of the stages (the first one is on the forest path of the prologue) the camera becomes a fixed view of York from above or from the side, as on the Xbox 360. Confirmed in the game. Walking now turns with the view ("stick up" walks up the screen); that part is not checked yet. To turn the cameras off: `[World] SceneCameras=0` in `UltimateFix.ini`.
-- **Milk Barn storeroom seen from above** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) is on by default too (`[World] WarehouseTopView=0` turns it off). Not checked in the game yet.
-- **The frame statistics panel names your computer:** processor, video card, memory, and temperatures where they can be read (the video card on NVIDIA; the processor only while the Core Temp program runs, since Windows does not give it to ordinary programs).
-- The quality presets are on the home page only; the Screen tab no longer repeats them.
+Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
 ### Screenshots
 
@@ -275,15 +250,15 @@ Someone wrote to us: *"Claude, fix Deadly Premonition, make no mistakes."* So he
 **Claude** (Anthropic's AI model, working in Claude Code):
 - wrote the mod's code: the patches and assembly stubs, the F10 menu, the updater, the checks that compare every patch with the real `DP.exe`. Every commit in this repository is co-authored by Claude;
 - read the decompiled game code and the bytes of `DP.exe`, looked for the causes of the bugs and the addresses to fix them at, and carried ideas from the projects above over into our own code;
-- wrote the README, the release notes and the website, and packed the test builds and the releases;
+- wrote the README, the release notes and the website, packs the test builds and the releases, and since 0.8 publishes fixes for reported issues and answers in the issues, under the rules Dmytro set;
 - **cannot run the game.** Claude has never seen a frame of it live: everything was written blind, from code, logs and screenshots;
-- **made mistakes.** A test build with the wrong DLL inside, a key that clashed with another feature, fixes that took several tries. A person caught each of them in game.
+- **made mistakes.** A test build with the wrong DLL inside, a key that clashed with another feature, fixes that took several tries, a stability aid for the car that made the car worse (0.8.26). A person caught each of them in game.
 
 **Dmytro Bidlov** («Little Bit»):
 - came up with the project and decides what it is: what gets fixed first, what goes in and what is cut, the MIT license, the rule "our own code only", how the menu and the site look;
-- played every test build on Windows and sent back logs, screenshots, saves and shader dumps. Without that, nobody would know that any of this works;
+- played the test builds on Windows and sent back logs, screenshots, saves and shader dumps; without that, nobody would know that any of this works. Since 0.8 most of the testing is done by the players who report issues, and their logs are what the fixes are built on;
 - made [DPRecomp](https://github.com/LittleBitUA/DPRecomp), the Xbox 360 recompilation the PC port is compared with, and the SWERY Localization Tool, and is making the Ukrainian translation this mod was built to carry;
-- decides on every release; nothing is published without a check.
+- sets the rules of every release: a fix for a reported issue goes out at once, and whatever no person has checked in the game says so and sits on the Experimental tab, off by default.
 
 What we hold to: *"tested in game"* in this README means a person tested it in game. Everything else is marked _experimental_.
 
@@ -308,7 +283,7 @@ To uninstall, delete `X3DAudio1_7.dll` (and, for the 4 GB flag, put `DP.exe.bak`
 
 Supported since **0.7.22**. It is the same download as for Steam: the mod looks at `DP.exe` and picks what fits it.
 
-> **New and not played through yet.** Every place the mod changes has been checked against GOG's `DP.exe` on a computer, but the mod has not been tested in the game on GOG. Back up `savedata\dp.sav` first.
+> **Played far less than on Steam.** Every place the mod changes has been checked against GOG's `DP.exe` on a computer, and players have since run it on GOG (the mod loads, gamepads work, the game was played into chapter 3). The author does not have the GOG version, so reports are welcome. Back up `savedata\dp.sav` first.
 
 - **Install** as above: the files go into the GOG game folder, next to `DP.exe`. Then press **F10**.
 - **It worked** when `UltimateFix\ufx.log` says `DP.exe 1.01b (GOG) recognised` and ends the start with `startup finished`.
@@ -409,11 +384,11 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ## 🇺🇦 Українською
 
-Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів.
+Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
 > **Версія 0.8.29.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: нова панель налаштувань, мови інтерфейсу, бібліотека модів і DPQuest Studio — див. [Що нового](#що-нового-в-080). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> <br>Найновіше: засіб проти раптових розворотів машини, побудований на покроковому записі гравця — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -429,11 +404,13 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 #### Картинка
 
 - 🖥️ **Справжня вихідна роздільність** — картинка й HUD у роздільності монітора, а не 1280×720, вікно без рамки, без розмиття від масштабування Windows
-- ✨ **Графіка** — суперсемплінг 1×–3×, затінення по горизонту (HBAO), SMAA і FXAA, адаптивна різкість (AMD RCAS), мокрі відбиття, анізотропна фільтрація 16×, чіткіші тіні, більша дальність промальовування (двері будівель більше не зникають через дорогу), більша дальність промальовки
+- ✨ **Графіка** — суперсемплінг 1×–3×, затінення по горизонту (HBAO), SMAA і FXAA, адаптивна різкість (AMD RCAS), мокрі відбиття, анізотропна фільтрація 16×, чіткіші тіні, більша дальність промальовування (двері будівель більше не зникають через дорогу)
 - 📺 **Вигляд Xbox 360** — кольорокорекція й гамма телевізора консолі поверх картинки PC, а також (експериментально) консольні глибина різкості й м'який фокус
 - 🌫️ **Далекі текстури більше не блимають** — камера гри марнувала точність глибини; далекі дороги, дахи й написи більше не «перебивають» одне одного
 - 💨 **Дим у пролозі знову дим** — темний дим із сірими пасмами, як на консолі, замість суцільної чорної плями (з текстурою, яку знайшов Darkanioid1997)
-- 🌊 **У річці знову є вода** — брижі, відблиски й відбиття, як на Xbox 360, замість пласкої синьої смуги (типово у своїй сцені, за бажанням усюди)
+- 🌊 **У річці знову є вода** — брижі, відблиски й відбиття, як на Xbox 360, замість пласкої синьої смуги (у сцені біля річки)
+- 💡 **Ліхтарі світять здалеку** — порт гасить їхнє світло близько від камери; тепер воно сягає вдвічі далі, а за бажанням і ще далі (підтвердив гравець)
+- ↔️ **До / після** — V (або L3) показує картинку з графікою мода і без неї, з лінією, яку можна тягнути
 
 #### Керування й камера
 
@@ -441,6 +418,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - 📳 **Вібрація, яка працює** — PC-порт рахував її, але не надсилав на ґеймпад
 - 🔫 **Приціл на L2, постріл на R2** — як у сучасних шутерах, і на Xbox-падах; підказки самі перемикаються між клавіатурою й ґеймпадом
 - 🖱️ **Камера** — кут огляду в грі, швидкий розворот як на Xbox 360, чутливість миші й інверсія по кожній осі
+- 🎥 **Камери сцен з Xbox 360** — у деяких місцях рівнів камера стає нерухомим видом на Йорка згори або збоку, як на консолі
+- 🚙 **Машина, якою ви керуєте** (_експериментально_) — рядки, побудовані на логах гравців ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): кермо, що слабшає зі швидкістю, швидкість керма, тяга двигуна й сила гальм (порт дає половину обох на 60 FPS), зчеплення шин, стабілізація, менше бічне зчеплення, поки машина їде на двох колесах, і покроковий запис розвороту для звітів
 
 #### Мапа, сюжет і жителі
 
@@ -451,7 +430,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 #### Фоторежим
 
 - 📷 **Камера і картинка** — вільна камера, заморожений час, 13 фільтрів із зерном, сепією, аберацією та кінорамкою, власні пресети, кут огляду й нахил, знімки PNG з інтерфейсом або без
-- 🧍 **Персонаж поруч із Йорком** — будь-хто з 49 жителів Грінвейла у сцені як нерухома фігура: пересувається й повертається вручну, має власну анімацію тіла й міміку; у збереження не потрапляє
+- 🧍 **Персонаж поруч із Йорком** — будь-хто з 49 жителів Ґрінвейла у сцені як нерухома фігура: пересувається й повертається вручну, має власну анімацію тіла й міміку; у збереження не потрапляє
 - 🎭 **Йорк, яким ви його хочете** — зсунутий, піднятий і повернутий від місця, де стояв; будь-яка анімація тіла на вибраному кадрі або в русі; обличчя з названих частин (емоція, брови, повіки, рот); усі 30 костюмів в одному рядку, одягаються під час гортання
 
 #### Читкоди, спавнер і напарник
@@ -465,14 +444,18 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 #### Редактор місій
 
 - 📝 **Редактор квестів** (_експериментально_) — власні квести, які складаються на сторінці в браузері поруч із запущеною грою: до 16 кроків (розмови з вибором, репліки, місця, куди треба дійти, години, яких треба дочекатися), нагороди, розгалуження, мапа і граф ходу. Тексти лежать у звичайному файлі, яким можна ділитися; розмова йде у власному режимі діалогу гри, вашим текстом і шрифтом гри.
+- 🧱 **DPQuest Studio** (_експериментально_) — окрема програма, що йде в архіві: блоки на полотні, зв'язки між ними, власна мапа гри і «Запустити в грі». Квести — це файли `.dpquest` (лише дані), і мод може приносити їх із собою
 
 #### Моди, оновлення й інструменти
 
-- 🧩 **Менеджер модів** — `UltimateFix\mods\<мод>\`: переклади (файли SWERY Localization Tool), текстурні паки або будь-який файл гри за іменем (`fontwide.xpc`, `mes_all.mes`); порядок і вмикання в F10, кожен мод зі своєю картинкою й описом — див. [Як зробити мод](#як-зробити-мод)
+- 🧩 **Бібліотека модів** — `UltimateFix\mods\<мод>\`: переклади (файли SWERY Localization Tool), текстурні паки або будь-який файл гри за іменем (`fontwide.xpc`, `mes_all.mes`); порядок і вмикання в F10, кожен мод — плитка зі своєю картинкою й описом; нова тека мода з'являється без перезапуску, а мод може вказати свій репозиторій на GitHub, і тоді сторінка пропонує його оновлення — див. [Як зробити мод](#як-зробити-мод)
+- 🔒 **Лише файли гри** — архів мода перевіряється під час відкриття і під час встановлення; програми й скрипти відхиляються
 - 🖼️ **Текстурний мод «Fix» від Darkanioid1997 іде разом із модом** — текстура диму прологу й вивіски Greenvale з версії для Xbox 360, вмикається сам
 - 🔄 **Оновлюється сам** — нову версію мод пропонує на стартовій плашці; F9 завантажує її, замінює файли й перезапускає гру
+- 🎛️ **Панель налаштувань** — F10: розділи з вкладками, стартова сторінка з готовими пресетами, «Основні / Усі налаштування», пошук (Ctrl+F) й опис під кожним рядком; працює і з ґеймпада
+- 🧪 **Вкладка «Експериментальне»** — те, що дало порівняння коду гри з версією для Xbox 360 або звіти гравців і чого в грі ще ніхто не перевірив (час підказок, дальність тіней сонця, дія предметів за часом, рядки машини та інше), типово вимкнене
 - 📊 **Інструменти** — панель FPS у вибраному куті, панель статистики кадрів, вбудований профайлер, дампи крашів і зрозумілий журнал для підтримки
-- 🇺🇦🇬🇧 **Дві мови** — українська та англійська, перемикаються в меню
+- 🇺🇦🇬🇧 **Мови інтерфейсу** — українська та англійська йдуть із модом і перемикаються в меню; кожен текст лежить у файлі в `UltimateFix\lang`, тож мову може додати будь-хто ([як](lang/README.md))
 
 ### Виправлення рушія (на основі reverse engineering)
 
@@ -574,53 +557,20 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
   без перевірки, а код персонажів гри питає в неї вузол FFFFh («немає»).
   Захищено так само; знайдено з дампа вильоту гравця.
 
-### Що нового в 0.8.29
+### Що нового
+
+**0.8.29**
 
 - **Зчеплення на двох колесах** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), новий рядок у вкладці «Експериментальне» («М'яко», «Середньо», «Сильно»). Гравець, який повідомляє про керування машиною, проїхався з увімкненим записом із 0.8.28 і надіслав десять розворотів, крок за кроком. Його здогад справдився: перед дев'ятьма з десяти машина не стоїть на колесах. Вона їде на зовнішній парі коліс чи на одному колесі або летить, а колесо, яке ще торкається дороги, передає бічну силу, набагато більшу за своє навантаження, приблизно до 240 разів. В одному записі колесо, на якому лежала дванадцята частина ваги машини, а далі більше, повернуло напрямок її руху на 24 градуси за двадцяту частку секунди. На чотирьох колесах це саме зчеплення і є керуванням гри, тож там новий рядок нічого не чіпає: лише поки машину тримають менш ніж три колеса, він зменшує бічну силу шин (до 10, 3 або 1 % від ігрової), а коли машина знову стоїть на колесах, повертає силу за третину секунди, щоб колесо не «хапало» одразу після приземлення. Сила лише зменшується. У грі ще не перевірено; за числами запису помітно діяти мають «Середньо» й «Сильно».
 - Із цим рядком або із записом машини десятисекундний рядок логу про машину також рахує, у скількох кроках фізики її тримали чотири, три, два, одне колесо чи жодне.
-- 0.8.28: **Запис машини довкола розвороту** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), рядок «Запис машини в лог» у вкладці «Експериментальне»: шістнадцять кроків фізики довкола раптового розвороту йдуть у лог із контактом, навантаженням і ковзанням кожного колеса. У грі нічого не змінює. Гравець його запустив; на його десяти записах побудовано новий рядок.
-- 0.8.28: Із записом лог також один раз записує, що гра дає кузову й колесам машини (маса, гасіння, межа швидкості обертання, підвіска), а з рядком зчеплення шин — криві шин, як гра передає їх бібліотеці.
-- 0.8.28: Опис рядка «Бокове зчеплення шин» більше не каже, що дві криві шин могли бути переплутані: фізична бібліотека сама називає свої функції, і цей рядок масштабує саме бокову.
-- 0.8.27: **Стабілізація машини з 0.8.26 мала ваду** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): коли траєкторія машини повертала швидше за кузов, правило розкручувало кузов услід, тож могло саме розвернути машину, а не втримати. Гравцеві, який її спробував, стало гірше, і його лог показує чому. Тепер правило може лише забирати обертання кузова. Якщо ви вмикали «Стабілізацію машини» в 0.8.26, оновіться.
-- 0.8.27: **Бокове зчеплення шин**, новий рядок у вкладці «Експериментальне». Той самий лог — перший вимір цієї машини, і він показує машину, яка взагалі не ковзає: траєкторія повертає так само швидко, як кузов, або й швидше, тож машина крутиться на місці, як іграшкова. Порт множить силу шин на 15 проти консольного числа; новий рядок зменшує лише бокову силу (спробуйте 50, 25, 15), а розгін і гальмування зберігають зчеплення. У грі ще не перевірено.
-- 0.8.26: **Стабілізація машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), новий рядок у вкладці «Експериментальне», «Стабілізація машини» («Вимкнено», «М'яка», «Сильна»). Гравець, який повідомив про керування, спробував консольне налаштування машини з 0.8.23, і стало гірше, тож переносити консольні числа — глухий кут. Новий параметр лишає кермо, двигун, шини й підвіску такими, як у грі, і стежить за самою машиною: перед кожним кроком фізики порівнює, як швидко обертається кузов і як швидко повертає траєкторія машини. Доки вони збігаються, мод нічого не робить; коли кузов починає розвертатися значно швидше за траєкторію (зрив на нерівності чи в різкому маневрі), зайве обертання гаситься, і занос тримається біля 30° («М'яка») або 15° («Сильна»). На малій швидкості вимкнено. Правило перевірено на моделі машини; у грі на ньому ще не їздили.
-- 0.8.25: **Консольне розмиття після першої спроби**: автор запустив його, розмиття є, тож опис рядка в меню більше не каже «не перевірено» (пліч-о-пліч із консоллю його ще не порівнювали, і він лишається у вкладці «Експериментальне»). Більше в грі нічого не змінюється. Дослідження, що за ним стоїть, тепер записано: [порівняння з Xbox 360, розділ 14](docs/technical/09-xbox-360-comparison.md#14-the-consoles-own-files-2026-12-19).
-- 0.8.24: **Консольне розмиття: глибина різкості й м'який фокус** (просили гравці): гра змішує різку картинку з її розмитою копією, удалині та зблизька сильніше, а потроху всюди. Порівняння шейдерів Xbox 360 і його кадру з грою на ПК показало, чому на ПК розмиття майже зникло: копія розмита лише тому, що мала, на консолі 256x144 за будь-якої роздільності, а на ПК вона росте разом із роздільністю 3D (448x252 при 1280x720, 1344x756 при 4K). Новий рядок у вкладці «Експериментальне», «Консольне розмиття», робить копію консольного розміру і змішує її за консольною формулою; працює і з «Виглядом Xbox 360», і без нього. Автор спробував (розмиття є); пліч-о-пліч із консоллю ще не порівнювали. Увесь розбір — у [порівнянні з Xbox 360, розділ 14](docs/technical/09-xbox-360-comparison.md#14-the-consoles-own-files-2026-12-19).
-- 0.8.23: **Машина, налаштована як на Xbox 360** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): порівняння коду машини у двох версіях показало, що порт множить пружини підвіски на 0.9, амортизатори на 12, а силу шин на 15, хоча числа самої машини у файлах гри лишилися консольні. Новий рядок у вкладці «Експериментальне», «Налаштування машини», прибирає ці множники: лише підвіску або підвіску й шини (друге — перевірка). У грі ще не перевірено.
-- 0.8.22: **Правий стік, повернутий на 90 градусів після оновлення** (звіт гравця): від 0.8.18 мод виправляє правий стік ґеймпада Xbox, коли Windows описує його осі неправильно, що найчастіше буває, коли гру запущено через Steam. У гравців, які вже виправили стік розкладкою Steam Input, він повертався двічі. Тепер для цього є перемикач «Виправляти осі правого стіка» (F10, Керування): вимкніть його, щоб лишити свою розкладку Steam, або лишіть увімкненим і поверніть у Steam типову розкладку. У грі ще не перевірено.
-- 0.8.21: **Виліт у коді зіткнень** ([#45](https://github.com/LittleBitUA/UltimateFIXDP/issues/45)): та сама вада, що й у виправленні з 0.8.18, у другому місці, яке читає той самий список: зіткнення називало полігон, якого в моделі немає. Тепер захищено й це місце. У тій самій сесії гравця перший захист уже десять разів спіймав такі зіткнення, тож він працює. Зроблено з дампа вильоту; у грі ще не перевірено.
-- 0.8.21: **Швидкість керма вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — нова опція у вкладці «Експериментальне»: гра повертає колеса від прямого положення до упору приблизно за 0.2 секунди, через що з клавіатури машина смикається й на швидкості зривається в занос. Менше число — кермо повертається плавніше (спробуйте 40–60). У грі ще не перевірено.
-- 0.8.20: **Далекий схил, що темнішає і світлішає, коли повертаєш камеру** ([#21](https://github.com/LittleBitUA/UltimateFIXDP/issues/21)): гра дає сонячне світло лише об'єктам до 1000 одиниць уздовж погляду; далі об'єкт малюється тільки з розсіяним світлом. Нова опція у вкладці «Експериментальне», «Дальність світла сонця», відсуває цю межу (спробуйте 5000). Типово вимкнено; причину виведено з коду, у грі ще не перевірено.
-- 0.8.19: **Дірки в стінах поряд із камерою надворі** ([#4](https://github.com/LittleBitUA/UltimateFIXDP/issues/4)): пішки ближня площина камери тепер має власне значення (2.5), тож стіну, уздовж якої йде Йорк, більше не прорізає; за кермом лишається далеке значення. Новий рядок «Ближня площина пішки». Ціна — трохи більше блимання вдалині пішки. У грі ще не перевірено.
-- 0.8.19: **Діагональна лінія від затінення в кутках** ([#34](https://github.com/LittleBitUA/UltimateFIXDP/issues/34)): шейдери затінення залишали на округлення, який саме піксель глибини читати, а на дорозі під гострим кутом затінювали саму дорогу. Обидві вади виправлено за читанням шейдера; у грі ще не перевірено.
-- 0.8.19: **Яскравість світлового стовпа цілі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): новий рядок під «Світловий стовп цілі». Уночі гра випалює стовп до білого; зменшуйте число, доки він знову не стане зеленим. У грі ще не перевірено.
-- 0.8.19: **Розмова, що застрягла на репліці, голос якої не закінчується** ([#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24), бурмотіння Йорка в третьому завданні з коморою): очікування тепер записується в журнал, а нова опція у вкладці «Експериментальне» зупиняє такий голос через задану кількість секунд. Типово вимкнено; у грі ще не перевірено.
-- 0.8.19: **Чорні бризки з тіней** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): на консолі вони пурпурові. Імовірна причина з коду: ефекти, що забирають світло, заганяють картинку на ПК нижче нуля, а консоль зупиняється на нулі. Нова опція у вкладці «Експериментальне», «Темні частинки, як на консолі», теж зупиняє на нулі. Типово вимкнено; у грі ще не перевірено.
-- 0.8.19: **Перевірка для мосту без низу** ([#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): опція у вкладці «Експериментальне» малює всі моделі з обох боків, щоб з'ясувати, чи є в мосту низ. Лише для перевірки.
-- 0.8.18: **виліт після виходу з будинку** ([#43](https://github.com/LittleBitUA/UltimateFIXDP/issues/43)): гра шукала полігон землі, якого в моделі зіткнень немає, і читала за її межами. Тепер таке зіткнення пропускається. Зроблено з дампа вильоту гравця; у грі ще не перевірено.
-- 0.8.18: **Йорк «розрізаний» під час риболовлі**: мод відсуває ближню площину камери заради стабільнішої картинки вдалині, і там, де камера стоїть упритул до Йорка й дивиться повз нього, його обличчя зрізалось. Тепер площина лишається близькою щоразу, коли Йорк близько до камери. У грі ще не перевірено.
-- 0.8.18: **зчеплення шин вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — третя опція у вкладці «Експериментальне» поруч із тягою двигуна й силою гальм: більше зчеплення — машину менше заносить і розвертає. У грі ще не перевірено.
-- 0.8.18: **назви кнопок Xbox у налаштуваннях** ([#44](https://github.com/LittleBitUA/UltimateFIXDP/issues/44)): тексти казали L1, L2, R1, R2 незалежно від ґеймпада. Тепер на ґеймпаді Xbox це LB, RB, LT, RT, а на Sony — назви PlayStation.
-- 0.8.18: **правий стік із переставленими осями** під час запуску через Steam ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)): стік звіряється з XInput і читається звідти, якщо Windows описує його осі неправильно. У грі ще не перевірено.
-- 0.8.17: **ґеймпад, який Windows показує ще й як пристрій без стіків** ([#42](https://github.com/LittleBitUA/UltimateFIXDP/issues/42)). Деякі ґеймпади в режимі Xbox (у звіті — 8BitDo Ultimate 2C) з'являються у старому списку джойстиків Windows як пристрій без жодної осі. Гра вважала його ґеймпадом: підказки кнопок були, кнопки не працювали, а меню горталось саме. Тепер такий пристрій ґеймпадом не вважається, і ґеймпад читається через XInput. У грі ще не перевірено.
-- Блакитні плями ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)) зникли з 0.8.15, підтвердили двоє гравців.
-- 0.8.16: **тяга двигуна й сила гальм вашої машини** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — дві нові опції у вкладці «Експериментальне». Гра множить тягу й силу гальм коліс на тривалість кадру, тому на 60 кадрах за секунду машина має половину тяги й половину гальм порівняно з 30 кадрами, як на консолі (гравець це виміряв: задній хід з обмеженням 30 кадрів збігається з консоллю, на 60 він повільніший). Тепер обидві величини можна задати у відсотках від того, що дає гра: 100 — як у грі, 200 на 60 кадрах — машина з консолі. У грі ще не перевірено.
-- 0.8.15: **блакитні плями, ще одна спроба** ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)). 0.8.14 їх не прибрала. У всіх журналах із плямами є спільне: у тому кадрі виправлення світлового стовпа цілі перемальовувало стовп. Тепер після цього перемальовування константи шейдерів записуються назад по одній, а журнал фіксує, чи лишалось щось зміненим. У грі ще не перевірено. Доки не підтверджено: вимкнення «Світловий стовп цілі» (F10 → Графіка → Світло й тіні, `[Fixes] MarkerLightFix=0`) має прибрати плями.
-- 0.8.14: перша спроба прибрати блакитні плями ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)), яка їх не прибрала. Коли картинка малюється у власній роздільності екрана (масштаб рендеру 100 %), виправлення, призначене для 2D-інтерфейсу, перезаписувало ще й число в шейдерах 3D-сцени, і деякі поверхні виходили суцільним кольором туману. Тепер виправлення чіпає лише те, що справді є значенням інтерфейсу. У грі ще не перевірено.
-- **Зависання там, де гра перезавантажує текстури** ([#35](https://github.com/LittleBitUA/UltimateFIXDP/issues/35)): зменшені копії текстур будувалися заново щоразу, коли гра перезавантажувала ті самі текстури (438 штук кожні кілька секунд біля одного кута поліцейської дільниці). Тепер вони зберігаються й використовуються повторно. У грі ще не перевірено.
-- 0.8.13: **кермо, що м'якшає зі швидкістю** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)) — нова опція у вкладці «Експериментальне», типово вимкнена: що швидше їде машина, то менше можуть повертатися колеса, тож на швидкості вона менш різка, особливо з клавіатури. У грі ще не перевірено.
-- 0.8.12: **світловий стовп цілі, ближче до консолі** ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28)): там, де гра додає стовп до картинки, його світлі смуги вигоряли до білого. Тепер він малюється за власною прозорістю, як на кадрі з консольного відео гравця. Журнал також записує, як гра змішує стовп. У грі ще не перевірено.
-- 0.8.11: **краї мапи одразу** ([#36](https://github.com/LittleBitUA/UltimateFIXDP/issues/36)): мапа, що відкривається віддаленою, не давала довести курсор до країв, доки не змінити масштаб. Знайдено в коді самого мода; у грі ще не перевірено.
-- 0.8.10: **вода річки: режиму «Завжди» більше немає.** Налаштування стало звичайним перемикачем і діє лише в сцені біля річки, де виправлення й потрібне. Саме «Завжди» робило калюжі, розмітку й волосся блакитними ([#33](https://github.com/LittleBitUA/UltimateFIXDP/issues/33)); якщо воно стояло у вашому ini, тепер це лише сцена біля річки.
 
-### Що нового в 0.8.2
+**0.8.28**
 
-![Камера сцени з Xbox 360 на PC](docs/screenshots/scene-camera-prologue.jpg)
+- **Запис машини довкола розвороту** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), рядок «Запис машини в лог» у вкладці «Експериментальне»: шістнадцять кроків фізики довкола раптового розвороту йдуть у лог із контактом, навантаженням і ковзанням кожного колеса. У грі нічого не змінює. Гравець його запустив; на його десяти записах побудовано новий рядок.
+- Із записом лог також один раз записує, що гра дає кузову й колесам машини (маса, гасіння, межа швидкості обертання, підвіска), а з рядком зчеплення шин — криві шин, як гра передає їх бібліотеці.
+- Опис рядка «Бокове зчеплення шин» більше не каже, що дві криві шин могли бути переплутані: фізична бібліотека сама називає свої функції, і цей рядок масштабує саме бокову.
 
-- **Камери сцен з Xbox 360 увімкнені для всіх.** У деяких місцях рівнів (перше — на лісовій стежці прологу) камера стає нерухомою й дивиться на Йорка згори чи збоку, як на Xbox 360. Підтверджено в грі. Хода тепер повертається разом із видом («стік угору» веде вгору по екрану); цю частину ще не перевірено. Вимкнути камери: `[World] SceneCameras=0` в `UltimateFix.ini`.
-- **Склад «Мілк-Барн» із видом зверху** ([#25](https://github.com/LittleBitUA/UltimateFIXDP/issues/25)) теж увімкнено типово (`[World] WarehouseTopView=0` вимикає). У грі ще не перевірено.
-- **Панель статистики кадру показує ваш комп'ютер:** процесор, відеокарту, пам'ять і температури, де їх можна прочитати (відеокарта — на NVIDIA; процесор — лише коли запущена програма Core Temp, бо Windows звичайним програмам її не дає).
-- Пресети якості лишилися тільки на головній сторінці; вкладка «Екран» їх більше не повторює.
+Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
 ### На чиїх плечах стоїмо
 
@@ -646,15 +596,15 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 **Claude** (ШІ-модель Anthropic, працює в Claude Code):
 - написав код мода: правки й асемблерні вставки, меню F10, оновлювач, перевірки, які звіряють кожну правку зі справжнім `DP.exe`. Кожен коміт у цьому репозиторії має Claude як співавтора;
 - читав декомпільований код гри й байти `DP.exe`, шукав причини багів і адреси, де їх виправити, переносив ідеї з проєктів вище у власний код;
-- написав README, описи релізів і сайт, пакував тестові збірки й релізи;
+- написав README, описи релізів і сайт, пакує тестові збірки й релізи, а від 0.8 сам публікує виправлення за зверненнями гравців і відповідає в issues, за правилами, які встановив Dmytro;
 - **не може запустити гру.** Claude жодного разу не бачив її наживо: усе написано наосліп, з коду, логів і скриншотів;
-- **помилявся.** Тестова збірка з не тим DLL усередині, клавіша, що заважала іншій функції, виправлення, які вдавалися не з першого разу. Кожну таку помилку в грі знайшла людина.
+- **помилявся.** Тестова збірка з не тим DLL усередині, клавіша, що заважала іншій функції, виправлення, які вдавалися не з першого разу, стабілізація машини, від якої машина стала гіршою (0.8.26). Кожну таку помилку в грі знайшла людина.
 
 **Dmytro Bidlov** («Little Bit»):
 - придумав проєкт і вирішує, яким він буде: що виправляти першим, що додати, а що прибрати, ліцензія MIT, правило «лише власний код», вигляд меню й сайту;
-- пройшов кожну тестову збірку на Windows і надсилав логи, скриншоти, збереження й дампи шейдерів. Без цього ніхто б не знав, що хоч щось тут працює;
+- проходив тестові збірки на Windows і надсилав логи, скриншоти, збереження й дампи шейдерів; без цього ніхто б не знав, що хоч щось тут працює. Від 0.8 більшість перевірок роблять гравці, які повідомляють про проблеми, і саме на їхніх логах побудовано виправлення;
 - зробив [DPRecomp](https://github.com/LittleBitUA/DPRecomp), рекомпіляцію версії для Xbox 360, з якою порівнюємо PC-порт, і SWERY Localization Tool, і робить український переклад, заради якого цей мод і з'явився;
-- вирішує щодо кожного релізу: без перевірки нічого не виходить.
+- встановлює правила кожного релізу: виправлення за зверненням гравця виходить одразу, а все, чого в грі не перевірила людина, так і позначено й лежить у вкладці «Експериментальне», типово вимкнене.
 
 Чого ми тримаємось: *«перевірено в грі»* у цьому README означає, що це перевірила в грі людина. Решту позначено як _експериментальне_.
 
@@ -679,7 +629,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 Підтримується з **0.7.22**. Архів той самий, що й для Steam: мод дивиться на `DP.exe` і вмикає те, що йому підходить.
 
-> **Нове і в грі ще не пройдене.** Кожне місце, яке мод змінює, звірене на комп'ютері з `DP.exe` від GOG, але в самій грі з GOG мод ще не тестували. Спершу зробіть копію `savedata\dp.sav`.
+> **Зіграно значно менше, ніж на Steam.** Кожне місце, яке мод змінює, звірене на комп'ютері з `DP.exe` від GOG, і відтоді гравці запускали мод на GOG (мод завантажується, ґеймпади працюють, гру пройдено до третього розділу). Автор версії з GOG не має, тож звіти вітаються. Спершу зробіть копію `savedata\dp.sav`.
 
 - **Встановлення** як вище: файли кладуться в теку гри з GOG, поруч із `DP.exe`. Далі натисніть **F10**.
 - **Усе гаразд**, коли в `UltimateFix\ufx.log` є `DP.exe 1.01b (GOG) recognised`, а запуск завершується рядком `startup finished`.
