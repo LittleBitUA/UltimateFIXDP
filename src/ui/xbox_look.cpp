@@ -57,7 +57,7 @@
 // 7. The console's blur ([Experimental] ConsoleBlur), with or without the Xbox look. The composite mixes the sharp scene with
 //    a blurred copy of it (s3): where the depth says so (depth of field) and everywhere by the soft focus of the hour
 //    (c16.x; 0.24 in the town by day). The console's composite, decoded from the shaders on its disc (the user's own dump,
-//    checked against the frame capture to 1.3 levels of 255), does the same with two differences:
+//    checked against the frame capture: a median of 1.2 levels of 255 over the frame), does the same with two differences:
 //    - the copy is 256x144 whatever the scene (g_tDof); the PC's is 0.35 of the scene, 448x252 at 1280x720 and 1344x756
 //      with a 3840 scene, so the PC's "blur" covers 1.75 to 5 times less of the screen. The filter is a weak one on both
 //      (about 3 taps): the softness IS the size. ConsoleBlurPass (overlay.cpp) makes a copy of the console's

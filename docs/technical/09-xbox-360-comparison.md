@@ -1,6 +1,8 @@
-# 09. The Xbox 360 comparison of 2026-11-29
+# 09. The Xbox 360 comparison
 
 **Summary.** On 2026-11-29 the code of the PC port of *Deadly Premonition: The Director's Cut* (`DP.exe` 1.01b, Steam, 32-bit, image base 0x400000) was compared, function by function, with the code of the Xbox 360 build for a list of open player reports. This document records what the comparison found, what UltimateFIXDP changes as a result (releases 0.8.1 and 0.8.2), and what was found but deliberately left alone. For every finding it gives what the PC code does, what the console code does, the addresses, the exact mechanism of the mod's change, the setting with its default, and the verification status.
+
+A second round on 2026-12-19 compared the console's own data files (the picture table, the game scripts, the compiled shaders) with the PC ones; it is [section 14](#14-the-consoles-own-files-2026-12-19) and led to release 0.8.24.
 
 **Every finding in this document is static analysis: it was read from the code of the two builds, not observed in a running game.** One result was afterwards seen in the game by the project owner: the picture of the fixed scene camera on the forest path of the prologue. Nothing else here has been run in the game. Each section says so again in its status line, in one of three wordings:
 
@@ -33,8 +35,19 @@ Conventions: addresses are virtual addresses in the Steam `DP.exe` 1.01b, writte
     - [13.6 Cut items](#136-cut-items)
     - [13.7 The final composite shader](#137-the-final-composite-shader)
     - [13.8 Steering at speed (issue #38)](#138-steering-at-speed-issue-38)
-14. [Why DLSS, FSR 3 and RTX Remix are not feasible](#14-why-dlss-fsr-3-and-rtx-remix-are-not-feasible)
-15. [Sources in the code](#15-sources-in-the-code)
+    - [13.9 Wheel torques and the frame rate (issue #38)](#139-wheel-torques-and-the-frame-rate-issue-38)
+    - [13.10 The car's setup factors (issue #38)](#1310-the-cars-setup-factors-issue-38)
+14. [The console's own files (2026-12-19)](#14-the-consoles-own-files-2026-12-19)
+    - [14.1 What was compared](#141-what-was-compared)
+    - [14.2 The picture table SCREEN.PEA](#142-the-picture-table-screenpea)
+    - [14.3 The composite shader, in full](#143-the-composite-shader-in-full)
+    - [14.4 Why the console is blurrier](#144-why-the-console-is-blurrier)
+    - [14.5 Game scripts](#145-game-scripts)
+    - [14.6 Effects and light textures](#146-effects-and-light-textures)
+    - [14.7 Colour of the reference pictures](#147-colour-of-the-reference-pictures)
+    - [14.8 Readings that were wrong on the way](#148-readings-that-were-wrong-on-the-way)
+15. [Why DLSS, FSR 3 and RTX Remix are not feasible](#15-why-dlss-fsr-3-and-rtx-remix-are-not-feasible)
+16. [Sources in the code](#16-sources-in-the-code)
 
 ---
 
@@ -95,7 +108,9 @@ Every site named below is listed in `kAllSites` and is therefore checked against
 | Garbled speech in a storeroom job | [#24](https://github.com/LittleBitUA/UltimateFIXDP/issues/24) | — | — | — | no fix built; cause not found |
 | Markers of a cleared side mission | [#17](https://github.com/LittleBitUA/UltimateFIXDP/issues/17) | — | — | — | no fix built; probably by design |
 | Cut items | — | — | — | — | no fix built |
-| Final composite shader (grading, no night tone) | — | `[Graphics] XboxLook`, `XboxNightTint` | 0, 0 | the mod's copy of the shader | formula read from a console frame capture; the result not run in the game |
+| Final composite shader (grading, no night tone) | — | `[Graphics] XboxLook`, `XboxNightTint` | 0, 0 | the mod's copy of the shader | formula read from a console frame capture and, since 2026-12-19, from the console's shader file; the result not compared with the console in the game |
+| The console's blur (depth of field, soft focus) | — | `[Experimental] ConsoleBlur`, `ConsoleBlurRows` | 0, 144 | a pass in front of the composite and one line of the mod's copy of the shader | tried by the project owner on 2026-12-19 ("seems to work"); not compared with the console side by side |
+| The car's setup factors | [#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38) | `[Experimental] CarSetup` | 0 | operand redirect, 5 sites; the tyre hook | not run in the game |
 
 ---
 
@@ -456,7 +471,7 @@ In the captured frame: force 0.8, k 0.05, chroma 0.5, offset (0.04, 0, 0.02), ke
 
 What the console's shader lacks against the PC one: the bluish night tone (`lerp(col, luma * (1.05, 0.97, 1.27), night)`), the `+ 0.001` in the gain, and a clamp after the offset. Its depth of field factor comes from a 256x32 curve texture and not from the PC arithmetic. The target is plain 8-bit and the capture carries an identity gamma ramp.
 
-The mod's Xbox 360 look was changed accordingly in 0.8.7 ([05, 13](05-fixes-graphics.md)). Limits: one capture, one shader variant; whether the console's other variants have a night tone is not known, and the capture does not show which side the PC's 0.85 exposure factor is on.
+The mod's Xbox 360 look was changed accordingly in 0.8.7 ([05, 13](05-fixes-graphics.md)). Limits at the time: one capture, one shader variant. The first of the two open points is closed since 2026-12-19: the console's shader file holds exactly one composite and no night tone in any shader ([14.3](#143-the-composite-shader-in-full)). The second stays open: nothing read so far shows which side the PC's 0.85 exposure factor is on.
 
 ### 13.8 Steering at speed (issue #38)
 
@@ -470,7 +485,194 @@ A player reported that the car spins far more easily with the frame limit at 30 
 
 **Tyre grip (0.8.18).** The reporter saw little change from the two torques and sent a recording: the car slides sideways and spins on a straight road at moderate speed. An earlier note here said the tyre curve blend at 005567D6..0055694F advances per call; that was wrong: it is a plain blend between two sets of curve values by the hand brake amount (car+4ACh), computed afresh every call. The function hands each wheel two tyre force curves through the wheel's vtable slots +B4h and +B8h: an 18h-byte record by value (the game's vtable 00773EA8h, extremum slip and value, asymptote slip and value, an overall force scale). `[Experimental] CarGrip` (50 to 300 %, default 100) multiplies that last number. The two slots of the physics library's wheel class are hooked the first time the option is not 100 and a car with wheels is driven (`CarGripForCar`, `TyreHook0/1` in `experimental.cpp`); the hook changes a record only when the call comes from inside `FUN_00555B50` and the record carries the game's vtable, so other cars and other callers are untouched. Which slot is the lengthwise curve and which the sideways one was not established; both are scaled. Not run in the game.
 
-## 14. Why DLSS, FSR 3 and RTX Remix are not feasible
+### 13.10 The car's setup factors (issue #38)
+
+After the options of 13.8 and 13.9 the reporter still found the car far twitchier than on the console, so the two versions' car code was compared as a whole (2026-12-19). Most of it is the same: the tyre curve values, the engine tables, the steering limits, gravity and the wheel descriptor do not differ. What differs is one function and the physics library.
+
+The setup of the car the player gets into (`FUN_00554900`; console `Function_82352AC8`) copies the car's record from `UPDATA/PRM/CARSPEC.PRM` into the physics objects, and the port multiplies some of the numbers on the way:
+
+| Value | Record field | Port | Console |
+|---|---|---|---|
+| Suspension spring | +78h | x 0.5 x `[0x776F18]` = 1.8, together 0.9 | x 1 |
+| Suspension damper | +7Ch | x 3.0 x `[0x776F1C]` = 4.0, together 12 | x 1 |
+| Mass centre with the hand brake | +74h | x `[0x776F24]` = 1.1 | x 1 |
+| Both tyre force scales | — | x `[0x776F10]`, `[0x776F14]` = 15 | 6000 and 9500 as they are |
+
+The record file itself was not retuned: it is resource 39B3h (a u32 count of 42, then records of A8h bytes from offset 52; +18h suspension travel, +40h mass, +70h mass centre, +74h the hand brake's, +78h spring, +7Ch damper), and its springs and dampers are still the console's 9000 / 400 and 7000 / 500. So the port's car has slightly softer springs, twelve times the damping and fifteen times the tyre force of the console's, on the console's own numbers. The six floats at 0x776F10..0x776F24 (15, 15, 1.8, 4.0, 1.0, 1.1) close a block of car tuning constants that starts at 0x776EDC; the block has 40 code references, all in car functions.
+
+Two more differences that the mod does not touch: the console links PhysX 2.6.0 and the port 2.8.1, and the console runs the drive function once per frame with a delta of 2.0 at 30 frames/s and a digital steering target, where the port has a cubic analog steering path (chosen by the byte CGame+82EB0Ah). The console's drive function (`Function_82354198`) could not be decompiled, so it was not compared line by line.
+
+`[Experimental] CarSetup` (0.8.23): `1` points the five reads of the suspension factors in `FUN_00554900` (0x554E32, 0x554E4C, 0x554E66, 0x554E7E, 0x554EA0) at floats of the mod holding 2.0, 1/3 and 1.0, so the products are 1 as on the console; `2` also divides the scale of the tyre curves by 15 in the wheel hook of `CarGrip`. The suspension is applied when the player gets into a car. The other readers of the same constants (`FUN_00552CB0`, `FUN_0055CA70`) are left alone. Mode 2 is a test: with the console's tyre force but the newer physics library and the port's torques the car may be worse, not better.
+
+**Status.** not run in the game.
+
+---
+
+## 14. The console's own files (2026-12-19)
+
+The first comparison read code against code. This one reads data against data: the files of the Xbox 360 disc that decide how the picture looks and what the scripts do. It was started by players asking for the console's colour and depth of field, which the PC version lacks.
+
+### 14.1 What was compared
+
+The project owner dumped five package files from their own Xbox 360 copy of the game. They are not in the repository and are not distributed; only what was read from them is written here.
+
+| Console file | What it holds | PC counterpart | Result |
+|---|---|---|---|
+| `screen.pkg` | the picture table by area, set and hour | `UPDATA/SCREEN/SCREEN.PEA` (resource 3FFBh) | byte for byte the same (669,536 bytes, the same MD5) |
+| `event.pkg` | `PROJECT.DPB` and all 656 scripts in one file | `UPDATA/EVENT/**/*.DSB` | 655 scripts the same, one differs in three bytes ([14.5](#145-game-scripts)) |
+| `compiled.pkg` | 762 pixel and 230 vertex shaders in the console's microcode, with constant names | the shader blobs inside `DP.exe` | one composite shader; decoded in full ([14.3](#143-the-composite-shader-in-full)) |
+| `effect.pkg` | 161 packed blobs: textures and models of effects | `UPDATA/EFFECT` | 152 differ from every PC resource; not analysed ([14.6](#146-effects-and-light-textures)) |
+| `light.pkg` | packed texture blobs | — | not analysed |
+
+The PC side was read from the game's own archives with `tools/dpserial.py`. A third source is the console frame capture already used in [13.7](#137-the-final-composite-shader): it holds the textures of one frame, among them the sharp scene, the blurred copy and the bloom, which is what made a measurement possible in [14.4](#144-why-the-console-is-blurrier).
+
+Limits, as before: no file here was seen at work in a running console. The capture comes from an emulator that renders at twice the console's resolution.
+
+### 14.2 The picture table SCREEN.PEA
+
+The two versions read the same table, so **no colour difference between them comes from data**. The differences are in what each composite shader does with the numbers.
+
+The format, big-endian:
+
+| Offset | Content |
+|---|---|
+| 0x000 | 128 pairs of s16: the first set of an area and its number of sets |
+| 0x200 | records of 0x5C bytes (46 s16), 24 per set: one for each hour. 303 sets, 7272 records |
+
+The game copies the table once (`FUN_005D86B0`) and each frame fills the ENV block of the post-processing object (CRdPost+1F8h and on) from the record of the current set and hour (`FUN_0066DBA0`). The fields whose use is known, by the index of the s16; all are hundredths except the four distances:
+
+| Field | Meaning | Composite constant (console name, PC register) |
+|---|---|---|
+| 0 | bloom force | `g_fBloom`, c9 |
+| 1 | exposure key | `g_fLumPrm.w`, c10 |
+| 2..4 | luminance limits and adaptation speed | — |
+| 5 | soft focus: the share of the blurred scene everywhere | `g_fSoftFocus`, c16 |
+| 6 | contrast k | `g_fContrast`, c11 (and `g_fPitch` = 1 - 2k, c12) |
+| 7 | chroma | `g_fChroma`, c13 |
+| 8 | not known | — |
+| 9..12 | depth of field distances a, b, c, d (whole numbers) | `g_fDofPrm`, c15 on PC after a conversion |
+| 13..15 | colour offset, red green blue | `g_fAddsub`, c14 |
+
+`tools/screenpea.py SCREEN.PEA --set N` prints these for the 24 hours of a set. Set 0, which a player's log shows in use in the town by day:
+
+| Hour | Bloom | Key | Soft focus | Contrast | Chroma | Depth of field | Colour offset |
+|---|---|---|---|---|---|---|---|
+| 0..5 | 0.60 | 0.28 | 0.24 | 0.00 | 0.64 | -10, 16, 120, 300 | +0.08, +0.04, +0.08 |
+| 8 | 0.40 | 0.28 | 0.24 | 0.00 | 0.64 | -10, 24, 160, 320 | -0.02, +0.05, +0.07 |
+| 10..16 | 0.60 to 0.70 | 0.28 | 0.24 | 0.00 | 0.64 | -10, 24, 160, 320 | +0.04, -0.04, +0.12 |
+| 18..20 | 0.70 to 0.50 | 0.28 to 0.27 | 0.24 | 0.00 | 0.64 | -10, 24, 160, 320 | +0.08, -0.04, +0.08 |
+| 21..23 | 0.30 | 0.26 | 0.24 | 0.00 | 0.64 | -10, 24, 160, 320 | 0.00, +0.04, +0.04 |
+
+The colour offset by day, +0.04 / -0.04 / +0.12, puts green 0.12 (30 levels of 255) below the mean of red and blue. That is the purple of the console's town by day. The PC game hands the same three numbers to its composite in c14 (an `ufx.log` of a player shows `colour offset 40 -40 120` there), and the PC shader never reads c11 to c14. The mod's Xbox 360 look reads them ([05, 13.1](05-fixes-graphics.md#131-scene-grading-the-tone-map-tail-the-port-lost)).
+
+The soft focus of 0.24 at every hour of this set means that on the console about a quarter of every pixel of the town comes from the blurred copy of the frame, whatever its distance.
+
+### 14.3 The composite shader, in full
+
+`compiled.pkg` holds the console's shaders with their constant tables, so names and registers are known and nothing has to be guessed from an emulator's translation. A small disassembler for the console's microcode was written for this (the project keeps it outside the repository, with the dumps). There is **exactly one composite** (its container starts at 0x7E40), and no shader in the package has anything like the PC's night tone.
+
+```
+dof   = tex(g_tDof,  uv).rgb                    // the blurred scene, 256x144
+scene = tex(g_tHdr,  uv)                        // the sharp scene
+bloom = tex(g_tBlur, uv).rgb                    // the bloom, 256x144
+lum   = tex(g_tLum,  ...).r                     // the average luminance
+depth = tex(g_tMask, uv).g                      // 8-bit depth
+curve = tex(g_tDepth, (depth, 0)).a             // 256x32: how blurred this depth is
+
+t   = curve + (1 - curve) * g_fSoftFocus
+mix = lerp(scene.rgb, dof, t)
+c   = mix * (g_fLumPrm.w / lum) + bloom * g_fBloom - g_fContrast
+c   = saturate(c * g_fPitch)                    // g_fPitch = 1 - 2k
+c   = lerp(c, dot(c, (0.30, 0.59, 0.11)), g_fChroma)
+out = c + g_fAddsub                             // alpha = scene.a
+```
+
+Evaluated over the whole captured frame on the capture's own textures (key 0.24, bloom 0.8, k 0.05, chroma 0.5, offset 0.04 / 0 / 0.02, soft focus 0.3, average luminance 0.2 from the frame's luminance texture), the formula differs from the frame's final picture by a median of 1.2 levels of 255 and a mean of 3.8; in flat areas, away from edges, by a median of 0.5. The larger errors sit on edges, where the emulator's doubled resolution and the stretch to the output size show. With the soft focus term left out the median is 2.3 and the mean 5.7; with the blurred scene and the bloom exchanged, 16 and 19. The frame does not pin the soft focus value itself: the error keeps falling slowly up to about 0.5.
+
+The curve texture is drawn by its own shader (0x8C2C) from the four distances: 1 nearer than `a`, falling to 0 at `b`, 0 up to `c`, rising to 1 at `d`. A slope whose two ends coincide is guarded by `max(length, 1)`.
+
+Against the PC composite (variant 30 of the blob at 0xBCEE68, [05, 13.1](05-fixes-graphics.md#131-scene-grading-the-tone-map-tail-the-port-lost)):
+
+| | Console | PC |
+|---|---|---|
+| Share of the blurred scene | `curve + (1 - curve) * soft` | `max(curve, soft)` |
+| Depth curve | a 256x32 texture read at the 8-bit depth | worked out per pixel from c15 and the packed depth; the same shape, slope guard 0.1 |
+| Blurred scene and bloom | 256x144 each | 0.35 and 0.175 of the scene |
+| Night tone | none | `lerp(col, luma * (1.05, 0.97, 1.27), night)` |
+| Gain | `key / lum` | `key / (lum + 0.001)` |
+| Contrast, chroma, colour offset | applied | handed over in c11..c14 and never read |
+
+This closes the question left open in 13.7: the console has no other composite variant and no night tone.
+
+### 14.4 Why the console is blurrier
+
+Players describe the console picture as soft, with a clear depth of field, and the PC one as sharp throughout. Both versions mix in a blurred copy of the frame by the same table values, so the difference had to be in the copy.
+
+It is not in the filter. The PC blurs its copy with 3 taps of sigma 0.5 (`FUN_006E9AD0`), which is next to nothing. The console's blur shaders (0x7388, 0x75B4, 0x77E0) loop over up to eight weights whose values are set by code, so the file does not give them; the capture does. Fitting kernels to the pair of textures in it (the sharp scene and the blurred copy), the best fit is a box reduction to 256x144 followed by 3 taps of about 0.19 / 0.62 / 0.19 on each axis, 2.8 levels of 255 off; every wider kernel fits worse. The console's filter is as weak as the PC's.
+
+It is in the size:
+
+| | Blurred scene | Bloom |
+|---|---|---|
+| Xbox 360 (scene 1024x576) | 256x144 | 256x144 |
+| PC, the game's own 1280x720 | 448x252 | 224x126 |
+| PC with the mod, scene 1920 wide | 672x378 | 336x189 |
+| PC with the mod, scene 2560 wide | 896x504 | 448x252 |
+| PC with the mod, scene 3840 wide | 1344x756 | 672x378 |
+
+The rows for 2560 and 3840 are read from three players' logs (the mod logs the sizes of the two textures the composite is drawn with), the other PC rows follow from the same shares. On PC both buffers are a fixed share of the scene (0.35 and 0.175), whether or not the mod's `ScalePostBuffers` enlarges the storage buffers, so they grow with the 3D resolution the mod makes possible. Stretched over the screen, one texel of the PC's blurred copy covers 1.75 times less than the console's at 720p and more than 5 times less at 4K. The softness of the console picture is the softness of a 256x144 image magnified to the screen, and a raised resolution removes it. The mod itself therefore made the blur weaker than in the unmodded PC game.
+
+`[Experimental] ConsoleBlur` (0.8.24) makes a copy with the console's 144 rows from the game's one and mixes it by the console's formula; mechanism and checks are in [05, 13.7](05-fixes-graphics.md#137-the-consoles-blur-depth-of-field-and-soft-focus). The bloom's size is left as it is.
+
+**Status.** tried by the project owner on 2026-12-19 ("seems to work": the shaders build and the blur shows); not compared side by side with the console.
+
+### 14.5 Game scripts
+
+`event.pkg` is `PROJECT.DPB` followed by every script of the game, 656 files of the `6BSD` format, version 11. Split at the signatures and matched with the PC's `UPDATA/EVENT` tree, 655 are identical to the last byte, build stamps included (the newest is of 2009-11-10). So the Director's Cut on PC runs the scripts of the original console release, and no scripted behaviour differs between the versions, with one exception:
+
+`EVENT/00/0_0696.DSB`, the "Circuit 2" race, event 25 (its name in the script is "time limit event"). Three parameter bytes differ:
+
+| Offset | Opcode | Console | PC |
+|---|---|---|---|
+| 0x1AE0 | 82h | 4 | 1 |
+| 0x1B0E | 10h | 8 | 1 |
+| 0x1B20 | 3Ah | 8 | 1 |
+
+What the three numbers do was not decoded. They sit in the event that handles the race's time limit, so a changed timing of that race on PC is the likely meaning; nothing was built from it.
+
+### 14.6 Effects and light textures
+
+`effect.pkg` holds 161 packed blobs without names: textures in the console's format and effect models. Only 9 of them match a PC `UPDATA/EFFECT` resource byte for byte; the other 152 differ, which for textures is expected (another pixel format and byte order) and says nothing yet about their content. They have not been decoded. They are the material for the open issue about the shadows' spray being black on PC and purple on the console ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): the effect's textures and blend modes of the two versions can be compared once the console format is read.
+
+`light.pkg` holds packed texture blobs, not the light parameter files. Not analysed.
+
+### 14.7 Colour of the reference pictures
+
+To have a number for "the console is purple", the green deficit (the mean of red and blue minus green, in levels of 255) was measured on grey surfaces in published pictures of the town by day: five Xbox 360 against PlayStation 3 pairs of a 2013 review and frames of a side-by-side video of the Xbox 360 and the Switch versions.
+
+| Source | Green deficit |
+|---|---|
+| Xbox 360, all pictures of both sources | 17 to 25 |
+| PlayStation 3 (Director's Cut), Switch | about 0 |
+| the colour offset of set 0 by day, before clipping ([14.2](#142-the-picture-table-screenpea)) | 30 |
+
+The pictures are compressed and the points were picked by hand, so this is a rough figure; it agrees with the table's offset being the cause. One PC screenshot with the mod, taken from an issue, measured 5 to 9; its settings are not known, so it shows nothing either way.
+
+### 14.8 Readings that were wrong on the way
+
+Several conclusions were stated during this work and then refuted by the next file. They are listed because some of them reached replies to players:
+
+- "The Director's Cut changed the colour table." The tables are identical.
+- "The PC's night tone is what replaces the console's purple." The console has no night tone, and the purple is the colour offset of the table.
+- "The colour offset is fields 8 to 10." It is fields 13 to 15; the first map of the record was wrong.
+- "The console's blurred copy is strongly blurred and the PC's is not." Both filters are weak; the copies differ in size.
+- "The mod's look gives a third of the console's tint", from one screenshot with unknown settings. Unexplained, and not evidence.
+
+Each was a deduction made before the file or the measurement that decides it had been looked at.
+
+---
+
+## 15. Why DLSS, FSR 3 and RTX Remix are not feasible
 
 Players ask for these by name. The answer follows from what the game is:
 
@@ -480,13 +682,15 @@ Players ask for these by name. The answer follows from what the game is:
 
 API translation layers do not change the picture: they convert the calls, not the missing data.
 
+**Tools that work on the finished picture (2026-12).** Players have since started to put a neural filter over old games through ReShade add-ons, sometimes with a wrapper that turns Direct3D 9 into Direct3D 11 ([#47](https://github.com/LittleBitUA/UltimateFIXDP/issues/47)). That is outside the game's renderer and outside the mod: such a tool takes the frame after the game has finished it. The mod neither helps nor hinders it by design. The one log seen so far shows the mod running normally under such a wrapper (scene, composite target and back buffer all at the chosen resolution, no errors), so a blurry or dark result there is produced after the game hands the frame over. The mod's own screenshot key saves the frame before the wrapper, which separates the two sides.
+
 What is possible inside these limits, and partly exists: supersampling, SMAA and an FXAA-like pass, and FSR 1's sharpening stage (RCAS) are in the mod ([05](05-fixes-graphics.md)); a spatial upscaler such as FSR 1's first stage, or a temporal antialiasing of the mod's own, would be new work; an external tool that scales the finished window works without the mod's help.
 
 **Status.** Research only; nothing to build.
 
 ---
 
-## 15. Sources in the code
+## 16. Sources in the code
 
 | Topic | Files |
 |---|---|
@@ -500,3 +704,7 @@ What is possible inside these limits, and partly exists: supersampling, SMAA and
 | The `[Experimental]` and `[World]` keys with their comments, the `SceneCamerasDefaultOn` migration | `src/config.cpp` |
 | The Experimental tab and its rows | `src/ui/menu.cpp`, `src/ui/menu_layout.h` (`kWorldExperimental`) |
 | Site and stub checks on the host | `tests/verify_sites.cpp`, `tests/dump_stub.cpp` |
+| The car setup sites (`kSiteCarSuspension`), the three floats and the tyre scale of mode 2 | `src/sites.h`, `src/modules/experimental.cpp` |
+| `ConsoleBlurPass` (the console-sized copy of the blurred scene) | `src/ui/overlay.cpp` |
+| `ConsoleBlurBegin`, `ConsoleBlurEnd`, the `c22` line of the composite copy, point 7 of the file header | `src/ui/xbox_look.cpp` |
+| The reader of `SCREEN.PEA` | `tools/screenpea.py` |
