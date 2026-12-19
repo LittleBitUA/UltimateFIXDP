@@ -177,7 +177,9 @@ struct CarSeen {
     int on[5];      // steps by how many wheels carried load (0 to 4), counted while the wheels are read
     int lowered;    // steps in which the two-wheel rule held the sideways force below the game's
     float least;    // the smallest share it left
-} g_seen = {0, 0.f, 0.f, 0.f, 0.f, 0, 0, {0, 0, 0, 0, 0}, 0, 1.f};
+    float centreLow, centreHigh;  // the mass centre's height as the game set it, while it is read
+    float press;    // the largest push down the mod added
+} g_seen = {0, 0.f, 0.f, 0.f, 0.f, 0, 0, {0, 0, 0, 0, 0}, 0, 1.f, 1e9f, -1e9f, 0.f};
 int g_seenLines = 0;
 inline float Size(float x) { return x < 0.f ? -x : x; }
 
@@ -206,6 +208,11 @@ CarGround g_ground;   // CarTwoWheelGrip: the rule's state for the car g_stab be
 int g_groundLines = 0;
 u32 g_groundTold = 0;  // GetTickCount of the last "lowered" line
 int g_recLines = 0;   // records written
+CarCentre g_centre;   // CarMassCentre: the state for the car g_centreCar
+const void* g_centreCar = nullptr;
+bool g_plantBroken = false;  // the body's answers made no sense: both options are off until the game restarts
+int g_plantLines = 0;
+typedef void(__attribute__((thiscall)) * BodyForceFn)(void* self, const float* force, int mode, int wake);
 int g_bodyLines = 0;  // "the car's body" lines written
 
 // A float as text without %f: four significant digits and a power of ten, "-1234e-2" for -12.34. Returns the length.
@@ -293,6 +300,11 @@ void LogCarBody(void* body, void** vt) {
         w.Num(", damper ", spring[1]);
         w.Num(", target ", spring[2]);
         w.Num(", inverse wheel mass ", ((ShapeFloatFn)wvt[kWheelInverseMassSlot / 4])(wheels[i]));
+        float at[16] = {};  // three floats are expected; the room is for a wrong guess of the slot
+        ((BodyGetVecFn)wvt[kShapeLocalPositionSlot / 4])(wheels[i], at);
+        w.Num(", at ", at[0]);
+        w.Num(" ", at[1]);
+        w.Num(" ", at[2]);
         Log("experimental: car record: wheel %d: %s, flags %X", i, w.text, (u32)((BodyIntFn)wvt[kWheelFlagsSlot / 4])(wheels[i]));
     }
 }
@@ -345,11 +357,12 @@ void RecordCar(const u8* c, void* body, void** vt, const float* v, const float* 
     ++g_recLines;
     const int jump = g_rec.count - 1 - g_rec.jumpAgo;
     Log("experimental: car record %d of 10: the body's turn rate jumped at step 0 below (stability %d, sideways grip %d %%, grip %d %%, car "
-        "setup %d, two-wheel grip %d %%). A number like 1234e-2 is 12.34. Per step: speed in %% of the top speed, the step's length (1 = 1/60 "
+        "setup %d, two-wheel grip %d %%, mass centre %d, downforce %d). A number like 1234e-2 is 12.34. Per step: speed in %% of the top speed, the step's length (1 = 1/60 "
         "s), velocity v and turn rate w (x y z, y is the vertical), steering angle, sg = the share of the game's sideways tyre force the "
         "two-wheel rule left, car flags; per wheel: load F, sideways and lengthwise slip ss ls, sideways and lengthwise impulse si li, "
         "suspension position t, axle speed a, material m; 'air' = the wheel stands on nothing",
-        g_recLines, g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup, CarGroundPercent(g_cfg.expCarTwoWheelGrip));
+        g_recLines, g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup, CarGroundPercent(g_cfg.expCarTwoWheelGrip),
+        g_cfg.expCarMassCentre, g_cfg.expCarDownforce);
     for (int i = 0; i < g_rec.count; ++i) {
         const CarRecStep& r = CarRecAt(g_rec, i);
         Line l;
@@ -394,7 +407,8 @@ void CarStabilityForCar(const void* car, float units) {
     void* body = holder ? *holder : nullptr;
     const bool record = g_cfg.expCarLog != 0;
     const int twoWheel = CarGroundPercent(g_cfg.expCarTwoWheelGrip);  // the floor in % of the game's sideways force, 100 = off
-    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100 || record || twoWheel != 100;  // with any of them the car's motion is measured
+    const bool plant = g_cfg.expCarMassCentre != 0 || g_cfg.expCarDownforce != 0;
+    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100 || record || twoWheel != 100 || plant;  // with any of them the car's motion is measured
     if (!watch || g_stabBroken || (flags & kCarNoBodyFlag) || !body || !(units > 0.f)) {
         g_stabCar = nullptr;
         g_sideHold = 1.f;
@@ -434,7 +448,7 @@ void CarStabilityForCar(const void* car, float units) {
     // The wheels that carry load, and from them the share of the sideways tyre force for the step that follows (the game hands the
     // wheels their tyre curves inside the control this call precedes, and the tyre hook multiplies the sideways one by the share).
     int loaded = -1, wheelCount = 0;
-    if (record || twoWheel != 100) {
+    if (record || twoWheel != 100 || plant) {
         const float mass = ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body);
         loaded = LoadedWheels(body, vt, Finite(mass, 1e7f) && mass > 1.f ? mass * kCarLoadPerMass : 0.1f, &wheelCount);
     }
@@ -470,12 +484,15 @@ void CarStabilityForCar(const void* car, float units) {
             Log("experimental: car: %d physics steps at speed in the last %u s, up to %d %% of the top speed: the body turned at up to %d mrad/s, "
                 "its path at up to %d, the slide reached %d mrad; stability %d (took rotation off in %d steps), sideways grip %d %%, grip %d %%, "
                 "car setup %d; wheels carrying load: four in %d steps, three in %d, two in %d, one in %d, none in %d; two-wheel grip %d %% "
-                "(lowered in %d steps, down to %d %%)",
+                "(lowered in %d steps, down to %d %%); mass centre %d (the game set its height between %d and %d thousandths of a unit), "
+                "downforce %d (up to %d)",
                 g_seen.steps, (tick - g_seen.since) / 1000, (int)(g_seen.ratio * 100.f), Milli(g_seen.body), Milli(g_seen.path), Milli(g_seen.slide),
                 mode, g_seen.held, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup, g_seen.on[4], g_seen.on[3], g_seen.on[2],
-                g_seen.on[1], g_seen.on[0], twoWheel, g_seen.lowered, (int)(g_seen.least * 100.f + 0.5f));
+                g_seen.on[1], g_seen.on[0], twoWheel, g_seen.lowered, (int)(g_seen.least * 100.f + 0.5f), g_cfg.expCarMassCentre,
+                g_seen.centreLow <= g_seen.centreHigh ? Milli(g_seen.centreLow) : 0, g_seen.centreLow <= g_seen.centreHigh ? Milli(g_seen.centreHigh) : 0,
+                g_cfg.expCarDownforce, (int)g_seen.press);
         }
-        g_seen = CarSeen{tick, 0.f, 0.f, 0.f, 0.f, 0, 0, {0, 0, 0, 0, 0}, 0, 1.f};
+        g_seen = CarSeen{tick, 0.f, 0.f, 0.f, 0.f, 0, 0, {0, 0, 0, 0, 0}, 0, 1.f, 1e9f, -1e9f, 0.f};
     }
     if (!out.set) return;
     const float before = w[1];
@@ -489,6 +506,75 @@ void CarStabilityForCar(const void* car, float units) {
             (int)(ratio * 100.f), Milli(before), Milli(out.path), Milli(out.yaw), Milli(out.slide), Milli(out.most));
     }
     g_stabHeld = now;
+}
+
+// Called right after the control of each car (phys_freeze.cpp), before the physics step. For the car the player drives: the
+// mass centre goes a set distance below the height the game has just given it (CarMassCentre), and a push straight down that
+// grows with the square of the speed is added for the step (CarDownforce). With both off and the record off nothing is read.
+void CarPlantForCar(const void* car) {
+    if (!car) return;
+    const int level = g_cfg.expCarMassCentre, press = g_cfg.expCarDownforce;
+    if ((level == 0 && press == 0 && g_cfg.expCarLog == 0) || g_plantBroken) return;
+    const u8* c = (const u8*)car;
+    const u32 flags = *(const volatile u32*)(c + kCarFlagsOffset);
+    if (!*(const volatile u8*)(c + kCarDrivenOffset) || !(flags & kCarPlayerFlag) || (flags & kCarNoBodyFlag)) return;
+    void** holder = *(void** const*)(c + kCarBodyOffset);
+    void* body = holder ? *holder : nullptr;
+    if (!body) return;
+    void** vt = *(void***)body;
+    const float speed = *(const volatile float*)(c + kCarSpeedOffset);
+    const float top = *(const volatile float*)(c + kCarTopSpeedOffset);
+    float ratio = top > 1.f ? (speed < 0.f ? -speed : speed) / top : 0.f;
+    if (!(ratio >= 0.f)) ratio = 0.f;  // also a NaN
+    if (g_centreCar != car) {
+        g_centreCar = car;
+        g_centre = CarCentre();
+    }
+    float at[3] = {0.f, 0.f, 0.f};
+    ((BodyGetVecFn)vt[kBodyMassCentreSlot / 4])(body, at);
+    if (!Finite(at[0], 1000.f) || !Finite(at[1], 1000.f) || !Finite(at[2], 1000.f)) {
+        g_plantBroken = true;
+        Log("experimental: car mass centre: the body answered with numbers that cannot be a place (%08X %08X %08X), the mass centre and "
+            "downforce options are off until the game is restarted", Bits(at[0]), Bits(at[1]), Bits(at[2]));
+        return;
+    }
+    float set = 0.f;
+    const float drop = CarCentreDrop(level);
+    const bool had = g_centre.has;
+    if (CarCentreStep(g_centre, at[1], drop, &set)) {
+        const float game = g_centre.game;
+        at[1] = set;
+        ((BodySetVecFn)vt[kBodySetMassCentreSlot / 4])(body, at);
+        float got[3] = {0.f, 0.f, 0.f};
+        ((BodyGetVecFn)vt[kBodyMassCentreSlot / 4])(body, got);
+        if (!(got[1] > set - 0.01f && got[1] < set + 0.01f)) {  // the body did not take the height: stop, and say so
+            g_plantBroken = true;
+            g_centre.has = false;
+            at[1] = game;
+            ((BodySetVecFn)vt[kBodySetMassCentreSlot / 4])(body, at);
+            Log("experimental: car mass centre: asked for a height of %d thousandths of a unit and the body reports %d, the option is off "
+                "until the game is restarted", Milli(set), Milli(got[1]));
+            return;
+        }
+        if (g_centre.has) g_centre.mine = got[1];
+        if (!had && g_centre.has && g_plantLines < 12) {
+            ++g_plantLines;
+            Log("experimental: car mass centre %d: the game set the height %d thousandths of a unit at %d %% of the top speed, the mod "
+                "puts it %d lower after each call of the car's control", level, Milli(game), (int)(ratio * 100.f), Milli(drop));
+        }
+    }
+    if (ratio >= kCarStabFrom && g_seen.steps > 0) {  // for the ten-second line: the game's own height, with or without the option
+        const float game = g_centre.game;
+        if (game < g_seen.centreLow) g_seen.centreLow = game;
+        if (game > g_seen.centreHigh) g_seen.centreHigh = game;
+    }
+    const float share = CarPressShare(press);
+    if (!(share > 0.f)) return;
+    const float force = CarPressForce(share, ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body), ratio);
+    if (!(force > 0.f)) return;
+    const float down[3] = {0.f, -force, 0.f};
+    ((BodyForceFn)vt[kBodyAddForceSlot / 4])(body, down, 0, 1);  // as the game's own push down: a force for the step, the body kept awake
+    if (force > g_seen.press) g_seen.press = force;
 }
 
 void ApplyExperimental() {
@@ -607,6 +693,9 @@ bool InstallExperimental() {
             g_carSetupReady ? "ready" : "not available");
         Log("experimental: car two-wheel grip %d (0 = off, 1 to 3: the sideways tyre force goes down to %d %% while fewer than three wheels "
             "carry the car)", g_cfg.expCarTwoWheelGrip, CarGroundPercent(g_cfg.expCarTwoWheelGrip));
+        Log("experimental: car mass centre %d (0 = the game's height, 1 to 3: %d thousandths of a unit lower), downforce %d (0 = off, 1 to 3: "
+            "a push down of %d %% of the car's weight at its top speed, growing with the square of the speed)", g_cfg.expCarMassCentre,
+            Milli(CarCentreDrop(g_cfg.expCarMassCentre)), g_cfg.expCarDownforce, (int)(CarPressShare(g_cfg.expCarDownforce) * 100.f + 0.5f));
         Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d", g_cfg.expCarStability,
             g_cfg.expCarSideGrip, g_cfg.expCarLog);
     }

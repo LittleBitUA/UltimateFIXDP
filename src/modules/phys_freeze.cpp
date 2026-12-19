@@ -20,6 +20,7 @@ void SteerEaseForCar(const void* car);  // experimental.cpp
 void CarTorqueForCall();                // experimental.cpp
 void CarGripForCar(const void* car);    // experimental.cpp
 void CarStabilityForCar(const void* car, float units);  // experimental.cpp
+void CarPlantForCar(const void* car);                    // experimental.cpp
 
 namespace {
 volatile bool g_frozen = false;  // the call is replaced only when the bytes matched, so the flag alone does nothing otherwise
@@ -133,6 +134,7 @@ void __attribute__((thiscall)) CarDriveHook(void* car) {
         CarTorqueForCall();               // experimental.cpp: the wheel torques read the delta through the mod
         CarStabilityForCar(car, *delta);  // experimental.cpp: holds the body of the player's car back from a spin
         drive(car);
+        CarPlantForCar(car);  // experimental.cpp: the mass centre below the height the game has just set, and the push down
         return;
     }
     float real = *delta;
@@ -140,6 +142,7 @@ void __attribute__((thiscall)) CarDriveHook(void* car) {
     CarTorqueForCall();
     CarStabilityForCar(car, (float)steps);
     drive(car);
+    CarPlantForCar(car);
     *delta = real;
 }
 

@@ -314,6 +314,65 @@ int main() {
         const float ceiling = 240.f;
         Check(ceiling * 0.01f < 3.f && ceiling * 0.03f < 8.f, "at the strong and medium floors the ceiling is a few times the load", ceiling * 0.03f);
     }
+    // 11. The mass centre below the game's height: the drop is taken from the game's height once, however often the rule runs;
+    // a call in which the game did not set its own height changes nothing; a change of level and switching off start from the
+    // game's last height; numbers that are no height do nothing.
+    {
+        CarCentre c;
+        float set = 99.f;
+        Check(!CarCentreStep(c, 0.4f, 0.f, &set) && !c.has, "centre: off does nothing", set);
+        Check(CarCentreStep(c, 0.4f, 2.f, &set) && set == 0.4f - 2.f && c.has, "centre: the game's height minus the drop", set);
+        const float mine = set;
+        for (int i = 0; i < 50; ++i) Check(!CarCentreStep(c, mine, 2.f, &set), "centre: the mod's own height is not lowered again", set);
+        // the game sets a new height in every call (it falls with the speed): each time the drop is taken from that one
+        float lowest = 1e9f;
+        for (int i = 0; i < 600; ++i) {
+            const float game = 0.4f - 0.006f * (float)i;
+            Check(CarCentreStep(c, game, 2.f, &set) && set == game - 2.f, "centre: follows the game's height", set);
+            if (set < lowest) lowest = set;
+            Check(!CarCentreStep(c, set, 2.f, &set), "centre: twice in a call is once", set);
+        }
+        Check(lowest > 0.4f - 0.006f * 600.f - 2.001f, "centre: never more than the drop below the game's", lowest);
+        // a change of level while the body still holds the mod's height: counted from the game's height, not from the mod's
+        CarCentre d;
+        CarCentreStep(d, 1.f, 1.f, &set);
+        Check(CarCentreStep(d, set, 3.f, &set) && set == 1.f - 3.f, "centre: a new level starts from the game's height", set);
+        // off while the body still holds the mod's height: the game's height is given back, once
+        Check(CarCentreStep(d, set, 0.f, &set) && set == 1.f && !d.has, "centre: off gives the game's height back", set);
+        Check(!CarCentreStep(d, 1.f, 0.f, &set), "centre: off and already the game's does nothing", set);
+        // a level above the table and a drop above the limit stay within 3 units
+        Check(CarCentreDrop(0) == 0.f && CarCentreDrop(1) == 1.f && CarCentreDrop(2) == 2.f && CarCentreDrop(3) == 3.f && CarCentreDrop(7) == 0.f &&
+              CarCentreDrop(-1) == 0.f, "centre: the levels", CarCentreDrop(3));
+        CarCentre e;
+        Check(CarCentreStep(e, 0.f, 50.f, &set) && set == -3.f, "centre: the drop is at most 3 units", set);
+        const float nan = std::nanf("");
+        CarCentre f;
+        Check(!CarCentreStep(f, nan, 2.f, &set) && !CarCentreStep(f, 1e9f, 2.f, &set) && !f.has, "centre: no height, no change", set);
+        Check(!CarCentreStep(f, 0.5f, nan, &set) && !f.has, "centre: a drop that is no number is off", set);
+    }
+    // 12. The push down: nothing at rest or when off, the set share of the weight at the top speed and no more above it, a
+    // quarter of that at half the speed, never negative, zero for numbers that cannot be a car's.
+    {
+        const float weight = 1100.f * kCarGravity;
+        Check(CarPressForce(0.f, 1100.f, 1.f) == 0.f && CarPressForce(0.5f, 1100.f, 0.f) == 0.f, "press: off or at rest is nothing", 0);
+        Check(std::fabs(CarPressForce(0.5f, 1100.f, 1.f) - 0.5f * weight) < 1.f, "press: the share of the weight at the top speed",
+              CarPressForce(0.5f, 1100.f, 1.f));
+        Check(std::fabs(CarPressForce(1.f, 1100.f, 0.5f) - 0.25f * weight) < 1.f, "press: a quarter at half the speed", CarPressForce(1.f, 1100.f, 0.5f));
+        Check(CarPressForce(1.f, 1100.f, 4.f) == CarPressForce(1.f, 1100.f, 1.f), "press: no more above the top speed", CarPressForce(1.f, 1100.f, 4.f));
+        Check(CarPressForce(9.f, 1100.f, 1.f) <= weight + 1.f, "press: never above the weight", CarPressForce(9.f, 1100.f, 1.f));
+        const float nan = std::nanf("");
+        Check(CarPressForce(nan, 1100.f, 1.f) == 0.f && CarPressForce(1.f, nan, 1.f) == 0.f && CarPressForce(1.f, 1100.f, nan) == 0.f &&
+              CarPressForce(1.f, -5.f, 1.f) == 0.f && CarPressForce(1.f, 1e9f, 1.f) == 0.f && CarPressForce(-1.f, 1100.f, 1.f) == 0.f &&
+              CarPressForce(1.f, 1100.f, -1.f) == 0.f, "press: numbers that cannot be a car's give nothing", 0);
+        float last = 0.f;
+        for (int i = 0; i <= 100; ++i) {
+            const float f = CarPressForce(1.f, 1100.f, (float)i / 100.f);
+            Check(f >= last && f >= 0.f && f <= weight + 1.f, "press: grows with the speed and stays within the weight", f);
+            last = f;
+        }
+        Check(CarPressShare(0) == 0.f && CarPressShare(1) == 0.25f && CarPressShare(2) == 0.5f && CarPressShare(3) == 1.f && CarPressShare(4) == 0.f,
+              "press: the levels", CarPressShare(3));
+    }
     if (g_failed) {
         std::printf("carstab: %d checks FAILED\n", g_failed);
         return 1;

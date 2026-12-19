@@ -26,8 +26,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.29.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: an aid against the car's sudden spins, built on a player's step-by-step record of them — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.30.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: two rows that keep the car on its wheels, a lower mass centre and downforce, built on a player's log — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -200,16 +200,18 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.30**
+
+- **The car that will not stay on its wheels** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling drove 0.8.29 and sent the log. "Grip on two wheels" helped a little at Mild only, and the log says why: in ordinary driving all four wheels carry the car in only about two thirds of the physics steps (in corners it rides on the outer pair, over crests it leaves the road), so the rule cut the grip in about a third of all steps. The game's own code has two levers against that, and two new rows on the Experimental tab add to them:
+  - **Car's mass centre** (10, 20 or 30 cm lower): the game itself lowers the mass centre the faster the car goes; the mod puts it lower still, so the car leans less and the inner wheels stay on the road longer.
+  - **Car's downforce** (25, 50 or 100 % of the car's weight at its top speed, growing with the square of the speed, nothing at rest): the game pushes the car down only while the hand brake is on; with the push the wheels keep their load over crests and in corners.
+- Both are off by default and were not run in the game. The description of "Grip on two wheels" now says what the player found.
+- With the car record on, the log also gives each wheel's place in the car's body and the heights of the mass centre the game set: the numbers still missing to tell how far the car leans.
+
 **0.8.29**
 
 - **Grip on two wheels** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), a new row on the Experimental tab (Mild, Medium, Strong). The player who reports on the car's handling drove with the record of 0.8.28 on and sent ten spins, step by step. They guessed right: before nine of the ten the car is not on its wheels. It rides on the outer pair or on a single wheel, or is in the air, and the wheel that still touches the road passes on a sideways force far beyond its load, up to about 240 times it. In one record a wheel carrying a twelfth of the car's weight and then more of it turned the whole car's direction of travel by 24 degrees in a twentieth of a second. On four wheels that same grip is simply the game's handling, so the new row leaves it alone there: only while fewer than three wheels carry the car does it lower the sideways force of the tyres (to 10, 3 or 1 % of the game's), and it brings the force back over a third of a second once the car is down again, so a wheel does not grab the moment it lands. The force is only ever lowered. Not checked in the game yet; by the record's numbers Medium and Strong are the ones that should be felt.
 - With that row or the car record on, the log's ten-second line about the car also counts in how many physics steps four, three, two, one and no wheels carried it.
-
-**0.8.28**
-
-- **A record of the car around a spin** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), the row "Car record in the log" on the Experimental tab: the sixteen physics steps around a sudden spin go into the log with every wheel's contact, load and slip. It changes nothing in the game. Run by a player; its ten records are what the new row is built on.
-- With the record on, the log also notes once what the game gives the car's body and wheels (mass, damping, the limit of the turn rate, the suspension), and with a tyre grip row in use the tyre curves as the game hands them to the library.
-- The "Sideways tyre grip" row's description no longer says the two tyre curves might be the wrong way round: the physics library names its own functions, and the one this row scales is the sideways one.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -387,8 +389,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.29.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: засіб проти раптових розворотів машини, побудований на покроковому записі гравця — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.30.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: два рядки, які тримають машину на колесах, нижчий центр мас і притиск до дороги, побудовані за логом гравця — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -559,16 +561,18 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.30**
+
+- **Машина, яка не тримається на колесах** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): гравець, який повідомляє про керування машиною, проїхався з 0.8.29 і надіслав лог. «Зчеплення на двох колесах» трохи допомогло лише на «М'яко», і лог пояснює чому: у звичайній їзді всі чотири колеса несуть машину лише приблизно у двох третинах кроків фізики (у поворотах вона їде на зовнішній парі, на горбах відривається від дороги), тож правило зрізало зчеплення приблизно в третині всіх кроків. У коді самої гри проти цього є два важелі, і два нові рядки у вкладці «Експериментальне» їх підсилюють:
+  - **Центр мас машини** (нижче на 10, 20 або 30 см): гра сама опускає центр мас, що швидше їде машина; мод опускає його ще нижче, тож машина менше крениться, а внутрішні колеса довше лишаються на дорозі.
+  - **Притиск машини до дороги** (25, 50 або 100 % ваги машини на найбільшій швидкості, зростає з квадратом швидкості, на місці — нічого): гра притискає машину лише під час ручного гальма; з притиском колеса тримають навантаження на горбах і в поворотах.
+- Обидва рядки типово вимкнені, у грі їх не перевірено. Опис «Зчеплення на двох колесах» тепер каже, що з'ясував гравець.
+- Із записом машини лог також дає місце кожного колеса в кузові й висоти центра мас, які задавала гра: саме цих чисел бракує, щоб сказати, наскільки машина крениться.
+
 **0.8.29**
 
 - **Зчеплення на двох колесах** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), новий рядок у вкладці «Експериментальне» («М'яко», «Середньо», «Сильно»). Гравець, який повідомляє про керування машиною, проїхався з увімкненим записом із 0.8.28 і надіслав десять розворотів, крок за кроком. Його здогад справдився: перед дев'ятьма з десяти машина не стоїть на колесах. Вона їде на зовнішній парі коліс чи на одному колесі або летить, а колесо, яке ще торкається дороги, передає бічну силу, набагато більшу за своє навантаження, приблизно до 240 разів. В одному записі колесо, на якому лежала дванадцята частина ваги машини, а далі більше, повернуло напрямок її руху на 24 градуси за двадцяту частку секунди. На чотирьох колесах це саме зчеплення і є керуванням гри, тож там новий рядок нічого не чіпає: лише поки машину тримають менш ніж три колеса, він зменшує бічну силу шин (до 10, 3 або 1 % від ігрової), а коли машина знову стоїть на колесах, повертає силу за третину секунди, щоб колесо не «хапало» одразу після приземлення. Сила лише зменшується. У грі ще не перевірено; за числами запису помітно діяти мають «Середньо» й «Сильно».
 - Із цим рядком або із записом машини десятисекундний рядок логу про машину також рахує, у скількох кроках фізики її тримали чотири, три, два, одне колесо чи жодне.
-
-**0.8.28**
-
-- **Запис машини довкола розвороту** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)), рядок «Запис машини в лог» у вкладці «Експериментальне»: шістнадцять кроків фізики довкола раптового розвороту йдуть у лог із контактом, навантаженням і ковзанням кожного колеса. У грі нічого не змінює. Гравець його запустив; на його десяти записах побудовано новий рядок.
-- Із записом лог також один раз записує, що гра дає кузову й колесам машини (маса, гасіння, межа швидкості обертання, підвіска), а з рядком зчеплення шин — криві шин, як гра передає їх бібліотеці.
-- Опис рядка «Бокове зчеплення шин» більше не каже, що дві криві шин могли бути переплутані: фізична бібліотека сама називає свої функції, і цей рядок масштабує саме бокову.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 

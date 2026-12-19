@@ -570,6 +570,17 @@ static const char kDefaultIni[] =
     "; of the game's; once three carry it again the force comes back over a third of a second. On four wheels nothing changes.\r\n"
     "; The force is only ever lowered. Changes at once. Not checked in the game.\r\n"
     "CarTwoWheelGrip=0\r\n"
+    "; Height of the mass centre of the car you drive: 0 = the game's, 1 / 2 / 3 = that many units lower (a unit is about 10 cm).\r\n"
+    "; A player's log shows that in ordinary driving all four wheels carry the car in only about 70 % of the physics steps: in\r\n"
+    "; corners it rides on the outer pair. The game itself lowers the mass centre as the speed grows (by up to 3.3 units at the top\r\n"
+    "; speed); this lowers it further, so the car leans less and the inner wheels keep their load longer. Set after every call of\r\n"
+    "; the game's own control of the car; with 0 the game's height is back at once. Changes at once. Not checked in the game.\r\n"
+    "CarMassCentre=0\r\n"
+    "; A push down on the car you drive that grows with the square of its speed: 0 = off, 1 / 2 / 3 = 25 / 50 / 100 % of the car's\r\n"
+    "; weight at its top speed (a quarter of that at half the top speed, nothing at rest). The game itself pushes the car down only\r\n"
+    "; while the hand brake is on. Holds the car on the road over crests and bumps and in corners; the suspension sits lower at\r\n"
+    "; speed and reaches the end of its travel sooner on a hard bump. Changes at once. Not checked in the game.\r\n"
+    "CarDownforce=0\r\n"
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
@@ -912,6 +923,8 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarSideGrip = ranged(L"CarSideGrip", 100, 5, 100);
         g_cfg.expCarLog = ranged(L"CarLog", 0, 0, 1);
         g_cfg.expCarTwoWheelGrip = ranged(L"CarTwoWheelGrip", 0, 0, 3);
+        g_cfg.expCarMassCentre = ranged(L"CarMassCentre", 0, 0, 3);
+        g_cfg.expCarDownforce = ranged(L"CarDownforce", 0, 0, 3);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
