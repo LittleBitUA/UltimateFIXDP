@@ -563,6 +563,13 @@ static const char kDefaultIni[] =
     "; steering, and for every wheel whether it stands on the ground, its load, slip and the force it passed on. Ten such\r\n"
     "; records a session at most, and once what the game gave the car's body and wheels. Changes at once.\r\n"
     "CarLog=0\r\n"
+    "; Sideways tyre force of the car you drive while it is off its wheels: 0 = the game's, 1 = mild, 2 = medium, 3 = strong. A\r\n"
+    "; player's record of ten spins shows that before nearly every one the car rides on two wheels or one, or is in the air, and\r\n"
+    "; that the wheel still touching passes on a sideways force far beyond its load (about 240 times it at most), which swings the\r\n"
+    "; whole car round. While fewer than three wheels carry the car this lowers the sideways force of its tyres to 10, 3 or 1 %\r\n"
+    "; of the game's; once three carry it again the force comes back over a third of a second. On four wheels nothing changes.\r\n"
+    "; The force is only ever lowered. Changes at once. Not checked in the game.\r\n"
+    "CarTwoWheelGrip=0\r\n"
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
@@ -904,6 +911,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarStability = ranged(L"CarStability", 0, 0, 2);
         g_cfg.expCarSideGrip = ranged(L"CarSideGrip", 100, 5, 100);
         g_cfg.expCarLog = ranged(L"CarLog", 0, 0, 1);
+        g_cfg.expCarTwoWheelGrip = ranged(L"CarTwoWheelGrip", 0, 0, 3);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);

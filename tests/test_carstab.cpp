@@ -250,6 +250,70 @@ int main() {
         for (int i = 0; i < 40; ++i) nans += CarRecAdd(bad, step(nan, 0.5f, 0.f)) ? 1 : 0;
         Check(nans == 0, "a NaN turn rate starts nothing", (float)nans);
     }
+    // 10. The sideways force while the car is off its wheels: untouched on four or three wheels, down to the floor in three
+    // steps on two, back over twenty steps and never at once, never outside [floor, 1], off for anything but four wheels.
+    {
+        for (int level = 1; level <= 3; ++level) {
+            const float floor = (float)CarGroundPercent(level) / 100.f;
+            CarGround g;
+            float least = 1.f;
+            for (int i = 0; i < 300; ++i) least = std::fmin(least, CarGroundStep(g, (i % 7) ? 4 : 3, 4, floor, 1.f));
+            Check(least == 1.f, "four and three loaded wheels keep the game's force", least);
+            float k = 1.f;
+            for (int i = 0; i < kCarGroundFallSteps; ++i) k = CarGroundStep(g, 2, 4, floor, 1.f);
+            Check(k <= floor * 1.02f && k >= floor, "on two wheels the force is at the floor after three steps", k);
+            for (int i = 0; i < 200; ++i) k = std::fmin(k, CarGroundStep(g, i % 3, 4, floor, 1.f));
+            Check(k >= floor, "and never under the floor", k);
+            float prev = CarGroundStep(g, 0, 4, floor, 1.f), after1 = 0.f, after10 = 0.f;
+            bool rising = true;
+            int back = -1;
+            for (int i = 1; i <= 40; ++i) {
+                const float now = CarGroundStep(g, 4, 4, floor, 1.f);
+                if (now < prev || now > 1.f) rising = false;
+                if (i == 1) after1 = now;
+                if (i == 10) after10 = now;
+                if (now >= 1.f && back < 0) back = i;
+                prev = now;
+            }
+            Check(rising, "the force comes back without a step down and never above the game's", prev);
+            Check(after1 < floor * 1.6f, "a wheel that lands does not get the game's force at once", after1);
+            Check(after10 < 0.35f, "half way back the force is still well below the game's", after10);
+            Check(back >= kCarGroundRiseSteps - 1 && back <= kCarGroundRiseSteps + 1, "and is the game's again after twenty steps", (float)back);
+        }
+        CarGround f;
+        float most = 0.f;
+        for (int i = 0; i < 200; ++i) most = std::fmax(most, CarGroundStep(f, (i & 1) ? 4 : 2, 4, 0.03f, 1.f));
+        float late = 0.f;
+        for (int i = 0; i < 20; ++i) late = std::fmax(late, CarGroundStep(f, (i & 1) ? 4 : 2, 4, 0.03f, 1.f));
+        Check(late < 0.05f, "wheels that touch every other step do not bring the force back", late);
+        CarGround off;
+        Check(CarGroundStep(off, 0, 4, 1.f, 1.f) == 1.f && CarGroundStep(off, 0, 4, 1.5f, 1.f) == 1.f, "floor 100 % is off", off.k);
+        Check(CarGroundStep(off, 0, 2, 0.01f, 1.f) == 1.f && CarGroundStep(off, 0, 6, 0.01f, 1.f) == 1.f, "not a four-wheeled car: off", off.k);
+        const float nan = std::nanf("");
+        Check(CarGroundStep(off, 0, 4, nan, 1.f) == 1.f, "a NaN floor is off", off.k);
+        CarGround odd;
+        bool sane = true;
+        const float lens[6] = {nan, -1.f, 0.f, 1e9f, 0.3f, 2.f};
+        for (int i = 0; i < 60; ++i) {
+            const float k = CarGroundStep(odd, i % 5, 4, 0.01f, lens[i % 6]);
+            if (!(k >= 0.01f && k <= 1.f)) sane = false;
+        }
+        Check(sane, "odd step lengths keep the share inside its bounds", odd.k);
+        odd.k = nan;
+        const float fixed = CarGroundStep(odd, 4, 4, 0.01f, 1.f);
+        Check(fixed == 1.f, "a NaN state is the game's force again", fixed);
+        CarGround two;
+        const float one = CarGroundStep(two, 1, 4, 0.01f, 2.f);
+        CarGround ref;
+        CarGroundStep(ref, 1, 4, 0.01f, 1.f);
+        const float twice = CarGroundStep(ref, 1, 4, 0.01f, 1.f);
+        Check(std::fabs(one - twice) < 1e-5f, "a step of two units counts as two steps", one);
+        Check(CarGroundPercent(0) == 100 && CarGroundPercent(1) == 10 && CarGroundPercent(2) == 3 && CarGroundPercent(3) == 1 && CarGroundPercent(9) == 100,
+              "the levels are 100, 10, 3 and 1 %", (float)CarGroundPercent(2));
+        // The player's record: a wheel with a twelfth of the car's weight passed on up to 240 times its load. What is left of that.
+        const float ceiling = 240.f;
+        Check(ceiling * 0.01f < 3.f && ceiling * 0.03f < 8.f, "at the strong and medium floors the ceiling is a few times the load", ceiling * 0.03f);
+    }
     if (g_failed) {
         std::printf("carstab: %d checks FAILED\n", g_failed);
         return 1;

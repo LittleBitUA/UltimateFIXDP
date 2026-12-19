@@ -86,6 +86,8 @@ typedef int(__attribute__((thiscall)) * BodyIntFn)(void* self);
 typedef void**(__attribute__((thiscall)) * BodyShapesFn)(void* self);
 TyreFn g_tyreOrig[2] = {nullptr, nullptr};
 int g_gripState = 0;  // 0 = not hooked, 1 = hooked, -1 = could not
+float g_sideHold = 1.f;  // CarTwoWheelGrip: the share of the sideways force scale for this step (carstab.h), 1 = the game's
+u32 g_sideHoldAt = 0;    // GetTickCount when it was worked out: an old one is not used (the car was left meanwhile)
 
 // `side`: the curve goes to the second of the wheel's two functions (+B8h). The physics library names its functions itself
 // (PhysXCore.dll 2.8.1: +B4h is NpWheelShape::setLongitudalTireForceFunction, +B8h setLateralTireForceFunction), so +B8h is the
@@ -99,6 +101,8 @@ inline void ScaleCurve(TyreCurve* c, const void* from, bool side) {
     if (at < kPlayerDriveBegin || at >= kPlayerDriveEnd || c->vtable != kTyreCurveVtable) return;
     const float game = c->scale;
     if (pct != 100 || sidePct != 100 || console) c->scale *= (float)pct / 100.f * (float)sidePct / 100.f * (console ? 1.0f / 15.0f : 1.0f);
+    const float hold = g_sideHold;
+    if (side && hold >= 0.f && hold < 1.f && GetTickCount() - g_sideHoldAt < 500) c->scale *= hold;  // only ever lowers
     if (g_curveLines < 16) {  // the first two frames of the first car: every wheel's two curves, as the game gives them
         ++g_curveLines;
         Log("experimental: tyre: a wheel's %s curve from the game: peak at slip %d with value %d, far end at slip %d with value %d (all in "
@@ -119,7 +123,8 @@ void __attribute__((thiscall)) TyreHook1(void* wheel, TyreCurve curve) {
 
 // Called before the control of each car (phys_freeze.cpp), on the game's main thread.
 void CarGripForCar(const void* car) {
-    if (g_gripState != 0 || (g_cfg.expCarGrip == 100 && g_cfg.expCarSideGrip == 100 && g_cfg.expCarSetup != 2) || !car) return;
+    if (g_gripState != 0 || !car) return;
+    if (g_cfg.expCarGrip == 100 && g_cfg.expCarSideGrip == 100 && g_cfg.expCarSetup != 2 && g_cfg.expCarTwoWheelGrip == 0) return;
     const u8* c = (const u8*)car;
     if (*(const u32*)(c + kCarFlagsOffset) & kCarNoBodyFlag) return;
     void** holder = *(void** const*)(c + kCarBodyOffset);
@@ -169,7 +174,10 @@ struct CarSeen {
     u32 since;
     float body, path, slide, ratio;
     int steps, held;
-} g_seen = {0, 0.f, 0.f, 0.f, 0.f, 0, 0};
+    int on[5];      // steps by how many wheels carried load (0 to 4), counted while the wheels are read
+    int lowered;    // steps in which the two-wheel rule held the sideways force below the game's
+    float least;    // the smallest share it left
+} g_seen = {0, 0.f, 0.f, 0.f, 0.f, 0, 0, {0, 0, 0, 0, 0}, 0, 1.f};
 int g_seenLines = 0;
 inline float Size(float x) { return x < 0.f ? -x : x; }
 
@@ -194,6 +202,9 @@ struct WheelContact {  // the library's own record of what a wheel stands on (Nx
 };
 static_assert(sizeof(WheelContact) == 0x4C, "the wheel contact record is 4Ch bytes");
 CarRec g_rec;
+CarGround g_ground;   // CarTwoWheelGrip: the rule's state for the car g_stab belongs to
+int g_groundLines = 0;
+u32 g_groundTold = 0;  // GetTickCount of the last "lowered" line
 int g_recLines = 0;   // records written
 int g_bodyLines = 0;  // "the car's body" lines written
 
@@ -286,9 +297,25 @@ void LogCarBody(void* body, void** vt) {
     }
 }
 
+// How many of the car's wheels carry load now (what the last physics step left in each wheel's contact record). A wheel counts
+// when its load is above `least`. `wheels` gets the number of wheels the body has.
+int LoadedWheels(void* body, void** vt, float least, int* wheels) {
+    void* list[kCarRecWheels];
+    const int n = CarWheels(body, vt, list);
+    int loaded = 0;
+    for (int i = 0; i < n; ++i) {
+        void** wvt = *(void***)list[i];
+        WheelContact k = {};
+        if (((WheelContactFn)wvt[kWheelContactSlot / 4])(list[i], &k) != nullptr && k.force > least && k.force < 1e12f) ++loaded;
+    }
+    *wheels = n;
+    return loaded;
+}
+
 // One step of the car into the record; when the record is due, into the log.
 void RecordCar(const u8* c, void* body, void** vt, const float* v, const float* w, float ratio, float units) {
     CarRecStep s = {};
+    s.sideHold = g_sideHold;
     for (int i = 0; i < 3; ++i) {
         s.v[i] = v[i];
         s.w[i] = w[i];
@@ -318,10 +345,11 @@ void RecordCar(const u8* c, void* body, void** vt, const float* v, const float* 
     ++g_recLines;
     const int jump = g_rec.count - 1 - g_rec.jumpAgo;
     Log("experimental: car record %d of 10: the body's turn rate jumped at step 0 below (stability %d, sideways grip %d %%, grip %d %%, car "
-        "setup %d). A number like 1234e-2 is 12.34. Per step: speed in %% of the top speed, the step's length (1 = 1/60 s), velocity v and turn "
-        "rate w (x y z, y is the vertical), steering angle, car flags; per wheel: load F, sideways and lengthwise slip ss ls, sideways and "
-        "lengthwise impulse si li, suspension position t, axle speed a, material m; 'air' = the wheel stands on nothing",
-        g_recLines, g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup);
+        "setup %d, two-wheel grip %d %%). A number like 1234e-2 is 12.34. Per step: speed in %% of the top speed, the step's length (1 = 1/60 "
+        "s), velocity v and turn rate w (x y z, y is the vertical), steering angle, sg = the share of the game's sideways tyre force the "
+        "two-wheel rule left, car flags; per wheel: load F, sideways and lengthwise slip ss ls, sideways and lengthwise impulse si li, "
+        "suspension position t, axle speed a, material m; 'air' = the wheel stands on nothing",
+        g_recLines, g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup, CarGroundPercent(g_cfg.expCarTwoWheelGrip));
     for (int i = 0; i < g_rec.count; ++i) {
         const CarRecStep& r = CarRecAt(g_rec, i);
         Line l;
@@ -333,6 +361,7 @@ void RecordCar(const u8* c, void* body, void** vt, const float* v, const float* 
         l.Num(" ", r.w[1]);
         l.Num(" ", r.w[2]);
         l.Num(" steer ", r.steer);
+        l.Num(" sg ", r.sideHold);
         for (int k = 0; k < r.wheels; ++k) {
             const CarRecWheel& wh = r.wheel[k];
             if (!wh.on) {
@@ -364,9 +393,11 @@ void CarStabilityForCar(const void* car, float units) {
     void** holder = *(void** const*)(c + kCarBodyOffset);
     void* body = holder ? *holder : nullptr;
     const bool record = g_cfg.expCarLog != 0;
-    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100 || record;  // with any of them the car's motion is measured for the log
+    const int twoWheel = CarGroundPercent(g_cfg.expCarTwoWheelGrip);  // the floor in % of the game's sideways force, 100 = off
+    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100 || record || twoWheel != 100;  // with any of them the car's motion is measured
     if (!watch || g_stabBroken || (flags & kCarNoBodyFlag) || !body || !(units > 0.f)) {
         g_stabCar = nullptr;
+        g_sideHold = 1.f;
         return;
     }
     void** vt = *(void***)body;
@@ -376,6 +407,7 @@ void CarStabilityForCar(const void* car, float units) {
     if (!Finite(v[0], 1e6f) || !Finite(v[1], 1e6f) || !Finite(v[2], 1e6f) || !Finite(w[0], 100.f) || !Finite(w[1], 100.f) || !Finite(w[2], 100.f)) {
         g_stabBroken = true;
         g_stabCar = nullptr;
+        g_sideHold = 1.f;
         Log("experimental: car stability: the body answered with numbers that cannot be a speed (%08X %08X %08X, turn %08X %08X %08X), "
             "the option is off until the game is restarted",
             Bits(v[0]), Bits(v[1]), Bits(v[2]), Bits(w[0]), Bits(w[1]), Bits(w[2]));
@@ -390,6 +422,7 @@ void CarStabilityForCar(const void* car, float units) {
         g_stabCar = car;
         g_stab = CarStab();
         g_rec = CarRec();
+        g_ground = CarGround();
         if (record) LogCarBody(body, vt);
         if (g_stabLines < 12) {
             ++g_stabLines;
@@ -397,9 +430,26 @@ void CarStabilityForCar(const void* car, float units) {
                 (int)(ratio * 100.f), Milli(w[1]));
         }
     }
+    const u32 tick = GetTickCount();
+    // The wheels that carry load, and from them the share of the sideways tyre force for the step that follows (the game hands the
+    // wheels their tyre curves inside the control this call precedes, and the tyre hook multiplies the sideways one by the share).
+    int loaded = -1, wheelCount = 0;
+    if (record || twoWheel != 100) {
+        const float mass = ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body);
+        loaded = LoadedWheels(body, vt, Finite(mass, 1e7f) && mass > 1.f ? mass * kCarLoadPerMass : 0.1f, &wheelCount);
+    }
+    const float holdBefore = g_sideHold;
+    g_sideHold = twoWheel != 100 && loaded >= 0 ? CarGroundStep(g_ground, loaded, wheelCount, (float)twoWheel / 100.f, units) : 1.f;
+    g_sideHoldAt = tick;
+    if (g_sideHold < 1.f && holdBefore >= 1.f && tick - g_groundTold > 2000 && g_groundLines < 40) {  // the start of a lowering
+        ++g_groundLines;
+        g_groundTold = tick;
+        Log("experimental: car two-wheel grip: %d of %d wheels carry the car at %d %% of its top speed (the body turns at %d mrad/s): the "
+            "sideways tyre force goes down to %d %% of the game's until three wheels carry it again",
+            loaded, wheelCount, (int)(ratio * 100.f), Milli(w[1]), twoWheel);
+    }
     if (record) RecordCar(c, body, vt, v, w, ratio, units);
     const CarStabOut out = CarStabStep(g_stab, mode, v[0], v[2], w[1], ratio, units);
-    const u32 tick = GetTickCount();
     if (ratio >= kCarStabFrom) {
         if (g_seen.steps == 0) g_seen.since = tick;
         ++g_seen.steps;
@@ -408,17 +458,24 @@ void CarStabilityForCar(const void* car, float units) {
         if (Size(out.slide) > g_seen.slide) g_seen.slide = Size(out.slide);
         if (ratio > g_seen.ratio) g_seen.ratio = ratio;
         if (out.set) ++g_seen.held;
+        if (loaded >= 0 && wheelCount == 4) ++g_seen.on[loaded > 4 ? 4 : loaded];
+        if (g_sideHold < 1.f) {
+            ++g_seen.lowered;
+            if (g_sideHold < g_seen.least) g_seen.least = g_sideHold;
+        }
     }
     if (g_seen.steps > 0 && tick - g_seen.since > 10000) {
         if (g_seenLines < 60) {
             ++g_seenLines;
             Log("experimental: car: %d physics steps at speed in the last %u s, up to %d %% of the top speed: the body turned at up to %d mrad/s, "
                 "its path at up to %d, the slide reached %d mrad; stability %d (took rotation off in %d steps), sideways grip %d %%, grip %d %%, "
-                "car setup %d",
+                "car setup %d; wheels carrying load: four in %d steps, three in %d, two in %d, one in %d, none in %d; two-wheel grip %d %% "
+                "(lowered in %d steps, down to %d %%)",
                 g_seen.steps, (tick - g_seen.since) / 1000, (int)(g_seen.ratio * 100.f), Milli(g_seen.body), Milli(g_seen.path), Milli(g_seen.slide),
-                mode, g_seen.held, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup);
+                mode, g_seen.held, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup, g_seen.on[4], g_seen.on[3], g_seen.on[2],
+                g_seen.on[1], g_seen.on[0], twoWheel, g_seen.lowered, (int)(g_seen.least * 100.f + 0.5f));
         }
-        g_seen = CarSeen{tick, 0.f, 0.f, 0.f, 0.f, 0, 0};
+        g_seen = CarSeen{tick, 0.f, 0.f, 0.f, 0.f, 0, 0, {0, 0, 0, 0, 0}, 0, 1.f};
     }
     if (!out.set) return;
     const float before = w[1];
@@ -548,6 +605,8 @@ bool InstallExperimental() {
         }
         Log("experimental: car setup %d (0 = the port's, 1 = the console's suspension, 2 = and the console's tyre force) (%s)", g_cfg.expCarSetup,
             g_carSetupReady ? "ready" : "not available");
+        Log("experimental: car two-wheel grip %d (0 = off, 1 to 3: the sideways tyre force goes down to %d %% while fewer than three wheels "
+            "carry the car)", g_cfg.expCarTwoWheelGrip, CarGroundPercent(g_cfg.expCarTwoWheelGrip));
         Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d", g_cfg.expCarStability,
             g_cfg.expCarSideGrip, g_cfg.expCarLog);
     }
