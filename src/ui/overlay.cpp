@@ -1622,6 +1622,7 @@ void* ImageTexture(const wchar_t* path, u32* width, u32* height) {
 // though managed textures would survive: they are made again at their next use.
 namespace {
 void ReleaseAoTargets();  // the horizon-based occlusion's two targets (below)
+void ReleaseConsoleBlur();  // the console-sized blurred scene (below)
 void ReleaseGpuTimers();  // the timing queries of the FPS panels (above)
 }  // namespace
 
@@ -1669,6 +1670,7 @@ void ReleasePostResources() {
     ReleaseGpuTimers();
     ReleaseCopy();
     ReleaseAoTargets();
+    ReleaseConsoleBlur();
     ReleaseSmaaTargets();
     ReleaseStateBlockCache();
     ReleaseDisk();
@@ -2368,6 +2370,140 @@ void SceneFloorPass(void* dev) {
         logged = true;
         Log("scene floor: the %ux%u scene is kept at zero and above in front of the composite", w, h);
     }
+}
+
+// ---- The console's blurred copy of the scene ([Experimental] ConsoleBlur) ----------------------------------------------------
+// The composite mixes the sharp scene with a blurred copy of it: by the depth (depth of field) and everywhere by the soft
+// focus of the hour. The blur of that copy is hardly a filter at all (3 taps of sigma 0.5 on the PC): what makes it soft is
+// how small the copy is. On the console it is 256x144 whatever the scene (measured in a frame capture: a quarter of the
+// 1024x576 scene each way; the sharp scene put through a box and 3 taps of about 0.2 / 0.6 / 0.2 gives the captured copy to
+// 2.8 levels of 255, wider kernels fit worse). On the PC it is 0.35 of the scene: 448x252 at the game's own 1280x720, 1344x756 with a 3840 scene, so
+// one of its texels covers 1.75 to 5 times less of the screen and the blur all but goes.
+// This pass makes the console's copy from the game's one (stage 3 of the composite): the same rows as on the console, a
+// gaussian of sigma 0.7 of a texel of the small copy (the box and the 3 taps together), 8x8 bilinear fetches spread over three
+// of its texels. XboxLookBegin binds the result in place of the game's copy for the one composite draw.
+namespace {
+void* g_cblurShader = nullptr;
+bool g_cblurFailed = false;
+void *g_cblurTex = nullptr, *g_cblurSurf = nullptr;
+UINT g_cblurW = 0, g_cblurH = 0, g_cblurFmt = 0;
+const char kConsoleBlurSource[] =
+    "sampler s0 : register(s0);\n"
+    "float4 c0 : register(c0);\n"  // xy: one texel of the small copy, in uv
+    "float4 main(float2 uv : TEXCOORD0) : COLOR {\n"
+    "  float4 sum = 0.0;\n"
+    "  float total = 0.0;\n"
+    "  for (int y = 0; y < 8; y++) {\n"
+    "    for (int x = 0; x < 8; x++) {\n"
+    "      float2 o = (float2(x, y) - 3.5) * 0.375;\n"       // -1.3125 .. 1.3125 texels of the small copy
+    "      float w = exp(dot(o, o) * -1.0204082);\n"         // 1 / (2 * 0.7 * 0.7)
+    "      sum += tex2Dlod(s0, float4(uv + o * c0.xy, 0.0, 0.0)) * w;\n"
+    "      total += w;\n"
+    "    }\n"
+    "  }\n"
+    "  return sum / total;\n"
+    "}\n";
+const char* const kProfilesConsoleBlur[] = {"ps_3_0", nullptr};
+
+void ReleaseConsoleBlur() {
+    if (g_cblurSurf) Method<ReleaseFn>(g_cblurSurf, kRelease)(g_cblurSurf);
+    if (g_cblurTex) Method<ReleaseFn>(g_cblurTex, kRelease)(g_cblurTex);
+    g_cblurSurf = g_cblurTex = nullptr;
+    g_cblurW = g_cblurH = g_cblurFmt = 0;
+}
+}  // namespace
+
+// `source` is the game's blurred scene (a plain 2D texture). Returns the mod's small copy of it (no reference added: the
+// texture lives until the next Reset or a new size), or null when it cannot be made: the game's own copy then stays.
+void* ConsoleBlurPass(void* dev, void* source, int rows, u32* outW, u32* outH) {
+    if (g_cblurFailed || !source) return nullptr;
+    typedef HRESULT(WINAPI * GetLevelDescFn)(void*, UINT, u32*);
+    typedef HRESULT(WINAPI * GetDsFn)(void*, void**);
+    typedef HRESULT(WINAPI * SetDsFn)(void*, void*);
+    typedef HRESULT(WINAPI * SetRtFn2)(void*, DWORD, void*);
+    typedef HRESULT(WINAPI * SetViewportFn2)(void*, const Viewport*);
+    u32 sd[8] = {};  // Format, Type, Usage, Pool, MultiSampleType, MultiSampleQuality, Width, Height
+    if (FAILED(Method<GetLevelDescFn>(source, 17)(source, 0, sd)) || sd[6] == 0 || sd[7] == 0 || sd[6] > 16384 || sd[7] > 16384) return nullptr;
+    // the main composite only, as for the occlusion: the one whose target is as big as the back buffer (others go into small
+    // buffers with blurred scenes of other sizes, and the one texture kept here would be made anew for each)
+    typedef HRESULT(WINAPI * GetRtFn2)(void*, DWORD, void**);
+    void* target = nullptr;
+    Method<GetRtFn2>(dev, kGetRenderTarget)(dev, 0, &target);
+    u32 td[8] = {};
+    if (target) {
+        Method<GetDescFn>(target, 12)(target, td);
+        Method<ReleaseFn>(target, kRelease)(target);
+    }
+    UINT bw = 0, bh = 0, bf = 0;
+    void* back = BackBufferInfo(dev, &bw, &bh, &bf);
+    if (back) Method<ReleaseFn>(back, kRelease)(back);
+    if (!target || !back || td[6] != bw || td[7] != bh) return nullptr;
+    // the game's copy is already as small as the console's (a tiny scene): nothing to make
+    if (rows < 36) rows = 36;
+    if (sd[7] <= (u32)rows) return nullptr;
+    const UINT h = (UINT)rows;
+    UINT w = (sd[6] * h + sd[7] / 2) / sd[7];  // at most 16384 * 720: no overflow
+    if (w < 16) w = 16;
+    if (w > 4096) w = 4096;
+    if (!g_cblurShader &&
+        !BuildShader(dev, kConsoleBlurSource, sizeof(kConsoleBlurSource) - 1, &g_cblurShader, kProfilesConsoleBlur, "console blur")) {
+        g_cblurFailed = true;
+        Log("console blur: the shader could not be built (d3dx9_43, ps_3_0), the game's own blurred scene stays");
+        return nullptr;
+    }
+    if (!g_cblurTex || g_cblurW != w || g_cblurH != h || g_cblurFmt != sd[0]) {
+        ReleaseConsoleBlur();
+        if (FAILED(Method<CreateTexFn>(dev, kCreateTexture)(dev, w, h, 1, 1 /*RENDERTARGET*/, sd[0], 0 /*DEFAULT*/, &g_cblurTex, nullptr)) ||
+            !g_cblurTex || FAILED(Method<GetLevelFn>(g_cblurTex, 18)(g_cblurTex, 0, &g_cblurSurf)) || !g_cblurSurf) {
+            ReleaseConsoleBlur();
+            g_cblurFailed = true;
+            Log("console blur: a %ux%u texture of format %u could not be made, the game's own blurred scene stays", w, h, sd[0]);
+            return nullptr;
+        }
+        g_cblurW = w;
+        g_cblurH = h;
+        g_cblurFmt = sd[0];
+    }
+    void* oldDs = nullptr;
+    Method<GetDsFn>(dev, 40)(dev, &oldDs);
+    if (!BeginOverlay(dev, false)) {  // a block of its own: this pass runs inside the game's frame, as the occlusion does
+        if (oldDs) Method<ReleaseFn>(oldDs, kRelease)(oldDs);
+        return nullptr;
+    }
+    Method<SetRtFn2>(dev, kSetRenderTarget)(dev, 0, g_cblurSurf);
+    Method<SetDsFn>(dev, 39)(dev, nullptr);
+    Viewport vp = {0, 0, w, h, 0.f, 1.f};
+    Method<SetViewportFn2>(dev, kSetViewport)(dev, &vp);
+    Method<SetPsFn>(dev, kSetPixelShader)(dev, g_cblurShader);
+    Method<SetTexFn2>(dev, kSetTexture)(dev, 0, source);
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, SAMP_MINFILTER, 2 /*LINEAR*/);
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, SAMP_MAGFILTER, 2);
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, 7 /*MIPFILTER*/, 0 /*NONE*/);
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, 1 /*ADDRESSU*/, 3 /*CLAMP*/);
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, 2 /*ADDRESSV*/, 3);
+    Method<Dword3Fn>(dev, kSetSamplerState)(dev, 0, 11 /*SRGBTEXTURE*/, 0);
+    SetRS(RS_ALPHABLENDENABLE, 0);
+    SetRS(RS_COLORWRITEENABLE, 0xF);
+    const float c0[4] = {1.0f / (float)w, 1.0f / (float)h, 0.f, 0.f};
+    Method<SetPsConstFn>(dev, 109)(dev, 0, c0, 1);
+    Quad(0.f, 0.f, (float)w, (float)h, 0xFFFFFFFF, 0.f, 0.f, 1.f, 1.f);
+    Method<SetTexFn2>(dev, kSetTexture)(dev, 0, nullptr);
+    OverlayEnd();  // puts the render target and the whole state back (the game's copy at stage 3 too)
+    Method<SetDsFn>(dev, 39)(dev, oldDs);
+    if (oldDs) Method<ReleaseFn>(oldDs, kRelease)(oldDs);
+    static UINT loggedW = 0, loggedH = 0, loggedSrc = 0;
+    static int lines = 0;
+    if ((loggedW != w || loggedH != h || loggedSrc != sd[6]) && lines < 8) {
+        ++lines;
+        loggedW = w;
+        loggedH = h;
+        loggedSrc = sd[6];
+        Log("console blur: the blurred scene of the composite is the mod's %ux%u copy (the game's is %ux%u, format %u; the console's "
+            "is 256x144)", w, h, sd[6], sd[7], sd[0]);
+    }
+    *outW = w;
+    *outH = h;
+    return g_cblurTex;
 }
 
 static volatile bool g_shotRequested = false;

@@ -46,7 +46,7 @@
 //    high output resolution leaves the square steps of their texels in every halo and out-of-focus edge. Our copy reads
 //    both with a cubic B-spline (four bilinear fetches); their sizes go into c23. Without the Xbox look the copy draws with
 //    the neutral constants (no grading, no soft highlights, no colour offset), so the colours stay those of the PC.
-//    Not a console feature: the Xbox showed the same buffers at 720p, where each of their texels covered fewer pixels.
+//    Not a console feature: the console read its (even smaller, 256x144) buffers with the plain filter.
 // 6. Dither against colour banding ([Graphics] Dither), with or without the Xbox look: the composite turns the HDR scene
 //    into the 8 bits of the back buffer in one step, so slow gradients (a night sky, fog, a dark room, the edge of a halo)
 //    become flat steps one level apart. Our copy adds a fixed noise of +-0.5 of one level (interleaved gradient noise of
@@ -54,6 +54,18 @@
 //    The same noise goes into the TV gamma pass (2 above), which re-curves the 8-bit picture and quantises it again. The
 //    noise does not move from frame to frame (moving noise reads as film grain), and pure black and pure white stay as
 //    they are (half a level rounds back). Without the Xbox look the copy draws with the neutral constants, as for 5.
+// 7. The console's blur ([Experimental] ConsoleBlur), with or without the Xbox look. The composite mixes the sharp scene with
+//    a blurred copy of it (s3): where the depth says so (depth of field) and everywhere by the soft focus of the hour
+//    (c16.x; 0.24 in the town by day). The console's composite, decoded from the shaders on its disc (the user's own dump,
+//    checked against the frame capture to 1.3 levels of 255), does the same with two differences:
+//    - the copy is 256x144 whatever the scene (g_tDof); the PC's is 0.35 of the scene, 448x252 at 1280x720 and 1344x756
+//      with a 3840 scene, so the PC's "blur" covers 1.75 to 5 times less of the screen. The filter is a weak one on both
+//      (about 3 taps): the softness IS the size. ConsoleBlurPass (overlay.cpp) makes a copy of the console's
+//      size from the game's one, and it is bound at stage 3 for this one draw;
+//    - the share of the blurred copy is t = d + (1 - d) * soft on the console (d = the depth curve, 0 in focus), and
+//      max(d, soft) on the PC: the same where d is 0 or 1, the console more blurred between. c22.x picks the formula.
+//    The depth curve itself is the same on both (the console reads it from a 256x32 texture built from the four distances,
+//    the PC works it out from c15), except for the guard of a zero-length slope (1 there, 0.1 here), which is left alone.
 //
 // Nothing here was run in the game: the HLSL below is compiled on the player's machine by d3dx9_43, and a compile error
 // is written to the log and leaves the game's own shader in place.
@@ -75,9 +87,9 @@ enum { kGetPixelShader = 108, kSetPixelShaderConstantF = 109, kGetPixelShaderCon
 enum { kCreatePixelShader = 106, kGetViewport = 48, kGetTexture = 64, kGetSamplerState = 68, kTexGetLevelDesc = 17 };
 // The register of the filter's offset (g_vAlias in the game's variant 31).
 enum { kAliasRegister = 17 };
-// The registers read back in one call: the game's c9..c16, then up to our own c20, c21 and c23 (the texture sizes of
-// the smooth upscaling; c22 is read only to keep it one call).
-enum { kFirstRegister = 9, kOurRegister = 20, kSizeRegister = 23, kRegisterCount = 15 };
+// The registers read back in one call: the game's c9..c16, then up to our own c20, c21, c22 (the mix of the console's
+// blur) and c23 (the texture sizes of the smooth upscaling).
+enum { kFirstRegister = 9, kOurRegister = 20, kOurCount = 3, kSizeRegister = 23, kRegisterCount = 15 };
 // IDirect3DResource9::GetType (D3DRTYPE_TEXTURE = 3), and the two stages the smooth upscaling reads.
 enum { kResourceGetType = 10, kTypeTexture = 3, kBloomStage = 1, kBlurStage = 3 };
 // IDirect3DSurface9::GetDesc, for the one log line of the dither (the format of the target the composite writes).
@@ -98,6 +110,7 @@ typedef DWORD(WINAPI* GetTypeFn)(void*);
 typedef HRESULT(WINAPI* SetSamplerFn)(void*, DWORD, DWORD, DWORD);
 typedef HRESULT(WINAPI* GetTargetFn)(void*, DWORD, void**);
 typedef HRESULT(WINAPI* SurfaceDescFn)(void*, u32*);
+typedef HRESULT(WINAPI* SetTextureFn)(void*, DWORD, void*);
 
 // The game's shader, statement for statement (disassembled from BD4638h), up to `col = col * gain + bloom`: depth of
 // field mix by the packed depth, the bluish night tone by the average luminance, exposure, bloom. The alpha is what the
@@ -116,6 +129,7 @@ const char kLookSource[] =
     "float4 c17 : register(c17);\n"  // xy: offset of the game's 4-tap filter (read only with GAME_ALIAS)
     "float4 c20 : register(c20);\n"  // x contrast scale, y contrast offset, z saturation, w soft highlights 0..1
     "float4 c21 : register(c21);\n"  // rgb colour offset, w: share of the PC night tone kept (1 = the PC picture)
+    "float4 c22 : register(c22);\n"  // x: 1 = the console's mix of the blurred scene, 0 = the PC's
     "float4 c23 : register(c23);\n"  // xy: size of the bloom texture (s1), zw: of the blurred scene (s3), in texels (SMOOTH_BLOOM)
     "#ifdef SMOOTH_BLOOM\n"
     // A cubic B-spline over the 4x4 texels around uv, from four bilinear fetches: each pair of neighbouring weights is
@@ -155,7 +169,9 @@ const char kLookSource[] =
     "            ) : COLOR {\n"
     "  float d = saturate(dot(tex2D(s4, uv).rgb, float3(65535.0, 255.0, 1.0)) * 0.0039215689) * 255.0;\n"
     "  float2 nf = c15.xz - d * c15.yw;\n"
-    "  float blur = max(saturate(max(nf.x, 1.0 - nf.y)), c16.x);\n"
+    "  float focus = saturate(max(nf.x, 1.0 - nf.y));\n"
+    // the PC keeps the larger of the depth curve and the soft focus; the console adds the soft focus to what the curve left sharp
+    "  float blur = lerp(max(focus, c16.x), focus + (1.0 - focus) * saturate(c16.x), c22.x);\n"
     "#ifdef GAME_ALIAS\n"
     // the game's own 4-tap filter, as in variant 31 (BD4A20h): the same four taps in the same order, averaged, alpha included
     "  float4 sharp = (tex2D(s0, uv - c17.xy) + tex2D(s0, uv + c17.xy * float2(1.0, -1.0)) +\n"
@@ -527,6 +543,47 @@ void SmoothLog(const u32* dims, const LookSaved* saved) {
         g_cfg.xboxLook ? "with the Xbox grading" : "no grading: the PC colours");
 }
 
+// The console's blur (point 7 at the top): the mod's console-sized copy of the blurred scene in place of the game's at stage 3
+// for this one draw. The game's texture is kept (with a reference) for ConsoleBlurEnd. False = the game's copy stays.
+bool ConsoleBlurBegin(void* dev, LookSaved* saved) {
+    void* game = nullptr;
+    if (FAILED(Method<GetTextureFn>(dev, kGetTexture)(dev, kBlurStage, &game)) || !game) return false;
+    u32 w = 0, h = 0;
+    void* ours = nullptr;
+    if (Method<GetTypeFn>(game, kResourceGetType)(game) == kTypeTexture) ours = ConsoleBlurPass(dev, game, g_cfg.expConsoleBlurRows, &w, &h);
+    if (!ours || FAILED(Method<SetTextureFn>(dev, kSetTexture)(dev, kBlurStage, ours))) {
+        Method<ReleaseFn>(game, kRelease)(game);
+        return false;
+    }
+    saved->blurTexture = game;
+    return true;
+}
+
+void ConsoleBlurEnd(void* dev, const LookSaved* saved) {
+    if (!saved->blurTexture) return;
+    Method<SetTextureFn>(dev, kSetTexture)(dev, kBlurStage, saved->blurTexture);
+    Method<ReleaseFn>(saved->blurTexture, kRelease)(saved->blurTexture);
+}
+
+// What the game hands the blur, in thousandths: the soft focus (c16.x) and the four numbers of the depth of field (c15:
+// near offset and slope, far offset and slope). A line when the soft focus moved, at most every 5 seconds and 60 times a run.
+void TraceBlur(const float* game) {
+    static float last = -1000.f;
+    static DWORD lastTick = 0;
+    static int lines = 0;
+    if (lines >= 60) return;
+    const float soft = Clamp(Register(game, 16)[0], -100.f, 100.f);
+    const float delta = soft - last;
+    const DWORD tick = GetTickCount();
+    if (lines && ((delta < 0.01f && delta > -0.01f) || tick - lastTick < 5000)) return;
+    last = soft;
+    lastTick = tick;
+    ++lines;
+    const float* dof = Register(game, 15);
+    Log("console blur: the console's mix (curve + (1 - curve) * soft focus); soft focus %d, depth of field %d %d %d %d (thousandths)",
+        Thousandths(soft), Thousandths(dof[0]), Thousandths(dof[1]), Thousandths(dof[2]), Thousandths(dof[3]));
+}
+
 }  // namespace
 
 // Also with every strength at 0: the shader then gives the game's own picture (neutral constants), which is the way to
@@ -536,8 +593,9 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
     saved->offset = false;
     saved->smooth = false;
     saved->filterSet = 0;
+    saved->blurTexture = nullptr;
     const bool grade = g_cfg.xboxLook != 0;
-    if (g_lookFailed || (!grade && !g_cfg.smoothBloom && !g_cfg.dither)) return false;
+    if (g_lookFailed || (!grade && !g_cfg.smoothBloom && !g_cfg.dither && !g_cfg.expConsoleBlur)) return false;
     void* shader = nullptr;
     if (FAILED(Method<GetShaderFn>(dev, kGetPixelShader)(dev, &shader)) || !shader) return false;
     const int variant = CompositeVariant(shader);
@@ -549,6 +607,8 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
         Method<ReleaseFn>(shader, kRelease)(shader);
         return false;
     }
+    // the console's blur first: the smooth upscaling below then reads the size of the copy that is bound
+    const bool blur = g_cfg.expConsoleBlur && ConsoleBlurBegin(dev, saved);
     float sizes[4];
     u32 dims[4];
     bool smooth = g_cfg.smoothBloom && SmoothSizes(dev, sizes, dims);
@@ -558,7 +618,7 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
         Log("composite: the bloom (s1) or the blur (s3) of a composite is not a plain 2D texture, that one is not smoothed");
     }
     bool dither = g_cfg.dither != 0;
-    if (!grade && !smooth && !dither) {
+    if (!grade && !smooth && !dither && !blur) {
         Method<ReleaseFn>(shader, kRelease)(shader);
         return false;
     }
@@ -568,11 +628,13 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
     // The most of what is wanted that builds: the subsets of the wanted bits from the largest number down, so the smoothing
     // is given up first, then the dither, the filter last (the plain copy is the last try). Without the grading the filter
     // is never given up (the game's own variant 31 draws it then, ssao.cpp) and the smoothing or the dither must remain,
-    // or the copy has nothing to do and the game's own shader draws.
+    // or the copy has nothing to do and the game's own shader draws. The console's blur needs the copy too (for its mix),
+    // the plain one will do.
     void* copy = nullptr;
     int kind = wanted;
     for (int sub = wanted;; sub = (sub - 1) & wanted) {
-        const bool useful = grade || ((sub & kCopyAlias) == (wanted & kCopyAlias) && (sub & (kCopySmooth | kCopyDither)) != 0);
+        const bool useful =
+            grade || ((sub & kCopyAlias) == (wanted & kCopyAlias) && (blur || (sub & (kCopySmooth | kCopyDither)) != 0));
         if (useful && (copy = CopyShader(dev, sub)) != nullptr) {
             kind = sub;
             break;
@@ -580,6 +642,7 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
         if (sub == 0) break;
     }
     if (!copy && !grade) {
+        ConsoleBlurEnd(dev, saved);  // the game's shader draws: with the game's blurred scene
         Method<ReleaseFn>(shader, kRelease)(shader);
         return false;
     }
@@ -593,31 +656,36 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
     else if (FAILED(Method<GetConstFn>(dev, kGetPixelShaderConstantF)(dev, kFirstRegister, game, kRegisterCount)))
         why = "the shader constants of the game could not be read";
     if (!why) {
-        float ours[8];
+        float ours[kOurCount * 4] = {};
         LookConstants(game, ours);
-        Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kOurRegister, ours, 2);
+        ours[8] = blur ? 1.f : 0.f;  // c22.x: the console's mix of the blurred scene, only with the console's copy of it
+        Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kOurRegister, ours, kOurCount);
         if (smooth) Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kSizeRegister, sizes, 1);
         if (FAILED(Method<SetShaderFn>(dev, kSetPixelShader)(dev, copy))) {
-            Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kOurRegister, Register(game, kOurRegister), 2);
+            Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kOurRegister, Register(game, kOurRegister), kOurCount);
             if (smooth) Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kSizeRegister, Register(game, kSizeRegister), 1);
             why = "the device refused the shader";
         }
     }
     if (why) {
         g_lookFailed = true;
-        Log("xboxlook: %s, the mod's copy of the composite is off: no scene grading, no smooth bloom (the game's own shader draws)", why);
+        Log("xboxlook: %s, the mod's copy of the composite is off: no scene grading, no smooth bloom, no console blur (the game's "
+            "own shader draws)", why);
+        ConsoleBlurEnd(dev, saved);
         Method<ReleaseFn>(shader, kRelease)(shader);
         return false;
     }
     if (grade) TraceEnv(game);
     saved->shader = shader;
-    for (int i = 0; i < 8; ++i) saved->constants[i] = Register(game, kOurRegister)[i];
+    for (int i = 0; i < kOurCount * 4; ++i) saved->constants[i] = Register(game, kOurRegister)[i];
+    // linear filtering of the two small buffers: the spline needs it, and so does the console-sized copy of the blurred scene
+    if (smooth || blur) SmoothFiltersBegin(dev, saved);
     if (smooth) {
         saved->smooth = true;
         for (int i = 0; i < 4; ++i) saved->sizeRegister[i] = Register(game, kSizeRegister)[i];
-        SmoothFiltersBegin(dev, saved);
         SmoothLog(dims, saved);
     }
+    if (blur) TraceBlur(game);
     if (alias) AliasOffsetBegin(dev, saved, true);
     if (dither) DitherLog(dev);
     if (grade && !g_lookLogged) {
@@ -632,11 +700,10 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
 // the device must hold the game's shader again when its code goes on.
 void XboxLookEnd(void* dev, const LookSaved* saved) {
     Method<SetShaderFn>(dev, kSetPixelShader)(dev, saved->shader);
-    Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kOurRegister, saved->constants, 2);
-    if (saved->smooth) {
-        Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kSizeRegister, saved->sizeRegister, 1);
-        SmoothFiltersEnd(dev, saved);
-    }
+    Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kOurRegister, saved->constants, kOurCount);
+    if (saved->smooth) Method<SetConstFn>(dev, kSetPixelShaderConstantF)(dev, kSizeRegister, saved->sizeRegister, 1);
+    SmoothFiltersEnd(dev, saved);  // nothing when no filter was changed
+    ConsoleBlurEnd(dev, saved);
     AliasOffsetEnd(dev, saved);
     Method<ReleaseFn>(saved->shader, kRelease)(saved->shader);
 }

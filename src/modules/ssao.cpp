@@ -4,7 +4,8 @@
 // for this one draw it swaps the game's tone-map pixel shader for the mod's copy with the colour grading. The game's own
 // 4-tap filter (GameAliasFilter) too: with the grading it is in the mod's copy, without it the game's variant 31 draws.
 // The smooth upscaling of the bloom and the depth of field (SmoothBloom) and the dither against banding (Dither) are the
-// same copy, ungraded when XboxLook is off.
+// same copy, ungraded when XboxLook is off; so is the console's blur ([Experimental] ConsoleBlur), which also binds the mod's
+// console-sized copy of the blurred scene for that draw.
 #include "../base.h"
 #include "../sites.h"
 #include "../ui/ui.h"
@@ -46,8 +47,9 @@ HRESULT WINAPI CompositeDrawHook(void* dev, DWORD type, UINT start, UINT count) 
         if (tune) ((SetPsConstFn)table[109])(dev, 9, tuned, 2);
         return drawn;
     }
-    // the mod's copy of the composite: for the grading, or (with neutral constants) only for the smooth bloom or the dither
-    const bool copied = (g_cfg.xboxLook || g_cfg.smoothBloom || g_cfg.dither) && ui::XboxLookBegin(dev, &look);
+    // the mod's copy of the composite: for the grading, or (with neutral constants) only for the smooth bloom, the dither or
+    // the console's blur
+    const bool copied = (g_cfg.xboxLook || g_cfg.smoothBloom || g_cfg.dither || g_cfg.expConsoleBlur) && ui::XboxLookBegin(dev, &look);
     const bool aliased = !copied && g_cfg.gameAlias > 0 && ui::GameAliasBegin(dev, &look);
     void** vtable = *(void***)dev;
     HRESULT hr = ((HRESULT(WINAPI*)(void*, DWORD, UINT, UINT))vtable[81])(dev, type, start, count);

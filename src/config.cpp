@@ -552,6 +552,14 @@ static const char kDefaultIni[] =
     "; before the final picture is made, as the console's picture format does by itself. Particles that take light away then\r\n"
     "; leave a colour instead of black. Changes at once.\r\n"
     "SceneFloor=0\r\n"
+    "; The console's blur. The final picture mixes the sharp scene with a blurred copy of it: by the distance (depth of field)\r\n"
+    "; and everywhere by the soft focus of the hour. The copy is soft because it is small: 256x144 on the Xbox 360 whatever\r\n"
+    "; the scene, but 0.35 of the scene on PC (448x252 at 1280x720, 1344x756 at 3840x2160), so on PC the blur all but goes.\r\n"
+    "; 1 = the mod makes a copy of the console's size and mixes it by the console's formula. Works with or without the Xbox\r\n"
+    "; 360 look. Changes at once.\r\n"
+    "ConsoleBlur=0\r\n"
+    "; Rows of that copy: 144 is the console's. More rows = a weaker blur (252 is about the PC game at its own 1280x720).\r\n"
+    "ConsoleBlurRows=144\r\n"
     "; A talk whose voiced line never ends (issue 24: York's mumbling in the third storeroom job goes on until the scene is\r\n"
     "; skipped): the game waits for the voice of a line with no time limit. This is how many seconds past the end of the line's\r\n"
     "; text it may wait before the mod stops that voice and lets the talk go on. 0 = no limit (the game), up to 15. Changes at\r\n"
@@ -867,6 +875,8 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
+        g_cfg.expConsoleBlur = ranged(L"ConsoleBlur", 0, 0, 1);
+        g_cfg.expConsoleBlurRows = ranged(L"ConsoleBlurRows", 144, 72, 720);
         g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);
