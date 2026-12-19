@@ -171,7 +171,7 @@ The other programs run by `make test` check logic that lives in headers without 
 |---|---|
 | `test_pacer` | The frame pacer (`pacer.h`) with synthetic frame times. |
 | `test_stepplan` | Whole physics steps at high frame rates (`stepplan.h`). |
-| `test_carstab` | The car stability rule (`carstab.h`) on a single-track car model: a car within its grip is left alone, a spin is held, both sides and three frame rates. |
+| `test_carstab` | The car stability rule (`carstab.h`) on a single-track car model: a car within its grip is left alone, a spin is held, both sides and three frame rates. Also the car record: when a jump of the turn rate makes a record due, and what it holds. |
 | `test_hash` | The texture hash (`hash.h`) against the reference SuperFastHash on random data. |
 | `test_dsreport` | DualSense report layouts and CRC (`dsreport.h`). |
 | `test_surround` | Speaker layouts and matrix arithmetic (`surround.h`). |
@@ -257,6 +257,7 @@ The keys of 0.8.2:
 | `CarSetup` | 0 | 0 the port, 1 console suspension, 2 console suspension and tyre force | suspension on getting into a car, tyres at once |
 | `CarStability` | 0 | 0 off, 1 mild, 2 strong | at once |
 | `CarSideGrip` | 100 | 5 to 100 (%) | at once |
+| `CarLog` | 0 | 0 or 1 | at once |
 | `SunLightDistance` | 1000 | 1000 to 10000 | at once |
 | `TwoSidedModels` | 0 | 0 or 1 | at once |
 | `SceneFloor` | 0 | 0 or 1 | at once |

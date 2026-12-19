@@ -182,6 +182,175 @@ inline u32 Bits(float x) {
     } b = {x};
     return b.u;
 }
+
+// ---- The record of the car around a sudden turn (CarLog): reads the body and the wheels, writes only the log.
+typedef float(__attribute__((thiscall)) * ShapeFloatFn)(void* self);
+typedef void*(__attribute__((thiscall)) * WheelContactFn)(void* wheel, void* record);
+struct WheelContact {  // the library's own record of what a wheel stands on (NxWheelContactData)
+    float point[3], normal[3], along[3], side[3];
+    float force, alongSlip, sideSlip, alongImpulse, sideImpulse;
+    u16 material, pad;
+    float position;
+};
+static_assert(sizeof(WheelContact) == 0x4C, "the wheel contact record is 4Ch bytes");
+CarRec g_rec;
+int g_recLines = 0;   // records written
+int g_bodyLines = 0;  // "the car's body" lines written
+
+// A float as text without %f: four significant digits and a power of ten, "-1234e-2" for -12.34. Returns the length.
+int Sci(char* out, float x) {
+    if (x != x) return wsprintfA(out, "nan");
+    if (x == 0.f) return wsprintfA(out, "0");
+    const bool minus = x < 0.f;
+    float a = minus ? -x : x;
+    if (a > 1e30f) return wsprintfA(out, minus ? "-max" : "max");  // the library marks "nothing" with the largest float
+    int e = 0;
+    while (a >= 10000.f && e < 40) {
+        a /= 10.f;
+        ++e;
+    }
+    while (a < 1000.f && e > -44) {
+        a *= 10.f;
+        --e;
+    }
+    int m = (int)(a + 0.5f);
+    while (m != 0 && m % 10 == 0) {
+        m /= 10;
+        ++e;
+    }
+    if (e == 0) return wsprintfA(out, "%s%d", minus ? "-" : "", m);
+    return wsprintfA(out, "%s%de%d", minus ? "-" : "", m, e);
+}
+// Appends " name value" pairs to a line that is being built.
+struct Line {
+    char text[1000];
+    int n = 0;
+    void Put(const char* s) {
+        while (*s && n < (int)sizeof(text) - 40) text[n++] = *s++;
+        text[n] = 0;
+    }
+    void Num(const char* name, float x) {
+        Put(name);
+        if (n < (int)sizeof(text) - 40) n += Sci(text + n, x);
+    }
+};
+
+// The wheels of a body: the shapes whose type is "wheel", at most four.
+int CarWheels(void* body, void** vt, void** wheels) {
+    const int count = ((BodyIntFn)vt[kBodyShapeCountSlot / 4])(body);
+    void** shapes = ((BodyShapesFn)vt[kBodyShapesSlot / 4])(body);
+    int n = 0;
+    if (!shapes || count <= 0 || count > 64) return 0;
+    for (int i = 0; i < count && n < kCarRecWheels; ++i) {
+        void* shape = shapes[i];
+        if (!shape) continue;
+        void** svt = *(void***)shape;
+        if (((BodyIntFn)svt[kShapeTypeSlot / 4])(shape) == (int)kShapeTypeWheel) wheels[n++] = shape;
+    }
+    return n;
+}
+
+// Once for a car: what the game gave its body and its first wheel. These numbers decide how heavy the car feels.
+void LogCarBody(void* body, void** vt) {
+    if (g_bodyLines >= 6) return;
+    ++g_bodyLines;
+    float centre[3] = {0.f, 0.f, 0.f}, inertia[3] = {0.f, 0.f, 0.f};
+    ((BodyGetVecFn)vt[kBodyMassCentreSlot / 4])(body, centre);
+    ((BodyGetVecFn)vt[kBodyInertiaSlot / 4])(body, inertia);
+    Line l;
+    l.Num("mass ", ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body));
+    l.Num(", damping of motion ", ((ShapeFloatFn)vt[kBodyLinearDampingSlot / 4])(body));
+    l.Num(" and of turning ", ((ShapeFloatFn)vt[kBodyAngularDampingSlot / 4])(body));
+    l.Num(", turn rate limit ", ((ShapeFloatFn)vt[kBodyMaxTurnSlot / 4])(body));
+    l.Num(", inertia ", inertia[0]);
+    l.Num(" ", inertia[1]);
+    l.Num(" ", inertia[2]);
+    l.Num(", mass centre ", centre[0]);
+    l.Num(" ", centre[1]);
+    l.Num(" ", centre[2]);
+    void* wheels[kCarRecWheels];
+    const int n = CarWheels(body, vt, wheels);
+    Log("experimental: car record: the body: %s, solver iterations %d, %d wheels", l.text, ((BodyIntFn)vt[kBodyIterationsSlot / 4])(body), n);
+    for (int i = 0; i < n; ++i) {
+        void** wvt = *(void***)wheels[i];
+        float spring[3] = {0.f, 0.f, 0.f};
+        ((BodyGetVecFn)wvt[kWheelSuspensionSlot / 4])(wheels[i], spring);
+        Line w;
+        w.Num("radius ", ((ShapeFloatFn)wvt[kWheelRadiusSlot / 4])(wheels[i]));
+        w.Num(", suspension travel ", ((ShapeFloatFn)wvt[kWheelTravelSlot / 4])(wheels[i]));
+        w.Num(", spring ", spring[0]);
+        w.Num(", damper ", spring[1]);
+        w.Num(", target ", spring[2]);
+        w.Num(", inverse wheel mass ", ((ShapeFloatFn)wvt[kWheelInverseMassSlot / 4])(wheels[i]));
+        Log("experimental: car record: wheel %d: %s, flags %X", i, w.text, (u32)((BodyIntFn)wvt[kWheelFlagsSlot / 4])(wheels[i]));
+    }
+}
+
+// One step of the car into the record; when the record is due, into the log.
+void RecordCar(const u8* c, void* body, void** vt, const float* v, const float* w, float ratio, float units) {
+    CarRecStep s = {};
+    for (int i = 0; i < 3; ++i) {
+        s.v[i] = v[i];
+        s.w[i] = w[i];
+    }
+    s.ratio = ratio;
+    s.units = units;
+    s.steer = *(const volatile float*)(c + kCarSteerOffset);
+    s.flags = *(const volatile u32*)(c + kCarFlagsOffset);
+    void* wheels[kCarRecWheels];
+    s.wheels = CarWheels(body, vt, wheels);
+    for (int i = 0; i < s.wheels; ++i) {
+        void** wvt = *(void***)wheels[i];
+        WheelContact k = {};
+        CarRecWheel& to = s.wheel[i];
+        to.on = ((WheelContactFn)wvt[kWheelContactSlot / 4])(wheels[i], &k) != nullptr;
+        to.spin = ((ShapeFloatFn)wvt[kWheelAxleSpeedSlot / 4])(wheels[i]);
+        if (!to.on) continue;
+        to.material = k.material;
+        to.force = k.force;
+        to.sideSlip = k.sideSlip;
+        to.alongSlip = k.alongSlip;
+        to.sideImpulse = k.sideImpulse;
+        to.alongImpulse = k.alongImpulse;
+        to.travel = k.position;
+    }
+    if (!CarRecAdd(g_rec, s) || g_recLines >= 10) return;
+    ++g_recLines;
+    const int jump = g_rec.count - 1 - g_rec.jumpAgo;
+    Log("experimental: car record %d of 10: the body's turn rate jumped at step 0 below (stability %d, sideways grip %d %%, grip %d %%, car "
+        "setup %d). A number like 1234e-2 is 12.34. Per step: speed in %% of the top speed, the step's length (1 = 1/60 s), velocity v and turn "
+        "rate w (x y z, y is the vertical), steering angle, car flags; per wheel: load F, sideways and lengthwise slip ss ls, sideways and "
+        "lengthwise impulse si li, suspension position t, axle speed a, material m; 'air' = the wheel stands on nothing",
+        g_recLines, g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarGrip, g_cfg.expCarSetup);
+    for (int i = 0; i < g_rec.count; ++i) {
+        const CarRecStep& r = CarRecAt(g_rec, i);
+        Line l;
+        l.Num("len ", r.units);
+        l.Num(" v ", r.v[0]);
+        l.Num(" ", r.v[1]);
+        l.Num(" ", r.v[2]);
+        l.Num(" w ", r.w[0]);
+        l.Num(" ", r.w[1]);
+        l.Num(" ", r.w[2]);
+        l.Num(" steer ", r.steer);
+        for (int k = 0; k < r.wheels; ++k) {
+            const CarRecWheel& wh = r.wheel[k];
+            if (!wh.on) {
+                l.Num(" | air a ", wh.spin);
+                continue;
+            }
+            l.Num(" | F ", wh.force);
+            l.Num(" ss ", wh.sideSlip);
+            l.Num(" ls ", wh.alongSlip);
+            l.Num(" si ", wh.sideImpulse);
+            l.Num(" li ", wh.alongImpulse);
+            l.Num(" t ", wh.travel);
+            l.Num(" a ", wh.spin);
+            l.Num(" m ", (float)wh.material);
+        }
+        Log("experimental: car record: step %d: %d %% flags %X %s", i - jump, (int)(r.ratio * 100.f), r.flags, l.text);
+    }
+}
 }  // namespace
 
 // Called before the control of each car (phys_freeze.cpp), on the game's main thread. `units` is the frame delta that control
@@ -194,7 +363,8 @@ void CarStabilityForCar(const void* car, float units) {
     const int mode = g_cfg.expCarStability;
     void** holder = *(void** const*)(c + kCarBodyOffset);
     void* body = holder ? *holder : nullptr;
-    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100;  // with either option the car's motion is measured for the log
+    const bool record = g_cfg.expCarLog != 0;
+    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100 || record;  // with any of them the car's motion is measured for the log
     if (!watch || g_stabBroken || (flags & kCarNoBodyFlag) || !body || !(units > 0.f)) {
         g_stabCar = nullptr;
         return;
@@ -219,12 +389,15 @@ void CarStabilityForCar(const void* car, float units) {
     if (g_stabCar != car) {
         g_stabCar = car;
         g_stab = CarStab();
+        g_rec = CarRec();
+        if (record) LogCarBody(body, vt);
         if (g_stabLines < 12) {
             ++g_stabLines;
             Log("experimental: car stability: watching the car you drive (mode %d): %d %% of its top speed, the body turns at %d mrad/s", mode,
                 (int)(ratio * 100.f), Milli(w[1]));
         }
     }
+    if (record) RecordCar(c, body, vt, v, w, ratio, units);
     const CarStabOut out = CarStabStep(g_stab, mode, v[0], v[2], w[1], ratio, units);
     const u32 tick = GetTickCount();
     if (ratio >= kCarStabFrom) {
@@ -375,7 +548,8 @@ bool InstallExperimental() {
         }
         Log("experimental: car setup %d (0 = the port's, 1 = the console's suspension, 2 = and the console's tyre force) (%s)", g_cfg.expCarSetup,
             g_carSetupReady ? "ready" : "not available");
-        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%", g_cfg.expCarStability, g_cfg.expCarSideGrip);
+        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d", g_cfg.expCarStability,
+            g_cfg.expCarSideGrip, g_cfg.expCarLog);
     }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;
