@@ -260,6 +260,7 @@ struct Config {
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
     int expCarSetup;       // the player's car: 0 = the port's setup, 1 = the console's suspension, 2 = and the console's tyre force scale
     int expCarBrakes;      // the player's car: the brake torque, % of the game's
+    int expCarSideGrip;    // the player's car: the scale of the sideways tyre force alone, % of the game's (100 = the game's)
     int expCarStability;   // the player's car: the body may not turn much faster than its path does (0 = off, 1 = mild, 2 = strong)
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
     int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)

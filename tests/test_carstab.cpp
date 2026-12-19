@@ -130,8 +130,9 @@ int main() {
             o = CarStabStep(s, 2, 0.f, 20.f, yaw, 0.8f, 1.f);
             yaw = o.yaw + 0.1f;
         }
-        Check(o.set && o.yaw < 0.f && o.yaw > -0.2f, "a body spinning on a straight path is held, and turned back a little", o.yaw);
-        Check(s.slide > 0.2f && s.slide < 0.32f, "the sum stops near the strong limit", s.slide);
+        Check(o.set && o.yaw == 0.f, "a body spinning on a straight path is stopped, not turned the other way", o.yaw);
+        // the rule cannot turn the body back, so what the tyres add in each step still counts: 0.1 rad/s for 4 s, less the fade
+        Check(s.slide > 0.2f && s.slide < 0.5f, "past the limit the slide grows only by what the tyres add in a step", s.slide);
         o = CarStabStep(s, 2, 0.f, 20.f, -5.f, 0.8f, 1.f);
         Check(!o.set, "turning back towards the path is never held", o.set);
         o = CarStabStep(s, 2, 20.f, 0.f, 5.f, 0.8f, 1.f);  // the velocity turned 90 degrees in one call: a hit
@@ -154,6 +155,47 @@ int main() {
         }
         Check(oa.set && ob.set && std::fabs(oa.yaw + ob.yaw) < 1e-4f, "left and right are treated alike", oa.yaw + ob.yaw);
         Check(std::fabs(oa.path - 0.6f) < 0.01f, "the path's turn rate is read right (0.01 rad per 1/60 s)", oa.path);
+    }
+    // 7. The fault of 0.8.26, from a player's log: the path turned at 6.3 rad/s, the body at 1.2 the same way, and the rule sent
+    //    the body to 5.3. A path that turns faster than the body is not a spin: nothing may be written.
+    {
+        CarStab s;
+        CarStabOut o = CarStabStep(s, 1, 0.f, 20.f, 1.233f, 0.54f, 1.f);
+        const float ang = 6.305f / 60.f;
+        o = CarStabStep(s, 1, 20.f * std::sin(ang), 20.f * std::cos(ang), 1.233f, 0.54f, 1.f);
+        Check(std::fabs(o.path - 6.305f) < 0.05f, "the logged path rate is reproduced", o.path);
+        Check(!o.set, "a path turning faster than the body is left alone", o.yaw);
+    }
+    //    And with mode 0 the rule only measures: the same spin as in 5 is summed up and nothing is written.
+    {
+        CarStab s;
+        CarStabOut o = {};
+        for (int i = 0; i < 60; ++i) o = CarStabStep(s, 0, 0.f, 20.f, 5.f, 0.8f, 1.f);
+        Check(!o.set && o.slide > 1.4f, "mode 0 measures and never writes", o.slide);
+    }
+    // 8. Whatever comes in, the rate written is between the body's own and zero.
+    {
+        unsigned seed = 12345;
+        auto next = [&seed]() {
+            seed = seed * 1664525u + 1013904223u;
+            return (float)(seed >> 8) / 16777216.0f * 2.f - 1.f;  // -1..1
+        };
+        CarStab s;
+        float heading = 0.f;
+        int written = 0;
+        for (int i = 0; i < 200000; ++i) {
+            heading += next() * 0.12f;
+            const float yaw = next() * 6.f, ratio = 0.1f + (next() + 1.f) * 0.5f;
+            const CarStabOut o = CarStabStep(s, 1 + (i & 1), 20.f * std::sin(heading), 20.f * std::cos(heading), yaw, ratio, (i % 3) ? 1.f : 2.f);
+            if (!o.set) continue;
+            ++written;
+            const bool inside = yaw >= 0.f ? (o.yaw >= 0.f && o.yaw < yaw) : (o.yaw <= 0.f && o.yaw > yaw);
+            if (!inside) {
+                Check(false, "the rule only takes rotation off", o.yaw);
+                break;
+            }
+        }
+        Check(written > 1000, "the random run does exercise the rule", written);
     }
     if (g_failed) {
         std::printf("carstab: %d checks FAILED\n", g_failed);
