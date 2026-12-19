@@ -524,7 +524,7 @@ The project owner dumped five package files from their own Xbox 360 copy of the 
 | `effect.pkg` | 161 packed blobs: textures and models of effects | `UPDATA/EFFECT` | 152 differ from every PC resource; not analysed ([14.6](#146-effects-and-light-textures)) |
 | `light.pkg` | packed texture blobs | — | not analysed |
 
-The PC side was read from the game's own archives with `tools/dpserial.py`. A third source is the console frame capture already used in [13.7](#137-the-final-composite-shader): it holds the textures of one frame, among them the sharp scene, the blurred copy and the bloom, which is what made a measurement possible in [14.4](#144-why-the-console-is-blurrier).
+The PC side was read from the game's own archives with `tools/dpserial.py`; the packages were taken apart and compared with `tools/x360pkg.py`. All the scripts of this section are in the repository and listed in [tools/README.md](../../tools/README.md). A third source is the console frame capture already used in [13.7](#137-the-final-composite-shader): it holds the textures of one frame, among them the sharp scene, the blurred copy and the bloom, which is what made a measurement possible in [14.4](#144-why-the-console-is-blurrier).
 
 Limits, as before: no file here was seen at work in a running console. The capture comes from an emulator that renders at twice the console's resolution.
 
@@ -569,7 +569,7 @@ The soft focus of 0.24 at every hour of this set means that on the console about
 
 ### 14.3 The composite shader, in full
 
-`compiled.pkg` holds the console's shaders with their constant tables, so names and registers are known and nothing has to be guessed from an emulator's translation. A small disassembler for the console's microcode was written for this (the project keeps it outside the repository, with the dumps). There is **exactly one composite** (its container starts at 0x7E40), and no shader in the package has anything like the PC's night tone.
+`compiled.pkg` holds the console's shaders with their constant tables, so names and registers are known and nothing has to be guessed from an emulator's translation. A small disassembler for the console's microcode was written for this, `tools/xenosdis.py`; `--list` prints the package's 9 sets and 992 shaders with their constant names. There is **exactly one composite** (the shader at 0x7E40, pixel shader 5 of the second set), and no shader in the package has anything like the PC's night tone.
 
 ```
 dof   = tex(g_tDof,  uv).rgb                    // the blurred scene, 256x144
@@ -638,13 +638,13 @@ The rows for 2560 and 3840 are read from three players' logs (the mod logs the s
 | 0x1B0E | 10h | 8 | 1 |
 | 0x1B20 | 3Ah | 8 | 1 |
 
-What the three numbers do was not decoded. They sit in the event that handles the race's time limit, so a changed timing of that race on PC is the likely meaning; nothing was built from it.
+All three commands deal with a button. 3Ah is the button test (a confirmed opcode: a mask into the condition register), 10h stands in front of it with the same number, and 82h shows message 3FF7h with a choice. The console's script waits for mask 8, the PC's for mask 1, which is the mask most button tests of the other scripts use (56 of the 103 uses of 3Ah on PC). So the likely meaning is **which button answers this prompt**, changed for the PC's controls, and not a changed timing, as this section first guessed from the event's name. Which buttons the masks 1 and 8 are was not decoded; nothing was built from it. (`tools/x360pkg.py cmp-scripts` finds the script, `tools/dsb.py diff` shows the three commands.)
 
 ### 14.6 Effects and light textures
 
-`effect.pkg` holds 161 packed blobs without names: textures in the console's format and effect models. Only 9 of them match a PC `UPDATA/EFFECT` resource byte for byte; the other 152 differ, which for textures is expected (another pixel format and byte order) and says nothing yet about their content. They have not been decoded. They are the material for the open issue about the shadows' spray being black on PC and purple on the console ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): the effect's textures and blend modes of the two versions can be compared once the console format is read.
+`effect.pkg` holds 161 packed blobs without names: 152 textures in the console's format (`XPC2`) and 9 effect models (`XMD3`), plus two stretches of data stored without packing (12,410 and 979,098 bytes, format not looked at). Only 9 of them match a PC `UPDATA/EFFECT` resource byte for byte; the other 152 differ, which for textures is expected (another pixel format and byte order) and says nothing yet about their content. They have not been decoded. They are the material for the open issue about the shadows' spray being black on PC and purple on the console ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): the effect's textures and blend modes of the two versions can be compared once the console format is read.
 
-`light.pkg` holds packed texture blobs, not the light parameter files. Not analysed.
+`light.pkg` holds five packed textures, one packed model and one texture stored without packing, not the light parameter files. Not analysed.
 
 ### 14.7 Colour of the reference pictures
 
@@ -708,3 +708,5 @@ What is possible inside these limits, and partly exists: supersampling, SMAA and
 | `ConsoleBlurPass` (the console-sized copy of the blurred scene) | `src/ui/overlay.cpp` |
 | `ConsoleBlurBegin`, `ConsoleBlurEnd`, the `c22` line of the composite copy, point 7 of the file header | `src/ui/xbox_look.cpp` |
 | The reader of `SCREEN.PEA` | `tools/screenpea.py` |
+| The console package tool, the shader disassemblers, the script and table readers | `tools/x360pkg.py`, `tools/xenosdis.py`, `tools/d3d9dis.py`, `tools/dsb.py`, `tools/prm.py` ([tools/README.md](../../tools/README.md)) |
+| The measurements on the captured frame | `tools/capture/composite_check.py`, `blur_fit.py`, `blur_sim.py`, `rdc_lz4.c` |

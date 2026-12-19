@@ -414,7 +414,7 @@ A command in the bytecode is an 8-byte header (block length, parameter length, o
 
 **What the mod does.**
 
-1. *Build time.* A Python script outside the mod (`build900.py` of the project's script tools) assembles script **900** and writes it as a byte array into `src/lab_dsb.h` (2577 bytes, 16 events), with the list of offsets the game will relocate.
+1. *Build time.* A Python script (`tools/build_lab_dsb.py`, on top of the script library `tools/dsb.py`) assembles script **900** and writes it as a byte array into `src/lab_dsb.h` (2577 bytes, 16 events), with the list of offsets the game will relocate.
 2. *Registration* (`LabRegister`). The first 8 bytes of the loader and of `RunEvent` are checked. The event core must be ready (its slot table pointer at `+AECh` equals 0xBE06A0). The array is copied into a fresh read-write buffer that is **never freed**, because running threads point into it, and because relocation is not idempotent: the same copy must never be given twice. Then the loader is called.
 3. *Running.* `RunEvent(0, 900, event, 0, actor, 0)`. The mod refuses unless the game is in free play: gameplay mode 3, no script event active, no scene, no video, no event block.
 4. *Knowing when it is over* (`LabProcess`). The mod scans the 32 processes for one whose event record pointer (`+48h`) lies inside its buffer.

@@ -321,8 +321,9 @@ Only XMD files are packed at file level; all other resources are stored raw.
 - **XNV** (node tree, 64,280 bytes each): name, counts, then nodes of 0x34 bytes with a 20-character name, parent and index; a snapshot of in-memory structures (meaning is a guess).
 - **XAM2, XCA1** (animations and animation lists): magic, u32 size; not analysed further.
 - **MES** (`MES_ALL.MES`): `'.MES'`, u32 version 1, u32 id count (20,003), u32 offsets[count] (0 = no text, not monotonic). A record is four 16-bit words (window style, line count, flags, a width-like value) followed by counted runs of 16-bit codes. A code is a font atlas cell; ASCII is stored as `ASCII - 0x20`. Control words: 0xFFFE end of line, 0xFFF2 new page, 0xFFFF end.
-- **DSB**: event scripts, magic `'6BSD'`, version 11 required; see section 8.
-- **PRM** (parameter tables, little-endian): u32 column count, a schema string of digits 1/2/4 (column widths in bytes), NUL, padding to 4, in 146 files one extra u32, u32 row count, then the rows.
+- **DSB**: event scripts, magic `'6BSD'`, version 11 required; see section 8. Reader and writer: `tools/dsb.py`.
+- **PRM** (parameter tables, little-endian): u32 column count, a schema string of digits 1/2/4 (column widths in bytes), padding to 4, u32 row count, then the rows. In 326 of the 410 files (language copies counted) the first count is 0 and a second u32 holds the real one; what the zero means is not known. Reader: `tools/prm.py`.
+- **XOP** (object placement of an area): u32 count, records of 0x3C bytes (category, number, position, rotation, scale, offset of the attributes), three blocks each led by its size, then strings. A record's attributes describe themselves with the same digit string as PRM. The boxes that start script events are records with the attribute set `1111222211221111114444` and class 0 (251 boxes, each naming an existing script and event). The rest is only partly understood. Reader: `tools/xop.py`.
 - **Big-endian tables**: `HOUSE_LIST.NOD` (81 records of 0x50 bytes keyed by a building model id), `ITM_LIST.SRL` (791 records of three i32: XMD, XPC, XNV id), `NPC_LIST.SRL`, `LOADPOS.ROA`, `PLACE.ROA`, `PARKING.ROA`, `SCREEN.PEA`. They are stored big-endian and swapped by the callback after reading.
 - Others identified by magic only: XPM (cooked PhysX mesh), XWP, XLY (UI layouts), DPB.
 
