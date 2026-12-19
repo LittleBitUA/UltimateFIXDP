@@ -171,7 +171,7 @@ The other programs run by `make test` check logic that lives in headers without 
 |---|---|
 | `test_pacer` | The frame pacer (`pacer.h`) with synthetic frame times. |
 | `test_stepplan` | Whole physics steps at high frame rates (`stepplan.h`). |
-| `test_carstab` | The car stability rule (`carstab.h`) on a single-track car model: a car within its grip is left alone, a spin is held, both sides and three frame rates. Also the car record: when a jump of the turn rate makes a record due, and what it holds. Also the two-wheel grip rule: the game's force on three and four loaded wheels, the floor after three steps on two, the way back over twenty steps, its bounds. |
+| `test_carstab` | The car stability rule (`carstab.h`) on a single-track car model: a car within its grip is left alone, a spin is held, both sides and three frame rates. Also the car record: when a jump of the turn rate makes a record due, and what it holds. Also the two-wheel grip rule: the game's force on three and four loaded wheels, the floor after three steps on two, the way back over twenty steps, its bounds. Also the mass-centre rule (the drop is taken from the game's height once, a change of level and switching off start from the game's height) and the push down (its bounds and its growth with the speed). |
 | `test_hash` | The texture hash (`hash.h`) against the reference SuperFastHash on random data. |
 | `test_dsreport` | DualSense report layouts and CRC (`dsreport.h`). |
 | `test_surround` | Speaker layouts and matrix arithmetic (`surround.h`). |
@@ -259,6 +259,8 @@ The keys of 0.8.2:
 | `CarSideGrip` | 100 | 5 to 100 (%) | at once |
 | `CarLog` | 0 | 0 or 1 | at once |
 | `CarTwoWheelGrip` | 0 | 0 to 3 | at once |
+| `CarMassCentre` | 0 | 0 to 3 (units lower) | at once |
+| `CarDownforce` | 0 | 0 to 3 (25, 50, 100 % of the weight at top speed) | at once |
 | `SunLightDistance` | 1000 | 1000 to 10000 | at once |
 | `TwoSidedModels` | 0 | 0 or 1 | at once |
 | `SceneFloor` | 0 | 0 or 1 | at once |

@@ -260,6 +260,8 @@ struct Config {
     int expCarStability;   // the player's car: the body may not turn much faster than its path does (0 = off, 1 = mild, 2 = strong)
     int expCarLog;         // the player's car: what the body and each wheel do around a sudden turn goes into the log; reads only
     int expCarTwoWheelGrip;  // the player's car: the sideways tyre force falls while fewer than three wheels carry it (0 = off, 1..3)
+    int expCarMassCentre;  // the player's car: the mass centre this many units below the height the game sets (0 = the game's, 1..3)
+    int expCarDownforce;   // the player's car: a push down growing with the square of the speed (0 = off, 1..3 = 25/50/100 % of the weight at top speed)
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
     int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)
     int sceneCameras;      // the stage's fixed camera areas, as on the Xbox 360 (the PC build finds the areas but no longer moves the camera)

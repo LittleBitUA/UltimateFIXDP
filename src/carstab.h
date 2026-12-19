@@ -221,4 +221,78 @@ inline float CarGroundStep(CarGround& g, int loaded, int wheels, float floor, fl
     return g.k;
 }
 
+// ---- Keeping the car on its wheels: a lower mass centre and a push down (CarMassCentre, CarDownforce, issue 38).
+//
+// A player's log of 0.8.29 counted the wheels that carry load in every step of ordinary driving: all four in only 63 to 72 %
+// of the steps, three in 10 to 15 %, two or fewer in the rest. His ten records add what follows: the car corners on the outer
+// pair with the inner pair in the air, leaves the road with all four in the air, and three of the ten sudden turns are the car
+// hitting something while it is in that state (the velocity changes by 128 to 426 units/s within one step, where its wheels
+// could have given 3 to 18 at their measured ceiling). So the trouble starts before any tyre rule can act: the car does not
+// stay on its wheels.
+// The game has two levers of its own against that, both in the player's driving function (FUN_00555B50), and these options
+// add to them with the same library calls:
+//  - It sets the height of the body's mass centre in every call (00556F9D in ordinary driving, 00556B63 and 00556DB7 with
+//    the hand brake): the model's height minus 0.006 for each unit/s of speed, so up to 3.3 units lower at the top speed of
+//    550. CarMassCentre puts it a fixed distance lower still, right after the game has set its own, so the tyres' sideways
+//    force leans the car less and the inner wheels keep their load longer.
+//  - It pushes the body down with 10000 (a fifth of the weight) while the hand brake is on (00556BCB, 00556E1F), and not at
+//    all in ordinary driving. CarDownforce adds a push straight down that grows with the square of the speed and is a set
+//    share of the car's weight at the top speed: nothing at rest, so the car stands as the game left it.
+// Both are constants of the option's level: nothing is fed back from the car's motion.
+constexpr float kCarGravity = 49.8f;  // units/s^2, measured in the player's records (0.83 units/s per step of 1/60 s)
+
+// CarMassCentre's levels in world units (about ten to a metre): 0 = the game's height.
+inline float CarCentreDrop(int level) {
+    return level == 1 ? 1.f : level == 2 ? 2.f : level == 3 ? 3.f : 0.f;
+}
+
+struct CarCentre {
+    bool has = false;  // the body holds a height the mod set
+    float mine = 0.f;  // that height (the caller stores what the body reports after the set)
+    float game = 0.f;  // the height the game set last
+    float drop = 0.f;  // the distance `mine` was made with
+};
+
+// After the game's control of the car. `now`: the mass centre's height the body reports. The game sets its own height in
+// every call, so a height that is not the mod's last one is the game's, and the result is that minus `drop`. A height that
+// still is the mod's last one means the game did not set it in this call: nothing is done then (the drop is never applied
+// twice), unless the option's level changed or went off, in which case the result is made from the game's last height again
+// (with the option off that gives the game's height back). Returns whether `*set` is to be given to the body.
+inline bool CarCentreStep(CarCentre& s, float now, float drop, float* set) {
+    if (!(now > -1000.f && now < 1000.f)) {  // not a height (also a NaN)
+        s.has = false;
+        return false;
+    }
+    if (!(drop > 0.f)) drop = 0.f;  // off (also a NaN)
+    if (drop > 3.f) drop = 3.f;
+    const bool mine = s.has && now == s.mine;
+    if (mine && drop == s.drop) return false;
+    if (!mine) s.game = now;
+    if (drop == 0.f) {
+        s.has = false;
+        if (!mine) return false;  // the game's height is in the body already
+        *set = s.game;
+        return true;
+    }
+    *set = s.game - drop;
+    s.mine = *set;
+    s.drop = drop;
+    s.has = true;
+    return true;
+}
+
+// CarDownforce's levels as the share of the car's weight pushed down at the top speed: 0 = off.
+inline float CarPressShare(int level) {
+    return level == 1 ? 0.25f : level == 2 ? 0.5f : level == 3 ? 1.f : 0.f;
+}
+
+// The push down in the library's force units for a car of `mass` at `ratio` of its top speed: never negative, never above
+// `share` of the weight, zero for numbers that cannot be a car's.
+inline float CarPressForce(float share, float mass, float ratio) {
+    if (!(share > 0.f) || !(mass > 1.f && mass < 1e7f) || !(ratio > 0.f)) return 0.f;
+    if (share > 1.f) share = 1.f;
+    if (ratio > 1.f) ratio = 1.f;
+    return share * mass * kCarGravity * ratio * ratio;
+}
+
 }  // namespace ufx

@@ -1059,6 +1059,14 @@ constexpr uint32_t kBodyIterationsSlot = 0x178, kBodyMassCentreSlot = 0xA0, kBod
 constexpr uint32_t kBodyShapeCountSlot = 0x4C, kBodyShapesSlot = 0x50, kShapeTypeSlot = 0x5C, kShapeTypeWheel = 4;
 constexpr uint32_t kWheelRadiusSlot = 0xA8, kWheelTravelSlot = 0xAC, kWheelSuspensionSlot = 0xC4, kWheelInverseMassSlot = 0xD0;
 constexpr uint32_t kWheelFlagsSlot = 0xD4, kWheelAxleSpeedSlot = 0xF4, kWheelContactSlot = 0xF8;
+// What CarMassCentre and CarDownforce call, as the game's own driving function does: +7Ch of the body is
+// NpActor::setCMassOffsetLocalPosition (named by the library; one argument, the address of three floats; the game calls it at
+// 00556B63, 00556DB7 and 00556F9D right after reading the place with +A0h, changing the height alone), +120h is
+// NpActor::addForce (the force's address, the mode 0 = a force for the step, 1 = wake the body; the game's calls: 005565CD,
+// 00556BCB, 00556E1F). Of a wheel, +2Ch is the getter between setLocalOrientation (+24h) and setGlobalPose (+34h), the middle
+// one of three: the wheel's place in the body by the order of the library's header (getLocalPose, getLocalPosition,
+// getLocalOrientation); it takes the result's address. It only feeds a line of the car record.
+constexpr uint32_t kBodySetMassCentreSlot = 0x7C, kBodyAddForceSlot = 0x120, kShapeLocalPositionSlot = 0x2C;
 constexpr uint32_t kCarSteerOffset = 0x4E0;  // the steering angle the car is at, radians
 // Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
 constexpr SiteDef kSiteItemTimers[2] = {
