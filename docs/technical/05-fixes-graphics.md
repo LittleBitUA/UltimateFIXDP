@@ -362,7 +362,7 @@ c += offset
 
 In that frame k = 0.05, chroma = 0.5, offset = (0.04, 0, 0.02), key = 0.24: the same numbers the PC game hands over. So `XboxContrastFormula=1` and `XboxChromaFormula=1` are the console's; the other values stay only for comparing.
 
-The capture also shows what the console does **not** have: the PC shader's night tone (`lerp(col, luma * (1.05, 0.97, 1.27), night)`, which replaces up to 63 % of the colour by a tinted grey in a dark scene), a clamp after the offset, and soft highlights. A player's side-by-side frame (PC with the look: washed out, magenta cast, lifted blacks; console: saturated, deep blacks) fits the night tone being the difference. That is an inference from one capture and one comparison, not a measurement; the console's other shader variants were not seen. With the look on, the night tone is dropped in proportion to `XboxGrade`; `XboxNightTint=1` keeps it.
+The capture also shows what the console does **not** have: the PC shader's night tone (`lerp(col, luma * (1.05, 0.97, 1.27), night)`, which replaces up to 63 % of the colour by a tinted grey in a dark scene), a clamp after the offset, and soft highlights. A player's side-by-side frame (PC with the look: washed out, magenta cast, lifted blacks; console: saturated, deep blacks) fits the night tone being the difference. That was an inference from one capture and one comparison. Since 2026-12-19 it is known from the console's own shader file that the console has exactly one composite and no night tone in any shader ([09, 14.3](09-xbox-360-comparison.md#143-the-composite-shader-in-full)); that the night tone explains that one side-by-side frame is still an inference. With the look on, the night tone is dropped in proportion to `XboxGrade`; `XboxNightTint=1` keeps it.
 
 Only variant 30 is ported. Another variant, or another mod's shader, is reported once and its bytecode saved as `UltimateFix\composite_<fnv>.bin` for later support.
 
@@ -432,7 +432,7 @@ Only variant 30 is ported. Another variant, or another mod's shader, is reported
 
 **Cause.** Two differences, found by decoding the console's composite from the shaders on its disc (`compiled.pkg` of the user's own dump, container at 7E40h) and checking it against a frame capture of the console version:
 
-1. **The size of the copy.** The filter that makes the copy is weak on both machines: 3 taps of sigma 0.5 on PC (FUN_006E9AD0); on the console a loop over up to 8 weights whose values are set by code that is not on this machine, but the capture measures it: the sharp scene put through a box and 3 taps of about 0.2 / 0.6 / 0.2 gives the captured copy to 2.8 levels of 255, and wider kernels fit worse. The softness is the size of the copy. On the console it is 256x144 for a 1024x576 scene. On PC it is 0.35 of the scene: 448x252 at the game's own 1280x720, and it grows with the mod's 3D resolution (672x378 at 1920, 1344x756 at 3840). One of its texels covers 1.75 to 5 times less of the screen, so mixing it in changes little.
+1. **The size of the copy.** The filter that makes the copy is weak on both machines: 3 taps of sigma 0.5 on PC (FUN_006E9AD0); on the console a loop over up to 8 weights whose values are set by code that is not on this machine, but the capture measures it: the sharp scene put through a box and 3 taps of about 0.2 / 0.6 / 0.2 gives the captured copy to 2.8 levels of 255, and wider kernels fit worse. The softness is the size of the copy. On the console it is 256x144 for a 1024x576 scene. On PC it is 0.35 of the scene: 448x252 at the game's own 1280x720, and it grows with the mod's 3D resolution (672x378 at 1920, 896x504 at 2560, 1344x756 at 3840; the last two read from players' logs). One of its texels covers 1.75 to 5 times less of the screen, so mixing it in changes little.
 2. **The mix.** The console takes `t = d + (1 - d) * soft` (`d` = the depth curve), the PC `max(d, soft)`: equal where `d` is 0 or 1, the console more blurred between.
 
 The depth curve itself matches (the console reads it from a 256x32 texture built from the four distances, the PC works it out from c15), apart from the guard of a zero-length slope (1 on the console, 0.1 on PC), which the mod leaves alone.
@@ -445,7 +445,7 @@ The depth curve itself matches (the console reads it from a 256x32 texture built
 
 **Code.** `ConsoleBlurPass` in `src/ui/overlay.cpp`; `ConsoleBlurBegin` / `ConsoleBlurEnd`, the `c22` line of the shader and point 7 of the header in `src/ui/xbox_look.cpp`. Off by default.
 
-**Status.** not run in the game; the HLSL is compiled on the player's machine (a compile error is written to the log and leaves the game's picture as it is). The log names the sizes: `console blur: the blurred scene of the composite is the mod's WxH copy`.
+**Status.** tried by the project owner on 2026-12-19 ("seems to work": the shaders build and the blur shows); not compared side by side with the console, and no player's log with it has been seen yet. The HLSL is compiled on the player's machine (a compile error is written to the log and leaves the game's picture as it is). The log names the sizes: `console blur: the blurred scene of the composite is the mod's WxH copy`. The whole comparison behind it is in [09, section 14](09-xbox-360-comparison.md#14-the-consoles-own-files-2026-12-19).
 
 ---
 
