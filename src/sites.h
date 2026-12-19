@@ -1042,8 +1042,9 @@ constexpr uint32_t kCarBodyOffset = 0x26C, kCarFlagsOffset = 0x434, kCarNoBodyFl
 // the player's driving function when flag 8000h is on (10000h and 20000h are the two computer drivers). The body (the physics
 // library's actor, version 2.8.1) is called through its table as the game does it: +E8h reads the velocity into three floats
 // and +E0h sets it (00557F1D..00557F6C: with no wheel on the ground the game takes 70 % off an upward speed above 5). The turn
-// rate has the next slot of each pair, +ECh to read and +E4h to set: the game itself never calls them, so these two follow
-// from the order of the library's interface (which agrees with every slot the game does use, from +4Ch to +160h).
+// rate has the next slot of each pair, +ECh to read and +E4h to set. The game itself never calls them; the library names them
+// (PhysXCore.dll 2.8.1: slot +E4h holds NpActor::setAngularVelocity, the function at +ECh reports itself as
+// Actor::getAngularVelocity), and a player's log of 0.8.26 shows them at work.
 constexpr uint32_t kCarDrivenOffset = 0x12F0, kCarPlayerFlag = 0x8000;
 constexpr uint32_t kBodyGetVelocitySlot = 0xE8, kBodyGetTurnSlot = 0xEC, kBodySetTurnSlot = 0xE4;
 // Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
