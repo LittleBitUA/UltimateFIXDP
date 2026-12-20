@@ -214,6 +214,15 @@ bool g_plantBroken = false;  // the body's answers made no sense: both options a
 int g_plantLines = 0;
 typedef void(__attribute__((thiscall)) * BodyForceFn)(void* self, const float* force, int mode, int wake);
 int g_bodyLines = 0;  // "the car's body" lines written
+// The full trace (CarTrace): the file car_trace.csv in the UltimateFix folder, one line per call of the car's control.
+HANDLE g_trace = INVALID_HANDLE_VALUE;
+bool g_traceTried = false;   // the file was asked for (it is made once a game run)
+bool g_traceFull = false;    // the size limit was reached: nothing more is written
+u32 g_traceBytes = 0, g_traceRows = 0;
+u64 g_traceStart = 0;        // TickNow() of the first line
+float g_traceUnits = 0.f;    // the step length the car's control saw in this call
+bool g_traceStab = false;    // the stability aid changed the turn rate in this call
+constexpr u32 kCarTraceMost = 48u << 20;  // bytes: about a quarter of an hour of driving
 
 // A float as text without %f: four significant digits and a power of ten, "-1234e-2" for -12.34. Returns the length.
 int Sci(char* out, float x) {
@@ -393,6 +402,165 @@ void RecordCar(const u8* c, void* body, void** vt, const float* v, const float* 
         Log("experimental: car record: step %d: %d %% flags %X %s", i - jump, (int)(r.ratio * 100.f), r.flags, l.text);
     }
 }
+
+// One line of the trace file being built: fields end with a comma, the last one with the line's end.
+struct TraceRow {
+    char text[4096];
+    int n = 0;
+    bool Room() const { return n < (int)sizeof(text) - 40; }
+    void Num(float x) {
+        if (!Room()) return;
+        n += CarTraceNum(text + n, x);
+        text[n++] = ',';
+    }
+    void Vec(const float* v, int count) {
+        for (int i = 0; i < count; ++i) Num(v[i]);
+    }
+    void Int(const char* fmt, u32 x) {
+        if (!Room()) return;
+        n += wsprintfA(text + n, fmt, x);
+        text[n++] = ',';
+    }
+    void Empty(int count) {
+        for (int i = 0; i < count && Room(); ++i) text[n++] = ',';
+    }
+    void Text(const char* s) {
+        while (*s && Room()) text[n++] = *s++;
+    }
+    void End() {
+        if (n > 0 && text[n - 1] == ',') --n;
+        text[n++] = '\r';
+        text[n++] = '\n';
+    }
+};
+bool TraceWrite(const TraceRow& row) {
+    DWORD written = 0;
+    if (!WriteFile(g_trace, row.text, (DWORD)row.n, &written, nullptr) || written != (DWORD)row.n) return false;
+    g_traceBytes += written;
+    return true;
+}
+void TraceStop(const char* why) {
+    g_traceFull = true;
+    if (g_trace != INVALID_HANDLE_VALUE) CloseHandle(g_trace);
+    g_trace = INVALID_HANDLE_VALUE;
+    Log("experimental: car trace: %s; UltimateFix\\car_trace.csv holds %u lines, %u KB, and is closed until the game is restarted", why,
+        g_traceRows, g_traceBytes / 1024);
+}
+
+// One call of the car's control into the trace file, after the game's control and the mod's own rules have run and before
+// the physics step. `centre` is the mass centre the body holds now, `press` the push down the mod added for the step.
+void TraceCar(const u8* c, void* body, void** vt, float ratio, const float* centre, float press) {
+    if (g_traceFull) return;
+    float v[4] = {}, w[4] = {}, at[4] = {}, turn[4] = {};
+    ((BodyGetVecFn)vt[kBodyGetVelocitySlot / 4])(body, v);
+    ((BodyGetVecFn)vt[kBodyGetTurnSlot / 4])(body, w);
+    // a car that stands still is not written
+    if (Size(v[0]) + Size(v[1]) + Size(v[2]) < 1.f && Size(w[0]) + Size(w[1]) + Size(w[2]) < 0.02f) return;
+    ((BodyGetVecFn)vt[kBodyPositionSlot / 4])(body, at);
+    ((BodyGetVecFn)vt[kBodyQuatSlot / 4])(body, turn);
+    if (g_trace == INVALID_HANDLE_VALUE) {
+        if (g_traceTried) return;
+        g_traceTried = true;
+        wchar_t path[MAX_PATH + 16];
+        lstrcpyW(path, g_paths.dataDir);
+        lstrcatW(path, L"car_trace.csv");
+        g_trace = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_trace == INVALID_HANDLE_VALUE) {
+            g_traceFull = true;
+            Log("experimental: car trace: could not create UltimateFix\\car_trace.csv (error %u), nothing is written", GetLastError());
+            return;
+        }
+        g_traceStart = TickNow();
+        TraceRow head;
+        head.Text("us,len,speed,flags,steer,loaded,two_wheel_share,stability_set,centre_game_y,press,"
+                  "px,py,pz,qx,qy,qz,qw,vx,vy,vz,wx,wy,wz,cx,cy,cz,car_d4c,car_d50,car_d54,car_d58,car_d5c,car_84c,");
+        for (int i = 0; i < kCarRecWheels; ++i) {
+            char name[400];
+            wsprintfA(name, "w%d_on,w%d_F,w%d_px,w%d_py,w%d_pz,w%d_nx,w%d_ny,w%d_nz,w%d_ax,w%d_ay,w%d_az,w%d_sx,w%d_sy,w%d_sz,w%d_along_slip,"
+                            "w%d_side_slip,w%d_along_imp,w%d_side_imp,w%d_material,w%d_t,w%d_spin,w%d_steer,w%d_motor,w%d_brake,",
+                      i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, i);
+            head.Text(name);
+        }
+        head.End();
+        if (!TraceWrite(head)) {
+            TraceStop("could not write");
+            return;
+        }
+        Log("experimental: car trace: writing UltimateFix\\car_trace.csv, one line per call of the control of the car you drive while it "
+            "moves (up to %u MB). Columns: us = microseconds since the first line, len = the step's length (1 = 1/60 s), speed = share "
+            "of the top speed, flags = the car's flags (hex), steer = steering angle in radians, loaded = wheels that carry load, "
+            "two_wheel_share, stability_set and press = what the mod's own rules did, centre_game_y = the mass centre's height as the "
+            "game set it", kCarTraceMost >> 20);
+        Log("experimental: car trace: p = the body's place, q = its orientation (a quaternion x y z w), v = velocity, w = turn rate, c = "
+            "the mass centre in the body as it is now, car_* = the game's own numbers its mass-centre rule is made of; per wheel: on, "
+            "load F, the contact's point p, normal n, lengthwise a and sideways s directions (all in the world), slips, impulses, "
+            "material, suspension position t, axle speed, steer angle, motor and brake torque");
+    }
+    TraceRow r;
+    r.Int("%u", TickMicros(g_traceStart, TickNow()));
+    r.Num(g_traceUnits);
+    r.Num(ratio);
+    r.Int("%X", *(const volatile u32*)(c + kCarFlagsOffset));
+    r.Num(*(const volatile float*)(c + kCarSteerOffset));
+    void* wheels[kCarRecWheels];
+    const int count = CarWheels(body, vt, wheels);
+    WheelContact k[kCarRecWheels] = {};
+    bool on[kCarRecWheels] = {};
+    const float mass = ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body);
+    const float least = Finite(mass, 1e7f) && mass > 1.f ? mass * kCarLoadPerMass : 0.1f;
+    int loaded = 0;
+    for (int i = 0; i < count; ++i) {
+        void** wvt = *(void***)wheels[i];
+        on[i] = ((WheelContactFn)wvt[kWheelContactSlot / 4])(wheels[i], &k[i]) != nullptr;
+        if (on[i] && k[i].force > least && k[i].force < 1e12f) ++loaded;
+    }
+    r.Int("%u", (u32)loaded);
+    r.Num(g_sideHold);
+    r.Int("%u", g_traceStab ? 1u : 0u);
+    r.Num(g_centre.game);
+    r.Num(press);
+    r.Vec(at, 3);
+    r.Vec(turn, 4);
+    r.Vec(v, 3);
+    r.Vec(w, 3);
+    r.Vec(centre, 3);
+    for (u32 o = kCarCentreTermsOffset; o < kCarCentreTermsOffset + 5 * 4; o += 4) r.Num(*(const volatile float*)(c + o));
+    r.Num(*(const volatile float*)(c + kCarHandBrakeShareOffset));
+    for (int i = 0; i < kCarRecWheels; ++i) {
+        if (i >= count) {
+            r.Empty(24);
+            continue;
+        }
+        void** wvt = *(void***)wheels[i];
+        r.Int("%u", on[i] ? 1u : 0u);
+        if (on[i]) {
+            r.Num(k[i].force);
+            r.Vec(k[i].point, 3);
+            r.Vec(k[i].normal, 3);
+            r.Vec(k[i].along, 3);
+            r.Vec(k[i].side, 3);
+            r.Num(k[i].alongSlip);
+            r.Num(k[i].sideSlip);
+            r.Num(k[i].alongImpulse);
+            r.Num(k[i].sideImpulse);
+            r.Int("%u", k[i].material);
+            r.Num(k[i].position);
+        } else {
+            r.Empty(19);
+        }
+        r.Num(((ShapeFloatFn)wvt[kWheelAxleSpeedSlot / 4])(wheels[i]));
+        r.Num(((ShapeFloatFn)wvt[kWheelSteerAngleSlot / 4])(wheels[i]));
+        r.Num(((ShapeFloatFn)wvt[kWheelMotorTorqueSlot / 4])(wheels[i]));
+        r.Num(((ShapeFloatFn)wvt[kWheelBrakeTorqueSlot / 4])(wheels[i]));
+    }
+    r.End();
+    if (!TraceWrite(r)) {
+        TraceStop("could not write");
+        return;
+    }
+    ++g_traceRows;
+    if (g_traceBytes >= kCarTraceMost) TraceStop("the size limit is reached");
+}
 }  // namespace
 
 // Called before the control of each car (phys_freeze.cpp), on the game's main thread. `units` is the frame delta that control
@@ -408,7 +576,10 @@ void CarStabilityForCar(const void* car, float units) {
     const bool record = g_cfg.expCarLog != 0;
     const int twoWheel = CarGroundPercent(g_cfg.expCarTwoWheelGrip);  // the floor in % of the game's sideways force, 100 = off
     const bool plant = g_cfg.expCarMassCentre != 0 || g_cfg.expCarDownforce != 0;
-    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100 || record || twoWheel != 100 || plant;  // with any of them the car's motion is measured
+    const bool trace = g_cfg.expCarTrace != 0 && !g_traceFull;
+    const bool watch = mode > 0 || g_cfg.expCarSideGrip != 100 || record || twoWheel != 100 || plant || trace;  // with any of them the car's motion is measured
+    g_traceUnits = units;
+    g_traceStab = false;
     if (!watch || g_stabBroken || (flags & kCarNoBodyFlag) || !body || !(units > 0.f)) {
         g_stabCar = nullptr;
         g_sideHold = 1.f;
@@ -437,7 +608,7 @@ void CarStabilityForCar(const void* car, float units) {
         g_stab = CarStab();
         g_rec = CarRec();
         g_ground = CarGround();
-        if (record) LogCarBody(body, vt);
+        if (record || trace) LogCarBody(body, vt);
         if (g_stabLines < 12) {
             ++g_stabLines;
             Log("experimental: car stability: watching the car you drive (mode %d): %d %% of its top speed, the body turns at %d mrad/s", mode,
@@ -448,7 +619,7 @@ void CarStabilityForCar(const void* car, float units) {
     // The wheels that carry load, and from them the share of the sideways tyre force for the step that follows (the game hands the
     // wheels their tyre curves inside the control this call precedes, and the tyre hook multiplies the sideways one by the share).
     int loaded = -1, wheelCount = 0;
-    if (record || twoWheel != 100 || plant) {
+    if (record || twoWheel != 100 || plant || trace) {
         const float mass = ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body);
         loaded = LoadedWheels(body, vt, Finite(mass, 1e7f) && mass > 1.f ? mass * kCarLoadPerMass : 0.1f, &wheelCount);
     }
@@ -495,6 +666,7 @@ void CarStabilityForCar(const void* car, float units) {
         g_seen = CarSeen{tick, 0.f, 0.f, 0.f, 0.f, 0, 0, {0, 0, 0, 0, 0}, 0, 1.f, 1e9f, -1e9f, 0.f};
     }
     if (!out.set) return;
+    g_traceStab = true;
     const float before = w[1];
     w[1] = out.yaw;
     ((BodySetVecFn)vt[kBodySetTurnSlot / 4])(body, w);
@@ -509,12 +681,14 @@ void CarStabilityForCar(const void* car, float units) {
 }
 
 // Called right after the control of each car (phys_freeze.cpp), before the physics step. For the car the player drives: the
-// mass centre goes a set distance below the height the game has just given it (CarMassCentre), and a push straight down that
-// grows with the square of the speed is added for the step (CarDownforce). With both off and the record off nothing is read.
+// mass centre goes a set distance above the height the game has just given it (CarMassCentre), a push straight down that
+// grows with the square of the speed is added for the step (CarDownforce), and the call is written into the trace file
+// (CarTrace). With all of them off and the record off nothing is read.
 void CarPlantForCar(const void* car) {
     if (!car) return;
     const int level = g_cfg.expCarMassCentre, press = g_cfg.expCarDownforce;
-    if ((level == 0 && press == 0 && g_cfg.expCarLog == 0) || g_plantBroken) return;
+    const bool trace = g_cfg.expCarTrace != 0 && !g_traceFull;
+    if ((level == 0 && press == 0 && g_cfg.expCarLog == 0 && !trace) || g_plantBroken) return;
     const u8* c = (const u8*)car;
     const u32 flags = *(const volatile u32*)(c + kCarFlagsOffset);
     if (!*(const volatile u8*)(c + kCarDrivenOffset) || !(flags & kCarPlayerFlag) || (flags & kCarNoBodyFlag)) return;
@@ -539,9 +713,9 @@ void CarPlantForCar(const void* car) {
         return;
     }
     float set = 0.f;
-    const float drop = CarCentreDrop(level);
+    const float lift = CarCentreLift(level);
     const bool had = g_centre.has;
-    if (CarCentreStep(g_centre, at[1], drop, &set)) {
+    if (CarCentreStep(g_centre, at[1], lift, &set)) {
         const float game = g_centre.game;
         at[1] = set;
         ((BodySetVecFn)vt[kBodySetMassCentreSlot / 4])(body, at);
@@ -560,7 +734,7 @@ void CarPlantForCar(const void* car) {
         if (!had && g_centre.has && g_plantLines < 12) {
             ++g_plantLines;
             Log("experimental: car mass centre %d: the game set the height %d thousandths of a unit at %d %% of the top speed, the mod "
-                "puts it %d lower after each call of the car's control", level, Milli(game), (int)(ratio * 100.f), Milli(drop));
+                "puts it %d higher after each call of the car's control", level, Milli(game), (int)(ratio * 100.f), Milli(lift));
         }
     }
     if (ratio >= kCarStabFrom && g_seen.steps > 0) {  // for the ten-second line: the game's own height, with or without the option
@@ -569,12 +743,13 @@ void CarPlantForCar(const void* car) {
         if (game > g_seen.centreHigh) g_seen.centreHigh = game;
     }
     const float share = CarPressShare(press);
-    if (!(share > 0.f)) return;
-    const float force = CarPressForce(share, ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body), ratio);
-    if (!(force > 0.f)) return;
-    const float down[3] = {0.f, -force, 0.f};
-    ((BodyForceFn)vt[kBodyAddForceSlot / 4])(body, down, 0, 1);  // as the game's own push down: a force for the step, the body kept awake
-    if (force > g_seen.press) g_seen.press = force;
+    const float force = share > 0.f ? CarPressForce(share, ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body), ratio) : 0.f;
+    if (force > 0.f) {
+        const float down[3] = {0.f, -force, 0.f};
+        ((BodyForceFn)vt[kBodyAddForceSlot / 4])(body, down, 0, 1);  // as the game's own push down: a force for the step, the body kept awake
+        if (force > g_seen.press) g_seen.press = force;
+    }
+    if (trace) TraceCar(c, body, vt, ratio, at, force > 0.f ? force : 0.f);
 }
 
 void ApplyExperimental() {
@@ -693,11 +868,11 @@ bool InstallExperimental() {
             g_carSetupReady ? "ready" : "not available");
         Log("experimental: car two-wheel grip %d (0 = off, 1 to 3: the sideways tyre force goes down to %d %% while fewer than three wheels "
             "carry the car)", g_cfg.expCarTwoWheelGrip, CarGroundPercent(g_cfg.expCarTwoWheelGrip));
-        Log("experimental: car mass centre %d (0 = the game's height, 1 to 3: %d thousandths of a unit lower), downforce %d (0 = off, 1 to 3: "
+        Log("experimental: car mass centre %d (0 = the game's height, 1 to 3: %d thousandths of a unit higher), downforce %d (0 = off, 1 to 3: "
             "a push down of %d %% of the car's weight at its top speed, growing with the square of the speed)", g_cfg.expCarMassCentre,
-            Milli(CarCentreDrop(g_cfg.expCarMassCentre)), g_cfg.expCarDownforce, (int)(CarPressShare(g_cfg.expCarDownforce) * 100.f + 0.5f));
-        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d", g_cfg.expCarStability,
-            g_cfg.expCarSideGrip, g_cfg.expCarLog);
+            Milli(CarCentreLift(g_cfg.expCarMassCentre)), g_cfg.expCarDownforce, (int)(CarPressShare(g_cfg.expCarDownforce) * 100.f + 0.5f));
+        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d, car trace %d",
+            g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarLog, g_cfg.expCarTrace);
     }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;

@@ -3,6 +3,8 @@
 // which is enough to check the signs, the limits and that a car driven within its grip is left alone.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 
 #include "carstab.h"
@@ -314,41 +316,43 @@ int main() {
         const float ceiling = 240.f;
         Check(ceiling * 0.01f < 3.f && ceiling * 0.03f < 8.f, "at the strong and medium floors the ceiling is a few times the load", ceiling * 0.03f);
     }
-    // 11. The mass centre below the game's height: the drop is taken from the game's height once, however often the rule runs;
-    // a call in which the game did not set its own height changes nothing; a change of level and switching off start from the
-    // game's last height; numbers that are no height do nothing.
+    // 11. The mass centre above the game's height: the lift is added to the game's height once, however often the rule runs;
+    // the game's height comes back when the option goes off; a new level starts from the game's last height; numbers that are
+    // no height do nothing.
     {
         CarCentre c;
         float set = 99.f;
         Check(!CarCentreStep(c, 0.4f, 0.f, &set) && !c.has, "centre: off does nothing", set);
-        Check(CarCentreStep(c, 0.4f, 2.f, &set) && set == 0.4f - 2.f && c.has, "centre: the game's height minus the drop", set);
+        Check(CarCentreStep(c, 0.4f, 2.f, &set) && set == 0.4f + 2.f && c.has, "centre: the game's height plus the lift", set);
         const float mine = set;
-        for (int i = 0; i < 50; ++i) Check(!CarCentreStep(c, mine, 2.f, &set), "centre: the mod's own height is not lowered again", set);
-        // the game sets a new height in every call (it falls with the speed): each time the drop is taken from that one
-        float lowest = 1e9f;
+        for (int i = 0; i < 50; ++i) Check(!CarCentreStep(c, mine, 2.f, &set), "centre: the mod's own height is not raised again", set);
+        // the game sets a new height in every call (it falls with the speed): each time the lift is added to that one
+        float highest = -1e9f;
         for (int i = 0; i < 600; ++i) {
             const float game = 0.4f - 0.006f * (float)i;
-            Check(CarCentreStep(c, game, 2.f, &set) && set == game - 2.f, "centre: follows the game's height", set);
-            if (set < lowest) lowest = set;
+            Check(CarCentreStep(c, game, 2.f, &set) && set == game + 2.f, "centre: follows the game's height", set);
+            if (set > highest) highest = set;
             Check(!CarCentreStep(c, set, 2.f, &set), "centre: twice in a call is once", set);
         }
-        Check(lowest > 0.4f - 0.006f * 600.f - 2.001f, "centre: never more than the drop below the game's", lowest);
+        Check(highest < 0.4f + 2.001f, "centre: never more than the lift above the game's", highest);
         // a change of level while the body still holds the mod's height: counted from the game's height, not from the mod's
         CarCentre d;
         CarCentreStep(d, 1.f, 1.f, &set);
-        Check(CarCentreStep(d, set, 3.f, &set) && set == 1.f - 3.f, "centre: a new level starts from the game's height", set);
+        Check(CarCentreStep(d, set, 3.f, &set) && set == 1.f + 3.f, "centre: a new level starts from the game's height", set);
         // off while the body still holds the mod's height: the game's height is given back, once
         Check(CarCentreStep(d, set, 0.f, &set) && set == 1.f && !d.has, "centre: off gives the game's height back", set);
         Check(!CarCentreStep(d, 1.f, 0.f, &set), "centre: off and already the game's does nothing", set);
-        // a level above the table and a drop above the limit stay within 3 units
-        Check(CarCentreDrop(0) == 0.f && CarCentreDrop(1) == 1.f && CarCentreDrop(2) == 2.f && CarCentreDrop(3) == 3.f && CarCentreDrop(7) == 0.f &&
-              CarCentreDrop(-1) == 0.f, "centre: the levels", CarCentreDrop(3));
+        // a level above the table and a lift above the limit stay within 3 units; nothing ever goes below the game's height
+        Check(CarCentreLift(0) == 0.f && CarCentreLift(1) == 1.f && CarCentreLift(2) == 2.f && CarCentreLift(3) == 3.f && CarCentreLift(7) == 0.f &&
+              CarCentreLift(-1) == 0.f, "centre: the levels", CarCentreLift(3));
         CarCentre e;
-        Check(CarCentreStep(e, 0.f, 50.f, &set) && set == -3.f, "centre: the drop is at most 3 units", set);
+        Check(CarCentreStep(e, 0.f, 50.f, &set) && set == 3.f, "centre: the lift is at most 3 units", set);
+        CarCentre g;
+        Check(!CarCentreStep(g, 0.5f, -2.f, &set) && !g.has, "centre: a negative lift is off", set);
         const float nan = std::nanf("");
         CarCentre f;
         Check(!CarCentreStep(f, nan, 2.f, &set) && !CarCentreStep(f, 1e9f, 2.f, &set) && !f.has, "centre: no height, no change", set);
-        Check(!CarCentreStep(f, 0.5f, nan, &set) && !f.has, "centre: a drop that is no number is off", set);
+        Check(!CarCentreStep(f, 0.5f, nan, &set) && !f.has, "centre: a lift that is no number is off", set);
     }
     // 12. The push down: nothing at rest or when off, the set share of the weight at the top speed and no more above it, a
     // quarter of that at half the speed, never negative, zero for numbers that cannot be a car's.
@@ -372,6 +376,41 @@ int main() {
         }
         Check(CarPressShare(0) == 0.f && CarPressShare(1) == 0.25f && CarPressShare(2) == 0.5f && CarPressShare(3) == 1.f && CarPressShare(4) == 0.f,
               "press: the levels", CarPressShare(3));
+    }
+    // 13. The trace's numbers: what is written reads back as the same float to seven digits, never longer than 15 characters,
+    // and the special values have their own words.
+    {
+        char text[16];
+        const float exact[] = {0.f, 1.f, -1.f, 0.5f, 12.34f, -12.34f, 1100.f, 49.8f, 0.006f, 1e-4f, 123456.7f, -9999999.f, 1e20f, 1e-20f, 3.4e-38f, 1e-44f, 0.63f};
+        for (float x : exact) {
+            const int n = CarTraceNum(text, x);
+            Check(n > 0 && n <= 15 && (int)std::strlen(text) == n, "trace number: the length", (float)n);
+            const double back = std::strtod(text, nullptr);
+            const double err = std::fabs(back - (double)x);
+            Check(err <= std::fabs((double)x) * 1e-6 + 1e-44, "trace number: reads back", (float)back);
+        }
+        unsigned seed = 12345u;
+        for (int i = 0; i < 20000; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            const float mant = (float)(seed >> 8) / 16777216.f * 2.f - 1.f;
+            seed = seed * 1664525u + 1013904223u;
+            const float x = mant * std::pow(10.f, (float)((int)(seed >> 24) % 24 - 12));
+            const int n = CarTraceNum(text, x);
+            const double back = std::strtod(text, nullptr);
+            Check(n > 0 && n <= 15 && std::fabs(back - (double)x) <= std::fabs((double)x) * 1e-6, "trace number: random values read back", x);
+        }
+        CarTraceNum(text, 0.f);
+        Check(std::strcmp(text, "0") == 0, "trace number: zero", 0);
+        CarTraceNum(text, 12.34f);
+        Check(std::strcmp(text, "1234e-2") == 0, "trace number: 12.34", 0);
+        CarTraceNum(text, -1100.f);
+        Check(std::strcmp(text, "-11e2") == 0, "trace number: -1100", 0);
+        CarTraceNum(text, std::nanf(""));
+        Check(std::strcmp(text, "nan") == 0, "trace number: not a number", 0);
+        CarTraceNum(text, 3.4e38f);
+        Check(std::strcmp(text, "inf") == 0, "trace number: the largest float", 0);
+        CarTraceNum(text, -3.4e38f);
+        Check(std::strcmp(text, "-inf") == 0, "trace number: the largest float, negative", 0);
     }
     if (g_failed) {
         std::printf("carstab: %d checks FAILED\n", g_failed);

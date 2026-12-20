@@ -14,7 +14,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.30";
+constexpr const char* kVersion = "0.8.31";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
@@ -259,8 +259,9 @@ struct Config {
     int expCarSideGrip;    // the player's car: the scale of the sideways tyre force alone, % of the game's (100 = the game's)
     int expCarStability;   // the player's car: the body may not turn much faster than its path does (0 = off, 1 = mild, 2 = strong)
     int expCarLog;         // the player's car: what the body and each wheel do around a sudden turn goes into the log; reads only
+    int expCarTrace;       // the player's car: every call of its control as a line of UltimateFix\car_trace.csv; reads only
     int expCarTwoWheelGrip;  // the player's car: the sideways tyre force falls while fewer than three wheels carry it (0 = off, 1..3)
-    int expCarMassCentre;  // the player's car: the mass centre this many units below the height the game sets (0 = the game's, 1..3)
+    int expCarMassCentre;  // the player's car: the mass centre this many units above the height the game sets (0 = the game's, 1..3)
     int expCarDownforce;   // the player's car: a push down growing with the square of the speed (0 = off, 1..3 = 25/50/100 % of the weight at top speed)
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
     int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)
