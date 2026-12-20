@@ -570,17 +570,25 @@ static const char kDefaultIni[] =
     "; of the game's; once three carry it again the force comes back over a third of a second. On four wheels nothing changes.\r\n"
     "; The force is only ever lowered. Changes at once. Not checked in the game.\r\n"
     "CarTwoWheelGrip=0\r\n"
-    "; Height of the mass centre of the car you drive: 0 = the game's, 1 / 2 / 3 = that many units lower (a unit is about 10 cm).\r\n"
-    "; A player's log shows that in ordinary driving all four wheels carry the car in only about 70 % of the physics steps: in\r\n"
-    "; corners it rides on the outer pair. The game itself lowers the mass centre as the speed grows (by up to 3.3 units at the top\r\n"
-    "; speed); this lowers it further, so the car leans less and the inner wheels keep their load longer. Set after every call of\r\n"
-    "; the game's own control of the car; with 0 the game's height is back at once. Changes at once. Not checked in the game.\r\n"
+    "; Height of the mass centre of the car you drive: 0 = the game's, 1 / 2 / 3 = that many units higher (a unit is about 10 cm).\r\n"
+    "; In 0.8.30 these levels put it lower, and a player's drive measured the result: all four wheels carried the car in 49 % of\r\n"
+    "; the physics steps at 1 unit lower and in 14 % at 3 lower, against about 70 % at the game's height. So from 0.8.31 the\r\n"
+    "; levels go the other way. The game itself lowers the mass centre as the speed grows (by up to 3.3 units at the top speed).\r\n"
+    "; Set after every call of the game's own control of the car; with 0 the game's height is back at once. Changes at once. Not\r\n"
+    "; checked in the game.\r\n"
     "CarMassCentre=0\r\n"
     "; A push down on the car you drive that grows with the square of its speed: 0 = off, 1 / 2 / 3 = 25 / 50 / 100 % of the car's\r\n"
     "; weight at its top speed (a quarter of that at half the top speed, nothing at rest). The game itself pushes the car down only\r\n"
     "; while the hand brake is on. Holds the car on the road over crests and bumps and in corners; the suspension sits lower at\r\n"
-    "; speed and reaches the end of its travel sooner on a hard bump. Changes at once. Not checked in the game.\r\n"
+    "; speed and reaches the end of its travel sooner on a hard bump. A player's drive with 1 and 2 showed no gain (all four\r\n"
+    "; wheels on the road in 73 and 62 % of the physics steps against about 70 % without it). Changes at once.\r\n"
     "CarDownforce=0\r\n"
+    "; The full trace of the car you drive, for reports about its handling: 1 = on. It changes nothing in the game. While the car\r\n"
+    "; moves, every call of its control becomes one line of UltimateFix\\car_trace.csv: time, speed, steering, the body's place,\r\n"
+    "; orientation, velocity and turn rate, the mass centre, and for every wheel its load, the point and directions of its\r\n"
+    "; contact, slip, the force it passed on, suspension, axle speed, steering angle, motor and brake torque, and what the mod's\r\n"
+    "; own rules did. About 4 MB a minute, 48 MB at most; a new file with every start of the game. Changes at once.\r\n"
+    "CarTrace=0\r\n"
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
@@ -922,6 +930,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarStability = ranged(L"CarStability", 0, 0, 2);
         g_cfg.expCarSideGrip = ranged(L"CarSideGrip", 100, 5, 100);
         g_cfg.expCarLog = ranged(L"CarLog", 0, 0, 1);
+        g_cfg.expCarTrace = ranged(L"CarTrace", 0, 0, 1);
         g_cfg.expCarTwoWheelGrip = ranged(L"CarTwoWheelGrip", 0, 0, 3);
         g_cfg.expCarMassCentre = ranged(L"CarMassCentre", 0, 0, 3);
         g_cfg.expCarDownforce = ranged(L"CarDownforce", 0, 0, 3);

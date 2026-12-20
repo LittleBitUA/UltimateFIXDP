@@ -1067,6 +1067,17 @@ constexpr uint32_t kWheelFlagsSlot = 0xD4, kWheelAxleSpeedSlot = 0xF4, kWheelCon
 // one of three: the wheel's place in the body by the order of the library's header (getLocalPose, getLocalPosition,
 // getLocalOrientation); it takes the result's address. It only feeds a line of the car record.
 constexpr uint32_t kBodySetMassCentreSlot = 0x7C, kBodyAddForceSlot = 0x120, kShapeLocalPositionSlot = 0x2C;
+// What the full trace (CarTrace) reads besides the above. Of the body: +28h getGlobalPosition and +30h
+// getGlobalOrientationQuat, the second and fourth of the four getters between setGlobalOrientationQuat (+20h) and
+// moveGlobalPose (+34h) by the order of the library's header; read in PhysXCore.dll 2.8.1 (10123420, 10123460): each takes the
+// result's address as its one argument and fills three floats, or four (x y z w). Of a wheel: +E4h getMotorTorque, +E8h
+// getBrakeTorque, +ECh getSteerAngle, the three between setSteerAngle (+E0h) and setAxleSpeed (+F0h), both named by the
+// library; each is a jump to the inner wheel's method with no argument and returns a float, as +F4h getAxleSpeed does. Of the
+// car: the five floats at +D4Ch..+D5Ch the game's mass-centre height is made of (see carstab.h) and the share at +84Ch its
+// hand-brake push down is scaled by.
+constexpr uint32_t kBodyPositionSlot = 0x28, kBodyQuatSlot = 0x30;
+constexpr uint32_t kWheelMotorTorqueSlot = 0xE4, kWheelBrakeTorqueSlot = 0xE8, kWheelSteerAngleSlot = 0xEC;
+constexpr uint32_t kCarCentreTermsOffset = 0xD4C, kCarHandBrakeShareOffset = 0x84C;
 constexpr uint32_t kCarSteerOffset = 0x4E0;  // the steering angle the car is at, radians
 // Item effects on the hunger and sleep rates (FUN_00504510): two timers lose 1.0 per rendered frame, `fsub qword [1.0]`.
 constexpr SiteDef kSiteItemTimers[2] = {

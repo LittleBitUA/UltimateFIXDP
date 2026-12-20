@@ -233,16 +233,26 @@ inline float CarGroundStep(CarGround& g, int loaded, int wheels, float floor, fl
 // add to them with the same library calls:
 //  - It sets the height of the body's mass centre in every call (00556F9D in ordinary driving, 00556B63 and 00556DB7 with
 //    the hand brake): the model's height minus 0.006 for each unit/s of speed, so up to 3.3 units lower at the top speed of
-//    550. CarMassCentre puts it a fixed distance lower still, right after the game has set its own, so the tyres' sideways
-//    force leans the car less and the inner wheels keep their load longer.
+//    550. CarMassCentre moves it a fixed distance from there, right after the game has set its own (0.8.30: lower still;
+//    from 0.8.31: higher, see below).
 //  - It pushes the body down with 10000 (a fifth of the weight) while the hand brake is on (00556BCB, 00556E1F), and not at
 //    all in ordinary driving. CarDownforce adds a push straight down that grows with the square of the speed and is a set
 //    share of the car's weight at the top speed: nothing at rest, so the car stands as the game left it.
 // Both are constants of the option's level: nothing is fed back from the car's motion.
+//
+// The player's drive with 0.8.30 measured both (wheels counted in every step at speed, two-wheel grip at its mildest). With
+// the mass centre 1 unit lower all four wheels carried the car in 49 % of the steps, with 3 units lower in 14 %, against 68
+// to 72 % at the game's height in his drive before: lower is worse, and steeply. The push down changed little (73 % with a
+// quarter of the weight at the top speed, 62 % with half). So from 0.8.31 CarMassCentre goes the other way: its levels put
+// the mass centre 1, 2 or 3 units ABOVE the height the game set. Why lower is worse is not established: at rest the mass
+// centre (height 0.41 in the body) is about level with the road under the wheels (their shapes sit at height 7 and the
+// contact is 6.75 below), and the game's own lowering takes it below the road at speed, so the tyres' sideways force acts
+// above it and would lean the car into the turn; but the record holds no orientation of the body, so which side lifts is not
+// measured. The full trace (CarTraceNum below, CarTrace) is there to measure it.
 constexpr float kCarGravity = 49.8f;  // units/s^2, measured in the player's records (0.83 units/s per step of 1/60 s)
 
-// CarMassCentre's levels in world units (about ten to a metre): 0 = the game's height.
-inline float CarCentreDrop(int level) {
+// CarMassCentre's levels in world units (about ten to a metre) above the game's height: 0 = the game's height.
+inline float CarCentreLift(int level) {
     return level == 1 ? 1.f : level == 2 ? 2.f : level == 3 ? 3.f : 0.f;
 }
 
@@ -250,33 +260,33 @@ struct CarCentre {
     bool has = false;  // the body holds a height the mod set
     float mine = 0.f;  // that height (the caller stores what the body reports after the set)
     float game = 0.f;  // the height the game set last
-    float drop = 0.f;  // the distance `mine` was made with
+    float lift = 0.f;  // the distance `mine` was made with
 };
 
 // After the game's control of the car. `now`: the mass centre's height the body reports. The game sets its own height in
-// every call, so a height that is not the mod's last one is the game's, and the result is that minus `drop`. A height that
-// still is the mod's last one means the game did not set it in this call: nothing is done then (the drop is never applied
+// every call, so a height that is not the mod's last one is the game's, and the result is that plus `lift`. A height that
+// still is the mod's last one means the game did not set it in this call: nothing is done then (the lift is never applied
 // twice), unless the option's level changed or went off, in which case the result is made from the game's last height again
 // (with the option off that gives the game's height back). Returns whether `*set` is to be given to the body.
-inline bool CarCentreStep(CarCentre& s, float now, float drop, float* set) {
+inline bool CarCentreStep(CarCentre& s, float now, float lift, float* set) {
     if (!(now > -1000.f && now < 1000.f)) {  // not a height (also a NaN)
         s.has = false;
         return false;
     }
-    if (!(drop > 0.f)) drop = 0.f;  // off (also a NaN)
-    if (drop > 3.f) drop = 3.f;
+    if (!(lift > 0.f)) lift = 0.f;  // off (also a NaN)
+    if (lift > 3.f) lift = 3.f;
     const bool mine = s.has && now == s.mine;
-    if (mine && drop == s.drop) return false;
+    if (mine && lift == s.lift) return false;
     if (!mine) s.game = now;
-    if (drop == 0.f) {
+    if (lift == 0.f) {
         s.has = false;
         if (!mine) return false;  // the game's height is in the body already
         *set = s.game;
         return true;
     }
-    *set = s.game - drop;
+    *set = s.game + lift;
     s.mine = *set;
-    s.drop = drop;
+    s.lift = lift;
     s.has = true;
     return true;
 }
@@ -293,6 +303,65 @@ inline float CarPressForce(float share, float mass, float ratio) {
     if (share > 1.f) share = 1.f;
     if (ratio > 1.f) ratio = 1.f;
     return share * mass * kCarGravity * ratio * ratio;
+}
+
+// ---- The full trace of the car (CarTrace, issue 38): every call of the car's control becomes one line of a CSV file, with
+// everything the body, the wheels and the mod's own rules hold at that moment. It only reads the car.
+//
+// A float as text for that file: up to seven significant digits as a whole number and a power of ten ("1234e-2" is 12.34,
+// which spreadsheet programs and number parsers read as it stands), "0" for zero, "nan" for what is not a number, "inf" or
+// "-inf" beyond 1e30 (the physics library marks "nothing" with the largest float). Returns the length; `out` needs 16 bytes.
+inline int CarTraceNum(char* out, float x) {
+    int n = 0;
+    if (x != x) {
+        out[0] = 'n', out[1] = 'a', out[2] = 'n', out[3] = 0;
+        return 3;
+    }
+    if (x == 0.f) {
+        out[0] = '0', out[1] = 0;
+        return 1;
+    }
+    if (x < 0.f) {
+        out[n++] = '-';
+        x = -x;
+    }
+    if (x > 1e30f) {
+        out[n++] = 'i', out[n++] = 'n', out[n++] = 'f', out[n] = 0;
+        return n;
+    }
+    double a = x;
+    int e = 0;
+    while (a >= 10000000.0) {
+        a /= 10.0;
+        ++e;
+    }
+    while (a < 1000000.0) {
+        a *= 10.0;
+        --e;
+    }
+    int m = (int)(a + 0.5);  // seven digits, or 10000000 after rounding up
+    while (m % 10 == 0) {
+        m /= 10;
+        ++e;
+    }
+    char digits[10];
+    int k = 0;
+    while (m > 0) {
+        digits[k++] = (char)('0' + m % 10);
+        m /= 10;
+    }
+    while (k > 0) out[n++] = digits[--k];
+    if (e != 0) {
+        out[n++] = 'e';
+        if (e < 0) {
+            out[n++] = '-';
+            e = -e;
+        }
+        if (e >= 10) out[n++] = (char)('0' + e / 10);
+        out[n++] = (char)('0' + e % 10);
+    }
+    out[n] = 0;
+    return n;
 }
 
 }  // namespace ufx
