@@ -10,6 +10,8 @@
 #include "../l10n.h"
 
 namespace ufx {
+void RawSetVsConstF(void* dev, u32 start, const float* data, u32 count);  // d3d/trace.cpp: past the mod's own hooks
+void RawSetPsConstF(void* dev, u32 start, const float* data, u32 count);
 namespace ui {
 namespace {
 
@@ -46,6 +48,10 @@ void* g_sbCache = nullptr;     // the reused D3DSBT_ALL block (captured again at
 void* g_sbDevice = nullptr;
 void* g_oldTarget = nullptr;
 bool g_inScene = false;
+// The shader constants as they were before a pass: vertex c0..c255 and pixel c0..c223, written back by hand after the state
+// block is applied (see RestoreConstants).
+float g_vsKept[256 * 4], g_psKept[224 * 4];
+bool g_vsKeptOk = false, g_psKeptOk = false;
 int g_imageLoads = 0;  // pictures read from files in this overlay pass (ImageTexture): one at most, so a page full of covers
                        // spreads its loading over frames instead of stalling one
 
@@ -277,6 +283,9 @@ bool SaveState(void* dev, bool keep) {
     typedef HRESULT(WINAPI * Fn0)(void*);
     g_stateBlock = nullptr;
     g_stateBlockOwned = false;
+    typedef HRESULT(WINAPI * GetConstFn2)(void*, UINT, float*, UINT);
+    g_vsKeptOk = SUCCEEDED(Method<GetConstFn2>(dev, 95 /*GetVertexShaderConstantF*/)(dev, 0, g_vsKept, 256));
+    g_psKeptOk = SUCCEEDED(Method<GetConstFn2>(dev, 110 /*GetPixelShaderConstantF*/)(dev, 0, g_psKept, 224));
     if (keep && g_sbCache && g_sbDevice == dev) {
         if (SUCCEEDED(Method<Fn0>(g_sbCache, kSbCapture)(g_sbCache))) {
             g_stateBlock = g_sbCache;
@@ -376,6 +385,57 @@ void VideoCardName(char* out, int cap) {
     lstrcpynA(out, name, cap);
 }
 
+// A state block does not put every shader constant back. Measured in a player's log (issue 33): after a freshly made
+// D3DSBT_ALL block was applied, the vertex constants from c128 and the pixel constants from c129 up were not what they had
+// been (the fog parameter c252 read zero). The game sends several of those once for a whole pass and not again: c252, and
+// c254, the rectangle its 2D vertex shader turns pixels into screen positions with (position = (pixel - c254.xy) / c254.zw).
+// A pass of the mod between two draws of one such pass therefore took the constant away from the second draw. That is how
+// the scene floor pass (0.8.19) made the game's videos black: it runs in front of the composite, the video is the next 2D
+// quad after the composite, drawn before the HUD writes c254 again, and with c254 zero the quad is nowhere on the screen.
+// So every pass writes the constants back from its own copies. The first passes also compare and say in the log what the
+// block left changed: a block of the pass's own and the reused one are counted apart.
+static int WholeNumber(float v) { return v > 1000000.f ? 1000000 : v < -1000000.f ? -1000000 : (int)v; }
+
+static void RestoreConstants(bool owned) {
+    typedef HRESULT(WINAPI * GetConstFn2)(void*, UINT, float*, UINT);
+    static int compared[2] = {0, 0};
+    static bool told[2] = {false, false};
+    const int kind = owned ? 1 : 0;
+    constexpr int kCompare = 2000;
+    if (!told[kind] && compared[kind] < kCompare) {
+        static float after[256 * 4];  // the picture thread only, as the copies above
+        int vs = -1, ps = -1;
+        int now[4] = {0, 0, 0, 0};
+        if (g_vsKeptOk && SUCCEEDED(Method<GetConstFn2>(g_dev, 95)(g_dev, 0, after, 256))) {
+            const u32* x = (const u32*)g_vsKept;
+            const u32* y = (const u32*)after;
+            for (int i = 0; i < 256 * 4 && vs < 0; ++i)
+                if (x[i] != y[i]) vs = i / 4;
+            for (int i = 0; i < 4; ++i) now[i] = WholeNumber(after[254 * 4 + i]);
+        }
+        if (g_psKeptOk && SUCCEEDED(Method<GetConstFn2>(g_dev, 110)(g_dev, 0, after, 224))) {
+            const u32* x = (const u32*)g_psKept;
+            const u32* y = (const u32*)after;
+            for (int i = 0; i < 224 * 4 && ps < 0; ++i)
+                if (x[i] != y[i]) ps = i / 4;
+        }
+        ++compared[kind];
+        const char* name = owned ? "a state block of the pass's own" : "the reused state block";
+        if (vs >= 0 || ps >= 0) {
+            told[kind] = true;
+            Log("overlay: %s left shader constants changed after a pass (pass %d of its kind): first vertex constant %d, first pixel "
+                "constant %d (-1 = none); the 2D rectangle c254 was %d %d %d %d and came back as %d %d %d %d. The constants are "
+                "written back from copies",
+                name, compared[kind], vs, ps, WholeNumber(g_vsKept[254 * 4]), WholeNumber(g_vsKept[254 * 4 + 1]),
+                WholeNumber(g_vsKept[254 * 4 + 2]), WholeNumber(g_vsKept[254 * 4 + 3]), now[0], now[1], now[2], now[3]);
+        } else if (compared[kind] == kCompare) {
+            Log("overlay: %s left every shader constant as it was in %d passes", name, kCompare);
+        }
+    }
+    if (g_vsKeptOk) RawSetVsConstF(g_dev, 0, g_vsKept, 256);
+    if (g_psKeptOk) RawSetPsConstF(g_dev, 0, g_psKept, 224);
+}
+
 void OverlayEnd() {
     typedef HRESULT(WINAPI * Fn0)(void*);
     typedef HRESULT(WINAPI * SetRtFn)(void*, DWORD, void*);
@@ -388,6 +448,7 @@ void OverlayEnd() {
     }
     if (g_stateBlock) {
         Method<Fn0>(g_stateBlock, kSbApply)(g_stateBlock);
+        RestoreConstants(g_stateBlockOwned);
         if (g_stateBlockOwned) Method<ReleaseFn>(g_stateBlock, kRelease)(g_stateBlock);  // the reused one stays for the next pass
         g_stateBlock = nullptr;
         g_stateBlockOwned = false;
