@@ -594,7 +594,8 @@ static const char kDefaultIni[] =
     "TwoSidedModels=0\r\n"
     "; Issue 41 (the blood of the shadows is black on PC and purple on the console): 1 = the scene is kept at zero and above\r\n"
     "; before the final picture is made, as the console's picture format does by itself. Particles that take light away then\r\n"
-    "; leave a colour instead of black. Changes at once.\r\n"
+    "; leave a colour instead of black. Changes at once. Up to 0.8.31 the game's videos were black with it on; since 0.8.32 it\r\n"
+    "; works only in the game world and was switched off once in every file. If the videos are black, keep it at 0.\r\n"
     "SceneFloor=0\r\n"
     "; The console's blur. The final picture mixes the sharp scene with a blurred copy of it: by the distance (depth of field)\r\n"
     "; and everywhere by the soft focus of the hour. The copy is soft because it is small: 256x144 on the Xbox 360 whatever\r\n"
@@ -926,6 +927,15 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
+        // 0.8.32: with the option on, the game's videos were black. It is switched off once in every file that has it on.
+        if (GetPrivateProfileIntW(L"Experimental", L"SceneFloorMigrated", 0, ini) == 0) {
+            WritePrivateProfileStringW(L"Experimental", L"SceneFloorMigrated", L"1", ini);
+            if (g_cfg.expSceneFloor) {
+                g_cfg.expSceneFloor = 0;
+                WritePrivateProfileStringW(L"Experimental", L"SceneFloor", L"0", ini);
+                Log("config: SceneFloor=1 changed to 0 (with it on the game's videos were black; it can be set to 1 again)");
+            }
+        }
         g_cfg.expConsoleBlur = ranged(L"ConsoleBlur", 0, 0, 1);
         g_cfg.expConsoleBlurRows = ranged(L"ConsoleBlurRows", 144, 72, 720);
         g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);
