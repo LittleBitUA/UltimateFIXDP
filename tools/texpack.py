@@ -37,7 +37,7 @@ What is done to each texture, and why:
     sides are not powers of two: those are the interface's atlases). Whether the game lays its interface out by a texture's
     own size has not been checked, so an enlarged interface picture may come out twice as large on screen.
   - The result is written in the original's kind of compression (DXT1 without transparency, DXT5 with it) with every
-    smaller level, averaged by transparency. The mod (0.8.32 and later) loads a replacement with the levels its file has; an
+    smaller level, averaged by transparency. The mod (0.8.33 and later) loads a replacement with the levels its file has; an
     earlier version gave it only as many as the game's own file had, which for most world textures is one.
 
 Memory: a texture twice as large takes four times the memory, and the game is a 32-bit program. Build a pack for one group
