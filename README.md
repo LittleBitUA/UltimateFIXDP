@@ -235,6 +235,8 @@ Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the
 
 **[UltimateFIXDP2](https://github.com/LittleBitUA/UltimateFIXDP2)** is the same idea for _Deadly Premonition 2: A Blessing in Disguise_: one archive extracted into the game's folder, every setting in the game's own menu.
 
+<img src="https://raw.githubusercontent.com/LittleBitUA/UltimateFIXDP2/main/docs/screenshots/menu-hub.jpg" width="92%" alt="UltimateFIXDP2: its section inside the game's own Settings menu"/>
+
 - ⌨️ Keyboard and mouse without a gamepad, key rebinding, the keys you press shown in the game's prompts
 - 🎮 Gamepad vibration, stick tuning, DualSense with adaptive triggers
 - ✨ Resolution and window mode, frame limit, anti-aliasing, shadows, reflections, detail distance, compare with the original on F8
@@ -594,6 +596,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 ### Друга частина: UltimateFIXDP2
 
 **[UltimateFIXDP2](https://github.com/LittleBitUA/UltimateFIXDP2)** — та сама ідея для _Deadly Premonition 2: A Blessing in Disguise_: один архів, розпакований у теку гри, і всі налаштування у власному меню гри.
+
+<img src="https://raw.githubusercontent.com/LittleBitUA/UltimateFIXDP2/main/docs/screenshots/menu-hub.jpg" width="92%" alt="UltimateFIXDP2: розділ фіксу в меню налаштувань самої гри"/>
 
 - ⌨️ Клавіатура й миша без ґеймпада, перепризначення клавіш, у підказках гри — клавіші, які ви справді тиснете
 - 🎮 Вібрація ґеймпада, налаштування стіків, DualSense з адаптивними тригерами
