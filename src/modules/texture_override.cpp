@@ -658,7 +658,7 @@ HRESULT LoadGameTexture(void* dev, const void* data, UINT size, UINT w, UINT h, 
     return real;
 }
 
-// ---- Mods' textures switched while the game runs ([Experimental] LiveTextures) ----
+// ---- Mods' textures switched while the game runs ([Graphics] LiveTextures) ----
 // A texture is made once, when the game loads it, and the game keeps the object: switching a mod later cannot reach it. So for
 // every texture that some mod replaces, on or off, the mod keeps a pair: the object the game holds and, beside it, the other
 // picture. When the game binds its object, the SetTexture hook (d3d/trace.cpp, TextureShown) passes on whichever of the two the
@@ -1080,7 +1080,7 @@ void* GlyphAtlasForImpl(void* dev, void* tex) {
 }  // namespace
 
 bool InstallTextureOverride() {
-    g_live = g_cfg.expLiveTextures && g_cfg.textureOverride;
+    g_live = g_cfg.liveTextures && g_cfg.textureOverride;
     for (int i = 0; i < kMaxMods + kOwnDirs; ++i) g_dirOn[i] = true;
     if (g_live) g_modDirs = g_dirCount = ModTextureDirsAll(g_dirs, g_dirFolder, g_dirOn, kMaxMods);
     else g_dirCount = ModTextureDirs(g_dirs, kMaxMods);

@@ -46,6 +46,7 @@ namespace {
 ModInfo g_mods[kMaxMods];
 int g_count = 0;
 int g_textMod = -1;            // the mod whose text folder the overlay reads, -1 = UltimateFix\text\ as before
+int g_liveLoaded = -1;         // [Graphics] LiveTextures as this run started with it
 wchar_t g_loadedOrder[1200];   // what this run started with ("+a|-b|..."), to tell whether a restart is needed
 bool g_scanned = false;
 
@@ -451,6 +452,7 @@ void ScanMods() {
     ApplySaved();
     if (g_count) Save();  // new folders get their line, gone ones lose it
     OrderString(g_loadedOrder, (int)(sizeof(g_loadedOrder) / sizeof(wchar_t)));
+    g_liveLoaded = g_cfg.liveTextures;
     g_textMod = -1;
     int texts = 0;
     for (int i = 0; i < g_count; ++i) {
@@ -584,7 +586,16 @@ void ModMove(int i, int dir) {
     Save();
 }
 
+// The switch of the Mods page. The index of the mods' folders and the pairs of pictures are made while textures load, so
+// the new value is used from the next start; until then this run goes on as it began.
+void LiveTexturesFlip() {
+    g_cfg.liveTextures = g_cfg.liveTextures ? 0 : 1;
+    WritePrivateProfileStringW(L"Graphics", L"LiveTextures", g_cfg.liveTextures ? L"1" : L"0", g_paths.iniFile);
+    Log("mods: LiveTextures = %d (from the next start)", g_cfg.liveTextures);
+}
+
 bool ModsChanged() {
+    if (g_liveLoaded >= 0 && g_liveLoaded != g_cfg.liveTextures) return true;
     wchar_t now[1200];
     OrderString(now, (int)(sizeof(now) / sizeof(wchar_t)));
     return lstrcmpW(now, g_loadedOrder) != 0;

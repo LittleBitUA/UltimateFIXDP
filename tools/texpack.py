@@ -2,7 +2,7 @@
 """texpack.py: builds a texture pack for the mod out of the game's own textures, enlarged by a neural upscaler.
 
     python3 tools/texpack.py build --packs DIR --model MODEL.onnx --out MODFOLDER [--scale 2] [--only BG,CHARA]
-                                   [--match TEXT] [--limit N] [--max-side 2048] [--min-side 32] [--name "HD textures"]
+                                   [--match TEXT[,TEXT]] [--limit N] [--max-side 2048] [--min-side 32] [--name "HD textures"]
                                    [--ui] [--providers NAME,NAME] [--again]
     python3 tools/texpack.py sheet --packs DIR --model MODEL.onnx --out SHEET.png --pick HASH[,HASH...] [--scale 2]
 
@@ -76,7 +76,7 @@ def collect(root, only=None, match=None):
             g = group_of(rel)
             if only and g not in only:
                 continue
-            if match and match.lower() not in rel.lower():
+            if match and not any(m in rel.replace(os.sep, "/").lower() for m in match):
                 continue
             try:
                 for slot, name, dds in xpc.textures(p):
@@ -264,7 +264,8 @@ def write_dds(levels, has_alpha):
 def cmd_build(a):
     import numpy as np
     only = set(x.strip().upper() for x in a.only.split(",")) if a.only else None
-    seen = collect(a.packs, only, a.match)
+    match = [m.strip().lower() for m in a.match.split(",") if m.strip()] if a.match else None
+    seen = collect(a.packs, only, match)
     print("%d different textures" % len(seen))
     up = Upscaler(a.model, a.providers)
     out = os.path.join(a.out, "textures")
@@ -397,7 +398,7 @@ def main():
         p.add_argument("--providers", help="onnxruntime execution providers to try before the processor, comma-separated")
         if name == "build":
             p.add_argument("--only")
-            p.add_argument("--match")
+            p.add_argument("--match", help="only packs whose path holds one of these texts, comma-separated (BG/00/00/FIELD.XPC or CHARA/01_PL,CHARA/02_NM)")
             p.add_argument("--limit", type=int, default=0)
             p.add_argument("--max-side", type=int, default=2048)
             p.add_argument("--min-side", type=int, default=32)

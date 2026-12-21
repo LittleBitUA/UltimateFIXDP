@@ -1,8 +1,9 @@
 // The "Mods" page of the F10 menu: the mods in UltimateFix\mods\ (mods.cpp) as a library of tiles, two or three across,
 // each with its cover, a green dot while it is used (grey while not) and its name. A tile opens the mod's view: the cover
 // large, what it brings, its whole description and the buttons (on or off, higher, lower, its folder). Everything is saved at
-// once and used from the next start, because the text and the textures are loaded when the game starts. The last tile opens
-// the mods folder; without mods the page explains how a mod folder is laid out.
+// once; texts and game files are used from the next start, textures follow the switch at once (LiveTextures, whose own switch
+// stands at the right of the page's first line). The last tile opens the mods folder; without mods the page explains how a
+// mod folder is laid out.
 #include "../base.h"
 #include "ui.h"
 #include "theme.h"
@@ -15,12 +16,12 @@ using namespace theme;  // the menu's colours (theme.h); the switch is the menu'
 constexpr float kButtonH = 30, kChipH = 22;
 constexpr u32 kOn = 0xFF3FB56B, kOff = 0xFF5C5C63;  // the dot of a mod that is used, and of one that is not
 
-int g_sel = 0;         // the selected tile: 0..ModCount()-1 are mods, ModCount() is "open the folder"
+int g_sel = 0;         // the selected tile: 0..ModCount()-1 are mods, ModCount() is "open the folder", -1 is the textures' switch
 int g_scroll = 0;      // the first row of tiles shown
 bool g_detail = false; // the view of the selected mod instead of the library
 int g_button = 0;      // the focused button of that view
 // geometry of the last frame, for the mouse
-enum Action { kSwitchIt, kUp, kDown, kOpenMod, kOpenAll, kLibrary, kTile, kInstall };
+enum Action { kSwitchIt, kUp, kDown, kOpenMod, kOpenAll, kLibrary, kTile, kInstall, kLive };
 struct Hit {
     float x, y, w, h;
     Action action;
@@ -35,11 +36,14 @@ unsigned g_drawn = 0;  // GetTickCount of the last drawn frame: a page opened ag
 bool English() { return g_cfg.language == 1; }
 const wchar_t* T(const wchar_t* uk, const wchar_t* en) { return English() ? en : uk; }
 
-void Toggle(int row) { ModToggle(row); }
+void Toggle(int row) {
+    if (row < 0) LiveTexturesFlip();
+    else ModToggle(row);
+}
 
 void Move(int dir) {
     const int count = ModCount();
-    if (g_sel >= count || g_sel + dir < 0 || g_sel + dir >= count) return;
+    if (g_sel < 0 || g_sel >= count || g_sel + dir < 0 || g_sel + dir >= count) return;
     ModMove(g_sel, dir);
     g_sel += dir;
 }
@@ -390,7 +394,7 @@ void Library(float left, float top, float right, float bottom) {
 
 void ClampSelection() {
     const int tiles = ModCount() + 1;
-    if (g_sel < 0) g_sel = 0;
+    if (g_sel < -1 || (g_sel < 0 && g_detail)) g_sel = 0;
     if (g_sel >= tiles) g_sel = tiles - 1;
     if (g_sel >= ModCount()) g_detail = false;
 }
@@ -402,10 +406,15 @@ void Run(Action action) {
     else if (action == kOpenMod) ModOpenFolder(g_sel);
     else if (action == kLibrary) g_detail = false;
     else if (action == kInstall) ModUpdateInstall(ModAt(g_sel)->folder);
+    else if (action == kLive) LiveTexturesFlip();
     else OpenModsFolder();
 }
 
 void OpenTile() {
+    if (g_sel < 0) {
+        LiveTexturesFlip();
+        return;
+    }
     if (g_sel >= ModCount()) {
         OpenModsFolder();
         return;
@@ -430,7 +439,7 @@ void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bo
     const int count = ModCount();
     if (toggle && g_sel < count) Toggle(g_sel);
     if (openFolder) {
-        if (g_sel < count) ModOpenFolder(g_sel);
+        if (g_sel >= 0 && g_sel < count) ModOpenFolder(g_sel);
         else OpenModsFolder();
     }
     if (g_detail) {
@@ -442,9 +451,15 @@ void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bo
             Run(actions[g_button]);
         }
     } else {
-        if (dx) g_sel += dx;
-        if (dy && g_sel + dy * g_columns >= 0 && g_sel + dy * g_columns <= count) g_sel += dy * g_columns;
-        else if (dy > 0 && g_sel / g_columns < count / g_columns) g_sel = count;
+        // the textures' switch stands over the tiles: up from the first row goes to it, down or sideways comes back
+        if (g_sel < 0) {
+            if (dy > 0 || dx) g_sel = 0;
+        } else if (dy < 0 && g_sel < g_columns) g_sel = -1;
+        else {
+            if (dx && g_sel + dx >= 0) g_sel += dx;
+            if (dy && g_sel + dy * g_columns >= 0 && g_sel + dy * g_columns <= count) g_sel += dy * g_columns;
+            else if (dy > 0 && g_sel / g_columns < count / g_columns) g_sel = count;
+        }
         ClampSelection();
         if (accept) OpenTile();
     }
@@ -457,7 +472,7 @@ void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bo
             g_sel = b.arg;
             OpenTile();
         } else {
-            if (g_detail) g_button = b.arg;
+            if (g_detail && b.action != kLive) g_button = b.arg;
             Run(b.action);
         }
         return;
@@ -502,16 +517,26 @@ void ModsPage(float left, float top, float right, float bottom) {
         const ModUpdate* u = ModUpdateOf(ModAt(i)->folder);
         if (u && u->state == kModUpdateAvailable) newer = ModAt(i);
     }
+    // The textures' switch at the right of the first line: a mod's textures follow its switch at once (LiveTextures). Up from
+    // the first row of tiles reaches it; the mouse reaches it in the mod's view too.
+    const wchar_t* liveLabel = T(L"Текстури без перезапуску", L"Textures without a restart");
+    const float liveW = TextWidth(liveLabel, 14) + 12 + kSwitchW, liveX = right - liveW;
+    const bool liveFocus = g_sel < 0 && !g_detail;
+    if (liveFocus) FillRoundFramed(liveX - 10, top - 6, liveW + 20, kSwitchH + 8, 8, kSelected, kAccent, 2.f);
+    DrawText(liveLabel, liveX, top, g_cfg.liveTextures ? kText : kMuted, 14);
+    Switch(right - kSwitchW, top - 2, g_cfg.liveTextures != 0);
+    AddHit(liveX - 10, top - 6, liveW + 20, kSwitchH + 8, kLive);
+    const float noteW = width - liveW - 28;
     wchar_t banner[160];
     if (newer && !g_detail) {
         wsprintfW(banner, T(L"Доступне оновлення для: %s", L"An update is available for: %s"), newer->name);
-        DrawFitted(banner, left, top, kWarn, 14, width);
+        DrawFitted(banner, left, top, kWarn, 14, noteW);
     } else if (ModsChanged())
-        DrawFitted(T(L"Збережено. Діятиме після перезапуску: кнопка внизу зліва або R.", L"Saved. Takes effect after a restart: the button bottom left, or R."), left, top, kWarn, 14, width);
+        DrawFitted(T(L"Збережено. Діятиме після перезапуску: кнопка внизу зліва або R.", L"Saved. Takes effect after a restart: the button bottom left, or R."), left, top, kWarn, 14, noteW);
     else if (TexturesLive())
-        DrawFitted(T(L"Мод, що стоїть раніше, перекриває наступні. Текстури модів перемикаються одразу, без перезапуску.", L"An earlier mod wins over the later ones. Mods' textures switch at once, with no restart."), left, top, kMuted, 14, width);
+        DrawFitted(T(L"Текстури мода змінюються одразу, тексти й файли гри — після перезапуску.", L"A mod's textures change at once, its texts and game files after a restart."), left, top, kMuted, 14, noteW);
     else
-        DrawFitted(T(L"Мод, що стоїть раніше, перекриває наступні.", L"An earlier mod wins over the later ones."), left, top, kMuted, 14, width);
+        DrawFitted(T(L"Мод, що стоїть раніше, перекриває наступні.", L"An earlier mod wins over the later ones."), left, top, kMuted, 14, noteW);
     if (g_detail) Detail(*ModAt(g_sel), g_sel, left, top + 30, right, bottom);
     else Library(left, top + 30, right, bottom);
 }
