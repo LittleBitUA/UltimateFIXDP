@@ -116,6 +116,7 @@ struct Config {
     int screenshotKey;       // virtual key code for a PNG screenshot, 0 = off
     int glyphTheme;          // interface icons for the pad: 0 off, 1 auto (PlayStation for a DualSense), 2 Xbox, 3 PlayStation
     int dumpTextures;        // write the original textures to UltimateFix\\textures\\dump (diagnostic)
+    int liveTextures;      // [Graphics] LiveTextures: the textures of a mod follow its switch while the game runs (texture_override.cpp)
     int textureOverride;     // replace textures by hash from a pack folder
     int pixelOffsetFix;      // half-pixel constant of the 2D pass follows the output viewport
     int shadowPrecision;     // shadow depth buffers in 32-bit float instead of 16-bit
@@ -253,7 +254,6 @@ struct Config {
     int expCarEngine;      // the player's car: the drive torque, % of the game's (100 = the game's)
     int expTwoSided;       // a check: world models drawn from both sides (the bridge without an underside, issue 19)
     int expVoiceWait;      // seconds a talk waits for a line's voice after its text is over before the voice is cut (0 = for ever, the game)
-    int expLiveTextures;   // the textures of a mod follow its switch while the game runs (texture_override.cpp)
     int expSceneFloor;     // the HDR scene kept at zero and above before the composite (subtractive particles go black on PC, issue 41)
     int expConsoleBlur;    // the blurred scene of the composite as small as the console's, and the console's mix (depth of field, soft focus)
     int expConsoleBlurRows;  // rows of that copy (144 = the console's 256x144)
@@ -478,6 +478,7 @@ int ModTextSource();                 // the mod the text overlay reads, -1 = Ult
 void ModToggle(int index);           // saved at once, used from the next start
 void ModMove(int index, int direction);
 bool ModsChanged();                  // differs from what this run started with: a restart is needed
+void LiveTexturesFlip();             // the switch of the Mods page: [Graphics] LiveTextures, used from the next start
 void ModTextDir(wchar_t* out);       // the text folder the overlay reads, with a trailing backslash (MAX_PATH)
 int ModTextureDirs(wchar_t (*out)[MAX_PATH], int max);  // texture folders of the mods that are on, first wins
 int ModTextureDirsAll(wchar_t (*out)[MAX_PATH], wchar_t (*folders)[64], bool* on, int max);  // of every mod, with its switch
