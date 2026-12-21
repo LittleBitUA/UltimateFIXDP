@@ -164,6 +164,7 @@ const Place kPlaces[] = {
     {L"Повний запис машини у файл", kWorldExperimental, 0, {L"Усе про машину щокадру, для звітів", L"Everything about the car each frame, for reports"}},
     {L"Зчеплення шин, %", kWorldExperimental, 0, {L"Машину менше заносить і розвертає", L"The car slides and spins less"}},
     {L"Зависла репліка: чекати голос, с", kWorldExperimental, 0, {L"Щоб розмова не застрягала", L"So a talk does not get stuck"}},
+    {L"Текстури модів без перезапуску", kWorldExperimental, 0, {L"Мод вмикається й вимикається одразу", L"A mod switches on and off at once"}},
     {L"Темні частинки, як на консолі", kWorldExperimental, 0, {L"Бризки тіней не чорні", L"The shadows' spray is not black"}},
     {L"Консольне розмиття", kWorldExperimental, 0, {L"Глибина різкості й м'який фокус, як на Xbox 360", L"Depth of field and soft focus as on the Xbox 360"}},
     {L"Двобічні поверхні (перевірка)", kWorldExperimental, 0, {L"Чи є в мосту низ", L"Whether the bridge has an underside"}},

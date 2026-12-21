@@ -1219,8 +1219,8 @@ template <typename Draw> bool SmokeDraw(void* dev, Draw draw, HRESULT* hr) {
     r_SetVsConstF(dev, 243, scroll, 1);
     *hr = draw();
     r_SetVsConstF(dev, 243, ownVs243, 1);
-    r_SetTexture(dev, 1, ownTex1);
-    r_SetTexture(dev, 0, ownTex0);
+    r_SetTexture(dev, 1, TextureShown(ownTex1));  // the game's own objects back: as the hook would bind them
+    r_SetTexture(dev, 0, TextureShown(ownTex0));
     r_SetPs(dev, ownPs);
     ((SetVsFn)dvt[92])(dev, ownVs);
     if (ownVs) ((RelFn)(*(void***)ownVs)[2])(ownVs);
@@ -1595,7 +1595,7 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
             set(dev, 19, src);
             set(dev, 20, dst);
         }
-        if (dimmed) r_SetTexture(dev, 0, g_stageTex[0]);
+        if (dimmed) r_SetTexture(dev, 0, TextureShown(g_stageTex[0]));
         return true;
     }
     if (zWrite) {  // the opaque pass: put aside
@@ -1623,7 +1623,7 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
     void* const dimmed = MarkerDimmed(dev, g_stageTex[0]);
     if (dimmed) r_SetTexture(dev, 0, dimmed);
     *result = r_DrawIp(dev, prim, base, minIdx, verts, start, count);
-    if (dimmed) r_SetTexture(dev, 0, g_stageTex[0]);
+    if (dimmed) r_SetTexture(dev, 0, TextureShown(g_stageTex[0]));
     set(dev, 27, 0);
     set(dev, 19, src);
     set(dev, 20, dst);
@@ -2427,8 +2427,8 @@ HRESULT WINAPI H_SetVsConstF(void* dev, UINT start, const float* data, UINT coun
 
 HRESULT WINAPI H_SetTexture(void* dev, DWORD stage, void* tex) {
     if (stage == 0 && tex && g_cfg.glyphTheme) tex = GlyphAtlasFor(dev, tex);
-    if (stage < 8) g_stageTex[stage] = tex;
-    return r_SetTexture(dev, stage, tex);
+    if (stage < 8) g_stageTex[stage] = tex;  // the game's own object: what the mod's rules know textures by
+    return r_SetTexture(dev, stage, TextureShown(tex));
 }
 
 bool g_waterHooked = false;  // the water hooks are on the device: Numpad 1 may switch the test

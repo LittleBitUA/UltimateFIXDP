@@ -145,6 +145,15 @@ $(OUT)/test_dpquest: tests/test_dpquest.cpp src/dpquest.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_dpquest.cpp
 
+# the table of switchable textures (LiveTextures), driven as texture_override.cpp drives it
+$(OUT)/test_pairtable: tests/test_pairtable.cpp src/pairtable.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_pairtable.cpp
+
+test: test-pairtable
+test-pairtable: $(OUT)/test_pairtable
+	$(OUT)/test_pairtable
+
 test: test-dpquest
 test-dpquest: $(OUT)/test_dpquest
 	$(OUT)/test_dpquest

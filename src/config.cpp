@@ -592,6 +592,10 @@ static const char kDefaultIni[] =
     "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
+    "; Mods switched while the game runs. 1 = the textures of a mod follow its switch on the Mods page at once, with no restart:\r\n"
+    "; for every texture some mod replaces, the mod keeps the game's own picture and the replacement side by side (up to 256 MB\r\n"
+    "; of the game's pictures). A mod's texts and game files still wait for the next start. Needs a restart to begin.\r\n"
+    "LiveTextures=0\r\n"
     "; Issue 41 (the blood of the shadows is black on PC and purple on the console): 1 = the scene is kept at zero and above\r\n"
     "; before the final picture is made, as the console's picture format does by itself. Particles that take light away then\r\n"
     "; leave a colour instead of black. Changes at once. Up to 0.8.31 the game's videos were black with it on; since 0.8.32 it\r\n"
@@ -926,6 +930,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarDownforce = ranged(L"CarDownforce", 0, 0, 3);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
+        g_cfg.expLiveTextures = ranged(L"LiveTextures", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
         // 0.8.32: with the option on, the game's videos were black. It is switched off once in every file that has it on.
         if (GetPrivateProfileIntW(L"Experimental", L"SceneFloorMigrated", 0, ini) == 0) {

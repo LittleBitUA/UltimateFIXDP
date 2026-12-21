@@ -248,6 +248,7 @@ struct Config {
     int expCarEngine;      // the player's car: the drive torque, % of the game's (100 = the game's)
     int expTwoSided;       // a check: world models drawn from both sides (the bridge without an underside, issue 19)
     int expVoiceWait;      // seconds a talk waits for a line's voice after its text is over before the voice is cut (0 = for ever, the game)
+    int expLiveTextures;   // the textures of a mod follow its switch while the game runs (texture_override.cpp)
     int expSceneFloor;     // the HDR scene kept at zero and above before the composite (subtractive particles go black on PC, issue 41)
     int expConsoleBlur;    // the blurred scene of the composite as small as the console's, and the console's mix (depth of field, soft focus)
     int expConsoleBlurRows;  // rows of that copy (144 = the console's 256x144)
@@ -474,6 +475,11 @@ void ModMove(int index, int direction);
 bool ModsChanged();                  // differs from what this run started with: a restart is needed
 void ModTextDir(wchar_t* out);       // the text folder the overlay reads, with a trailing backslash (MAX_PATH)
 int ModTextureDirs(wchar_t (*out)[MAX_PATH], int max);  // texture folders of the mods that are on, first wins
+int ModTextureDirsAll(wchar_t (*out)[MAX_PATH], wchar_t (*folders)[64], bool* on, int max);  // of every mod, with its switch
+bool ModIsOn(const wchar_t* folder);
+bool TextureModsRefresh();           // texture_override.cpp: a mod was switched; true = its textures follow at once
+bool TexturesLive();                 // LiveTextures runs: mods' textures follow their switches while the game runs
+void* TextureShown(void* texture);   // SetTexture hook: the texture the mods' switches ask for in place of the game's
 void OpenModsFolder();
 void ModOpenFolder(int index);       // that mod's own folder in Explorer
 int ModRootDirs(wchar_t (*out)[MAX_PATH], int max);     // the folders of the mods that are on, with a trailing backslash
