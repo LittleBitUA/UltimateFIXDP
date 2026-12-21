@@ -1519,8 +1519,9 @@ void MarkerFlush(void* dev) {
             for (int i = 0; i < 224 * 4 && psDiff < 0; ++i)
                 if (x[i] != y[i]) psDiff = i / 4;
         }
-        if (haveVs) ((SetCFn)dvt[94])(dev, 0, vsBefore, 256);
-        if (havePs) ((SetCFn)dvt[109])(dev, 0, psBefore, 224);
+        // past the mod's own hooks: what was read from the device has been through them already
+        if (haveVs) (r_SetVsConstF ? r_SetVsConstF : (SetCFn)dvt[94])(dev, 0, vsBefore, 256);
+        if (havePs) (r_SetPsConstF ? r_SetPsConstF : (SetCFn)dvt[109])(dev, 0, psBefore, 224);
         static int told = 0;
         if (told < 6 && (FAILED(back) || vsDiff >= 0 || psDiff >= 0 || told == 0)) {
             ++told;
@@ -2625,6 +2626,18 @@ void* WINAPI H_Direct3DCreate9(UINT sdk) {
 }  // namespace
 
 void DetectD3dLibrary() { NameD3dLibrary(); }
+
+// The device's own setters of shader constants, past the mod's hooks on them. Code that writes back what it read from the
+// device must use these: the hooks change some of the game's values on the way in (the shadow map size in pixel constant c0,
+// the half-pixel offset in vertex constant c0), and a value that already went through them would be changed twice.
+void RawSetVsConstF(void* dev, u32 start, const float* data, u32 count) {
+    if (r_SetVsConstF) r_SetVsConstF(dev, start, data, count);
+    else ((SetPsConstFFn)(*(void***)dev)[94])(dev, start, data, count);
+}
+void RawSetPsConstF(void* dev, u32 start, const float* data, u32 count) {
+    if (r_SetPsConstF) r_SetPsConstF(dev, start, data, count);
+    else ((SetPsConstFFn)(*(void***)dev)[109])(dev, start, data, count);
+}
 
 // The reflection probe (kSiteReflectionChoice): kind (-1 none, 0 mirror, 1 water), weight and blend of the frame's reflection
 // source, and a frame counter. WaterFrame turns them into log lines.

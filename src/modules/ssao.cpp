@@ -37,8 +37,9 @@ HRESULT WINAPI CompositeDrawHook(void* dev, DWORD type, UINT start, UINT count) 
     // the look of the picture (bloom, exposure, the Xbox 360 grading) belongs to every composite, cutscenes and scripted scenes
     // too, where the player is not updated; only the occlusion waits for the world (it must stay off in the main menu)
     const bool tune = TuneComposite(dev, tuned);
-    // only in the world: with the pass running on every composite the game's videos were black (0.8.19-0.8.31, seen by the
-    // author; how the pass reaches the video's picture is not found yet)
+    // only in the world, where the subtractive particles are. With the pass on every composite the game's videos were black
+    // (0.8.19-0.8.31, seen by the author): its state block took the 2D rectangle c254 from the video's quad, see
+    // RestoreConstants in ui/overlay.cpp
     if (g_cfg.expSceneFloor && world) ui::SceneFloorPass(dev);
     if (g_cfg.ambientOcclusion > 0 && world) ui::AmbientOcclusionPass(dev, g_cfg.ambientOcclusion, g_cfg.aoRadius);
     ui::LookSaved look;
