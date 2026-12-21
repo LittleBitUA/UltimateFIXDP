@@ -577,6 +577,18 @@ void MipKeptStore(const u8* chain, u32 chainSize, u32 size, u32 a, u32 b) {
     ReleaseSRWLockExclusive(&g_mipKeptLock);
 }
 
+// How many levels a replacement DDS file carries (0 when it cannot be read or is not a DDS).
+u32 OverrideLevels(const wchar_t* path) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    u32 head[8];
+    DWORD got = 0;
+    const bool read = ReadFile(f, head, sizeof(head), &got, nullptr) && got == sizeof(head);
+    CloseHandle(f);
+    if (!read || head[0] != 0x20534444 /*"DDS "*/ || !(head[2] & 0x20000) /*the mip count field is set*/) return 0;
+    return head[7];
+}
+
 HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, UINT mips, DWORD usage, DWORD fmt, DWORD pool,
                         DWORD filter, DWORD mipFilter, DWORD colorKey, void* info, void* palette, void** out) {
     // One start for every path below: a file that cannot be loaded and the original made after it are one load to the game.
@@ -631,11 +643,26 @@ HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, 
             // e->dir indexes g_dirs (the mods' textures folders first, then the own three), which hold full paths. It used to index
             // kDirNames, so a mod's texture was looked for in UltimateFix\textures\override\ and failed (D3DXERR_INVALIDDATA).
             wsprintfW(path, L"%s%08x.%s", g_dirs[e->dir], hash, e->png ? L"png" : L"dds");
-            HRESULT hr = g_fromFile(dev, path, 0xFFFFFFFFu, 0xFFFFFFFFu, mips, usage, fmt, pool, filter, mipFilter, colorKey,
+            // The game asks for as many levels as its own file has, and most world textures have one. A replacement that brings
+            // its own smaller levels is loaded with them: without them a larger picture shimmers far away, and it would also lose
+            // the levels GenerateMips gives the original. Same bounds as GenerateMips: plain world textures with power-of-two
+            // sides; an interface atlas keeps the count the game asked for.
+            UINT levels = mips;
+            if (!e->png && g_cfg.generateMips && usage == 0 && size >= 128 && size != 0x7FFFFFFFu) {
+                const u32* dds = (const u32*)data;
+                const u32 height = dds[3], width = dds[4];
+                const bool square2 = (width & (width - 1)) == 0 && (height & (height - 1)) == 0;
+                if (dds[0] == 0x20534444 && square2 && !(dds[28] & 0x200) && OverrideLevels(path) > 1) levels = 0xFFFFFFFDu;  // D3DX_FROM_FILE
+            }
+            HRESULT hr = g_fromFile(dev, path, 0xFFFFFFFFu, 0xFFFFFFFFu, levels, usage, fmt, pool, filter, mipFilter, colorKey,
                                     info, palette, out);
             if (hr >= 0) {
                 NoteLoad(2, started, data, size);  // the size of the game's picture: a pack's PNG has no DDS header to read
                 if (++g_applied <= 20 || g_applied % 500 == 0) Log("textures: override %08x applied (%u so far)", hash, g_applied);
+                if (levels != mips) {
+                    static u32 own = 0;
+                    if (++own <= 5 || own % 500 == 0) Log("textures: override %08x loaded with its own smaller levels (the game asked for %u; %u so far)", hash, mips, own);
+                }
                 return hr;
             }
             Log("textures: override %08x could not be loaded (%08X), original kept", hash, (u32)hr);
