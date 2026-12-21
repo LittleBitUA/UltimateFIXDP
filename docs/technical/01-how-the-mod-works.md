@@ -264,7 +264,7 @@ The keys of 0.8.2:
 | `CarDownforce` | 0 | 0 to 3 (25, 50, 100 % of the weight at top speed) | at once |
 | `SunLightDistance` | 1000 | 1000 to 10000 | at once |
 | `TwoSidedModels` | 0 | 0 or 1 | at once |
-| `LiveTextures` | 0 | 0 or 1 | restart |
+| `LiveTextures` | 0 | 0 or 1 | after a restart |
 | `SceneFloor` | 0 | 0 or 1 | at once |
 | `ConsoleBlur` | 0 | 0 or 1 | at once |
 | `ConsoleBlurRows` | 144 | 72 to 720 (144 = the console's 256x144) | at once |
