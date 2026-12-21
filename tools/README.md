@@ -18,6 +18,7 @@ The formats were worked out by reading the game's code and checking against its 
 | [screenpea.py](screenpea.py) | `SCREEN.PEA`, the picture table by area, set and hour | bloom, exposure key, soft focus, contrast, chroma, depth of field, colour offset | the PC file and the console's `screen.pkg` (identical) |
 | [dpsave.py](dpsave.py) with [dpsave_map.tsv](dpsave_map.tsv) | `dp.sav`, the save file | every mapped field of every record | see [docs/technical/10-save-format.md](../docs/technical/10-save-format.md) |
 | [d3d9dis.py](d3d9dis.py) | Direct3D 9 shader bytecode inside `DP.exe` | assembly listing with constant names; lists the variants of a shader table | the composite's table; the same output on the Steam and GOG executables |
+| [xpc.py](xpc.py) | `*.XPC`, texture packs (`XPC2`) | lists and extracts the DDS textures; `inventory` makes a table of every texture of the game with the hash the mod looks replacements up by; `hash` gives that hash for any file | 3,812 of the 3,819 packs (the other seven are an older `XPC1` kind the script does not read); the hash against textures the game was logged replacing |
 | [mes_dump.cpp](mes_dump.cpp) | `MES_ALL.MES` | every record in the form of the mod's text files (uses the mod's own `src/mes.h`) | |
 
 Xbox 360 side (the comparison is [docs/technical/09-xbox-360-comparison.md](../docs/technical/09-xbox-360-comparison.md), section 14):
@@ -36,6 +37,19 @@ python3 tools/dsb.py op out/UPDATA/EVENT 3a
 python3 tools/mes.py MES_ALL.MES 0x34A4
 python3 tools/prm.py out/UPDATA/PRM/CARSPEC.PRM
 ```
+
+## Texture packs
+
+[texpack.py](texpack.py) builds a texture pack for the mod out of the game's own textures enlarged by a neural upscaler: it reads the packs with `xpc.py`, enlarges each different texture once, and writes `<hash>.dds` files with all their smaller levels, a `mod.ini` and a list of what it made into a folder that goes into `UltimateFix\mods`. `sheet` makes one before-and-after picture of chosen textures for judging a model by eye. The script's own header says what is done to each texture and why (transparency, tiling, tone, normal maps, the interface).
+
+```
+python3 tools/dpserial.py --exe DP.exe --arch <folder with DPSerial.00x> extract-all packs --ext XPC
+python3 tools/xpc.py inventory packs textures.tsv
+python3 tools/texpack.py sheet --packs packs --model model.onnx --out sheet.png --pick 7efc09de,dee7abaa
+python3 tools/texpack.py build --packs packs --model model.onnx --out "HD-Field" --match BG/00/00/FIELD.XPC
+```
+
+It needs Pillow 11.2 or newer, numpy and onnxruntime, and a super-resolution model saved as ONNX (four times, input 1x3xHxW in 0..1); none comes with the mod. It was tried with Real-ESRGAN's two published models. Nothing of this has been seen in the game yet: the pictures were judged on the sheets only. A pack made this way consists of the game's pictures, so whether and how to share one is for whoever builds it to decide.
 
 ## Frame captures and measurements (`capture/`)
 
