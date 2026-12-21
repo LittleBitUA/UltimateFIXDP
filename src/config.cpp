@@ -731,7 +731,10 @@ static const char kDefaultIni[] =
     "NetFigureSounds=0\r\n"
     "; The camera while York rides beside the driver of the other player's car: 1 = the walking camera follows him (default),\r\n"
     "; 2 = the game's own car camera (the game froze with it in the first test), 0 = nothing is done about the camera.\r\n"
-    "NetRideCamera=1\r\n";
+    "NetRideCamera=1\r\n"
+    "; 1 = the other player is a point of the game's map while he is in the same area: the minimap's arrows point at him and\r\n"
+    "; the pause map shows an objective icon where he is (needs [Waypoint] Minimap=1, which is the default).\r\n"
+    "NetMinimap=1\r\n";
 
 int g_clampedOutput = 0;
 
@@ -1278,6 +1281,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.netWeapons = (int)GetPrivateProfileIntW(L"Coop", L"NetWeapons", 1, ini);
     g_cfg.netWorldSync = (int)GetPrivateProfileIntW(L"Coop", L"NetWorldSync", 1, ini) ? 1 : 0;
     g_cfg.netRideCamera = (int)GetPrivateProfileIntW(L"Coop", L"NetRideCamera", 1, ini);
+    g_cfg.netMinimap = GetPrivateProfileIntW(L"Coop", L"NetMinimap", 1, ini) != 0;
     if (g_cfg.netRideCamera < 0 || g_cfg.netRideCamera > 2) g_cfg.netRideCamera = 1;
     g_cfg.netCarSound = (int)GetPrivateProfileIntW(L"Coop", L"NetCarSound", 1, ini) ? 1 : 0;
     g_cfg.netFigureSounds = (int)GetPrivateProfileIntW(L"Coop", L"NetFigureSounds", 0, ini) ? 1 : 0;

@@ -207,12 +207,54 @@ inline float AngleStep(float a, float b) {
     return d;
 }
 
+// A counter that runs `perSecond` times a second, as milliseconds that wrap like the system's own clock. The game uses it with
+// the computer's performance counter: the system's millisecond clock steps by 15.6 ms, so a state read from the game every
+// 16.7 ms was stamped up to 15.6 ms wrong, and at a car's speed that is half a metre of shaking on the other screen.
+inline uint32_t ClockMs(int64_t count, int64_t perSecond) {
+    if (perSecond <= 0 || count < 0) return 0;
+    const double ms = (double)count * 1000.0 / (double)perSecond;
+    const double wraps = ms / 4294967296.0;
+    if (!(wraps < 2.0e9)) return 0;
+    const int32_t hi = (int32_t)wraps;
+    const double low = ms - (double)hi * 4294967296.0 - 2147483648.0;  // -2^31 .. 2^31
+    int32_t i = (int32_t)low;
+    if ((double)i > low) --i;  // rounded down, also below zero
+    return (uint32_t)i + 0x80000000u;
+}
+
+// His game was started again: its numbers begin anew, while the clock of his computer went on. (A datagram that only came late
+// carries an older clock value as well.) Without this a restarted game stayed unseen until five seconds of "silence" had passed.
+inline bool Restarted(uint32_t seq, uint32_t last, uint32_t time, uint32_t lastTime) {
+    return (int32_t)(seq - last) < 0 && (int32_t)(time - lastTime) >= 1000;
+}
+
+// How far the sender's frame of a motion is ahead of ours. A looping motion is a circle: his frame 29 and our frame 1 of a
+// thirty-frame walk are two frames apart, not twenty-eight. (Compared as plain numbers, every pass through the start of the
+// cycle looked like a large difference and the figure's cycle was set back: a stumble once a cycle.)
+inline float FrameAhead(float his, float ours, int length, bool loops) {
+    float d = his - ours;
+    if (!(d > -1.0e6f && d < 1.0e6f)) return 0.f;
+    if (loops && length > 2) {
+        const float all = (float)length, half = all * 0.5f;
+        for (int i = 0; i < 4 && d > half; ++i) d -= all;
+        for (int i = 0; i < 4 && d < -half; ++i) d += all;
+        if (d > half || d < -half) return 0.f;  // not frames of this motion
+    }
+    return d;
+}
+
 // The states that came in, kept with the sender's clock, and read back a little in the past: between two of them the figure
 // moves evenly, whatever the gaps between the datagrams were. When nothing newer has come, the last movement is carried on for
 // a quarter of a second and then the figure stands.
+//
+// How far in the past (Delay): 100 ms while the states come evenly, which is two of them. On a route that delivers them in
+// bursts or loses some, the longest gap of the last seconds plus a little room, up to 300 ms: the figure is then a little later
+// but still moves between two real states instead of being guessed ahead and pulled back. It changes by a few milliseconds a
+// state, so the figure never jumps in time.
 class SnapBuffer {
 public:
-    static constexpr int kCount = 32;
+    static constexpr int kCount = 64;
+    static constexpr uint32_t kDelayMin = 100, kDelayMax = 300, kDelayRoom = 40;
     static constexpr uint32_t kCarryMs = 250;   // how long the last movement is carried on
     static constexpr float kJump = 40.f;        // farther than this between two states is a jump, not a walk (on foot)
     static constexpr float kCarJump = 120.f;    // the same for a car
@@ -223,6 +265,10 @@ public:
         haveDelta_ = false;
         delta_ = windowMin_ = 0;
         windowStart_ = 0;
+        delay_ = kDelayMin;
+        gapPeak_ = gapWindow_ = 0;
+        gapStart_ = lastReceived_ = 0;
+        lastPaused_ = true;
     }
 
     // `sent` is the sender's clock, `received` ours. Out of order or repeated states are dropped.
@@ -249,6 +295,29 @@ public:
                 windowStart_ = received;
             }
         }
+        // the longest gap between two arrivals of the last three to six seconds (not while his game stands: it then sends four
+        // states a second on purpose)
+        if (count_) {
+            const uint32_t gap = received - lastReceived_;
+            if (!s.paused && !lastPaused_ && gap < 2000u) {
+                if (gap > gapPeak_) gapPeak_ = gap;
+                if (gap > gapWindow_) gapWindow_ = gap;
+            }
+            if (received - gapStart_ >= 3000u) {
+                gapPeak_ = gapWindow_;
+                gapWindow_ = 0;
+                gapStart_ = received;
+            }
+        } else {
+            gapStart_ = received;
+        }
+        lastReceived_ = received;
+        lastPaused_ = s.paused;
+        uint32_t want = gapPeak_ + kDelayRoom;
+        if (want < kDelayMin) want = kDelayMin;
+        if (want > kDelayMax) want = kDelayMax;
+        if (delay_ < want) delay_ += want - delay_ > 4u ? 4u : want - delay_;
+        else if (delay_ > want) --delay_;
         Snap& n = snaps_[(head_ + count_) % kCount];
         if (count_ == kCount) head_ = (head_ + 1) % kCount; else ++count_;
         n.t = sent;
@@ -256,6 +325,8 @@ public:
     }
 
     bool Empty() const { return count_ == 0; }
+    // How far in the past the other player is shown now, in milliseconds (see above).
+    uint32_t Delay() const { return delay_; }
 
     // The state `delay` milliseconds ago. False while nothing has come.
     bool Sample(uint32_t now, uint32_t delay, NetPeerState* out) const {
@@ -312,6 +383,23 @@ private:
         const float turn = placesOnly ? 1.f : k;  // a turn is not carried on past the newest state
         out->yaw = a.yaw + AngleStep(a.yaw, b.yaw) * turn;
         for (int i = 0; i < 3; ++i) out->carRot[i] = a.carRot[i] + AngleStep(a.carRot[i], b.carRot[i]) * turn;
+        if (!placesOnly) {
+            // what turns the wheels and the steering wheel, and the turn of his waist while he aims: in twenty steps a second
+            // they ticked
+            out->carSpeed = a.carSpeed + (b.carSpeed - a.carSpeed) * k;
+            out->carSteer = a.carSteer + (b.carSteer - a.carSteer) * k;
+            float dot = 0.f;
+            for (int i = 0; i < 4; ++i) dot += a.waist[i] * b.waist[i];
+            if (a.waistOn && b.waistOn && dot > 0.9f && dot < 1.1f) {  // two turns close to each other: the one between them
+                float q[4], n2 = 0.f;
+                for (int i = 0; i < 4; ++i) {
+                    q[i] = a.waist[i] + (b.waist[i] - a.waist[i]) * k;
+                    n2 += q[i] * q[i];
+                }
+                const float fix = 1.5f - 0.5f * n2;  // back to length one (one step of Newton's rule; n2 is within a few per cent of 1)
+                for (int i = 0; i < 4; ++i) out->waist[i] = q[i] * fix;
+            }
+        }
         if (placesOnly) {  // everything else is the newest state's
             const float pos[3] = {out->pos[0], out->pos[1], out->pos[2]}, car[3] = {out->carPos[0], out->carPos[1], out->carPos[2]};
             const float yaw = out->yaw, rot[3] = {out->carRot[0], out->carRot[1], out->carRot[2]};
@@ -329,6 +417,8 @@ private:
     int32_t delta_ = 0, windowMin_ = 0;
     uint32_t windowStart_ = 0;
     bool haveDelta_ = false;
+    uint32_t delay_ = kDelayMin, gapPeak_ = 0, gapWindow_ = 0, gapStart_ = 0, lastReceived_ = 0;
+    bool lastPaused_ = true;
 };
 
 // How many of the other game's states never arrived, counted from the gaps in their numbers over the last hundred or so.

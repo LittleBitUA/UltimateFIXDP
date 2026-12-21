@@ -27,6 +27,7 @@ volatile unsigned g_wpMapObj = 0;    // the screen manager object while the map 
 volatile int g_sinceMapDraw = 100;   // frames since the pause map was last drawn
 volatile unsigned g_wpMapDraws = 0;  // counts the draws of the map
 volatile float g_wpPos[3] = {0.f, 0.f, 0.f};  // the waypoint, for the map point accessor stub
+volatile float g_frPos[3] = {0.f, 0.f, 0.f};  // the other player of the multiplayer, for the same stub (entry id FFFEh)
 extern volatile int g_mapOrient;
 extern volatile int g_mapFixInstalled;
 void __cdecl WaypointMapOverlay();
@@ -51,6 +52,9 @@ constexpr float kYardsPerUnit = 0.1f * 1.0936f;
 constexpr u32 kSpotManagerVa = 0x0143C078;
 constexpr u32 kSpotCountVa = 0x0143C078 + 0x2E838, kSpotListVa = 0x0143C078 + 0x2E83C;
 constexpr u32 kSpotEntry = 0xFFFFu | (10u << 16);
+// The other player of the multiplayer is a second entry of the same kind, id FFFEh: the minimap points at him with its
+// chevrons and the pause map shows the objective icon where he is ([Coop] NetMinimap).
+constexpr u32 kFriendEntry = 0xFFFEu | (10u << 16);
 // The minimap copies the whole list into a 256-entry stack array (005F7A91..005F7ABD, right below its /GS cookie) and the pause
 // map into one of 257 (0065D490), neither checks the count: append only while the list is well below 256.
 constexpr int kSpotGuard = 0xF0;
@@ -371,7 +375,7 @@ int CollectObjectives(Objective* out, int max) {
         const u32 entry = list[i];
         const u32 node = entry & 0xFFFFu;
         const int type = (signed char)(entry >> 16);
-        if (node == 0xFFFFu || node >= nodes) continue;  // the waypoint's own entry (also type 10), or no node of this stage
+        if (node >= 0xFFFEu || node >= nodes) continue;  // the mod's own entries (also type 10), or no node of this stage
         if (type != 8 && type != 9 && type != 10) continue;
         float p[4] = {0.f, 0.f, 0.f, 0.f};
         const int got = ((SpotPosFn)(uintptr_t)kSiteSpotAccessor.va)((void*)(uintptr_t)kSpotManagerVa, p, i) & 0xFF;
@@ -444,8 +448,9 @@ __attribute__((naked)) void WaypointMapDrawStub() {
 }
 
 // Replaces the first 10 bytes of the map point accessor FUN_005E71B0 (thiscall: [esp+4] float* out, [esp+8] index, ret 8). For
-// the waypoint's entry (id FFFFh) it writes the waypoint position and returns type 10; any other entry goes on to the game's code
-// at 005E71BA (push esi / jge), with the compare redone just before so its flags are the ones the jge reads.
+// the waypoint's entry (id FFFFh) it writes the waypoint position and returns type 10, and the same for the other player's entry
+// (id FFFEh) with his place; any other entry goes on to the game's code at 005E71BA (push esi / jge), with the compare redone
+// just before so its flags are the ones the jge reads.
 __attribute__((naked)) void WaypointSpotAccessorStub() {
     asm volatile(
         ".intel_syntax noprefix\n"
@@ -453,7 +458,20 @@ __attribute__((naked)) void WaypointSpotAccessorStub() {
         "cmp eax, dword ptr [ecx+0x2E838]\n"
         "jge ufx_spot_game\n"
         "cmp word ptr [ecx+eax*4+0x2E83C], 0xFFFF\n"
+        "je ufx_spot_own\n"
+        "cmp word ptr [ecx+eax*4+0x2E83C], 0xFFFE\n"
         "jne ufx_spot_game\n"
+        "mov edx, dword ptr [esp+4]\n"
+        "mov eax, dword ptr [_g_frPos]\n"
+        "mov dword ptr [edx], eax\n"
+        "mov eax, dword ptr [_g_frPos+4]\n"
+        "mov dword ptr [edx+4], eax\n"
+        "mov eax, dword ptr [_g_frPos+8]\n"
+        "mov dword ptr [edx+8], eax\n"
+        "mov dword ptr [edx+12], 0\n"
+        "mov eax, 10\n"
+        "ret 8\n"
+        "ufx_spot_own:\n"
         "mov edx, dword ptr [esp+4]\n"
         "mov eax, dword ptr [_g_wpPos]\n"
         "mov dword ptr [edx], eax\n"
@@ -698,12 +716,38 @@ extern "C" void __cdecl WaypointSpotUpkeep() {
     u32 g = GameManager();
     const bool sameArea = g && *(volatile int*)(uintptr_t)(g + kAreaOff) == g_area;
     const bool want = g_active && g_cfg.waypoint && g_cfg.waypointMinimap && g_haveLast && sameArea && !gameHasIt;
+    int now = n;
     if (want && found < 0 && n < kSpotGuard) {
         list[n] = kSpotEntry | ((u32)(u8)g_floor << 24);
-        *count = n + 1;
+        *count = now = n + 1;
     } else if (!want && found >= 0) {
         for (int i = found; i + 1 < n; ++i) list[i] = list[i + 1];
-        *count = n - 1;
+        *count = now = n - 1;
+    }
+    // The other player of the multiplayer: one more entry while he is heard and in the same area as this York. His place is
+    // handed to the accessor stub before the entry exists, and the entry goes before his place could be stale.
+    float fx = 0.f, fy = 0.f, fz = 0.f;
+    const bool friendHere = g_cfg.netMinimap && g_haveLast && NetPeerOnMap(&fx, &fz, &fy);
+    if (friendHere) {
+        g_frPos[0] = fx;
+        g_frPos[1] = fy;
+        g_frPos[2] = fz;
+    }
+    int friendAt = -1;
+    for (int i = 0; i < now; ++i)
+        if ((list[i] & 0xFFFFu) == 0xFFFEu) { friendAt = i; break; }
+    static bool friendTold = false;
+    if (friendHere && friendAt < 0 && now < kSpotGuard) {
+        const u32 floor = g ? (u32)(u8)(signed char)*(volatile int*)(uintptr_t)(g + kFloorOff) : 0u;
+        list[now] = kFriendEntry | (floor << 24);
+        *count = now + 1;
+        if (!friendTold) {
+            friendTold = true;
+            Log("multiplayer: the other player is a point of the game's map now (the minimap's arrows point at him)");
+        }
+    } else if (!friendHere && friendAt >= 0) {
+        for (int i = friendAt; i + 1 < now; ++i) list[i] = list[i + 1];
+        *count = now - 1;
     }
 }
 

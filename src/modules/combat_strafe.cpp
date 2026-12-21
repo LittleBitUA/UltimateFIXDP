@@ -1043,6 +1043,18 @@ bool RideEnter(u8* player, u8* car) {
     if (sit && tracks >= 0 && (int)*(const u16*)((const u8*)sit + 8) != tracks) sit = nullptr;
     if (!sit) sit = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, 0x2590u, 1);
     if (!sit) return false;
+    // The gauges. A car nobody has driven has no tank and no durability yet: the game loads both when York takes the wheel
+    // (FUN_0054E2E0), and its gauges divide by them (fuel * 100 / tank at 005F6330h, the same for the durability at 00631ADAh).
+    // Nothing divided by nothing gave the passenger "-2147483648 %" of fuel. Such a car gets a full tank and a whole body for
+    // the gauges to show; a car that has its values keeps them.
+    {
+        volatile float* tank = (volatile float*)(car + 0x11D4);
+        volatile float* whole = (volatile float*)(car + 0x11F0);
+        const bool noTank = !(tank[0] > 0.f && tank[0] < 1.0e6f), noBody = !(whole[0] > 0.f && whole[0] < 1.0e6f);
+        if (noTank) tank[0] = tank[1] = 100.f;
+        if (noBody) whole[0] = whole[1] = 100.f;
+        if (noTank || noBody) Log("net partner: the friend's car had no %s%s%s for the gauges: set to full", noTank ? "tank" : "", noTank && noBody ? " and no " : "", noBody ? "durability" : "");
+    }
     g_ride.car = car;
     g_ride.walkCamera = *(volatile int*)(cam + 0x154);
     g_ride.eventCar = *(volatile u32*)(ev + 0xC);
@@ -1719,8 +1731,19 @@ void PartnerTick(u8* player, u8* doll) {
         *(volatile float*)(doll + 0x1F8) = g_netMotion ? g_netRate : 1.f;
         const int length = (int)*(const u16*)((const u8*)m + 0xA);
         if (g_netMotion && g_netFrame >= 0.f && *(volatile u16*)(doll + 0x1A8) == 0 && length > 2 && g_netFrame < (float)(length - 1)) {
-            const float d = g_netFrame - *(volatile float*)(doll + 0x194);
-            if (d > 4.f || d < -4.f) *(volatile float*)(doll + 0x194) = g_netFrame;
+            // the difference the short way round the cycle (net::FrameAhead): compared as plain numbers, his frame 29 against the
+            // figure's frame 1 of a thirty-frame walk read as 28 apart, and the figure's cycle was set back once a cycle
+            const bool loops = (*(const u16*)((const u8*)m + 0xC) & 0x8000) != 0;
+            const float d = net::FrameAhead(g_netFrame, *(volatile float*)(doll + 0x194), length, loops);
+            if (d > 4.f || d < -4.f) {
+                *(volatile float*)(doll + 0x194) = g_netFrame;
+                static int said = 0;
+                if (said < 12) {
+                    ++said;
+                    Log("net partner: the figure's cycle is put in step with his (it was %d thousandths of a frame %s; motion of %d frames, %s)",
+                        (int)((d < 0.f ? -d : d) * 1000.f), d < 0.f ? "ahead" : "behind", length, loops ? "a loop" : "played once");
+                }
+            }
         }
         // once a second while the figure is asked to move: what its animator really does
         static DWORD told = 0;

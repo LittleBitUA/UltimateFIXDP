@@ -16,7 +16,6 @@
 #ifdef _WIN32
 #include <winsock2.h>
 typedef int socklen_t;
-static unsigned NowMs() { return GetTickCount(); }
 static void SleepMs(int ms) { Sleep(ms); }
 #else
 #include <arpa/inet.h>
@@ -39,6 +38,16 @@ static void SleepMs(int ms) { usleep(ms * 1000); }
 
 using namespace ufx;
 using namespace ufx::net;
+
+#ifdef _WIN32
+// The same clock as the game's (NetClock in net_coop.cpp): GetTickCount steps by 15.6 ms, and a bot that stamps its states with
+// it shows a shaking figure that is the bot's own doing.
+static unsigned NowMs() {
+    LARGE_INTEGER perSecond, count;
+    if (!QueryPerformanceFrequency(&perSecond) || !QueryPerformanceCounter(&count)) return GetTickCount();
+    return ClockMs(count.QuadPart, perSecond.QuadPart);
+}
+#endif
 
 static void Text16(uint16_t* to, const char* from, int max) {
     int n = 0;
@@ -264,7 +273,11 @@ int main(int argc, char** argv) {
                     mine.motionRate = 1.f;
                     mine.paused = true;
                 } else {
+                // Where he was exactly a second and a half ago, between two of his states (the buffer that smooths him here).
+                // The newest state old enough, sent as it was with the bot's own stamp, was up to 50 ms off in time: the double
+                // shook by that much of his speed, which looked like a fault of the game.
                 mine = best->s;
+                snaps.Sample(now, 1500, &mine);
                 mine.paused = false;
                 mine.clock = 0xFFFFFFFFu;  // the double has no day of its own
                 mine.weather = 0xFF;

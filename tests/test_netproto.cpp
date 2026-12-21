@@ -234,6 +234,102 @@ int main() {
         CHECK(passed > 1000);
     }
 
+    // ---- the clock: a performance counter as wrapped milliseconds
+    {
+        CHECK(ClockMs(0, 10000000) == 0 && ClockMs(10000000, 10000000) == 1000 && ClockMs(12345, 1000) == 12345);
+        CHECK(ClockMs(1, 0) == 0 && ClockMs(-5, 1000) == 0);
+        // it wraps like a 32-bit millisecond clock and never steps back or by more than the time that passed
+        const int64_t perSecond = 3579545;  // an old counter's rate: not a whole number of counts a millisecond
+        const int64_t day25 = (int64_t)perSecond * 86400 * 25;  // past 2^31 ms
+        const int64_t day50 = (int64_t)perSecond * 86400 * 50;  // past 2^32 ms
+        const int64_t bases[3] = {0, day25 - perSecond, day50 - perSecond};
+        for (int64_t base : bases) {
+            uint32_t last = ClockMs(base, perSecond);
+            bool ok = true;
+            for (int i = 1; i <= 4000; ++i) {  // two seconds in steps of half a millisecond
+                const uint32_t now = ClockMs(base + (int64_t)i * perSecond / 2000, perSecond);
+                if (now - last > 1u) ok = false;  // 0 or 1 ms forward, also through the wrap
+                last = now;
+            }
+            CHECK(ok);
+            CHECK(ClockMs(base + 2 * perSecond, perSecond) - ClockMs(base, perSecond) == 2000u);
+        }
+    }
+
+    // ---- a restarted game is told from a late datagram by the sender's clock
+    CHECK(Restarted(1, 500, 90000, 60000));      // numbers from 1 again, his clock 30 s on
+    CHECK(!Restarted(499, 500, 59950, 60000));   // only late
+    CHECK(!Restarted(499, 500, 60000, 60000));
+    CHECK(!Restarted(501, 500, 90000, 60000));   // a newer number is simply newer
+    CHECK(!Restarted(3, 500, 60400, 60000));     // within a second: could be a state that overtook another
+
+    // ---- the frame of a looping motion is compared round the cycle
+    CHECK(Near(FrameAhead(29.f, 1.f, 30, true), -2.f) && Near(FrameAhead(1.f, 29.f, 30, true), 2.f));
+    CHECK(Near(FrameAhead(10.f, 4.f, 30, true), 6.f) && Near(FrameAhead(4.f, 10.f, 30, true), -6.f));
+    CHECK(Near(FrameAhead(29.f, 1.f, 30, false), 28.f));  // played once: plain numbers
+    CHECK(FrameAhead(NAN, 1.f, 30, true) == 0.f && FrameAhead(5000.f, 1.f, 30, true) == 0.f);
+
+    // ---- the wheels' speed, the steering and the waist's turn are taken between two states as well
+    {
+        SnapBuffer b;
+        NetPeerState s0 = At(0.f, 0.f), s1 = At(1.f, 0.f), out = {};
+        s0.inCar = s1.inCar = true;
+        s0.carSpeed = 10.f; s1.carSpeed = 20.f;
+        s0.carSteer = -0.2f; s1.carSteer = 0.2f;
+        s0.waistOn = s1.waistOn = true;
+        s0.waist[3] = 1.f;                         // no turn
+        s1.waist[0] = 0.1736f; s1.waist[3] = 0.9848f;  // 20 degrees about x
+        b.Push(5000, 1000, s0);
+        b.Push(5050, 1050, s1);
+        CHECK(b.Sample(1125, 100, &out));  // his time 5025: half way
+        CHECK(Near(out.carSpeed, 15.f, 0.05f) && Near(out.carSteer, 0.f, 0.005f));
+        CHECK(Near(out.waist[0], 0.0872f, 0.002f) && Near(out.waist[3], 0.9962f, 0.002f));  // 10 degrees, length one
+        const float n2 = out.waist[0] * out.waist[0] + out.waist[1] * out.waist[1] + out.waist[2] * out.waist[2] + out.waist[3] * out.waist[3];
+        CHECK(Near(n2, 1.f, 0.001f));
+        // turns far apart (he let go of the aim and took it again) are not mixed
+        SnapBuffer c;
+        s1.waist[0] = 1.f; s1.waist[3] = 0.f;
+        c.Push(5000, 1000, s0);
+        c.Push(5050, 1050, s1);
+        CHECK(c.Sample(1125, 100, &out) && out.waist[3] == 1.f && out.waist[0] == 0.f);
+    }
+
+    // ---- how far in the past the other player is shown follows the route
+    {
+        SnapBuffer b;
+        CHECK(b.Delay() == SnapBuffer::kDelayMin);
+        uint32_t sent = 1000, got = 1020;
+        // an even route: it stays at the least
+        for (int i = 0; i < 200; ++i, sent += 50, got += 50) b.Push(sent, got, At((float)i, 0.f));
+        CHECK(b.Delay() == SnapBuffer::kDelayMin);
+        // every tenth state is lost: gaps of 100 ms; within two seconds the delay covers them, and never jumps
+        uint32_t before = b.Delay();
+        bool smooth = true;
+        for (int i = 0; i < 200; ++i, sent += 50, got += 50) {
+            if (i % 10 == 9) continue;
+            b.Push(sent, got, At((float)i, 0.f));
+            if (b.Delay() > before + 4u || b.Delay() + 1u < before) smooth = false;
+            before = b.Delay();
+            if (i == 40) CHECK(b.Delay() >= 130u);
+        }
+        CHECK(smooth && b.Delay() == 100u + SnapBuffer::kDelayRoom);
+        // a very bad route: never more than the most
+        for (int i = 0; i < 100; ++i, sent += 400, got += 400) b.Push(sent, got, At((float)i, 0.f));
+        CHECK(b.Delay() == SnapBuffer::kDelayMax);
+        // even again: back to the least, a millisecond a state
+        for (int i = 0; i < 600; ++i, sent += 50, got += 50) b.Push(sent, got, At((float)i, 0.f));
+        CHECK(b.Delay() == SnapBuffer::kDelayMin);
+        // his game stands (four states a second, marked paused): that is not a bad route
+        NetPeerState held = At(0.f, 0.f);
+        held.paused = true;
+        for (int i = 0; i < 40; ++i, sent += 250, got += 250) b.Push(sent, got, held);
+        CHECK(b.Delay() == SnapBuffer::kDelayMin);
+        for (int i = 0; i < 20; ++i, sent += 50, got += 50) b.Push(sent, got, At((float)i, 0.f));
+        CHECK(b.Delay() == SnapBuffer::kDelayMin);
+        b.Reset();
+        CHECK(b.Delay() == SnapBuffer::kDelayMin);
+    }
+
     if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }
     printf("netproto: all checks passed\n");
     return 0;

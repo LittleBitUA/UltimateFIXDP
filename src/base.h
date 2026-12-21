@@ -181,6 +181,7 @@ struct Config {
     int photoMoveX, photoMoveY, photoMoveZ, photoTurn;  // photo mode: York moved right / up / forward (tenths of a unit) and turned (degrees) from where he stood
     int photoPlay;           // 1 = the motion runs instead of holding the frame
     int photoFaceOn;         // 1 = the face page drives York's face
+    int netMinimap;     // the other player as a point of the game's map: the minimap's arrows point at him (default on)
     int netRideCamera;  // a passenger's camera: 0 = left as the game leaves it, 1 = the walking camera (default), 2 = the car's own camera
     int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
     int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
@@ -580,7 +581,7 @@ int NetTypeInto(wchar_t* text, int* length, int max, bool* prev);
 void NetCoopExchange(const NetPeerState& mine);  // from the partner's update, game thread
 bool NetCoopPeer(NetPeerState* out);
 const wchar_t* NetPeerNick();                    // the friend's name ("" while not known)
-bool NetPeerOnMap(float* x, float* z);           // the friend's place while he is in the same area as this York
+bool NetPeerOnMap(float* x, float* z, float* y = nullptr);           // the friend's place while he is in the same area as this York
 void NetChatSay(const wchar_t* text);            // a chat line to the friend (net_coop.cpp)
 bool NetChatTake(wchar_t* text, int max);        // the next line that came from the friend
 void NetFigureAt(const float* pos, bool shown);  // combat_strafe.cpp tells where the friend's figure stands (for the name over it)

@@ -51,7 +51,20 @@ constexpr u32 kMark = net::kStateMark, kChatMark = net::kChatMark, kQueryMark = 
 constexpr u16 kNetVersion = net::kVersion;
 static_assert(sizeof(wchar_t) == 2, "the wire's text is 16-bit");
 inline wchar_t* W(uint16_t* p) { return (wchar_t*)p; }
-constexpr u32 kPlayDelayMs = 100;  // the other player is shown this far in the past, so there is always a newer state to move towards
+// The other player is shown a little in the past, so there is always a newer state to move towards: 100 ms on an even route,
+// more on one that delivers in bursts (net::SnapBuffer::Delay).
+
+// The clock of everything that is measured between the two games: the stamp of a state, the time it came, the ping. It is the
+// computer's performance counter in milliseconds. GetTickCount steps by 15.6 ms: a state read every 16.7 ms got a stamp up to
+// 15.6 ms off, and the moment the figure is drawn for moved by 15.6 or 31.2 ms a frame instead of 16.7: the other player's car
+// shook by up to half a metre at speed. Timeouts and notices keep GetTickCount.
+u32 NetClock() {
+    static LARGE_INTEGER perSecond;
+    if (perSecond.QuadPart <= 0 && !QueryPerformanceFrequency(&perSecond)) perSecond.QuadPart = 0;
+    LARGE_INTEGER count;
+    if (perSecond.QuadPart <= 0 || !QueryPerformanceCounter(&count)) return GetTickCount();
+    return net::ClockMs(count.QuadPart, perSecond.QuadPart);
+}
 
 int g_mode = kNetOff;
 bool g_started = false;  // the ini's NetPartner was looked at
@@ -61,14 +74,16 @@ int g_boundPort = 0;     // the port the socket is bound to, 0 = whichever the s
 sockaddr_in g_peer;
 bool g_havePeer = false;
 u32 g_seqOut = 0, g_seqIn = 0;
-DWORD g_lastSend = 0, g_lastHeard = 0;
+u32 g_lastSend = 0;       // when the last state went out, by NetClock
+DWORD g_lastHeard = 0;
 NetPeerState g_last;
 bool g_haveLast = false, g_toldHeard = false;
-net::SnapBuffer g_snaps;     // the other player's states, read back kPlayDelayMs late
+net::SnapBuffer g_snaps;     // the other player's states, read back a little late (its Delay)
 net::LossMeter g_loss;
 int g_ping = -1;             // milliseconds there and back, smoothed; -1 = not measured
 u32 g_peerTime = 0;          // his clock in the last state taken, echoed back for his ping
-DWORD g_peerTimeAt = 0;
+u32 g_peerTimeAt = 0;        // when it was taken, by NetClock
+DWORD g_linkSaid = 0;        // when the link's numbers last went to the log
 NetPeerState g_mineLast;     // this York's last state: sent again, marked "paused", while the game's own update stands still
 bool g_haveMine = false;
 DWORD g_lastGameSend = 0;
@@ -197,7 +212,9 @@ bool EnsureSocket(bool exact) {
 void ResetSession() {
     g_seqOut = g_seqIn = 0;
     g_haveLast = g_toldHeard = g_havePeer = false;
-    g_lastSend = g_lastHeard = 0;
+    g_lastHeard = 0;
+    g_lastSend = NetClock() - 1000u;  // (not 0: "a quarter of a second since the last one" is asked of the difference)
+    g_linkSaid = GetTickCount();
     g_peerNick[0] = 0;
     g_snaps.Reset();
     g_loss.Reset();
@@ -225,7 +242,8 @@ void SendTo(const void* data, int size, const sockaddr_in& to) { g_ws.sendto(g_s
 
 // One state of this York to the other player. Under the lock.
 void SendState(DWORD now, const NetPeerState& mine) {
-    g_lastSend = now;
+    const u32 clock = NetClock();
+    g_lastSend = clock;
     if (!g_helloSent) {
         g_helloSent = true;
         g_joinAt = now;
@@ -233,9 +251,9 @@ void SendState(DWORD now, const NetPeerState& mine) {
     Packet p = {};
     net::ToWire(mine, &p);
     p.seq = ++g_seqOut;
-    p.time = now;
+    p.time = clock;
     p.echo = g_peerTime;
-    const DWORD held = now - g_peerTimeAt;
+    const u32 held = clock - g_peerTimeAt;
     p.echoAge = (u16)(g_peerTime && held < 0xFFFF ? held : 0xFFFF);
     CopyClean(W(p.nick), g_cfg.netNick, 16);
     SendTo(&p, sizeof p, g_peer);
@@ -261,6 +279,7 @@ void Pump(DWORD now) {
                 SendTo(&c, sizeof c, g_peer);
             }
     int errors = 0;
+    const u32 clock = NetClock();
     for (int i = 0; i < 48; ++i) {
         union { Packet p; ChatPacket c; QueryPacket q; InfoPacket info; } u;
         Packet& p = u.p;
@@ -365,22 +384,41 @@ void Pump(DWORD now) {
         }
         if (!g_havePeer) continue;
         if (!SameAddress(from, g_peer)) {
-            // a second caller: told that the place is taken (once a second at most), so his game can say so
-            if (g_mode == kNetHost && now - g_fullToldAt >= 1000) {
-                g_fullToldAt = now;
-                SendBye(from, net::kByeFull);
+            // The same computer from another port, while the old port has been silent for a second: his game was started
+            // again (or his router gave the route a new port). He is the same player, not a second caller.
+            if (g_mode == kNetHost && from.sin_addr.s_addr == g_peer.sin_addr.s_addr && (!g_haveLast || (int)(now - g_lastHeard) > 1000)) {
+                Log("multiplayer: the player now calls from port %d (was %d): taken as the same player", HostOrder(from.sin_port), HostOrder(g_peer.sin_port));
+                g_peer = from;
+                g_haveLast = false;
+                g_seqIn = 0;
+                g_snaps.Reset();
+                g_loss.Reset();
+                g_ping = -1;
+                g_peerTime = 0;
+            } else {
+                // a second caller: told that the place is taken (once a second at most), so his game can say so
+                if (g_mode == kNetHost && now - g_fullToldAt >= 1000) {
+                    g_fullToldAt = now;
+                    SendBye(from, net::kByeFull);
+                }
+                continue;
             }
-            continue;
         }
-        if (g_haveLast && !net::NewerSeq(p.seq, g_seqIn)) continue;
+        if (g_haveLast && !net::NewerSeq(p.seq, g_seqIn)) {
+            if (!net::Restarted(p.seq, g_seqIn, p.time, g_peerTime)) continue;
+            Log("multiplayer: the other game was started again (its states count from %u, the last taken was %u)", p.seq, g_seqIn);
+            g_snaps.Reset();
+            g_loss.Reset();
+            g_ping = -1;
+        }
         g_seqIn = p.seq;
         net::FromWire(p, &g_last);
-        g_snaps.Push(p.time, now, g_last);
+        g_snaps.Push(p.time, clock, g_last);
         g_loss.Took(p.seq);
         g_peerTime = p.time ? p.time : 1;
-        g_peerTimeAt = now;
+        g_peerTimeAt = clock;
         {
-            const int rt = net::RoundTrip(now, p.echo, p.echoAge);
+            const int rt = net::RoundTrip(clock, p.echo, p.echoAge);
             if (rt >= 0) g_ping = g_ping < 0 ? rt : (g_ping * 7 + rt) / 8;
         }
         p.nick[15] = 0;
@@ -405,6 +443,11 @@ void Pump(DWORD now) {
         wsprintfW(uk, L"Перевірте адресу, чи запущено там сервер і чи відкрито UDP-порт %d у брандмауері.", HostOrder(g_peer.sin_port));
         wsprintfW(en, L"Check the address, that a server runs there and that UDP port %d is open in its firewall.", HostOrder(g_peer.sin_port));
         ShowNotice(L"Сервер не відповідає", L"The server does not answer", uk, en, 8);
+    }
+    // The link's numbers once a minute: a player's log is the only witness of how a session over the internet went.
+    if (g_toldHeard && g_mode >= kNetHost && (int)(now - g_linkSaid) > 60000) {
+        g_linkSaid = now;
+        Log("multiplayer: link: ping %d ms, %d %% of states lost, shown %u ms in the past", g_ping, g_loss.Percent(), g_snaps.Delay());
     }
     if (g_toldHeard && (int)(now - g_lastHeard) > 5000) {
         g_toldHeard = false;
@@ -551,7 +594,7 @@ void NetPumpFrame() {
     // the last one is sent again from here, marked "paused": the other game keeps the session and the figure stands. Before the
     // game's update has run at all in this session (joined from the menu, or a scene plays), a state that only says "here I
     // am" goes out instead: without it a game that joins from the F10 menu never reaches the server.
-    if (g_mode >= kNetHost && g_havePeer && (!g_haveMine || (int)(now - g_lastGameSend) > 500) && (int)(now - g_lastSend) >= 250) {
+    if (g_mode >= kNetHost && g_havePeer && (!g_haveMine || (int)(now - g_lastGameSend) > 500) && (int)(NetClock() - g_lastSend) >= 250) {
         NetPeerState held = g_mineLast;
         if (!g_haveMine) {
             held = NetPeerState();
@@ -616,14 +659,16 @@ void NetCoopExchange(const NetPeerState& mine) {
     if (g_mode == kNetOff) return;
     Lock lock;
     const DWORD now = GetTickCount();  // read under the lock: a time taken before it could be older than what the other thread stored
+    const u32 clock = NetClock();
     if (g_mode == kNetMirror) {
-        if (now - g_lastSend >= 50) {
-            g_lastSend = now;
+        if (clock - g_lastSend >= 50) {
+            g_lastSend = clock;
             Past& p = g_ring[g_ringAt++ % kRing];
             p.at = now;
             p.s = mine;
             p.s.pos[0] += 30.f;
             p.s.carPos[0] += 30.f;
+            g_snaps.Push(clock, clock, p.s);  // the same smoothing as for a real player: read back between two states
             CopyClean(g_peerNick, g_cfg.netNick, 16);
         }
         for (Out& o : g_out)  // the mirror says the line back a second and a half later
@@ -634,8 +679,8 @@ void NetCoopExchange(const NetPeerState& mine) {
     g_mineLast = mine;
     g_haveMine = true;
     g_lastGameSend = now;
-    // 45, not 50: the system clock steps by 15.6 ms, so "50" came out as 62.5 ms (16 states a second in the first test log)
-    if (g_havePeer && now - g_lastSend >= 45) SendState(now, mine);
+    // 45, not 50: at sixty frames a second every third update is 50 ms after the last send, give or take a millisecond
+    if (g_havePeer && clock - g_lastSend >= 45) SendState(now, mine);
     Pump(now);
 }
 
@@ -651,19 +696,21 @@ bool NetCoopPeer(NetPeerState* out) {
         }
         if (!best || now - best->at > 4000) return false;
         *out = best->s;
+        g_snaps.Sample(NetClock(), 1500, out);  // where he was exactly a second and a half ago, not the newest state that old
         return true;
     }
     if (g_mode < kNetHost || !g_haveLast || (int)(now - g_lastHeard) > 3000) return false;
-    return g_snaps.Sample(now, kPlayDelayMs, out);
+    return g_snaps.Sample(NetClock(), g_snaps.Delay(), out);
 }
 
 const wchar_t* NetPeerNick() { return g_peerNick; }
 
-bool NetPeerOnMap(float* x, float* z) {
+bool NetPeerOnMap(float* x, float* z, float* y) {
     NetPeerState s;
     if (!NetCoopOn() || !NetCoopPeer(&s) || s.zone[0] != g_mineZone0) return false;
     *x = s.inCar ? s.carPos[0] : s.pos[0];
     *z = s.inCar ? s.carPos[2] : s.pos[2];
+    if (y) *y = s.inCar ? s.carPos[1] : s.pos[1];
     return true;
 }
 
