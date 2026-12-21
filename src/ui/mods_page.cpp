@@ -508,6 +508,8 @@ void ModsPage(float left, float top, float right, float bottom) {
         DrawFitted(banner, left, top, kWarn, 14, width);
     } else if (ModsChanged())
         DrawFitted(T(L"Збережено. Діятиме після перезапуску: кнопка внизу зліва або R.", L"Saved. Takes effect after a restart: the button bottom left, or R."), left, top, kWarn, 14, width);
+    else if (TexturesLive())
+        DrawFitted(T(L"Мод, що стоїть раніше, перекриває наступні. Текстури модів перемикаються одразу, без перезапуску.", L"An earlier mod wins over the later ones. Mods' textures switch at once, with no restart."), left, top, kMuted, 14, width);
     else
         DrawFitted(T(L"Мод, що стоїть раніше, перекриває наступні.", L"An earlier mod wins over the later ones."), left, top, kMuted, 14, width);
     if (g_detail) Detail(*ModAt(g_sel), g_sel, left, top + 30, right, bottom);

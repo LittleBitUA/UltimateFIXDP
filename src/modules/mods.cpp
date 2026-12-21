@@ -517,11 +517,59 @@ int ModCount() { return g_count; }
 ModInfo* ModAt(int i) { return i >= 0 && i < g_count ? &g_mods[i] : nullptr; }
 int ModTextSource() { return g_textMod; }
 
+// A mod folder that holds nothing but textures\ and its description files: all of it can follow the switch at once.
+bool OnlyTextures(const ModInfo& m) {
+    if (!m.textures || m.files || m.textJson || m.textFiles) return false;
+    wchar_t dir[MAX_PATH + 96];
+    ModsDir(dir);
+    lstrcatW(dir, m.folder);
+    lstrcatW(dir, L"\\*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(dir, &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool only = true;
+    do {
+        if (!lstrcmpW(fd.cFileName, L".") || !lstrcmpW(fd.cFileName, L"..")) continue;
+        const bool folder = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (folder ? !SameText(fd.cFileName, L"textures") : !IsModDescription(fd.cFileName)) only = false;
+    } while (only && FindNextFileW(h, &fd));
+    FindClose(h);
+    return only;
+}
+
+// The switch of this mod as this run uses it now: its sign in g_loadedOrder follows, so no restart is asked for it.
+void MarkLoaded(const ModInfo& m) {
+    const int n = lstrlenW(m.folder);
+    for (wchar_t* p = g_loadedOrder; *p;) {
+        wchar_t* end = p;
+        while (*end && *end != L'|') ++end;
+        if (end - p == n + 1) {
+            bool same = true;
+            for (int k = 0; k < n && same; ++k) same = p[1 + k] == m.folder[k];
+            if (same) {
+                *p = m.enabled ? L'+' : L'-';
+                return;
+            }
+        }
+        p = *end ? end + 1 : end;
+    }
+}
+
 void ModToggle(int i) {
     if (i < 0 || i >= g_count) return;
     g_mods[i].enabled = !g_mods[i].enabled;
     Save();
-    Log("mods: %S switched %s (from the next start)", g_mods[i].name, g_mods[i].enabled ? "on" : "off");
+    // LiveTextures: the textures follow at once; a mod of textures alone then needs no restart at all
+    const bool live = g_mods[i].textures && TextureModsRefresh();
+    const bool whole = live && OnlyTextures(g_mods[i]);
+    if (whole) MarkLoaded(g_mods[i]);
+    Log("mods: %S switched %s (%s)", g_mods[i].name, g_mods[i].enabled ? "on" : "off",
+        whole ? "its textures follow at once" : live ? "its textures follow at once, the rest from the next start" : "from the next start");
+}
+
+bool ModIsOn(const wchar_t* folder) {
+    const int i = FindMod(folder);
+    return i >= 0 && g_mods[i].enabled;
 }
 
 void ModMove(int i, int dir) {
@@ -560,6 +608,21 @@ int ModTextureDirs(wchar_t (*out)[MAX_PATH], int max) {
         ModsDir(out[n]);
         lstrcatW(out[n], g_mods[i].folder);
         lstrcatW(out[n], L"\\textures\\");
+        ++n;
+    }
+    return n;
+}
+
+// Every mod that has textures, on or off, in the list's order: its textures folder, its folder name and its switch.
+int ModTextureDirsAll(wchar_t (*out)[MAX_PATH], wchar_t (*folders)[64], bool* on, int max) {
+    int n = 0;
+    for (int i = 0; i < g_count && n < max; ++i) {
+        if (!g_mods[i].textures) continue;
+        ModsDir(out[n]);
+        lstrcatW(out[n], g_mods[i].folder);
+        lstrcatW(out[n], L"\\textures\\");
+        lstrcpyW(folders[n], g_mods[i].folder);
+        on[n] = g_mods[i].enabled;
         ++n;
     }
     return n;

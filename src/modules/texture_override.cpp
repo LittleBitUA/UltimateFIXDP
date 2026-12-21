@@ -11,6 +11,7 @@
 #include "../hash.h"
 #include "../inflate.h"
 #include "../mipgen.h"
+#include "../pairtable.h"
 
 namespace ufx {
 namespace {
@@ -31,6 +32,12 @@ int g_dirCount = 0;
 Entry* g_index = nullptr;
 int g_count = 0;
 u32 g_applied = 0;
+// LiveTextures: the folders of the mods that are off are indexed too, and each folder has a switch that follows its mod
+// while the game runs. Without it only the folders of the mods that are on are here and every switch stays true.
+bool g_live = false;
+bool g_dirOn[kMaxMods + kOwnDirs];
+wchar_t g_dirFolder[kMaxMods][64];  // the mod's folder name, for the first g_modDirs folders
+int g_modDirs = 0;
 
 typedef HRESULT(WINAPI* FromMemoryExFn)(void*, const void*, UINT, UINT, UINT, UINT, DWORD, DWORD, DWORD, DWORD, DWORD,
                                         DWORD, void*, void*, void**);
@@ -121,6 +128,15 @@ const Entry* Find(u32 hash) {
             return &g_index[mid];
         }
     }
+    return nullptr;
+}
+
+// The first entry of this hash whose folder is switched on.
+const Entry* FindOn(u32 hash) {
+    const Entry* e = Find(hash);
+    if (!e) return nullptr;
+    for (const Entry* end = g_index + g_count; e < end && e->hash == hash; ++e)
+        if (g_dirOn[e->dir]) return e;
     return nullptr;
 }
 
@@ -589,6 +605,241 @@ u32 OverrideLevels(const wchar_t* path) {
     return head[7];
 }
 
+// The game's own picture, made the way the mod makes it without a pack (with the smaller levels built here when it has
+// none). `count` = it is the game's load: timed for the log and looked at as a possible icon atlas. Without it the texture is
+// the mod's own second copy for LiveTextures.
+HRESULT LoadGameTexture(void* dev, const void* data, UINT size, UINT w, UINT h, UINT mips, DWORD usage, DWORD fmt, DWORD pool,
+                        DWORD filter, DWORD mipFilter, DWORD colorKey, void* info, void* palette, void** out, u64 started, bool count) {
+    // A world texture stored without mipmaps is drawn far away from its full-size picture: it shimmers and flickers as the
+    // camera moves. With GenerateMips D3DX builds the smaller levels on load (box filter). Only plain DDS textures of 128 or
+    // more on each side that carry one level; render targets, cube maps and the 2D atlases of the interface are left alone.
+    if (g_cfg.generateMips && mips <= 1 && data && size >= 128 && size != 0x7FFFFFFFu && usage == 0) {
+        const u32* dds = (const u32*)data;
+        const u32 height = dds[3], width = dds[4], levels = dds[7], caps2 = dds[28];
+        const bool square2 = (width & (width - 1)) == 0 && (height & (height - 1)) == 0;  // the atlases are not powers of two
+        if (dds[0] == 0x20534444 /*"DDS "*/ && levels <= 1 && width >= 128 && height >= 128 && square2 && !(caps2 & 0x200) /*cube*/) {
+            // The levels are built here in memory and the texture goes to D3DX once, as a file that came with them (mipgen.h).
+            // Asked for "all levels", D3DX made them one by one through the device, and each of those calls waited for the
+            // picture's thread: about three frames per texture, most of a loading screen at 60 Hz (issue #3).
+            static u32 made = 0, slow = 0;
+            u32 chainSize = 0, sumA = 0, sumB = 0;
+            MipSums((const u8*)data, size, &sumA, &sumB);
+            u8* chain = MipKeptChain(data, size, sumA, sumB, &chainSize);
+            const bool kept = chain != nullptr;
+            if (!chain) {
+                chain = mip::BuildChain(data, size, &chainSize, MipAlloc, MipFree);
+                if (chain) MipKeptStore(chain, chainSize, size, sumA, sumB);
+            }
+            if (kept && (g_mipKeptHits == 1 || g_mipKeptHits % 2000 == 0))
+                Log("textures: mipmaps taken from the ones built earlier (%u times so far; %u textures kept, %u KB)", g_mipKeptHits, g_mipKeptBuilt, g_mipKeptBytes >> 10);
+            if (chain) {
+                HRESULT hr = g_real(dev, chain, chainSize, w, h, 0xFFFFFFFDu /*D3DX_FROM_FILE*/, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out);
+                MipFree(chain);
+                if (hr >= 0) {
+                    if (count) NoteLoad(0, started, data, size);
+                    if (++made <= 5 || made % 200 == 0) Log("textures: mipmaps made for a %ux%u texture without them (%u so far, built in memory)", width, height, made);
+                    return hr;
+                }
+                Log("textures: a %ux%u texture with levels built in memory was refused (%08X), the old way is used", width, height, (u32)hr);
+            }
+            HRESULT hr = g_real(dev, data, size, w, h, 0 /*all levels*/, usage, fmt, pool, filter, 5 /*D3DX_FILTER_BOX*/, colorKey, info,
+                                palette, out);
+            if (hr >= 0) {
+                if (count) NoteLoad(0, started, data, size);
+                if (++slow <= 5 || slow % 200 == 0)
+                    Log("textures: mipmaps made by D3DX for a %ux%u texture of a format the mod does not pack (fourcc %08X, %u bits; %u so far)", width, height, dds[21], dds[22], slow);
+                return hr;
+            }
+        }
+    }
+    HRESULT real = g_real(dev, data, size, w, h, mips, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out);
+    if (count) NoteLoad(1, started, data, size);
+    if (count && real >= 0 && out && *out && g_cfg.glyphTheme && !g_keyboardAtlas && size != 0x7FFFFFFFu) NoteAtlas(*out);
+    return real;
+}
+
+// ---- Mods' textures switched while the game runs ([Experimental] LiveTextures) ----
+// A texture is made once, when the game loads it, and the game keeps the object: switching a mod later cannot reach it. So for
+// every texture that some mod replaces, on or off, the mod keeps a pair: the object the game holds and, beside it, the other
+// picture. When the game binds its object, the SetTexture hook (d3d/trace.cpp, TextureShown) passes on whichever of the two the
+// mods' switches ask for now.
+//  - The game was given a replacement (its mod was on at the load): the game's own picture is made too and kept, while the kept
+//    originals fit kOrigBudget.
+//  - The game was given its own picture (the mod with a replacement was off): nothing more is loaded until that mod is switched
+//    on; the replacement is read from its file then.
+// The mod holds one reference of the game's object, so its address cannot pass to another texture while the pair lives; a few
+// pairs are asked every frame whether the game still holds theirs (the count is 1 when only the mod does), and a pair the game
+// let go of is released whole. Only managed textures with no usage flags are paired: those survive a device Reset.
+struct Pair {
+    void* game;   // the object the game holds
+    void* orig;   // the game's own picture when `game` is a replacement: a texture of the mod's, or nullptr (not kept)
+    void* repl;   // a replacement loaded after the load, a texture of the mod's, or nullptr
+    void* shown;  // what goes to the device in place of `game`
+    u32 hash;
+    UINT mips;
+    DWORD usage, fmt, filter, mipFilter, colorKey;
+    u32 origBytes;   // counted in g_origKept
+    short gameDir;   // the folder `game` came from, -2 = it is the game's own picture
+    short replDir;   // the folder `repl` came from
+    bool ownLevels;  // a replacement DDS may be loaded with its own smaller levels
+};
+constexpr int kMaxPairs = pairtable::kMaxKeys;
+constexpr u32 kOrigBudget = 256u << 20;
+Pair* g_pairs = nullptr;
+pairtable::Table* g_pairTable = nullptr;  // the game's object -> its index in g_pairs (pairtable.h)
+int g_pairCount = 0;
+u32 g_origKept = 0;
+SRWLOCK g_pairLock = SRWLOCK_INIT;
+volatile LONG g_swapped = 0;         // pairs whose `shown` is not `game`: the hook looks nothing up while it is 0
+volatile DWORD g_refreshThread = 0;  // the thread that reloads replacements under the lock: its own SetTexture calls pass through
+
+typedef ULONG(WINAPI* TexRefFn)(void*);
+ULONG TexAddRef(void* t) { return ((TexRefFn)(*(void***)t)[1])(t); }
+ULONG TexRelease(void* t) { return ((TexRefFn)(*(void***)t)[2])(t); }
+
+// A replacement DDS may bring its own levels for this original (the bounds of GenerateMips, see the load below).
+bool OwnLevelsOk(const void* data, UINT size, DWORD usage) {
+    if (!g_cfg.generateMips || usage != 0 || !data || size < 128 || size == 0x7FFFFFFFu) return false;
+    const u32* dds = (const u32*)data;
+    const u32 height = dds[3], width = dds[4];
+    return dds[0] == 0x20534444 && (width & (width - 1)) == 0 && (height & (height - 1)) == 0 && !(dds[28] & 0x200);
+}
+
+// Notes a pair for the object the game was just given. `orig` is the mod's own second texture (may be null); on failure it is
+// released here.
+void AddPair(void* game, int gameDir, void* orig, u32 hash, UINT mips, DWORD usage, DWORD fmt, DWORD filter, DWORD mipFilter,
+             DWORD colorKey, u32 origBytes, bool ownLevels) {
+    AcquireSRWLockExclusive(&g_pairLock);
+    if (g_pairs && g_pairCount < kMaxPairs && pairtable::Insert(*g_pairTable, game, g_pairCount)) {
+        TexAddRef(game);
+        g_pairs[g_pairCount] = {game, orig, nullptr, game, hash, mips, usage, fmt, filter, mipFilter, colorKey, orig ? origBytes : 0,
+                                (short)gameDir, (short)-1, ownLevels};
+        if (orig) g_origKept += origBytes;
+        ++g_pairCount;
+        static int said = 0;
+        if (said < 4) {
+            ++said;
+            Log("textures: %08x can be switched while the game runs (the game holds %s; the game's own picture kept beside it: %d)", hash,
+                gameDir == -2 ? "its own picture, a mod that is off has a replacement" : "a mod's replacement", (int)(gameDir == -2 || orig != nullptr));
+        }
+        orig = nullptr;
+    } else {
+        static bool told = false;
+        if (!told && g_pairs) {
+            told = true;
+            Log("textures: no room for more switchable textures (%d): the rest follow their mod's switch after they are loaded again", kMaxPairs);
+        }
+    }
+    ReleaseSRWLockExclusive(&g_pairLock);
+    if (orig) TexRelease(orig);
+}
+
+// Under the lock. The pair at `index` is released whole; the last pair takes its place.
+void PairDrop(int index) {
+    Pair& p = g_pairs[index];
+    pairtable::Remove(*g_pairTable, p.game);
+    if (p.shown != p.game) InterlockedDecrement(&g_swapped);
+    if (p.orig) {
+        g_origKept -= p.origBytes;
+        TexRelease(p.orig);
+    }
+    if (p.repl) TexRelease(p.repl);
+    TexRelease(p.game);
+    const int last = --g_pairCount;
+    if (index != last) {
+        g_pairs[index] = g_pairs[last];
+        pairtable::Move(*g_pairTable, g_pairs[index].game, index);
+    }
+}
+
+// Once a frame: some pairs are asked whether the game still holds its object.
+void PairsFrame() {
+    if (!g_pairCount) return;
+    static int next = 0;
+    static u32 dropped = 0;
+    AcquireSRWLockExclusive(&g_pairLock);
+    for (int n = 0; n < 256 && g_pairCount; ++n) {
+        if (next >= g_pairCount) next = 0;
+        void* game = g_pairs[next].game;
+        TexAddRef(game);
+        if (TexRelease(game) > 1) {  // the count after our own two calls: ours is 1
+            ++next;
+            continue;
+        }
+        PairDrop(next);  // another pair is at this index now
+        if (++dropped == 1 || dropped % 2000 == 0)
+            Log("textures: switchable textures the game let go of are released (%u so far; %d held now, %u KB of kept originals)", dropped,
+                g_pairCount, g_origKept >> 10);
+    }
+    ReleaseSRWLockExclusive(&g_pairLock);
+}
+
+// The path of an entry's file and the level count to load it with.
+UINT OverridePath(const Entry* e, u32 hash, UINT mips, bool ownLevels, wchar_t* path) {
+    // e->dir indexes g_dirs (the mods' textures folders first, then the own three), which hold full paths. It used to index
+    // kDirNames, so a mod's texture was looked for in UltimateFix\textures\override\ and failed (D3DXERR_INVALIDDATA).
+    wsprintfW(path, L"%s%08x.%s", g_dirs[e->dir], hash, e->png ? L"png" : L"dds");
+    // The game asks for as many levels as its own file has, and most world textures have one. A replacement that brings
+    // its own smaller levels is loaded with them: without them a larger picture shimmers far away, and it would also lose
+    // the levels GenerateMips gives the original. Same bounds as GenerateMips: plain world textures with power-of-two
+    // sides; an interface atlas keeps the count the game asked for.
+    return !e->png && ownLevels && OverrideLevels(path) > 1 ? 0xFFFFFFFDu /*D3DX_FROM_FILE*/ : mips;
+}
+
+// The mods' switches changed: every pair shows what they ask for now. Replacements that are not in memory are read from
+// their files here, on the caller's thread (the menu's).
+void PairsRefresh(void* dev) {
+    int toRepl = 0, toOrig = 0, loaded = 0, failed = 0, stuck = 0;
+    AcquireSRWLockExclusive(&g_pairLock);
+    g_refreshThread = GetCurrentThreadId();
+    LONG swapped = 0;
+    for (int i = 0; i < g_pairCount; ++i) {
+        Pair& p = g_pairs[i];
+        const Entry* e = FindOn(p.hash);
+        void* want = p.shown;
+        if (!e) {  // no mod that is on replaces it: the game's own picture
+            if (p.gameDir == -2) want = p.game;
+            else if (p.orig) want = p.orig;
+            else {
+                want = p.game;  // the original was not kept: it stays as loaded
+                ++stuck;
+            }
+        } else if (e->dir == p.gameDir) {
+            want = p.game;
+        } else if (p.repl && e->dir == p.replDir) {
+            want = p.repl;
+        } else if (dev && g_fromFile) {
+            wchar_t path[MAX_PATH + 16];
+            const UINT levels = OverridePath(e, p.hash, p.mips, p.ownLevels, path);
+            void* tex = nullptr;
+            const HRESULT hr = g_fromFile(dev, path, 0xFFFFFFFFu, 0xFFFFFFFFu, levels, p.usage, p.fmt, 1 /*managed*/, p.filter, p.mipFilter,
+                                          p.colorKey, nullptr, nullptr, &tex);
+            if (hr >= 0 && tex) {
+                if (p.repl) TexRelease(p.repl);
+                p.repl = tex;
+                p.replDir = (short)e->dir;
+                want = tex;
+                ++loaded;
+            } else {
+                if (++failed <= 3) Log("textures: replacement %08x could not be loaded on a switch (%08X), left as it is", p.hash, (u32)hr);
+            }
+        }
+        if (want != p.shown) {
+            const bool own = want == p.orig || (want == p.game && p.gameDir == -2);  // the game's own picture is wanted
+            own ? ++toOrig : ++toRepl;
+            p.shown = want;
+        }
+        if (p.shown != p.game) ++swapped;
+    }
+    InterlockedExchange(&g_swapped, swapped);
+    g_refreshThread = 0;
+    const int pairs = g_pairCount;
+    ReleaseSRWLockExclusive(&g_pairLock);
+    Log("textures: mods switched while the game runs: %d texture(s) changed to a replacement, %d to the game's own picture (%d read from files "
+        "now, %d could not be read, %d stay as loaded because their original was not kept; %d switchable in all)",
+        toRepl, toOrig, loaded, failed, stuck, pairs);
+}
+
 HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, UINT mips, DWORD usage, DWORD fmt, DWORD pool,
                         DWORD filter, DWORD mipFilter, DWORD colorKey, void* info, void* palette, void** out) {
     // One start for every path below: a file that cannot be loaded and the original made after it are one load to the game.
@@ -625,8 +876,18 @@ HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, 
         Log("textures: the smoke sheet d7a18744 is not what the mod expects (%u bytes, %ux%u, format %08X, %u levels): left as the game's", size,
             size >= 128 ? dds[4] : 0, size >= 128 ? dds[3] : 0, size >= 128 ? dds[21] : 0, size >= 128 ? dds[7] : 0);
     }
+    bool pairOff = false;  // LiveTextures: only a mod that is off replaces this texture
     if (g_count && data && hashed) {
-        const Entry* e = Find(hash);
+        const Entry* e = FindOn(hash);
+        const bool pairable = g_live && pool == 1 /*managed*/ && usage == 0 && out && hash != 0xC8C48237u;
+        if (g_live && !pairable && Find(hash) && hash != 0xC8C48237u) {
+            static int told = 0;
+            if (told < 3) {
+                ++told;
+                Log("textures: %08x is replaced by a mod but is not a plain managed texture (pool %u, usage %X): it follows its mod's switch only after it is loaded again", hash, (u32)pool, (u32)usage);
+            }
+        }
+        pairOff = pairable && !e && Find(hash) != nullptr;
         // The smoke texture of the Fix mod (c8c48237) replaces a small black texture the game uses in many levels, not only for
         // the prologue's smoke: a player's log had it replaced 13 times all over the town (issues #8 and #10 came with it). It is
         // taken only while the prologue's smoke sheet is loaded, which the game loads right before it.
@@ -640,20 +901,7 @@ HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, 
         }
         if (e) {
             wchar_t path[MAX_PATH + 16];
-            // e->dir indexes g_dirs (the mods' textures folders first, then the own three), which hold full paths. It used to index
-            // kDirNames, so a mod's texture was looked for in UltimateFix\textures\override\ and failed (D3DXERR_INVALIDDATA).
-            wsprintfW(path, L"%s%08x.%s", g_dirs[e->dir], hash, e->png ? L"png" : L"dds");
-            // The game asks for as many levels as its own file has, and most world textures have one. A replacement that brings
-            // its own smaller levels is loaded with them: without them a larger picture shimmers far away, and it would also lose
-            // the levels GenerateMips gives the original. Same bounds as GenerateMips: plain world textures with power-of-two
-            // sides; an interface atlas keeps the count the game asked for.
-            UINT levels = mips;
-            if (!e->png && g_cfg.generateMips && usage == 0 && size >= 128 && size != 0x7FFFFFFFu) {
-                const u32* dds = (const u32*)data;
-                const u32 height = dds[3], width = dds[4];
-                const bool square2 = (width & (width - 1)) == 0 && (height & (height - 1)) == 0;
-                if (dds[0] == 0x20534444 && square2 && !(dds[28] & 0x200) && OverrideLevels(path) > 1) levels = 0xFFFFFFFDu;  // D3DX_FROM_FILE
-            }
+            const UINT levels = OverridePath(e, hash, mips, OwnLevelsOk(data, size, usage), path);
             HRESULT hr = g_fromFile(dev, path, 0xFFFFFFFFu, 0xFFFFFFFFu, levels, usage, fmt, pool, filter, mipFilter, colorKey,
                                     info, palette, out);
             if (hr >= 0) {
@@ -663,57 +911,28 @@ HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, 
                     static u32 own = 0;
                     if (++own <= 5 || own % 500 == 0) Log("textures: override %08x loaded with its own smaller levels (the game asked for %u; %u so far)", hash, mips, own);
                 }
+                if (pairable && *out) {
+                    // the game's own picture beside it, for the moment this mod is switched off
+                    void* orig = nullptr;
+                    const u32 bytes = size == 0x7FFFFFFFu ? hashed : size;
+                    static bool full = false;
+                    if (g_origKept + bytes <= kOrigBudget) {
+                        if (LoadGameTexture(dev, data, size, w, h, mips, usage, fmt, pool, filter, mipFilter, colorKey, nullptr, palette, &orig, started, false) < 0) orig = nullptr;
+                    } else if (!full) {
+                        full = true;
+                        Log("textures: %u MB of the game's own pictures are kept for switching; further replaced textures follow their mod's switch only after they are loaded again", kOrigBudget >> 20);
+                    }
+                    AddPair(*out, e->dir, orig, hash, mips, usage, fmt, filter, mipFilter, colorKey, bytes, OwnLevelsOk(data, size, usage));
+                }
                 return hr;
             }
             Log("textures: override %08x could not be loaded (%08X), original kept", hash, (u32)hr);
         }
     }
-    // A world texture stored without mipmaps is drawn far away from its full-size picture: it shimmers and flickers as the
-    // camera moves. With GenerateMips D3DX builds the smaller levels on load (box filter). Only plain DDS textures of 128 or
-    // more on each side that carry one level; render targets, cube maps and the 2D atlases of the interface are left alone.
-    if (g_cfg.generateMips && mips <= 1 && data && size >= 128 && size != 0x7FFFFFFFu && usage == 0) {
-        const u32* dds = (const u32*)data;
-        const u32 height = dds[3], width = dds[4], levels = dds[7], caps2 = dds[28];
-        const bool square2 = (width & (width - 1)) == 0 && (height & (height - 1)) == 0;  // the atlases are not powers of two
-        if (dds[0] == 0x20534444 /*"DDS "*/ && levels <= 1 && width >= 128 && height >= 128 && square2 && !(caps2 & 0x200) /*cube*/) {
-            // The levels are built here in memory and the texture goes to D3DX once, as a file that came with them (mipgen.h).
-            // Asked for "all levels", D3DX made them one by one through the device, and each of those calls waited for the
-            // picture's thread: about three frames per texture, most of a loading screen at 60 Hz (issue #3).
-            static u32 made = 0, slow = 0;
-            u32 chainSize = 0, sumA = 0, sumB = 0;
-            MipSums((const u8*)data, size, &sumA, &sumB);
-            u8* chain = MipKeptChain(data, size, sumA, sumB, &chainSize);
-            const bool kept = chain != nullptr;
-            if (!chain) {
-                chain = mip::BuildChain(data, size, &chainSize, MipAlloc, MipFree);
-                if (chain) MipKeptStore(chain, chainSize, size, sumA, sumB);
-            }
-            if (kept && (g_mipKeptHits == 1 || g_mipKeptHits % 2000 == 0))
-                Log("textures: mipmaps taken from the ones built earlier (%u times so far; %u textures kept, %u KB)", g_mipKeptHits, g_mipKeptBuilt, g_mipKeptBytes >> 10);
-            if (chain) {
-                HRESULT hr = g_real(dev, chain, chainSize, w, h, 0xFFFFFFFDu /*D3DX_FROM_FILE*/, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out);
-                MipFree(chain);
-                if (hr >= 0) {
-                    NoteLoad(0, started, data, size);
-                    if (++made <= 5 || made % 200 == 0) Log("textures: mipmaps made for a %ux%u texture without them (%u so far, built in memory)", width, height, made);
-                    return hr;
-                }
-                Log("textures: a %ux%u texture with levels built in memory was refused (%08X), the old way is used", width, height, (u32)hr);
-            }
-            HRESULT hr = g_real(dev, data, size, w, h, 0 /*all levels*/, usage, fmt, pool, filter, 5 /*D3DX_FILTER_BOX*/, colorKey, info,
-                                palette, out);
-            if (hr >= 0) {
-                NoteLoad(0, started, data, size);
-                if (++slow <= 5 || slow % 200 == 0)
-                    Log("textures: mipmaps made by D3DX for a %ux%u texture of a format the mod does not pack (fourcc %08X, %u bits; %u so far)", width, height, dds[21], dds[22], slow);
-                return hr;
-            }
-        }
-    }
-    HRESULT real = g_real(dev, data, size, w, h, mips, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out);
-    NoteLoad(1, started, data, size);
-    if (real >= 0 && out && *out && g_cfg.glyphTheme && !g_keyboardAtlas && size != 0x7FFFFFFFu) NoteAtlas(*out);
-    return real;
+    const HRESULT made = LoadGameTexture(dev, data, size, w, h, mips, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out, started, true);
+    // a mod that is off has a replacement for it: the pair is noted, the replacement is loaded when that mod is switched on
+    if (made >= 0 && pairOff && out && *out) AddPair(*out, -2, nullptr, hash, mips, usage, fmt, filter, mipFilter, colorKey, 0, OwnLevelsOk(data, size, usage));
+    return made;
 }
 
 void* GlyphAtlasForImpl(void* dev, void* tex);
@@ -721,6 +940,27 @@ void* GlyphAtlasForImpl(void* dev, void* tex);
 }  // namespace
 
 void* GlyphAtlasFor(void* dev, void* tex) { return GlyphAtlasForImpl(dev, tex); }
+
+// SetTexture hook: what goes to the device in place of the game's texture (LiveTextures). Nothing is looked up while no
+// texture is switched.
+void* TextureShown(void* tex) {
+    if (!g_swapped || !tex || g_refreshThread == GetCurrentThreadId()) return tex;
+    AcquireSRWLockShared(&g_pairLock);
+    const int index = pairtable::IndexOf(*g_pairTable, tex);
+    void* shown = index >= 0 ? g_pairs[index].shown : tex;
+    ReleaseSRWLockShared(&g_pairLock);
+    return shown;
+}
+
+bool TexturesLive() { return g_live && g_pairs; }
+
+// A mod was switched in the menu. True when its textures follow at once (LiveTextures runs).
+bool TextureModsRefresh() {
+    if (!g_live || !g_pairs) return false;
+    for (int i = 0; i < g_modDirs; ++i) g_dirOn[i] = ModIsOn(g_dirFolder[i]);
+    PairsRefresh(*(void* volatile*)(uintptr_t)0x1480984);  // the game's device
+    return true;
+}
 
 bool TextureLoadTotals(u32* loads, u32* micros) {
     if (!g_statHooked) return false;
@@ -756,6 +996,7 @@ void SmokeLevelFrame() {
 
 void TextureLoadFrame() {
     SmokeLevelFrame();
+    PairsFrame();
     if (!g_statHooked || (!g_statBusy && !g_runOpen)) return;  // nothing to write: no lock taken in the common frame
     FlushLoads(TickNow());
 }
@@ -839,7 +1080,10 @@ void* GlyphAtlasForImpl(void* dev, void* tex) {
 }  // namespace
 
 bool InstallTextureOverride() {
-    g_dirCount = ModTextureDirs(g_dirs, kMaxMods);
+    g_live = g_cfg.expLiveTextures && g_cfg.textureOverride;
+    for (int i = 0; i < kMaxMods + kOwnDirs; ++i) g_dirOn[i] = true;
+    if (g_live) g_modDirs = g_dirCount = ModTextureDirsAll(g_dirs, g_dirFolder, g_dirOn, kMaxMods);
+    else g_dirCount = ModTextureDirs(g_dirs, kMaxMods);
     for (int i = 0; i < kOwnDirs; ++i) {
         lstrcpyW(g_dirs[g_dirCount], g_paths.gameDir);
         lstrcatW(g_dirs[g_dirCount++], kDirNames[i]);
@@ -880,6 +1124,15 @@ bool InstallTextureOverride() {
             g_realCube = (FromMemoryCubeFn)*cube;
             Log("textures: cube textures dumped too (%d)", (int)SwapImport(cube, (void*)H_CubeFromMemoryEx, nullptr));
         }
+    }
+    if (g_live && g_count) {
+        g_pairs = (Pair*)VirtualAlloc(nullptr, sizeof(Pair) * kMaxPairs, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        g_pairTable = (pairtable::Table*)VirtualAlloc(nullptr, sizeof(pairtable::Table), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);  // zeroed: empty
+        if (!g_pairs || !g_pairTable) g_pairs = nullptr;
+        int off = 0;
+        for (int i = 0; i < g_modDirs; ++i) off += g_dirOn[i] ? 0 : 1;
+        Log("textures: LiveTextures: %d mod folder(s) with textures indexed, %d of them switched off now; a mod's textures follow its "
+            "switch while the game runs (%d)", g_modDirs, off, (int)(g_pairs != nullptr));
     }
     if (!SwapImport(slot, (void*)H_FromMemoryEx, nullptr)) return false;
     g_statHooked = true;
