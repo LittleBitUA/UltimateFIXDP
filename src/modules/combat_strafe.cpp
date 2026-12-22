@@ -1123,6 +1123,14 @@ bool RideEnter(u8* player, u8* car) {
     return true;
 }
 
+// For the passenger's camera (freecam.cpp): where the car York rides in is and which way it faces. False = no ride.
+bool RideCarPose(float* pos, float* heading) {
+    if (!g_ride.on || !g_ride.car || !CarReadable(g_ride.car) || *(volatile u32*)g_ride.car != kCarVtable) return false;
+    for (int i = 0; i < 3; ++i) pos[i] = *(volatile float*)(g_ride.car + 0x58 + i * 4);
+    *heading = *(volatile float*)(g_ride.car + 0x7C);
+    return pos[0] == pos[0] && pos[1] == pos[1] && pos[2] == pos[2] && *heading == *heading;  // no NaN into the camera
+}
+
 // The ride ended from outside the figure's own update (the session closed, a scene began, the figure was made again): the car
 // may be gone already, so it is looked at before anything of it is touched.
 DWORD g_rideSeen = 0;  // when RideStep last ran
@@ -1214,7 +1222,7 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         u8* cam = *(u8* volatile*)(uintptr_t)kCameraObjPtrVa;
         if (g_cfg.netRideCamera == 2) {
             ((CarCameraFn)(uintptr_t)kCarCameraFn)();
-        } else if (g_cfg.netRideCamera == 1 && cam && (uintptr_t)cam >= 0x10000 && *(volatile int*)(cam + 0x154) == 9 && g_ride.walkCamera >= 0 &&
+        } else if ((g_cfg.netRideCamera == 1 || g_cfg.netRideCamera == 3) && cam && (uintptr_t)cam >= 0x10000 && *(volatile int*)(cam + 0x154) == 9 && g_ride.walkCamera >= 0 &&
                    g_ride.walkCamera <= 0x10 && g_ride.walkCamera != 9) {
             ((CameraModeFn)(uintptr_t)kCameraModeFn)(cam, g_ride.walkCamera);
             static int told = 0;

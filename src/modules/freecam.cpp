@@ -270,6 +270,55 @@ const u8* SceneNodeRecord(const u8* map, const u8* node) {
     return SceneReadable(rec, 8) ? rec : nullptr;
 }
 
+// The passenger's camera ([Coop] NetRideCamera=1). York rides beside the driver of the other player's car, a car the mod
+// moves by hand: the game's car camera is nobody's to run for it (it froze the game in the first test), and the walking
+// camera sits where it would for a man on foot, inside the car's body, looking through it. So the picture is the mod's own
+// while the ride lasts: behind the car and above it, looking at it, turning after the car's heading with a short lag (the
+// heading arrives in steps from the network; followed at once the picture would twitch). Written right before the game
+// builds its matrices, every frame, like the storeroom's view from above; the game's own camera goes on underneath and is
+// back the moment the ride ends.
+constexpr float kRideBack = 62.f, kRideUp = 24.f, kRideLook = 11.f;  // world units: a car is about 45 long (10 = a metre)
+void RideCamera() {
+    static bool was = false;
+    static float yaw = 0.f;
+    static u64 last = 0;
+    float pos[3], heading = 0.f;
+    const bool ride = g_cfg.netRideCamera == 1 && !g_cfg.safeMode && !g_active && !g_jobSwapped && !InCutscene() && RideCarPose(pos, &heading);
+    if (!ride) {
+        was = false;
+        return;
+    }
+    const u64 now = TickNow();
+    float dt = was ? (float)TickMicros(last, now) / 1.0e6f : 0.f;
+    last = now;
+    if (dt > 0.1f) dt = 0.1f;
+    if (!was) {
+        yaw = heading;
+        Log("camera: riding in the friend's car: the view from behind the car (NetRideCamera=1)");
+    } else {
+        float d = heading - yaw;
+        while (d > kPi) d -= 2.f * kPi;
+        while (d < -kPi) d += 2.f * kPi;
+        float share = dt * 5.f;  // closes most of a turn in about half a second
+        if (share > 1.f) share = 1.f;
+        yaw += d * share;
+        while (yaw > kPi) yaw -= 2.f * kPi;
+        while (yaw < -kPi) yaw += 2.f * kPi;
+    }
+    was = true;
+    float* eye = (float*)(uintptr_t)(kRenderCameraVa + 0x04);
+    float* tgt = (float*)(uintptr_t)(kRenderCameraVa + 0x14);
+    float* up = (float*)(uintptr_t)(kRenderCameraVa + 0x24);
+    const float fx = Sin(yaw), fz = Cos(yaw);  // the way the car faces, as York's own heading reads (player+7Ch)
+    eye[0] = pos[0] - fx * kRideBack;
+    eye[1] = pos[1] + kRideUp;
+    eye[2] = pos[2] - fz * kRideBack;
+    tgt[0] = pos[0] + fx * 8.f;
+    tgt[1] = pos[1] + kRideLook;
+    tgt[2] = pos[2] + fz * 8.f;
+    up[0] = 0.f, up[1] = 1.f, up[2] = 0.f;
+}
+
 void SceneCamera() {
     if (g_jobSwapped || g_cfg.safeMode || g_active || InCutscene()) return;
     if (!g_cfg.sceneCameras && !g_cfg.traceCamera) return;
@@ -437,6 +486,7 @@ void __attribute__((cdecl)) CameraWorker() {
     GameNearBeforeBuild();
     JobCamera();
     SceneCamera();
+    RideCamera();
     if (!g_active) return;
 
     float* eye = (float*)(uintptr_t)(kRenderCameraVa + 0x04);

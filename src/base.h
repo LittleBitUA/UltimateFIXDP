@@ -183,7 +183,7 @@ struct Config {
     int photoPlay;           // 1 = the motion runs instead of holding the frame
     int photoFaceOn;         // 1 = the face page drives York's face
     int netMinimap;     // the other player as a point of the game's map: the minimap's arrows point at him (default on)
-    int netRideCamera;  // a passenger's camera: 0 = left as the game leaves it, 1 = the walking camera (default), 2 = the car's own camera
+    int netRideCamera;  // a passenger's camera: 0 = left as the game leaves it, 1 = the mod's view from behind the car (default), 2 = the car's own camera, 3 = the walking camera
     int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
     int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
     wchar_t netServerName[24]; // the name of this game's server in the other players' lists
@@ -525,6 +525,7 @@ int ModFileDirs(wchar_t (*out)[MAX_PATH], int max);     // files\ folders of the
 bool InstallGameFiles();                // game_files.cpp: game files from the mods' files\ folders, after ScanMods
 bool GameFileTextures();                // a mod replaces textures of an XPC by name (the texture hook is needed)
 bool GameFileNextTexture(wchar_t* path);  // the file for the next texture the loader creates, if a mod has one (MAX_PATH)
+bool RideCarPose(float* pos, float* heading);  // combat_strafe.cpp: the friend's car while York rides in it (false = no ride)
 void GameFovAfterFrame();  // freecam.cpp: gives the game its own field of view back after a frame was shown
 // For dragging with the mouse in the photo mode: where the placed character / York stands and the heading their "right" and
 // "forward" offsets are measured from. False when there is none.
