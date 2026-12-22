@@ -33,6 +33,7 @@
 22. [Limits and what is missing](#22-limits-and-what-is-missing)
 23. [DPQuest Studio and `.dpquest` files (0.8.0)](#23-dpquest-studio-and-dpquest-files-080)
 24. [Sources in the code](#24-sources-in-the-code)
+25. [Multiplayer work in progress on main (not released)](#25-multiplayer-work-in-progress-on-main-not-released)
 
 Status wording, exactly one of:
 
@@ -413,7 +414,7 @@ A command in the bytecode is an 8-byte header (block length, parameter length, o
 
 **What the mod does.**
 
-1. *Build time.* A Python script outside the mod (`build900.py` of the project's script tools) assembles script **900** and writes it as a byte array into `src/lab_dsb.h` (2577 bytes, 16 events), with the list of offsets the game will relocate.
+1. *Build time.* A Python script (`tools/build_lab_dsb.py`, on top of the script library `tools/dsb.py`) assembles script **900** and writes it as a byte array into `src/lab_dsb.h` (2577 bytes, 16 events), with the list of offsets the game will relocate.
 2. *Registration* (`LabRegister`). The first 8 bytes of the loader and of `RunEvent` are checked. The event core must be ready (its slot table pointer at `+AECh` equals 0xBE06A0). The array is copied into a fresh read-write buffer that is **never freed**, because running threads point into it, and because relocation is not idempotent: the same copy must never be given twice. Then the loader is called.
 3. *Running.* `RunEvent(0, 900, event, 0, actor, 0)`. The mod refuses unless the game is in free play: gameplay mode 3, no script event active, no scene, no video, no event block.
 4. *Knowing when it is over* (`LabProcess`). The mod scans the 32 processes for one whose event record pointer (`+48h`) lies inside its buffer.
@@ -712,6 +713,8 @@ Sections 1 to 14 describe the multiplayer of the released versions (protocol 6).
 - **The passenger's gauges.** A car nobody has driven has no tank size and no durability (the game loads them when the player takes the wheel, `FUN_0054E2E0`), and the gauges divide by them (`0x5F6330`, `0x631ADA`): the passenger saw "-2147483648 %" of fuel. Such a car gets full values when the ride begins; a car that has its own keeps them.
 - **The other player on the minimap.** He is one more entry of the game's map point list (id `0xFFFE`, type 10, next to the waypoint's `0xFFFF`; `[Coop] NetMinimap`), so the minimap's arrows point at him and the pause map shows an objective icon where he is. He looks like an objective, not like a player: the game has no map icon for one.
 - **The stand-in player** stamps with the same precise clock, and as the player's double it sends where he was exactly 1.5 s earlier, interpolated, instead of his newest state that old with its own stamp (up to 50 ms off, which showed as a shaking double). The one-player mirror does the same.
+
+**Change of 2026-12-22: the passenger's camera** (not run in a game). The game's car camera belongs to the car the player drives, and for a passenger it had to be guessed at (`NetRideCamera` 2 keeps that attempt, 3 the walking camera). The default, `[Coop] NetRideCamera=1`, is now the mod's own view: while the ride lasts `RideCamera` (`src/modules/freecam.cpp`) writes the eye, the target and the up axis of the render camera right before the game builds its matrices, 62 units behind the car and 24 above it, looking 11 units above its middle, and the direction follows the car's heading smoothly (five times the difference per second, so most of a turn is closed in about half a second). The car's place and heading come from `RideCarPose` (`src/modules/combat_strafe.cpp`: car+58h and car+7Ch). It steps aside for the photo mode's camera, a cutscene and the storeroom. Whether the heading's sense puts the view behind the car and not in front of it has to be seen in a game.
 
 **What the physics library says about the other car** (read in the game's code against the method numbering of PhysX 2.8.1, see [09, section 13.11](09-xbox-360-comparison.md)): the boxes of the other player's car are carried by `FUN_007178C0` through the actor's method at `+0x34`, which by that numbering is `moveGlobalPose`, the call meant for bodies moved by hand: the library derives their speed from the movement, so they push the local car and loose objects as a moving body should. A body moved this way cannot be pushed back, which is why on each machine the local car always loses against the image of the other player's car. A hit still reaches the other car's owner, but by another road than one would expect: on the owner's machine the local player's car is in turn an image moved by hand, and it pushes the owner's real car wherever the two overlap there. That push is weak and uneven, because the local car has already been stopped at the owner's image on its own machine, and because each machine shows the other car some 100 to 300 ms in the past, so the two machines do not agree on where the cars touched. (An earlier wording of this paragraph said nothing reaches the owner; that was wrong.)
 

@@ -2,8 +2,9 @@
 
 The two newest versions are in the [README](README.md). The Releases page keeps only the newest version; the source of every version is under its tag.
 
-## What's new in 0.8.10 to 0.8.31
+## What's new in 0.8.10 to 0.8.32
 
+- 0.8.32: **Black videos with "Dark particles as on the console" on**: with this row of the Experimental tab switched on (it is off by default), the game's videos were a black screen, in every version from 0.8.19 to 0.8.31. Found by the mod's author. This version switches the row off once for everyone who had it on, and the option now works only in the game world: not in menus, scenes and videos. How it reaches the video's picture is not found yet, so that second part is not confirmed in the game. **If your videos are black, keep this row off**: F10 → Experimental, or `SceneFloor=0` under `[Experimental]` in `UltimateFix.ini`.
 - 0.8.31: **The car's mass centre now goes up, not down** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling drove 0.8.30 and sent the log. With the mass centre 10 cm lower all four wheels carried the car in only 49 % of the physics steps, with 30 cm lower in 14 %, against about 70 % at the game's height; the downforce changed nothing. So the row "Car's mass centre" now raises it by 10, 20 or 30 cm instead. A value kept in the ini from 0.8.30 now means the opposite direction. Not run in the game.
 - 0.8.31: **Full car trace to a file**, a new row on the Experimental tab, asked for by the same player: while the car moves, every call of its control becomes one line of `UltimateFix\car_trace.csv` with the body's place, tilt, velocity and rotation and, for every wheel, its load, contact, slip, suspension, steering angle and torques, plus what the mod's own rules did. It changes nothing in the game. About 4 MB a minute, 48 MB at most.
 - 0.8.31: The log's numbers also showed where the game keeps the car's mass centre: level with the road at rest and below it at speed. Whether that is what tips the car is what the trace is for.

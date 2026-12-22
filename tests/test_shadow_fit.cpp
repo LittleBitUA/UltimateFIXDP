@@ -67,7 +67,8 @@ int main() {
 
     const V3 sun = Norm({0.35, -0.8, 0.45});
     const float light[4] = {(float)sun.x, (float)sun.y, (float)sun.z, 0.f};
-    const double slices[3][2] = {{1, 50}, {50, 200}, {200, 1000}};
+    // the slices of the other stages (mode 0) and of the open world (mode 1)
+    const double slices[6][2] = {{1, 50}, {50, 200}, {200, 1000}, {1, 100}, {100, 300}, {300, 1000}};
     const double sizes[3] = {1024, 2048, 4096};
 
     // 1. A camera that moves and turns for 600 frames. The game's steps are repeated in single precision: light view x light
@@ -76,7 +77,7 @@ int main() {
     int outside = 0, fits = 0;
     for (int which = 0; which < 3; ++which) {
         const double size = sizes[which];
-        for (int slice = 0; slice < 3; ++slice) {
+        for (int slice = 0; slice < 6; ++slice) {
             double before[40][2];
             double radiusBefore = 0.0;
             for (int step = 0; step < 600; ++step) {
@@ -90,7 +91,7 @@ int main() {
                 const V3 right = {view[0], view[4], view[8]}, up = {view[1], view[5], view[9]}, fwd = {view[2], view[6], view[10]};
 
                 ShadowFitInfo info;
-                const bool ok = ShadowFit(view, proj, eyeF, light, size, 1000.0, view, proj, &info);  // in place, as the hook does
+                const bool ok = ShadowFit(view, proj, eyeF, light, size, slice < 3 ? 1000.0 : 2000.0, view, proj, &info);  // in place, as the hook does
                 CHECK(ok, "frame %d slice %d refused", step, slice);
                 if (!ok) continue;
                 ++fits;
@@ -102,6 +103,16 @@ int main() {
 
                 float combined[16], shift[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, eyeF[0], eyeF[1], eyeF[2], 1}, fromEye[16];
                 Mul(view, proj, combined);
+                if (slice >= 3) {  // the open world's form: the whole matrix and the identity; the game multiplies the two again
+                    float whole[16], flat[16], again[16];
+                    ShadowFitWhole(view, proj, whole, flat);
+                    Mul(whole, flat, again);
+                    for (int i = 0; i < 16; ++i) {
+                        CHECK(again[i] == combined[i], "the open world's pair gives another product at element %d", i);
+                        CHECK(flat[i] == (i % 5 == 0 ? 1.f : 0.f), "the second matrix is not the identity");
+                    }
+                    CHECK(whole[3] == 0.f && whole[7] == 0.f && whole[11] == 0.f && whole[15] == 1.f, "w is not 1");
+                }
                 Mul(shift, combined, fromEye);
 
                 // The slice's eight corners must be inside the map and inside its depth.
@@ -137,6 +148,7 @@ int main() {
            "move, in the game's single precision: %.4f texel; largest change of a slice's radius between frames: %g\n",
            fits, outside, worstShift, worstRadiusChange);
     CHECK(outside == 0, "%d corners outside", outside);
+    CHECK(fits == 3 * 6 * 600, "%d fits", fits);
     CHECK(worstShift < 0.1, "a fixed point moved by a fraction of a texel: %.4f", worstShift);
     CHECK(worstRadiusChange == 0.0, "the radius changed with the camera: %g", worstRadiusChange);
 
@@ -190,7 +202,7 @@ int main() {
     }
 
     // 4. The numbers quoted in the documentation: radius and texel size of the three slices for a 45 degree view at 16:9.
-    for (int slice = 0; slice < 3; ++slice) {
+    for (int slice = 0; slice < 6; ++slice) {
         float view[16], proj[16];
         const float eyeF[4] = {0.f, 0.f, 0.f, 1.f};
         LookAt({0, 0, 0}, {0, 0, 1}, {0, 1, 0}, view);

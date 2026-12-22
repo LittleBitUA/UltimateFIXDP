@@ -263,6 +263,53 @@ Two settings of 0.8.1 touch lighting distances. Both came out of the comparison 
 
 **Status.** not confirmed in the game.
 
+### 8.6 Experimental: steady cascades (issue #39)
+
+**Symptom.** The edges of sun shadows crawl and "dance" while the camera moves or turns ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)). The game alone does it too; the reporter's own comparison shows that.
+
+**Cause.** The sun shadow pass (`FUN_006D9480`, once a frame) calls `FUN_007334C0` at `0x6D95BC` for the three cascades. For each cascade that function copies the camera's view and projection, rewrites the projection's near and far to the cascade's slice of the view (`[2][2] = f / (f - n)`, `[3][2] = -n f / (f - n)`, `0x7335D0`..`0x7335FB`) and calls one of two fits, which turn the two copies into the light's matrices. Which one is decided by the scene's shadow mode (the dword at scene+6708h), and the mode is bit 1 of the game's flags at CGame+8C5ECh (`FUN_004508D0`, copied at `0x5D3123`), which 29 stage set-ups switch on (`or [..], 8006h`, from `0x41C8B4` on; the ones read load stage 0Dh). They are taken here to be the open world's, and the project owner's log agrees (below):
+
+| | the open world (mode 1) | the other stages (mode 0) |
+|---|---|---|
+| slices of the view | 1..100, 100..300, 300..1000 | 1..50, 50..200, 200..1000 |
+| the fit | `FUN_007336B0`, called at `0x73365D` | `FUN_00735220`, called at `0x733639` |
+| method | a trapezoid map: the light's orthographic view of the slice, then a flat projective map that stretches the slice's trapezoid over the whole texture | a perspective warp along the view (light-space perspective shadow maps) and a box round the slice |
+| first matrix on return | the light's whole view-projection (depth 0..1 along the light, w = 1) | the light's view |
+| second matrix on return | the trapezoid map (x, y and w only) | the warp times an orthographic projection |
+| depth margin towards the sun | 2000 units (`0x777074`) | about the slice's own depth |
+| bias | a pair handed to the shaders (1.00025 and 1.2e-4 for the nearest cascade) | render states (2e-5 and a slope scale of 2) |
+
+Both fits take the light's axes from the camera's direction and refit from nothing every frame, and neither has a rounding instruction. So the map turns with the camera, changes its size with the direction of the view, and no texel stays on the same spot of the ground from one frame to the next: every shadow edge is sampled anew each frame, which is the crawl.
+
+Everything else follows from the two matrices: the game multiplies them itself right after the call (`0x73367D`) and takes the cascade's planes for the caster test, the casters' matrix and the receivers' matrices from the product; in the open world the depth that is stored and compared comes from the first matrix alone. The texel size the receivers use comes from the target, the split distances and the bias from literals and a table.
+
+**How this was established.** The two fits were run outside the game (the executable's own code, with the five D3DX calls they make done by the test script) on a camera turned three ways and all slices. Both return a product of the same handedness (so the casters' face culling is the same in both and in the mod's fit); the open world's first matrix has w = 1 and a depth that grows along the light, with the slice's corners between 0.14 and 0.51 of the range. The first version of this option hooked only the mode 0 call on the assumption that it was the outdoor one; the project owner's log of that build shows the option switched on in the town and not one call of the hook, which is how the assumption was found wrong.
+
+**Fix.** `[Experimental] StableShadows=1`. Both calls go through the mod (`CascadeFitHook`, `CascadeFitWorldHook`); with the option on they fill the two matrices with the mod's own fit (`ShadowFit` in `src/shadow_fit.h`) and return:
+
+- the slice is read back from the projection it was given (near, far, the two tangents) and wrapped in the smallest sphere with its centre on the view axis. A sphere's size does not depend on where the camera looks, so the map covers the same square of ground while the camera turns;
+- the light's axes come from the world: Z along the light, X across the world's up axis (across its X axis when the sun is within 8 degrees of overhead), Y the third. They do not depend on the camera at all;
+- the map is a square of the sphere's diameter plus one texel on each side, and its centre is rounded to a whole texel. The offset written into the projection is a whole multiple of 2 / size, which a float holds exactly;
+- the depth runs from `StableShadowsPad` units (2000, the game's own margin in the open world) in front of the sphere, towards the sun, to as many behind it;
+- in the open world the pair handed back is that view times that projection, and the identity in place of the trapezoid map (`ShadowFitWhole`); in the other stages the view and the projection as they are.
+
+The map's side is 1024 texels times `ShadowScale`. With the option off, and whenever the input is not what the arithmetic expects (a projection that is not a symmetric perspective one, a scaled view matrix, a number that is not finite), the game's own fit runs as before, and the log says so for the first three times. The calls are always redirected, so the option changes at once and the two fits can be compared on the same shadow.
+
+**Checked outside the game.** `tests/test_shadow_fit.cpp` moves and turns a camera for 600 frames per slice (the six above) and map size (1024, 2048, 4096) and repeats the game's own steps in single precision (the two matrices multiplied, the eye's translation in front, a point relative to the eye): the slice's corners are never outside the map (0 of 86,400), a fixed point of the world moves in the map by whole texels to within 0.0098 of a texel, and a slice's radius does not change with the camera. For a 45 degree view at 16:9 the radii in the open world are 85.6, 253.5 and 845 units, so one texel of a 1024 map is 0.17, 0.50 and 1.65 units on the ground (a quarter of that at `ShadowScale=400`).
+
+**What it costs and what is not known.**
+
+- The game's trapezoid spends most of a map close to the camera; an even grid makes the nearest shadows softer at the same map size. `ShadowScale` gives the texels back.
+- The bias was tuned for the game's own depth range. The mod's range (twice the radius plus twice the margin) is of the same order in the open world (about 4200 to 5700 units against the game's 4100 to 5400 in the test runs), so the same bias means about the same distance; in the other stages it is many times the game's 170 to 2400, where the bias is small to begin with (2e-5 of the range). Stripes on lit surfaces or a shadow standing off its caster would be tuned with `StableShadowsPad`.
+- The grid still re-forms when the field of view changes (aiming) and when the sun's direction changes.
+- The list of casters is built from the camera's view earlier in the frame (`0x6D5CAF`), so an object off the screen still loses its shadow; this option does not change that.
+- `FUN_006E1420` (tested at `0x6D95CB`) can skip the redrawing of the maps for a frame while the receivers get new matrices. What sets its flag was not read.
+- The planes of the cascades are also kept at scene+5F88h and handed on in mode 1 (`0x6D2E8D`); who reads them there was not followed. They come from the same product, so they describe the mod's map.
+
+**Code.** `src/shadow_fit.h`, the two hooks and their install in `src/modules/experimental.cpp`, `kSiteCascadeFitCall` and `kSiteCascadeFitCallWorld` in `src/sites.h`, `g_shadowMapSize` in `src/modules/render_scale.cpp`. The log writes a line per cascade when the option is switched on, naming which fit it replaced: `stable shadows: the mod fitted the slice ...`.
+
+**Status.** not confirmed in the game. The first version (mode 0 only) did nothing in the open world, as said above; this one has not been run.
+
 ---
 
 ## 9. Anisotropic filtering
@@ -321,6 +368,8 @@ SMAA needs `ps_3_0` (texture fetches inside loops and branches). The two targets
 **Code.** `src/ui/smaa.cpp`, `src/ui/smaa_shaders.h`, `src/smaa_lut.h`, `AntialiasFrame` in `src/ui/overlay.cpp`. Settings: `[Graphics] Antialias` (0..100), `AntialiasMode`, `SmaaQuality`.
 
 **Status.** confirmed in the game by the tester (SMAA). The FXAA-like pass has no explicit confirmation on record.
+
+**Tried and removed: smoothing over time (2026-12-22).** A pass of the mod's own laid every frame over the frames before it: each frame drawn a fraction of a pixel aside (the registers c245 and c246 of the view-projection upload moved, eight places in turn), each pixel of the kept picture fetched from where its world point was a frame ago (worked out from the packed depth, which is clip.w, and the two frames' matrices at `0x1481238`), clamped to the range of the pixel's neighbours. Its arithmetic passed a host test, and in the game the project owner found the result bad: heavy ghosting and a crooked picture. It was taken out the same day (the code is in the history, commit f053d0f). What it lacked is what the game does not give: motion vectors for things that move by themselves, and one place where every pass takes its matrix.
 
 ---
 
@@ -443,11 +492,23 @@ The depth curve itself matches (the console reads it from a 256x32 texture built
 
 **Checked outside the game.** The pass was run as arithmetic on the console's own sharp scene from the capture, starting from a simulated PC copy of 448x252, 672x378 and 717x403: the result differs from the console's blurred copy by 2.3 to 2.8 levels of 255 (root mean square, clipped highlights left out), against 6.3 to 8.5 for the PC copy as it is.
 
-**Not done.** The bloom has the same story (256x144 on the console, 0.175 of the scene on PC: 224x126 at 1280, 672x378 at 3840) and is left as it is; `KeepBlurLook` only keeps the gaussian offsets.
+**The bloom** has the same story and its own option, section 13.8.
 
 **Code.** `ConsoleBlurPass` in `src/ui/overlay.cpp`; `ConsoleBlurBegin` / `ConsoleBlurEnd`, the `c22` line of the shader and point 7 of the header in `src/ui/xbox_look.cpp`. Off by default.
 
 **Status.** tried by the project owner on 2026-12-19 ("seems to work": the shaders build and the blur shows); not compared side by side with the console, and no player's log with it has been seen yet. The HLSL is compiled on the player's machine (a compile error is written to the log and leaves the game's picture as it is). The log names the sizes: `console blur: the blurred scene of the composite is the mod's WxH copy`. The whole comparison behind it is in [09, section 14](09-xbox-360-comparison.md#14-the-consoles-own-files-2026-12-19).
+
+### 13.8 The console's bloom size
+
+**Symptom.** With a raised 3D resolution the glow round lamps and bright surfaces gets narrower than at the game's own 1280x720, and narrower than on the console.
+
+**Cause.** The bloom is a small picture stretched over the screen: 256x144 on the console whatever the scene, 0.175 of the scene on PC (224x126 at 1280x720, 672x378 at 3840x2160). The same blur over a picture three times as large covers a third of the screen's width.
+
+**Fix.** `[Experimental] ConsoleBloom=1`. The pass that makes the console-sized copy of the blurred scene (13.7) serves a second copy: from the game's bloom, with `ConsoleBloomRows` rows (144). The mod's copy of the composite draws with it at the bloom's stage and the game's texture is put back after the draw. At 1280x720 and below the game's bloom already has fewer rows than that and nothing is changed. With `SmoothBloom` the copy is read through the cubic B-spline; without it the squares of the small picture can show.
+
+**Code.** `ConsoleBlurPass` (`which` = 1) in `src/ui/overlay.cpp`; `ConsoleCopyBegin` and `XboxLookBegin` in `src/ui/xbox_look.cpp`.
+
+**Status.** ran on the project owner's machine on 2026-12-22 (the log: `console blur: the bloom of the composite is the mod's 256x144 copy (the game's is 1008x567 ...)`); how it looks was not reported, and it has not been compared with the console. Only the size comes from the console.
 
 ---
 
@@ -579,7 +640,7 @@ The lesson recorded by the project: look at where else a texture loads before re
 
 The mod's own mistake, fixed in 0.7.5: a texture inside a mod folder was found but never loaded, because the path was built from the wrong folder table; with such a mod present even the own override folders failed.
 
-**The levels of a replacement (0.8.32, not yet seen in the game).** The game asks D3DX for as many levels as its own file has (section 18: for most world textures, one), and the hook passed that number on for the replacement too. So a replacement of a one-level texture was loaded with one level whatever its file held: a larger picture would shimmer far away, and it also lost the levels `GenerateMips` builds for the original. Now a replacement DDS that carries smaller levels of its own is loaded with them (`D3DX_FROM_FILE`). The bounds are those of `GenerateMips`: the option is on, the original is a plain DDS with power-of-two sides, not a cube map, usage 0; an interface atlas and a PNG keep the number the game asked for. The log says `override <hash> loaded with its own smaller levels` for the first five and every 500th.
+**The levels of a replacement (0.8.33, not yet seen in the game).** The game asks D3DX for as many levels as its own file has (section 18: for most world textures, one), and the hook passed that number on for the replacement too. So a replacement of a one-level texture was loaded with one level whatever its file held: a larger picture would shimmer far away, and it also lost the levels `GenerateMips` builds for the original. Now a replacement DDS that carries smaller levels of its own is loaded with them (`D3DX_FROM_FILE`). The bounds are those of `GenerateMips`: the option is on, the original is a plain DDS with power-of-two sides, not a cube map, usage 0; an interface atlas and a PNG keep the number the game asked for. The log says `override <hash> loaded with its own smaller levels` for the first five and every 500th.
 
 **Mods' textures switched while the game runs (`[Graphics] LiveTextures`, 0.8.33, on by default; its switch is on the Mods page and is used from the next start; seen working in the game by the author with a pack of 114 textures).** A texture is made once, when the game loads it, and the game keeps the object, so switching a mod on the Mods page used to wait for a restart. With the option on, the texture folders of the mods that are off are indexed too, and for every texture some mod replaces the mod keeps a pair: the object the game holds and the other picture beside it. If the game was given a replacement, the game's own picture is made as well and kept (up to 256 MB of such originals; past that a texture follows the switch only after it is loaded again). If the game was given its own picture, nothing more is loaded until the mod with the replacement is switched on; its file is read then. When the game binds its object, the SetTexture hook passes on whichever of the two the switches ask for now (`TextureShown`); while nothing is switched the hook looks nothing up. The mod holds one reference of the game's object, so its address cannot pass to another texture while the pair lives; 256 pairs a frame are asked whether the game still holds theirs (a count of 1 means only the mod does) and a pair the game let go of is released whole. Only managed textures with no usage flags are paired, so a device Reset needs nothing. The table from the object to its pair is `src/pairtable.h` with a host test (`tests/test_pairtable.cpp`). A mod that holds nothing but `textures\` then needs no restart at all; a mod's texts and game files still wait for the next start, as does a change of the mods' order.
 
@@ -695,7 +756,9 @@ Where the game blends the model itself, nothing is changed. The log says once: `
 
 **0.8.5.** On the reporter's computer the 0.8.3 version changed nothing and his log had no `marker:` line: the texture was never recognised. The recognition was loosened (DXT3 and A8R8G8B8 are accepted beside DXT5) and the log now records what the fix sees: the first 128x128 textures of a model draw with their format, the result of the lock and six sampled alpha values, then the draws themselves. His next log showed alpha values `1 128 1 123 | 3 1`, which do not fit the expected picture of the texture (a flat 117 in the upper half), so the sampling places are still wrong for his copy of the texture. Open.
 
-**Status.** not confirmed in the game (0.8.3, 0.8.5): on the reporter's computer it does nothing yet. Why the port puts this model into the opaque pass was not looked for; the console presumably takes the pass from the material.
+**0.8.10 to 0.8.12.** The reporter's log of 0.8.10 showed the fix at work for the first time, and something the first analysis had missed: on his machine the game blends this pillar itself (every draw arrives from 0x6D7B53 with blending on and depth write off), so all the mod did there was keep the model out of the depth pre-pass. His screenshot showed the pillar see-through but with its light bands burnt out to white; a frame of a console video shows it green with yellowish bands and no white. The reading (not proven: the blend factors were not in the log) is that the game adds the pillar to the picture, so the front and the back of the cylinder sum up. Since 0.8.12, when the game's destination factor is ONE, that draw is made with source alpha / inverse source alpha; any other factor is left alone. The log line `marker: the game blends it with source N, destination M (alpha test, cull)` records what the game really uses.
+
+**Status.** the blending is confirmed by the reporter's log and screenshot (0.8.10); the look against the console is not settled (0.8.12 awaits his answer). Why the port puts some markers into the opaque pass was not looked for.
 
 ### Reflection bias matrix
 
@@ -765,6 +828,7 @@ Both capture tools shipped without a formal confirmation, though both were used 
 | `src/modules/texture_override.cpp` | Replacement by hash, dump, in-memory mipmaps call, smoke sheet, black shape, `c8c48237` rule, icon atlases, load timing |
 | `src/mipgen.h` | Mip chain builder and DXT packer |
 | `src/farshadow.h` | Token patch of the 24 sun shadow receivers |
+| `src/shadow_fit.h` | The steady cascade fit (`StableShadows`) |
 | `src/modules/freecam.cpp` | Near plane (`GameNearBeforeBuild`) |
 | `src/modules/world_distance.cpp`, `src/modules/world_extra.cpp` | Far planes; interior visibility bridge |
 | `src/ui/overlay.cpp` | State block, post passes, FXAA-like pass, unsharp mask and RCAS, SSAO and HBAO, filters under the HUD, GPU timers, release before Reset |

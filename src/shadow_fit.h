@@ -127,4 +127,22 @@ inline bool ShadowFit(const float* view, const float* proj, const float* eye, co
     return true;
 }
 
+// The open world's fit (FUN_007336B0) hands back another pair: the light's whole matrix (view times an orthographic
+// projection, depth 0..1 along the light, w = 1) in the first, and a flat map of that square onto the texture in the second
+// (the game's trapezoid). The steady fit needs no second map, so its pair is the product and the identity.
+// `lightView` and `lightProj` are what ShadowFit wrote; `outWhole` may be either of them.
+inline void ShadowFitWhole(const float* lightView, const float* lightProj, float* outWhole, float* outFlat) {
+    float m[16];
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) {
+            float s = 0.f;
+            for (int k = 0; k < 4; ++k) s += lightView[i * 4 + k] * lightProj[k * 4 + j];
+            m[i * 4 + j] = s;
+        }
+    for (int i = 0; i < 16; ++i) {
+        outWhole[i] = m[i];
+        outFlat[i] = (i % 5 == 0) ? 1.f : 0.f;
+    }
+}
+
 }  // namespace ufx

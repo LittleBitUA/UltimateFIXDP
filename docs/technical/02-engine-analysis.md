@@ -321,8 +321,9 @@ Only XMD files are packed at file level; all other resources are stored raw.
 - **XNV** (node tree, 64,280 bytes each): name, counts, then nodes of 0x34 bytes with a 20-character name, parent and index; a snapshot of in-memory structures (meaning is a guess).
 - **XAM2, XCA1** (animations and animation lists): magic, u32 size; not analysed further.
 - **MES** (`MES_ALL.MES`): `'.MES'`, u32 version 1, u32 id count (20,003), u32 offsets[count] (0 = no text, not monotonic). A record is four 16-bit words (window style, line count, flags, a width-like value) followed by counted runs of 16-bit codes. A code is a font atlas cell; ASCII is stored as `ASCII - 0x20`. Control words: 0xFFFE end of line, 0xFFF2 new page, 0xFFFF end.
-- **DSB**: event scripts, magic `'6BSD'`, version 11 required; see section 8.
-- **PRM** (parameter tables, little-endian): u32 column count, a schema string of digits 1/2/4 (column widths in bytes), NUL, padding to 4, in 146 files one extra u32, u32 row count, then the rows.
+- **DSB**: event scripts, magic `'6BSD'`, version 11 required; see section 8. Reader and writer: `tools/dsb.py`.
+- **PRM** (parameter tables, little-endian): u32 column count, a schema string of digits 1/2/4 (column widths in bytes), padding to 4, u32 row count, then the rows. In 326 of the 410 files (language copies counted) the first count is 0 and a second u32 holds the real one; what the zero means is not known. Reader: `tools/prm.py`.
+- **XOP** (object placement of an area): u32 count, records of 0x3C bytes (category, number, position, rotation, scale, offset of the attributes), three blocks each led by its size, then strings. A record's attributes describe themselves with the same digit string as PRM. The boxes that start script events are records with the attribute set `1111222211221111114444` and class 0 (251 boxes, each naming an existing script and event). The rest is only partly understood. Reader: `tools/xop.py`.
 - **Big-endian tables**: `HOUSE_LIST.NOD` (81 records of 0x50 bytes keyed by a building model id), `ITM_LIST.SRL` (791 records of three i32: XMD, XPC, XNV id), `NPC_LIST.SRL`, `LOADPOS.ROA`, `PLACE.ROA`, `PARKING.ROA`, `SCREEN.PEA`. They are stored big-endian and swapped by the callback after reading.
 - Others identified by magic only: XPM (cooked PhysX mesh), XWP, XLY (UI layouts), DPB.
 
@@ -1200,7 +1201,7 @@ The game writes one file, `savedata/dp.sav`, always `0x7A2620` bytes: a header o
 |---|---|---|---|
 | `0x000` | `0x120` | header | confirmed |
 | `0x120` | `0x45CC0` | record 0, the current game (`G+0x8C568`) | confirmed |
-| `0x120 + i*0x45CC0`, i = 1..27 | `0x45CC0` | save slots (`G+0xD2228` onward) | confirmed |
+| `0x120 + i*0x45CC0`, i = 1..27 | `0x45CC0` | chapter snapshots (`G+0xD2228` onward): record 1 + n is taken at the start of chapter n, they are not free save slots | confirmed |
 
 | Header offset | Type | Content | Status |
 |---|---|---|---|
@@ -1221,7 +1222,7 @@ The game writes one file, `savedata/dp.sav`, always `0x7A2620` bytes: a header o
 | `+0x4AA` | s8 | player type; 0 is the player character, 4 is the second playable character (player type 4) | confirmed |
 | `+0x42800` | u32 | play time in seconds | confirmed |
 
-A record is a straight copy of the block `G+0x8C568..G+0xD2228`, so everything in that block is saved: money, health, items, the clock, weather, target time windows, car fuel and durability. Runtime state outside it is not: the map point list and the player's current floor (`G+0x834FF4`).
+The full field map of a record is in [10-save-format.md](10-save-format.md). A record is a straight copy of the block `G+0x8C568..G+0xD2228`, so everything in that block is saved: money, health, items, the clock, weather, target time windows, car fuel and durability. Runtime state outside it is not: the map point list and the player's current floor (`G+0x834FF4`).
 
 ### How saving and loading run
 

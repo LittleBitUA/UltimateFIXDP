@@ -558,7 +558,7 @@ In nine of the ten records at least two wheels are in the air in the steps befor
 | 10 % and stability 1 | 63 % | 14 % | 14 % | 5 % | 1 % | 48 % |
 | 10 % and stability 2 | 68 % | 10 % | 12 % | 4 % | 4 % | 36 % |
 
-So in ordinary driving all four wheels carry the car in only about two thirds of the steps, and the rule of 0.8.29, with its return over twenty steps, held the sideways force down in about a third of all steps: at 3 and 1 % that is a car with almost no cornering grip a third of the time, which is why only Mild felt better. The ten records of this drive (taken at 53 to 82 % of the top speed, several with the steering at its limit): in six the car is on two wheels or fewer before the turn rate jumps (in one of them all four are in the air and the body already turns at 4.6 rad/s), and in three (records 2, 7 and 10) the jump itself is a hit: the velocity changes by 128 to 426 units/s within one step, where the wheels of the step before, at the measured ceiling and with the rule's share, could have given 3 to 18. In three others (1, 8, 9) three or four wheels carry load, the share is 0.63 to 1, and the change of 95 to 168 units/s in one step is within what the tyres' ceiling allows: the same burst as in the first ten records, this time on nearly all wheels. Wheels at the end of their suspension (position near 3.8, loads of 30,000 to 90,000) appear in four records, which fits the reporter's "wheel half clipped into ground".
+So in ordinary driving all four wheels carry the car in only about two thirds of the steps, and the rule of 0.8.29, with its return over twenty steps, held the sideways force down in about a third of all steps: at 3 and 1 % that is a car with almost no cornering grip a third of the time, which is why only Mild felt better. The ten records of this drive (taken at 53 to 82 % of the top speed, several with the steering at its limit): in six the car is on two wheels or fewer before the turn rate jumps (in one of them all four are in the air and the body already turns at 4.6 rad/s), and in three (records 2, 7 and 10) the jump itself is a hit: the velocity changes by 128 to 426 units/s within one step, where the wheels of the step before, at the measured ceiling and with the rule's share, could have given 3 to 18. In three others (1, 8, 9) three or four wheels carry load, the share is 0.63 to 1, and the change of 95 to 168 units/s in one step is within what the tyres' ceiling allows: the same burst as in the first ten records, this time on nearly all wheels. Wheels at the end of their suspension (position below 4.2, loads from 1.5 to 60 times a wheel's share of the weight at rest) appear in four records (5, 7, 8, 9), which fits the reporter's "wheel half clipped into ground".
 
 **What the game does about it itself (read in `FUN_00555B50`).** The player's driving function sets the height of the body's mass centre in every call: it reads the place (`+A0h`) and sets it again (`+7Ch`, `NpActor::setCMassOffsetLocalPosition`) with a new height. In ordinary driving (00556F9D) the height is `car+D54h + car+D4Ch + car+D5Ch + car+D50h - 0.006 x speed`, where `car+D50h` is the model's height minus `car+D54h`: the model's own height, lowered by 0.006 units for each unit/s, so by 3.3 units at the top speed of 550. With the hand brake (flag 800h, and 1000h while it lets go; 00556B63, 00556DB7) it is `car+D58h + car+D50h` with no speed term (`car+D58h` is the hand-brake height that `CarSetup` already changes by its factor 1.1). In the same two hand-brake branches the game pushes the body down with `10000 x (1 - car+84Ch)` through `addForce` (00556BCB, 00556E1F), a fifth of the measured weight; in ordinary driving there is no push down. The body's mass centre in the record's first line (0, 0.4071, 19.47) is read when the car is first seen, at rest.
 
@@ -611,7 +611,7 @@ The project owner dumped five package files from their own Xbox 360 copy of the 
 | `effect.pkg` | 161 packed blobs: textures and models of effects | `UPDATA/EFFECT` | 152 differ from every PC resource; not analysed ([14.6](#146-effects-and-light-textures)) |
 | `light.pkg` | packed texture blobs | — | not analysed |
 
-The PC side was read from the game's own archives with `tools/dpserial.py`. A third source is the console frame capture already used in [13.7](#137-the-final-composite-shader): it holds the textures of one frame, among them the sharp scene, the blurred copy and the bloom, which is what made a measurement possible in [14.4](#144-why-the-console-is-blurrier).
+The PC side was read from the game's own archives with `tools/dpserial.py`; the packages were taken apart and compared with `tools/x360pkg.py`. All the scripts of this section are in the repository and listed in [tools/README.md](../../tools/README.md). A third source is the console frame capture already used in [13.7](#137-the-final-composite-shader): it holds the textures of one frame, among them the sharp scene, the blurred copy and the bloom, which is what made a measurement possible in [14.4](#144-why-the-console-is-blurrier).
 
 Limits, as before: no file here was seen at work in a running console. The capture comes from an emulator that renders at twice the console's resolution.
 
@@ -656,7 +656,7 @@ The soft focus of 0.24 at every hour of this set means that on the console about
 
 ### 14.3 The composite shader, in full
 
-`compiled.pkg` holds the console's shaders with their constant tables, so names and registers are known and nothing has to be guessed from an emulator's translation. A small disassembler for the console's microcode was written for this (the project keeps it outside the repository, with the dumps). There is **exactly one composite** (its container starts at 0x7E40), and no shader in the package has anything like the PC's night tone.
+`compiled.pkg` holds the console's shaders with their constant tables, so names and registers are known and nothing has to be guessed from an emulator's translation. A small disassembler for the console's microcode was written for this, `tools/xenosdis.py`; `--list` prints the package's 9 sets and 992 shaders with their constant names. There is **exactly one composite** (the shader at 0x7E40, pixel shader 5 of the second set), and no shader in the package has anything like the PC's night tone.
 
 ```
 dof   = tex(g_tDof,  uv).rgb                    // the blurred scene, 256x144
@@ -725,13 +725,13 @@ The rows for 2560 and 3840 are read from three players' logs (the mod logs the s
 | 0x1B0E | 10h | 8 | 1 |
 | 0x1B20 | 3Ah | 8 | 1 |
 
-What the three numbers do was not decoded. They sit in the event that handles the race's time limit, so a changed timing of that race on PC is the likely meaning; nothing was built from it.
+All three commands deal with a button. 3Ah is the button test (a confirmed opcode: a mask into the condition register), 10h stands in front of it with the same number, and 82h shows message 3FF7h with a choice. The console's script waits for mask 8, the PC's for mask 1, which is the mask most button tests of the other scripts use (56 of the 103 uses of 3Ah on PC). So the likely meaning is **which button answers this prompt**, changed for the PC's controls, and not a changed timing, as this section first guessed from the event's name. Which buttons the masks 1 and 8 are was not decoded; nothing was built from it. (`tools/x360pkg.py cmp-scripts` finds the script, `tools/dsb.py diff` shows the three commands.)
 
 ### 14.6 Effects and light textures
 
-`effect.pkg` holds 161 packed blobs without names: textures in the console's format and effect models. Only 9 of them match a PC `UPDATA/EFFECT` resource byte for byte; the other 152 differ, which for textures is expected (another pixel format and byte order) and says nothing yet about their content. They have not been decoded. They are the material for the open issue about the shadows' spray being black on PC and purple on the console ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): the effect's textures and blend modes of the two versions can be compared once the console format is read.
+`effect.pkg` holds 161 packed blobs without names: 152 textures in the console's format (`XPC2`) and 9 effect models (`XMD3`), plus two stretches of data stored without packing (12,410 and 979,098 bytes, format not looked at). Only 9 of them match a PC `UPDATA/EFFECT` resource byte for byte; the other 152 differ, which for textures is expected (another pixel format and byte order) and says nothing yet about their content. They have not been decoded. They are the material for the open issue about the shadows' spray being black on PC and purple on the console ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): the effect's textures and blend modes of the two versions can be compared once the console format is read.
 
-`light.pkg` holds packed texture blobs, not the light parameter files. Not analysed.
+`light.pkg` holds five packed textures, one packed model and one texture stored without packing, not the light parameter files. Not analysed.
 
 ### 14.7 Colour of the reference pictures
 
@@ -795,3 +795,5 @@ What is possible inside these limits, and partly exists: supersampling, SMAA and
 | `ConsoleBlurPass` (the console-sized copy of the blurred scene) | `src/ui/overlay.cpp` |
 | `ConsoleBlurBegin`, `ConsoleBlurEnd`, the `c22` line of the composite copy, point 7 of the file header | `src/ui/xbox_look.cpp` |
 | The reader of `SCREEN.PEA` | `tools/screenpea.py` |
+| The console package tool, the shader disassemblers, the script and table readers | `tools/x360pkg.py`, `tools/xenosdis.py`, `tools/d3d9dis.py`, `tools/dsb.py`, `tools/prm.py` ([tools/README.md](../../tools/README.md)) |
+| The measurements on the captured frame | `tools/capture/composite_check.py`, `blur_fit.py`, `blur_sim.py`, `rdc_lz4.c` |
