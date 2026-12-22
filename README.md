@@ -21,6 +21,12 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 
 ---
 
+> ### 🆕 Deadly Premonition 2: UltimateFIXDP2
+> The second game now has a fix of its own: **[UltimateFIXDP2](https://github.com/LittleBitUA/UltimateFIXDP2)** — keyboard and mouse, button pictures, DualSense, graphics and world fixes, photo mode, all in the game's own Settings menu. Version 0.12.1 is a **public test**: [download it](https://github.com/LittleBitUA/UltimateFIXDP2/releases/latest), play, and [send us the report file](https://github.com/LittleBitUA/UltimateFIXDP2#-how-to-help-test-and-send-a-log).
+> <br>🇺🇦 Друга частина тепер має власний фікс: **[UltimateFIXDP2](https://github.com/LittleBitUA/UltimateFIXDP2)** — клавіатура й миша, зображення кнопок, DualSense, виправлення графіки та світу, фоторежим, усе в меню налаштувань самої гри. Версія 0.12.1 — **публічний тест**: [завантажте](https://github.com/LittleBitUA/UltimateFIXDP2/releases/latest), пограйте й [надішліть файл звіту](https://github.com/LittleBitUA/UltimateFIXDP2#-як-допомогти-тест-і-лог).
+
+---
+
 ## 🇬🇧 In English
 
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
@@ -225,6 +231,23 @@ Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the
 <td><img src="docs/screenshots/menu-about.jpg" alt="About page"/></td>
 </tr>
 </table>
+
+### The second game: UltimateFIXDP2
+
+**[UltimateFIXDP2](https://github.com/LittleBitUA/UltimateFIXDP2)** is the same idea for _Deadly Premonition 2: A Blessing in Disguise_: one archive extracted into the game's folder, every setting in the game's own menu.
+
+<img src="https://raw.githubusercontent.com/LittleBitUA/UltimateFIXDP2/main/docs/screenshots/menu-hub.jpg" width="92%" alt="UltimateFIXDP2: its section inside the game's own Settings menu"/>
+
+- ⌨️ Keyboard and mouse without a gamepad, key rebinding, the keys you press shown in the game's prompts
+- 🎮 Gamepad vibration, stick tuning, DualSense with adaptive triggers
+- ✨ Resolution and window mode, frame limit, anti-aliasing, shadows, reflections, detail distance, compare with the original on F8
+- 🏙️ World fixes: building shadows, power lines, passers-by detail, lamp shadows, corrected terrain
+- 📷 Photo mode, cheats (off by default), custom quests with an editor, data-only mods
+
+> **It is a public test (0.12.1), and it needs testers.** Part of it has been seen working in the game; what is new in 0.12, Steam Deck and AMD cards have not. Its README lists which is which.
+> <br>**How to help:** install it, play for 10–20 minutes, then in the game open Settings → UltimateFIX → Saves and updates → **Report for a bug** and attach the file it writes (`BepInEx\UltimateFIXDP2\reports\report_*.txt`, personal data already removed) to [an issue](https://github.com/LittleBitUA/UltimateFIXDP2/issues/new). If the game does not reach the menu, send `BepInEx\LogOutput.log`. "Everything works on my system" is a useful report too.
+
+It began from [Sui's hack](https://github.com/SuiMachine/Deadly-Premonition-2---Sui-s-hack) by Sui and is built on [BepInEx](https://github.com/BepInEx/BepInEx); the full credits are in [its CREDITS.md](https://github.com/LittleBitUA/UltimateFIXDP2/blob/main/CREDITS.md).
 
 ### Standing on the shoulders of
 
@@ -571,6 +594,23 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Чорні відеоролики з увімкненими «Темними частинками, як на консолі»**: якщо цей рядок вкладки «Експериментальне» був увімкнений (типово він вимкнений), відеоролики гри були чорним екраном, у всіх версіях від 0.8.19 до 0.8.31. Знайшов автор мода. Ця версія один раз вимикає рядок усім, у кого він був увімкнений, а сама опція відтепер працює лише в ігровому світі: не в меню, сценах і роликах. Як саме вона зачіпає картинку ролика, ще не з'ясовано, тому цю другу частину в грі не підтверджено. **Якщо ролики чорні — тримайте цей рядок вимкненим**: F10 → «Експериментальне» або `SceneFloor=0` у розділі `[Experimental]` файла `UltimateFix.ini`.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
+
+### Друга частина: UltimateFIXDP2
+
+**[UltimateFIXDP2](https://github.com/LittleBitUA/UltimateFIXDP2)** — та сама ідея для _Deadly Premonition 2: A Blessing in Disguise_: один архів, розпакований у теку гри, і всі налаштування у власному меню гри.
+
+<img src="https://raw.githubusercontent.com/LittleBitUA/UltimateFIXDP2/main/docs/screenshots/menu-hub.jpg" width="92%" alt="UltimateFIXDP2: розділ фіксу в меню налаштувань самої гри"/>
+
+- ⌨️ Клавіатура й миша без ґеймпада, перепризначення клавіш, у підказках гри — клавіші, які ви справді тиснете
+- 🎮 Вібрація ґеймпада, налаштування стіків, DualSense з адаптивними тригерами
+- ✨ Роздільність і режим вікна, ліміт кадрів, згладжування, тіні, відбиття, дальність деталей, порівняння з оригіналом на F8
+- 🏙️ Виправлення світу: тіні будівель, дроти, деталізація перехожих, тіні ламп, виправлений рельєф
+- 📷 Фоторежим, чити (типово вимкнені), власні завдання з редактором, моди лише з даних
+
+> **Це публічний тест (0.12.1), і йому потрібні тестувальники.** Частину бачено у грі; нове у 0.12, Steam Deck і карти AMD — ні. У його README сказано, що є що.
+> <br>**Як допомогти:** встановіть, пограйте 10–20 хвилин, потім у грі відкрийте Налаштування → UltimateFIX → Збереження та оновлення → **Звіт про помилку** й додайте файл, який він запише (`BepInEx\UltimateFIXDP2\reports\report_*.txt`, особисті дані вже прибрано), до [звернення](https://github.com/LittleBitUA/UltimateFIXDP2/issues/new). Якщо гра не доходить до меню — надішліть `BepInEx\LogOutput.log`. «У мене все працює» — теж корисний звіт.
+
+Він почався з [Sui's hack](https://github.com/SuiMachine/Deadly-Premonition-2---Sui-s-hack) від Sui й збудований на [BepInEx](https://github.com/BepInEx/BepInEx); усі автори — у [його CREDITS.md](https://github.com/LittleBitUA/UltimateFIXDP2/blob/main/CREDITS.md).
 
 ### На чиїх плечах стоїмо
 
