@@ -97,6 +97,13 @@ $(OUT)/test_carstab: tests/test_carstab.cpp src/carstab.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_carstab.cpp
 
+test: test-taa
+test-taa: $(OUT)/test_taa
+	$(OUT)/test_taa
+$(OUT)/test_taa: tests/test_taa.cpp src/taa.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -O1 -Wall -o $@ tests/test_taa.cpp
+
 test: test-carstab
 test-carstab: $(OUT)/test_carstab
 	$(OUT)/test_carstab

@@ -336,6 +336,7 @@ HRESULT WINAPI OurPresent(void* dev, const RECT* src, const RECT* dst, HWND wnd,
         ui::PerfPostEnd(dev);
         ui::ScreenshotFrame(dev);
         GameFovAfterFrame();
+        ui::TemporalFrameEnd();
     }
     // Frame statistics over a window of 30 frames. While both panels are off nothing is measured; when one is
     // switched on again everything starts from zero, so the time it was off does not show up as one huge frame.
