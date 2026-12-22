@@ -270,7 +270,7 @@ The keys of 0.8.2:
 | `ConsoleBloom` | 0 | 0 or 1 | at once |
 | `ConsoleBloomRows` | 144 | 72 to 720 | at once |
 | `StableShadows` | 0 | 0 or 1 | at once |
-| `StableShadowsPad` | 1000 | 200 to 5000 (units towards the sun) | at start |
+| `StableShadowsPad` | 2000 | 200 to 5000 (units towards the sun) | at start |
 | `VoiceWaitLimit` | 0 | 0 to 15 (s) | at once |
 
 The install rule of `src/modules/experimental.cpp`: **stub-based fixes go in only when asked for at start; operand redirects are always in place with the game's own values.**

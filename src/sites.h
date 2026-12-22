@@ -1144,9 +1144,16 @@ constexpr uint32_t kGetInFn = 0x4DDDB0, kGetOutFn = 0x4DE1D0;
 // planes, the casters' and the receivers' matrices from that product, so the two matrices are all there is to replace.
 constexpr SiteDef kSiteCascadeFitCall = {"sun cascade fit call", 0x733639, 5, {0xE8, 0xE2, 0x1B, 0x00, 0x00}};
 constexpr uint32_t kCascadeFitFn = 0x735220;
+// The same loop's other branch, taken when the scene's shadow mode (scene+6708h) is not 0: `call FUN_007336B0`, the same
+// arguments without the range. The mode is bit 1 of the game's flags at CGame+8C5ECh, which the stage set-ups of the open
+// world switch on (`or [..], 8006h`), so THIS is the fit of the town and the roads; the one above serves the other stages.
+// On return the first matrix is the light's whole view-projection (an orthographic one: depth 0..1, w = 1) and the second a
+// flat trapezoid map of x, y and w; the casters' and receivers' depth is taken from the first.
+constexpr SiteDef kSiteCascadeFitCallWorld = {"sun cascade fit call (open world)", 0x73365D, 5, {0xE8, 0x4E, 0x00, 0x00, 0x00}};
+constexpr uint32_t kCascadeFitWorldFn = 0x7336B0;
 
 constexpr const SiteDef* kAllSites[] = {
-    &kSiteCascadeFitCall,
+    &kSiteCascadeFitCall, &kSiteCascadeFitCallWorld,
     &kSiteGetInCall, &kSiteGetOutCall, &kSiteGetInJump, &kSiteGetOutCall2,
     &kSiteSteerLimit, &kSiteCarSuspension[0], &kSiteCarSuspension[1], &kSiteCarSuspension[2], &kSiteCarSuspension[3], &kSiteCarSuspension[4], &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,

@@ -267,38 +267,48 @@ Two settings of 0.8.1 touch lighting distances. Both came out of the comparison 
 
 **Symptom.** The edges of sun shadows crawl and "dance" while the camera moves or turns ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)). The game alone does it too; the reporter's own comparison shows that.
 
-**Cause.** The sun shadow pass (`FUN_006D9480`, once a frame) calls `FUN_007334C0` at `0x6D95BC` for the three cascades. Their slices of the view are a table on the stack: 1..50, 50..200 and 200..1000 units outdoors (mode 0, the dword at scene+6708h). For each cascade the function copies the camera's view and projection, rewrites the projection's near and far to the slice's (`[2][2] = f / (f - n)`, `[3][2] = -n f / (f - n)`, `0x7335D0`..`0x7335FB`) and calls the fit `FUN_00735220` at `0x733639`, which turns the two copies into the light's view and projection. That fit does the following:
+**Cause.** The sun shadow pass (`FUN_006D9480`, once a frame) calls `FUN_007334C0` at `0x6D95BC` for the three cascades. For each cascade that function copies the camera's view and projection, rewrites the projection's near and far to the cascade's slice of the view (`[2][2] = f / (f - n)`, `[3][2] = -n f / (f - n)`, `0x7335D0`..`0x7335FB`) and calls one of two fits, which turn the two copies into the light's matrices. Which one is decided by the scene's shadow mode (the dword at scene+6708h), and the mode is bit 1 of the game's flags at CGame+8C5ECh (`FUN_004508D0`, copied at `0x5D3123`), which 29 stage set-ups switch on (`or [..], 8006h`, from `0x41C8B4` on; the ones read load stage 0Dh). They are taken here to be the open world's, and the project owner's log agrees (below):
 
-1. a light view with `D3DXMatrixLookAtLH` along the sun, whose up axis is the camera's view direction flattened across the light (`0x735308`..`0x7354A0`);
-2. a perspective warp along that axis, the method known as light-space perspective shadow maps: its near distance comes from the angle between the view and the light (`0x735560`..`0x735811`);
-3. the box of the slice's eight corners in that warped space, and `D3DXMatrixOrthoOffCenterLH` of the box with a depth margin (`0x7359DB`..`0x735A5F`).
+| | the open world (mode 1) | the other stages (mode 0) |
+|---|---|---|
+| slices of the view | 1..100, 100..300, 300..1000 | 1..50, 50..200, 200..1000 |
+| the fit | `FUN_007336B0`, called at `0x73365D` | `FUN_00735220`, called at `0x733639` |
+| method | a trapezoid map: the light's orthographic view of the slice, then a flat projective map that stretches the slice's trapezoid over the whole texture | a perspective warp along the view (light-space perspective shadow maps) and a box round the slice |
+| first matrix on return | the light's whole view-projection (depth 0..1 along the light, w = 1) | the light's view |
+| second matrix on return | the trapezoid map (x, y and w only) | the warp times an orthographic projection |
+| depth margin towards the sun | 2000 units (`0x777074`) | about the slice's own depth |
+| bias | a pair handed to the shaders (1.00025 and 1.2e-4 for the nearest cascade) | render states (2e-5 and a slope scale of 2) |
 
-There is no rounding instruction anywhere in it. The axes of the map turn with the camera, the box changes its size with the direction of the view and the warp changes with the angle to the sun, so no texel of a map stays on the same spot of the ground from one frame to the next. Every shadow edge is sampled anew each frame, which is the crawl.
+Both fits take the light's axes from the camera's direction and refit from nothing every frame, and neither has a rounding instruction. So the map turns with the camera, changes its size with the direction of the view, and no texel stays on the same spot of the ground from one frame to the next: every shadow edge is sampled anew each frame, which is the crawl.
 
-Everything else follows from the two matrices: the game multiplies them itself right after the call (`0x73367D`) and takes the cascade's planes for the caster test, the casters' matrix and the receivers' matrices from the product. The texel size the receivers use comes from the target, the split distances and the bias from literals and a table.
+Everything else follows from the two matrices: the game multiplies them itself right after the call (`0x73367D`) and takes the cascade's planes for the caster test, the casters' matrix and the receivers' matrices from the product; in the open world the depth that is stored and compared comes from the first matrix alone. The texel size the receivers use comes from the target, the split distances and the bias from literals and a table.
 
-**Fix.** `[Experimental] StableShadows=1`. The call at `0x733639` goes through `CascadeFitHook`; with the option on it fills the two matrices with the mod's own fit (`ShadowFit` in `src/shadow_fit.h`) and returns:
+**How this was established.** The two fits were run outside the game (the executable's own code, with the five D3DX calls they make done by the test script) on a camera turned three ways and all slices. Both return a product of the same handedness (so the casters' face culling is the same in both and in the mod's fit); the open world's first matrix has w = 1 and a depth that grows along the light, with the slice's corners between 0.14 and 0.51 of the range. The first version of this option hooked only the mode 0 call on the assumption that it was the outdoor one; the project owner's log of that build shows the option switched on in the town and not one call of the hook, which is how the assumption was found wrong.
+
+**Fix.** `[Experimental] StableShadows=1`. Both calls go through the mod (`CascadeFitHook`, `CascadeFitWorldHook`); with the option on they fill the two matrices with the mod's own fit (`ShadowFit` in `src/shadow_fit.h`) and return:
 
 - the slice is read back from the projection it was given (near, far, the two tangents) and wrapped in the smallest sphere with its centre on the view axis. A sphere's size does not depend on where the camera looks, so the map covers the same square of ground while the camera turns;
 - the light's axes come from the world: Z along the light, X across the world's up axis (across its X axis when the sun is within 8 degrees of overhead), Y the third. They do not depend on the camera at all;
 - the map is a square of the sphere's diameter plus one texel on each side, and its centre is rounded to a whole texel. The offset written into the projection is a whole multiple of 2 / size, which a float holds exactly;
-- the depth runs from `StableShadowsPad` units (1000) in front of the sphere, towards the sun, to as many behind it.
+- the depth runs from `StableShadowsPad` units (2000, the game's own margin in the open world) in front of the sphere, towards the sun, to as many behind it;
+- in the open world the pair handed back is that view times that projection, and the identity in place of the trapezoid map (`ShadowFitWhole`); in the other stages the view and the projection as they are.
 
-The map's side is 1024 texels times `ShadowScale`. With the option off, in the other shadow mode (`FUN_007336B0`, not touched) and whenever the input is not what the arithmetic expects (a projection that is not a symmetric perspective one, a scaled view matrix, a number that is not finite) the game's own fit runs as before, and the log says so for the first three times. The call is always redirected, so the option changes at once and the two fits can be compared on the same shadow.
+The map's side is 1024 texels times `ShadowScale`. With the option off, and whenever the input is not what the arithmetic expects (a projection that is not a symmetric perspective one, a scaled view matrix, a number that is not finite), the game's own fit runs as before, and the log says so for the first three times. The calls are always redirected, so the option changes at once and the two fits can be compared on the same shadow.
 
-**Checked outside the game.** `tests/test_shadow_fit.cpp` moves and turns a camera for 600 frames per slice and map size (1024, 2048, 4096) and repeats the game's own steps in single precision (light view times projection, the eye's translation in front, a point relative to the eye): the slice's corners are never outside the map (0 of 43,200), a fixed point of the world moves in the map by whole texels to within 0.0098 of a texel, and a slice's radius does not change with the camera. For a 45 degree view at 16:9 the radii are 42.75, 169 and 845 units, so one texel of a 1024 map is 0.084, 0.33 and 1.65 units on the ground.
+**Checked outside the game.** `tests/test_shadow_fit.cpp` moves and turns a camera for 600 frames per slice (the six above) and map size (1024, 2048, 4096) and repeats the game's own steps in single precision (the two matrices multiplied, the eye's translation in front, a point relative to the eye): the slice's corners are never outside the map (0 of 86,400), a fixed point of the world moves in the map by whole texels to within 0.0098 of a texel, and a slice's radius does not change with the camera. For a 45 degree view at 16:9 the radii in the open world are 85.6, 253.5 and 845 units, so one texel of a 1024 map is 0.17, 0.50 and 1.65 units on the ground (a quarter of that at `ShadowScale=400`).
 
 **What it costs and what is not known.**
 
-- The game's fit spends more of a map close to the camera; an even grid may make the nearest shadows a little softer. `ShadowScale` gives the texels back.
-- The bias (section 8.3) was tuned for the game's warped depth. With a depth range of twice the radius plus twice the margin its constant part is about 0.04 units in the near cascade and up to 0.55 in the far one with `ShadowBiasFix`. Stripes on lit surfaces or a shadow standing off its caster would be tuned there or with a smaller `StableShadowsPad`.
+- The game's trapezoid spends most of a map close to the camera; an even grid makes the nearest shadows softer at the same map size. `ShadowScale` gives the texels back.
+- The bias was tuned for the game's own depth range. The mod's range (twice the radius plus twice the margin) is of the same order in the open world (about 4200 to 5700 units against the game's 4100 to 5400 in the test runs), so the same bias means about the same distance; in the other stages it is many times the game's 170 to 2400, where the bias is small to begin with (2e-5 of the range). Stripes on lit surfaces or a shadow standing off its caster would be tuned with `StableShadowsPad`.
 - The grid still re-forms when the field of view changes (aiming) and when the sun's direction changes.
 - The list of casters is built from the camera's view earlier in the frame (`0x6D5CAF`), so an object off the screen still loses its shadow; this option does not change that.
 - `FUN_006E1420` (tested at `0x6D95CB`) can skip the redrawing of the maps for a frame while the receivers get new matrices. What sets its flag was not read.
+- The planes of the cascades are also kept at scene+5F88h and handed on in mode 1 (`0x6D2E8D`); who reads them there was not followed. They come from the same product, so they describe the mod's map.
 
-**Code.** `src/shadow_fit.h`, `CascadeFitHook` and its install in `src/modules/experimental.cpp`, `kSiteCascadeFitCall` in `src/sites.h`, `g_shadowMapSize` in `src/modules/render_scale.cpp`. The log writes one line per cascade when the option is switched on: `stable shadows: the mod fitted the slice ...`.
+**Code.** `src/shadow_fit.h`, the two hooks and their install in `src/modules/experimental.cpp`, `kSiteCascadeFitCall` and `kSiteCascadeFitCallWorld` in `src/sites.h`, `g_shadowMapSize` in `src/modules/render_scale.cpp`. The log writes a line per cascade when the option is switched on, naming which fit it replaced: `stable shadows: the mod fitted the slice ...`.
 
-**Status.** not run in the game.
+**Status.** not confirmed in the game. The first version (mode 0 only) did nothing in the open world, as said above; this one has not been run.
 
 ---
 

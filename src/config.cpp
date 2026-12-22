@@ -623,12 +623,13 @@ static const char kDefaultIni[] =
     "; texel of a map stays on its spot of the ground. 1 = the mod fits them instead: a map keeps its direction in the world,\r\n"
     "; keeps its size while the camera turns, and moves in whole texels. The price: the game's fit spends more of the map close\r\n"
     "; to the camera, so the nearest shadows can be a little softer (raise ShadowScale), and the shadow bias was tuned for the\r\n"
-    "; game's fit, so thin stripes on lit surfaces or a shadow standing off its object are possible. Outdoors only. Changes at\r\n"
-    "; once. Not run in the game yet.\r\n"
+    "; game's fit, so thin stripes on lit surfaces or a shadow standing off its object are possible. Changes at once. Not\r\n"
+    "; confirmed in the game yet.\r\n"
     "StableShadows=0\r\n"
     "; How far towards the sun, beyond the part of the view a map covers, objects still cast into it, game units (200..5000).\r\n"
-    "; Less = finer depth steps, but a tall or far object may lose its shadow.\r\n"
-    "StableShadowsPad=1000\r\n"
+    "; 2000 is the game's own number in the open world. Less = finer depth steps and a smaller bias, but a tall or far object\r\n"
+    "; may lose its shadow.\r\n"
+    "StableShadowsPad=2000\r\n"
     "; A talk whose voiced line never ends (issue 24: York's mumbling in the third storeroom job goes on until the scene is\r\n"
     "; skipped): the game waits for the voice of a line with no time limit. This is how many seconds past the end of the line's\r\n"
     "; text it may wait before the mod stops that voice and lets the talk go on. 0 = no limit (the game), up to 15. Changes at\r\n"
@@ -986,7 +987,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expConsoleBloom = ranged(L"ConsoleBloom", 0, 0, 1);
         g_cfg.expConsoleBloomRows = ranged(L"ConsoleBloomRows", 144, 72, 720);
         g_cfg.expStableShadows = ranged(L"StableShadows", 0, 0, 1);
-        g_cfg.expStableShadowsPad = ranged(L"StableShadowsPad", 1000, 200, 5000);
+        g_cfg.expStableShadowsPad = ranged(L"StableShadowsPad", 2000, 200, 5000);
         g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);

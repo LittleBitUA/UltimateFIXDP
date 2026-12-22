@@ -261,7 +261,7 @@ struct Config {
     int expConsoleBloom;   // the bloom of the composite as small as the console's (the glow keeps its width on the screen at any 3D resolution)
     int expConsoleBloomRows;  // rows of that copy (144)
     int expStableShadows;  // sun shadow maps that do not turn with the camera and move in whole texels (shadow_fit.h, issue 39)
-    int expStableShadowsPad;  // how far towards the sun a cascade still takes casters, units (1000)
+    int expStableShadowsPad;  // how far towards the sun a cascade still takes casters, units (2000, the game's own in the open world)
     int expSunLight;       // how far objects still get the sun's light (the depth pass frustum), units; 1000 = the game
     int expSteerRate;      // the player's car: how fast the steering follows the stick or the keys, % of the game's
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
