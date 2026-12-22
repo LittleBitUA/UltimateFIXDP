@@ -359,30 +359,7 @@ SMAA needs `ps_3_0` (texture fetches inside loops and branches). The two targets
 
 **Status.** confirmed in the game by the tester (SMAA). The FXAA-like pass has no explicit confirmation on record.
 
-### 11.1 Experimental: smoothing over time
-
-**Goal.** What the two passes above cannot do: thin things (grass, fences, wires) that are narrower than a pixel flicker as the camera moves, because each frame samples them at one point per pixel. The usual cure, a vendor's temporal upscaler, needs a 64-bit process and motion vectors the game does not make; this is the mod's own pass.
-
-**Facts of the game it stands on.**
-
-- The view-projection the game draws with is 16 floats at `0x1481238` (a point is a row vector). 310 of the 320 vertex shaders in the executable name it `g_mViewProj` and take it as the registers c245..c248, which hold its columns.
-- The depth the game keeps for every pixel (the packed texture the composite reads at stage 4) is clip.w itself: the depth and normal vertex shader at `0xA0B2D8` hands `dp4(position, c248)` to the pixel shader, which splits it into bytes.
-
-**What the mod does.** `[Experimental] TemporalAA=1`:
-
-1. *The shift.* While the option runs, an upload of c245..c248 that equals the matrix at `0x1481238` and goes to a viewport of the scene's size gets c245 and c246 moved by a fraction of a pixel (`TaaUpload`, called from the constant hook). Eight places in turn, the first points of the Halton sequence for bases 2 and 3, each within half a pixel. The game's own matrix in memory is not changed, so culling and the cascades see no shift.
-2. *The pass* (`TemporalPass`, right after the game's composite, before the mod's filters and the game's interface). For each pixel: the nearest of five depths round it, the clip position rebuilt from the pixel's place and that depth, the place of the same world point in the frame before (`TaaReproject`: the inverse of this frame's matrix times the last frame's, four rows in c2..c5), the kept picture read there with a linear filter, clamped to the range of the pixel's neighbours in this frame, and mixed with this frame (`TemporalAAWeight` percent of the new one, 10). A place outside the screen or a first frame takes this frame alone.
-3. The kept picture is two 16-bit float textures of back-buffer size written in turn. They are released before a device Reset.
-
-`TemporalAAShift=0` leaves only the averaging, for the case that something is drawn wrong with the shift.
-
-**Checked outside the game.** `tests/test_taa.cpp`: the reprojection of 6411 points between two camera positions is off by at most 1.87e-06 of the half screen (a pixel at 3840 is 5.2e-04), a camera that stands still gives no movement (1.1e-14), the eight shifts average to -0.055 and 0.000 of a pixel, the register shift moves a point by exactly the shift and leaves its z and w, and an orthographic matrix is refused.
-
-**What is not known.** Whether every pass of the scene uploads the matrix in the form the check expects (the log counts the uploads that were shifted and those that were not: `temporal smoothing: ... uploads ... were shifted`); how things that move by themselves look, since their place a frame ago is taken as if they stood still (the clamp limits the trail); whether effects drawn after the depth (particles, glass) tremble with the shift. The HLSL is compiled on the player's machine; an error is logged and the pass switches itself off.
-
-**Code.** `src/taa.h`; `TaaUpload`, `TemporalPass`, `TemporalFrameEnd` in `src/ui/overlay.cpp`; the calls in `src/d3d/trace.cpp` (`H_SetVsConstF`), `src/modules/ssao.cpp` (after the composite) and `src/modules/display.cpp` (the end of a frame).
-
-**Status.** not run in the game.
+**Tried and removed: smoothing over time (2026-12-22).** A pass of the mod's own laid every frame over the frames before it: each frame drawn a fraction of a pixel aside (the registers c245 and c246 of the view-projection upload moved, eight places in turn), each pixel of the kept picture fetched from where its world point was a frame ago (worked out from the packed depth, which is clip.w, and the two frames' matrices at `0x1481238`), clamped to the range of the pixel's neighbours. Its arithmetic passed a host test, and in the game the project owner found the result bad: heavy ghosting and a crooked picture. It was taken out the same day (the code is in the history, commit f053d0f). What it lacked is what the game does not give: motion vectors for things that move by themselves, and one place where every pass takes its matrix.
 
 ---
 
@@ -842,7 +819,6 @@ Both capture tools shipped without a formal confirmation, though both were used 
 | `src/mipgen.h` | Mip chain builder and DXT packer |
 | `src/farshadow.h` | Token patch of the 24 sun shadow receivers |
 | `src/shadow_fit.h` | The steady cascade fit (`StableShadows`) |
-| `src/taa.h` | The shift and the reprojection of the smoothing over time (`TemporalAA`) |
 | `src/modules/freecam.cpp` | Near plane (`GameNearBeforeBuild`) |
 | `src/modules/world_distance.cpp`, `src/modules/world_extra.cpp` | Far planes; interior visibility bridge |
 | `src/ui/overlay.cpp` | State block, post passes, FXAA-like pass, unsharp mask and RCAS, SSAO and HBAO, filters under the HUD, GPU timers, release before Reset |

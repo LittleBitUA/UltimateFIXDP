@@ -269,9 +269,6 @@ The keys of 0.8.2:
 | `ConsoleBlurRows` | 144 | 72 to 720 (144 = the console's 256x144) | at once |
 | `ConsoleBloom` | 0 | 0 or 1 | at once |
 | `ConsoleBloomRows` | 144 | 72 to 720 | at once |
-| `TemporalAA` | 0 | 0 or 1 | at once |
-| `TemporalAAWeight` | 10 | 3 to 100 (% of the new frame) | at once |
-| `TemporalAAShift` | 1 | 0 or 1 | at once |
 | `StableShadows` | 0 | 0 or 1 | at once |
 | `StableShadowsPad` | 1000 | 200 to 5000 (units towards the sun) | at start |
 | `VoiceWaitLimit` | 0 | 0 to 15 (s) | at once |

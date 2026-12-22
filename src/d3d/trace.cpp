@@ -2427,10 +2427,6 @@ HRESULT WINAPI H_SetVsConstF(void* dev, UINT start, const float* data, UINT coun
             return r_SetVsConstF(dev, start, v, 1);
         }
     }
-    // [Experimental] TemporalAA: the main camera's view-projection (c245..c248) a fraction of a pixel aside, this frame's place
-    // of eight. Nothing but a comparison while the option is off or the pass did not run in the frame before.
-    static float shifted[32 * 4];  // the render thread only
-    data = ui::TaaUpload(start, data, count, g_vpW, g_vpH, shifted, 32);
     return r_SetVsConstF(dev, start, data, count);
 }
 

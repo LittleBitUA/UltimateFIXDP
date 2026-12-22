@@ -60,7 +60,6 @@ HRESULT WINAPI CompositeDrawHook(void* dev, DWORD type, UINT start, UINT count) 
     if (aliased) ui::GameAliasEnd(dev, &look);
     if (tune) ((SetPsConstFn)vtable[109])(dev, 9, tuned, 2);
     // after the game's own state is back: the passes save and restore all of it around themselves
-    if (SUCCEEDED(hr) && world) ui::TemporalPass(dev);  // [Experimental] TemporalAA, before the edge filters and the sharpening
     if (SUCCEEDED(hr)) ui::PostFiltersAfterComposite(dev);
     return hr;
 }

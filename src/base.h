@@ -260,9 +260,6 @@ struct Config {
     int expConsoleBlurRows;  // rows of that copy (144 = the console's 256x144)
     int expConsoleBloom;   // the bloom of the composite as small as the console's (the glow keeps its width on the screen at any 3D resolution)
     int expConsoleBloomRows;  // rows of that copy (144)
-    int expTemporalAA;     // smoothing over time: each frame of the 3D picture laid over the frames before (ui/overlay.cpp, taa.h)
-    int expTemporalWeight;  // the share of the new frame in percent (10)
-    int expTemporalShift;   // 1 = each frame is drawn a fraction of a pixel aside, eight places in turn
     int expStableShadows;  // sun shadow maps that do not turn with the camera and move in whole texels (shadow_fit.h, issue 39)
     int expStableShadowsPad;  // how far towards the sun a cascade still takes casters, units (1000)
     int expSunLight;       // how far objects still get the sun's light (the depth pass frustum), units; 1000 = the game
@@ -718,11 +715,6 @@ void RequestScreenshotNamed(const wchar_t* suffix);  // the next shot with a suf
 bool ScreenshotHidesHud();  // a shot without the HUD is being prepared (freecam.cpp hides the HUD)
 void OpenPhotoPage();
 void PerfPostBegin(void* device);
-// Smoothing over time ([Experimental] TemporalAA, ui/overlay.cpp): the pass right after the game's composite, the end of a
-// frame, and the shift of the view-projection in a vertex constant upload (returns `data` or `scratch`).
-void TemporalPass(void* device);
-void TemporalFrameEnd();
-const float* TaaUpload(UINT start, const float* data, UINT count, u32 viewportW, u32 viewportH, float* scratch, UINT scratchRegisters);
 void PerfPostEnd(void* device);
 // FiltersUnderHud: right after the game's final composite (ssao.cpp) the smoothing, sharpening and in-game look go onto the
 // 3D picture before the game draws its 2D layer; at Present the second says what already ran this frame (and forgets it).

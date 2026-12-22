@@ -618,19 +618,6 @@ static const char kDefaultIni[] =
     "ConsoleBloom=0\r\n"
     "; Rows of that copy: 144 is the console's.\r\n"
     "ConsoleBloomRows=144\r\n"
-    "; Smoothing over time, the mod's own stand-in for DLAA (which a 32-bit game cannot have). Every frame of the 3D picture is\r\n"
-    "; laid over the frames before it, each pixel taken from where that spot of the world was a frame ago (worked out from the\r\n"
-    "; depth and the camera), and each frame is drawn a fraction of a pixel aside, eight places in turn. Thin things (grass,\r\n"
-    "; fences, wires) stop crawling as the camera moves, and a still picture is sampled eight times per pixel. The price: the\r\n"
-    "; picture is a little softer in motion (add Sharpening), and something that moves by itself may leave a short soft\r\n"
-    "; trail, since the game has no motion vectors. Runs under the game's interface, in the world only. Changes at once. Not\r\n"
-    "; run in the game yet.\r\n"
-    "TemporalAA=0\r\n"
-    "; The share of each new frame in percent (3..100): less = steadier and softer with longer trails, more = sharper, more crawl.\r\n"
-    "TemporalAAWeight=10\r\n"
-    "; 1 = the sub-pixel shift of every frame (what smooths a still picture). 0 = only the averaging: try it if the picture\r\n"
-    "; trembles or something is drawn wrong with the option on.\r\n"
-    "TemporalAAShift=1\r\n"
     "; Steady sun shadows (issue 39: shadow edges crawl and dance as the camera moves; the game alone does it too). The game\r\n"
     "; fits each of its three shadow maps to the view anew every frame, turned and warped along the camera's direction, so no\r\n"
     "; texel of a map stays on its spot of the ground. 1 = the mod fits them instead: a map keeps its direction in the world,\r\n"
@@ -998,9 +985,6 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expConsoleBlurRows = ranged(L"ConsoleBlurRows", 144, 72, 720);
         g_cfg.expConsoleBloom = ranged(L"ConsoleBloom", 0, 0, 1);
         g_cfg.expConsoleBloomRows = ranged(L"ConsoleBloomRows", 144, 72, 720);
-        g_cfg.expTemporalAA = ranged(L"TemporalAA", 0, 0, 1);
-        g_cfg.expTemporalWeight = ranged(L"TemporalAAWeight", 10, 3, 100);
-        g_cfg.expTemporalShift = ranged(L"TemporalAAShift", 1, 0, 1);
         g_cfg.expStableShadows = ranged(L"StableShadows", 0, 0, 1);
         g_cfg.expStableShadowsPad = ranged(L"StableShadowsPad", 1000, 200, 5000);
         g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);

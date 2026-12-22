@@ -168,7 +168,6 @@ const Place kPlaces[] = {
     {L"Темні частинки, як на консолі", kWorldExperimental, 0, {L"Бризки тіней не чорні", L"The shadows' spray is not black"}},
     {L"Консольне розмиття", kWorldExperimental, 0, {L"Глибина різкості й м'який фокус, як на Xbox 360", L"Depth of field and soft focus as on the Xbox 360"}},
     {L"Консольне світіння", kWorldExperimental, 0, {L"Ореол ламп такої ширини, як на Xbox 360", L"The glow of lamps as wide as on the Xbox 360"}},
-    {L"Згладжування в часі", kWorldExperimental, 0, {L"Трава й паркани не мерехтять у русі", L"Grass and fences stop crawling in motion"}},
     {L"Двобічні поверхні (перевірка)", kWorldExperimental, 0, {L"Чи є в мосту низ", L"Whether the bridge has an underside"}},
     {L"Ще 13 лічильників для високого FPS", kWorldExperimental, 0, {L"Таймери, що стоять понад 120 к/с", L"Timers that stand still above 120 fps"}},
     // ---- cheats
