@@ -32,8 +32,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.32.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: the game's videos were black with the experimental row "Dark particles as on the console" on; the row is switched off once for everyone and no longer works outside the game world — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.33.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: the cause of the black videos is found and fixed, a mod's textures switch without a restart, and a placed dog no longer stands like a person — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -206,15 +206,16 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.33**
+
+- **Why the videos were black, found and fixed**: the game places every flat picture (a frame of a video, the interface) by one shader constant, and a pass of the mod that ran before the final picture left that constant changed, so the video was drawn off the screen. Every pass of the mod now writes the shader constants back itself. The mod's author ran it: videos play with "Dark particles as on the console" switched on. That row stays off by default.
+- **A mod's textures switch without a restart**: switching a mod with textures on or off on the Mods page now shows in the running game at once (seen working by the mod's author). On by default; the switch "Textures without a restart" at the top of the Mods page turns it off and is used from the next start. A mod's texts and game files still need a restart.
+- **A replacement texture keeps its own smaller levels**: a DDS replacement that carries its own mip levels is now loaded with them. Before, a texture the game keeps in one level got one level of the replacement too.
+- **A placed dog stood like a person**: the "Character" row of the photo page gave every model the residents' stance, and on a dog that bent the body into a person's pose. A dog now gets the dogs' own stance, and its body-motion row walks the dogs' motions. Not run in the game.
+
 **0.8.32**
 
 - **Black videos with "Dark particles as on the console" on**: with this row of the Experimental tab switched on (it is off by default), the game's videos were a black screen, in every version from 0.8.19 to 0.8.31. Found by the mod's author. This version switches the row off once for everyone who had it on, and the option now works only in the game world: not in menus, scenes and videos. How it reaches the video's picture is not found yet, so that second part is not confirmed in the game. **If your videos are black, keep this row off**: F10 → Experimental, or `SceneFloor=0` under `[Experimental]` in `UltimateFix.ini`.
-
-**0.8.31**
-
-- **The car's mass centre now goes up, not down** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling drove 0.8.30 and sent the log. With the mass centre 10 cm lower all four wheels carried the car in only 49 % of the physics steps, with 30 cm lower in 14 %, against about 70 % at the game's height; the downforce changed nothing. So the row "Car's mass centre" now raises it by 10, 20 or 30 cm instead. A value kept in the ini from 0.8.30 now means the opposite direction. Not run in the game.
-- **Full car trace to a file**, a new row on the Experimental tab, asked for by the same player: while the car moves, every call of its control becomes one line of `UltimateFix\car_trace.csv` with the body's place, tilt, velocity and rotation and, for every wheel, its load, contact, slip, suspension, steering angle and torques, plus what the mod's own rules did. It changes nothing in the game. About 4 MB a minute, 48 MB at most.
-- The log's numbers also showed where the game keeps the car's mass centre: level with the road at rest and below it at speed. Whether that is what tips the car is what the trace is for.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -409,8 +410,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.32.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: з увімкненим експериментальним рядком «Темні частинки, як на консолі» відеоролики гри були чорні; рядок один раз вимкнено всім, і поза ігровим світом він більше не працює — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.33.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: причину чорних відеороликів знайдено й виправлено, текстури мода перемикаються без перезапуску, а поставлений собака більше не стоїть як людина — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -581,15 +582,16 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.33**
+
+- **Чому відеоролики були чорні: знайдено й виправлено**: кожну пласку картинку (кадр ролика, інтерфейс) гра ставить на екран за однією константою шейдера, а прохід мода, що працював перед фінальною картинкою, лишав цю константу зміненою, тож ролик малювався поза екраном. Тепер кожен прохід мода сам повертає константи шейдерів на місце. Автор мода перевірив: ролики йдуть з увімкненими «Темними частинками, як на консолі». Сам рядок типово лишається вимкненим.
+- **Текстури мода перемикаються без перезапуску**: увімкнення чи вимкнення мода з текстурами на сторінці «Моди» тепер видно одразу, у запущеній грі (автор мода бачив це в грі). Типово увімкнено; перемикач «Текстури без перезапуску» вгорі сторінки модів вимикає це й діє з наступного запуску. Тексти й файли гри з мода, як і раніше, потребують перезапуску.
+- **Замінена текстура зберігає власні менші рівні**: заміна у форматі DDS із власними рівнями деталізації тепер завантажується разом із ними. Раніше текстура, яку гра тримає в одному рівні, отримувала й один рівень заміни.
+- **Поставлений собака стояв як людина**: рядок «Персонаж» у фоторежимі давав кожній моделі стійку мешканців міста, і на собаці це згинало тіло в людську позу. Тепер собака отримує собачу стійку, а рядок анімації тіла перебирає собачі рухи. У грі не перевірено.
+
 **0.8.32**
 
 - **Чорні відеоролики з увімкненими «Темними частинками, як на консолі»**: якщо цей рядок вкладки «Експериментальне» був увімкнений (типово він вимкнений), відеоролики гри були чорним екраном, у всіх версіях від 0.8.19 до 0.8.31. Знайшов автор мода. Ця версія один раз вимикає рядок усім, у кого він був увімкнений, а сама опція відтепер працює лише в ігровому світі: не в меню, сценах і роликах. Як саме вона зачіпає картинку ролика, ще не з'ясовано, тому цю другу частину в грі не підтверджено. **Якщо ролики чорні — тримайте цей рядок вимкненим**: F10 → «Експериментальне» або `SceneFloor=0` у розділі `[Experimental]` файла `UltimateFix.ini`.
-
-**0.8.31**
-
-- **Центр мас машини тепер піднімається, а не опускається** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): гравець, який звітує про керування машиною, проїхався з 0.8.30 і надіслав лог. З центром мас на 10 см нижче всі чотири колеса несли машину лише в 49 % кроків фізики, на 30 см нижче — у 14 %, тоді як з ігровою висотою — близько 70 %; притиск нічого не змінив. Тому рядок «Центр мас машини» тепер піднімає його на 10, 20 або 30 см. Значення, що лишилося в ini з 0.8.30, тепер означає протилежний напрям. У грі не перевірено.
-- **Повний запис машини у файл**, новий рядок у вкладці «Експериментальне», про який попросив той самий гравець: поки машина рухається, кожен виклик її керування стає рядком файлу `UltimateFix\car_trace.csv` з положенням, нахилом, швидкістю й обертанням кузова, а для кожного колеса — з навантаженням, дотиком, ковзанням, підвіскою, кутом повороту й моментами, а також із тим, що зробили правила самого мода. У грі нічого не змінює. Близько 4 МБ за хвилину, щонайбільше 48 МБ.
-- Числа з лога також показали, де гра тримає центр мас машини: на рівні дороги на місці й нижче за неї на швидкості. Чи саме це перекидає машину, має показати запис.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
