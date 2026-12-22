@@ -1633,6 +1633,7 @@ bool MarkerDrawHook(void* dev, u32 from, DWORD prim, INT base, UINT minIdx, UINT
 void* g_rt0 = nullptr;
 HRESULT WINAPI H_SetRt(void* dev, DWORD index, void* surface) {
     if (index == 0) {
+        if (ProfHere()) ++g_prof.targets;
         if (g_markerCount && surface != g_rt0) MarkerFlush(dev);  // while the scene's target is still bound
         g_rt0 = surface;
     }
@@ -2305,6 +2306,7 @@ void CapFrame(void* dev, bool key) {
 HRESULT WINAPI H_DrawIp(void* dev, DWORD prim, INT base, UINT minIdx, UINT verts, UINT start, UINT count) __attribute__((noinline));
 HRESULT WINAPI H_DrawIp(void* dev, DWORD prim, INT base, UINT minIdx, UINT verts, UINT start, UINT count) {
     const u32 from = Caller();
+    const ProfDraw profiled(count);  // [Debug] FrameProfile
     if (g_cfg.traceWater && from == 0x6D6E1Bu) DumpDraw(dev, from);  // the prologue fog
     // FogFix: the smoke volumes (the prologue's doorways) are drawn by FUN_006D69E0 into the G-buffer like a solid wall: the
     // depth/normal shader (it writes oC1) keeps every pixel whose cloud alpha is 0.953 or more, and the cloud target (256x256)
@@ -2339,6 +2341,7 @@ HRESULT WINAPI H_DrawIp(void* dev, DWORD prim, INT base, UINT minIdx, UINT verts
 HRESULT WINAPI H_DrawP(void* dev, DWORD prim, UINT start, UINT count) __attribute__((noinline));
 HRESULT WINAPI H_DrawP(void* dev, DWORD prim, UINT start, UINT count) {
     const u32 from = Caller();
+    const ProfDraw profiled(count);  // [Debug] FrameProfile
     if (g_markerCount) MarkerFlush(dev);  // a draw of another kind: what was put aside goes in first
     g_drawFirstVertex = start;
     g_drawStartIndex = 0;
@@ -2375,6 +2378,7 @@ void NoteVsConst(UINT start, const float* data, UINT count) {
 // The shadow pass hands its map size to the pixel shader as register c0 = {512 or 1024, 0, 0, 0}. When the
 // maps are enlarged the value has to follow, or the filtering steps no longer match the texels.
 HRESULT WINAPI H_SetPsConstF(void* dev, UINT start, const float* data, UINT count) {
+    if (ProfHere()) ++g_prof.constants;
     NotePsConst(start, data, count);
     if (start == 0 && count >= 1 && data && g_cfg.shadowScale > 100) {
         const u32* b = (const u32*)data;
@@ -2391,6 +2395,7 @@ HRESULT WINAPI H_SetPsConstF(void* dev, UINT start, const float* data, UINT coun
 // drawn at the real output resolution the offset has to be half a pixel of THAT viewport, or sprites sample their
 // neighbours in the atlas (icons show a strip of the next icon). Only calls made at the output viewport are changed.
 HRESULT WINAPI H_SetVsConstF(void* dev, UINT start, const float* data, UINT count) {
+    if (ProfHere()) ++g_prof.constants;
     NoteVsConst(start, data, count);
     if (start == 0 && count == 1 && data && g_cfg.pixelOffsetFix && g_outputW && g_vpW == (u32)g_outputW &&
         g_vpH == (u32)g_outputH) {
@@ -2426,6 +2431,7 @@ HRESULT WINAPI H_SetVsConstF(void* dev, UINT start, const float* data, UINT coun
 }
 
 HRESULT WINAPI H_SetTexture(void* dev, DWORD stage, void* tex) {
+    if (ProfHere()) ++g_prof.textures;
     if (stage == 0 && tex && g_cfg.glyphTheme) tex = GlyphAtlasFor(dev, tex);
     if (stage < 8) g_stageTex[stage] = tex;  // the game's own object: what the mod's rules know textures by
     return r_SetTexture(dev, stage, TextureShown(tex));

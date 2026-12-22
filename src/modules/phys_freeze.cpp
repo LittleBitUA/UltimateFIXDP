@@ -97,6 +97,7 @@ void __attribute__((thiscall)) PhysicsStepHook(void* self, float dt) {
     QueryPerformanceCounter(&b);
     QueryPerformanceFrequency(&f);
     g_physAccumMs += (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart;
+    ProfPhysics((u64)a.QuadPart, (u64)b.QuadPart);
 }
 
 // Replaces both calls of the world update in the tick (thiscall: ECX = the world, one float argument = the frame delta, ret 4):
@@ -112,7 +113,14 @@ void __attribute__((thiscall)) WorldUpdateHook(void* self, float dt) {
     g_frameDt = dt;
     g_tickDt = StepFrameTicks(f, dt);
     for (int i = 0; i < 2; ++i) g_ramp[i] = f.steps < 0 ? g_gameRamp[i] : g_gameRamp[i] * (double)StepFrameRamp(f, dt);
+    const bool profiled = ProfHere();  // frame_profile.cpp: the update's time, and draw calls made inside it are told apart
+    const u64 profFrom = profiled ? TickNow() : 0;
+    if (profiled) g_profInWorld = true;
     ((WorldUpdateFn)(uintptr_t)kWorldUpdateFn)(self, dt);
+    if (profiled) {
+        g_profInWorld = false;
+        ProfWorld(profFrom, TickNow());
+    }
     // A car message sent outside of a world update is the game's own: no plan, and the sound ramps take the game's steps.
     g_frame.steps = -1;
     for (int i = 0; i < 2; ++i) g_ramp[i] = g_gameRamp[i];
