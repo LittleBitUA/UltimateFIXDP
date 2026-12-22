@@ -2,6 +2,7 @@
 // code. None of it has been run in the game yet; everything is off (or the game's own value) until the player asks for it.
 #include "../base.h"
 #include "../carstab.h"
+#include "../shadow_fit.h"
 #include "../sites.h"
 #include "../stubs.h"
 
@@ -34,6 +35,40 @@ bool g_steerReady = false;
 // what the wheels of the player's car multiply their drive and brake torque by: the frame delta, scaled by CarEngine / CarBrakes
 float g_driveDelta = 1.f, g_brakeDelta = 1.f;
 bool g_torqueReady = false;
+
+// ---- Steady sun shadows ([Experimental] StableShadows, shadow_fit.h, issue 39).
+// The game's call of its cascade fit goes through here. With the option off, or when the mod's arithmetic refuses the
+// input, the game's own fit runs as before.
+using CascadeFitFn = int(__cdecl*)(float*, float*, const float*, const float*, const float*, float);
+bool g_stableReady = false;
+u32 g_stableFits = 0, g_stableRefused = 0, g_stableNoted = 0;
+int g_stableWas = -1;
+
+int __cdecl CascadeFitHook(float* view, float* proj, const float* eye, const float* viewDir, const float* light, float range) {
+    const int on = g_cfg.expStableShadows;
+    if (on != g_stableWas) {  // the three lines below are written again each time the option is switched on
+        g_stableWas = on;
+        g_stableNoted = 0;
+    }
+    if (on && view && proj && eye && light) {
+        ShadowFitInfo info;
+        if (ShadowFit(view, proj, eye, light, (double)g_shadowMapSize, (double)g_cfg.expStableShadowsPad, view, proj, &info)) {
+            ++g_stableFits;
+            if (g_stableNoted < 3) {
+                ++g_stableNoted;
+                Log("stable shadows: the mod fitted the slice %d..%d of the view: radius %d units, one texel of the %u map is %d "
+                    "thousandths of a unit, casters taken %d units towards the sun (fits so far %u, left to the game %u)",
+                    (int)(info.sliceNear + 0.5), (int)(info.sliceFar + 0.5), (int)(info.radius + 0.5), g_shadowMapSize,
+                    (int)(info.texel * 1000.0 + 0.5), g_cfg.expStableShadowsPad, g_stableFits, g_stableRefused);
+            }
+            return 1;
+        }
+        if (++g_stableRefused <= 3)
+            Log("stable shadows: the camera's matrices are not what the fit expects (projection %d %d %d %d thousandths), the game "
+                "fits this cascade itself", (int)(proj[0] * 1000.f), (int)(proj[5] * 1000.f), (int)(proj[10] * 1000.f), (int)(proj[14] * 1000.f));
+    }
+    return ((CascadeFitFn)(uintptr_t)kCascadeFitFn)(view, proj, eye, viewDir, light, range);
+}
 
 bool Matches(const SiteDef& s) {
     if (BytesMatch(s.va, s.bytes, s.len)) return true;
@@ -881,6 +916,12 @@ bool InstallExperimental() {
             for (int i = 0; i < 7; ++i) ok = Point(kSiteSunShadowFar[i], i == 2 ? &g_lightFar : &g_shadowFar) && ok;
             g_shadowReady = ok;
         }
+    }
+    // The cascade fit's call: always redirected, so that the option can be switched while looking at a shadow.
+    if (Matches(kSiteCascadeFitCall)) {
+        g_stableReady = PatchCall(kSiteCascadeFitCall.va, kSiteCascadeFitCall.bytes, kSiteCascadeFitCall.len, (const void*)CascadeFitHook);
+        Log("experimental: steady sun shadows %d (%s; maps of %u texels, margin towards the sun %d units)", g_cfg.expStableShadows,
+            g_stableReady ? "the fit's call goes through the mod" : "could not be hooked", g_shadowMapSize, g_cfg.expStableShadowsPad);
     }
     // The three below put a stub of the mod into the game's code, so they go in only when asked for at start.
     if (g_cfg.expItemTimers && Matches(kSiteItemTimers[0]) && Matches(kSiteItemTimers[1])) {

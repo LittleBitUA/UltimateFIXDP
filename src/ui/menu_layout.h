@@ -147,6 +147,7 @@ const Place kPlaces[] = {
     {L"Час підказки на екрані, %", kWorldExperimental, 0, {L"Довгі підказки можна дочитати", L"Time to read long tips"}},
     {L"Дальність світла сонця", kWorldExperimental, 0, {L"Далекі схили не темніють", L"Far hills do not go dark"}},
     {L"Дальність тіней сонця", kWorldExperimental, 0, {L"Далекі об'єкти не міняють яскравість", L"Far objects keep their brightness"}},
+    {L"Стабільні тіні сонця", kWorldExperimental, 0, {L"Краї тіней не повзуть за камерою", L"Shadow edges stop crawling with the camera"}},
     {L"Ефекти предметів за часом, а не кадрами", kWorldExperimental, 0, {L"Їжа й напої діють стільки ж, як на Xbox", L"Food and drinks last as on the Xbox"}},
     {L"Повтор розділу: баланс, як на Xbox 360", kWorldExperimental, 0, {L"Сила ворогів і складність у повторах", L"Enemy strength and difficulty in replays"}},
     {L"Згасання звуків після події, с", kWorldExperimental, 0, {L"Мелодія після гонки не обривається", L"The jingle after a race is not cut"}},

@@ -263,6 +263,8 @@ struct Config {
     int expTemporalAA;     // smoothing over time: each frame of the 3D picture laid over the frames before (ui/overlay.cpp, taa.h)
     int expTemporalWeight;  // the share of the new frame in percent (10)
     int expTemporalShift;   // 1 = each frame is drawn a fraction of a pixel aside, eight places in turn
+    int expStableShadows;  // sun shadow maps that do not turn with the camera and move in whole texels (shadow_fit.h, issue 39)
+    int expStableShadowsPad;  // how far towards the sun a cascade still takes casters, units (1000)
     int expSunLight;       // how far objects still get the sun's light (the depth pass frustum), units; 1000 = the game
     int expSteerRate;      // the player's car: how fast the steering follows the stick or the keys, % of the game's
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
@@ -573,6 +575,7 @@ bool InstallRenderScale();
 extern int g_outputW;  // 0 when the output resolution module is not active
 extern int g_outputH;
 bool InstallShadowScale();
+extern u32 g_shadowMapSize;  // the side of a sun cascade's map in texels (1024 x ShadowScale)
 bool InstallGameplay();
 bool InstallFramePacer();
 void TraceCameraFrame();  // once per frame, from the Present hook
