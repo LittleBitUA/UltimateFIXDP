@@ -2,8 +2,11 @@
 
 The two newest versions are in the [README](README.md). The Releases page keeps only the newest version; the source of every version is under its tag.
 
-## What's new in 0.8.10 to 0.8.30
+## What's new in 0.8.10 to 0.8.31
 
+- 0.8.31: **The car's mass centre now goes up, not down** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling drove 0.8.30 and sent the log. With the mass centre 10 cm lower all four wheels carried the car in only 49 % of the physics steps, with 30 cm lower in 14 %, against about 70 % at the game's height; the downforce changed nothing. So the row "Car's mass centre" now raises it by 10, 20 or 30 cm instead. A value kept in the ini from 0.8.30 now means the opposite direction. Not run in the game.
+- 0.8.31: **Full car trace to a file**, a new row on the Experimental tab, asked for by the same player: while the car moves, every call of its control becomes one line of `UltimateFix\car_trace.csv` with the body's place, tilt, velocity and rotation and, for every wheel, its load, contact, slip, suspension, steering angle and torques, plus what the mod's own rules did. It changes nothing in the game. About 4 MB a minute, 48 MB at most.
+- 0.8.31: The log's numbers also showed where the game keeps the car's mass centre: level with the road at rest and below it at speed. Whether that is what tips the car is what the trace is for.
 - 0.8.30: **The car that will not stay on its wheels** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling drove 0.8.29 and sent the log. "Grip on two wheels" helped a little at Mild only, and the log says why: in ordinary driving all four wheels carry the car in only about two thirds of the physics steps (in corners it rides on the outer pair, over crests it leaves the road), so the rule cut the grip in about a third of all steps. The game's own code has two levers against that, and two new rows on the Experimental tab add to them:
   - **Car's mass centre** (10, 20 or 30 cm lower): the game itself lowers the mass centre the faster the car goes; the mod puts it lower still, so the car leans less and the inner wheels stay on the road longer.
   - **Car's downforce** (25, 50 or 100 % of the car's weight at its top speed, growing with the square of the speed, nothing at rest): the game pushes the car down only while the hand brake is on; with the push the wheels keep their load over crests and in corners.
