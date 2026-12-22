@@ -105,6 +105,7 @@ bool InstallRenderScale() {
 
 // Shadow map size. The viewports and pixel constants of a buffer come from the buffer itself, so changing the
 // size at creation is all that is needed.
+u32 g_shadowMapSize = 1024;
 bool InstallShadowScale() {
     if (g_cfg.shadowScale <= 100) return false;
     for (const ShadowSite& site : kShadowSites) {
@@ -119,6 +120,7 @@ bool InstallShadowScale() {
         u8 imm[4] = {(u8)v, (u8)(v >> 8), (u8)(v >> 16), (u8)(v >> 24)};
         WriteCode(site.va + 1, imm, 4);
     }
+    g_shadowMapSize = 1024u * (u32)g_cfg.shadowScale / 100;
     Log("shadow-scale: shadow maps %dx%d and %dx%d", 512 * g_cfg.shadowScale / 100, 512 * g_cfg.shadowScale / 100,
         1024 * g_cfg.shadowScale / 100, 1024 * g_cfg.shadowScale / 100);
     return true;

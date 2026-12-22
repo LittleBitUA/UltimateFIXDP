@@ -97,6 +97,13 @@ $(OUT)/test_carstab: tests/test_carstab.cpp src/carstab.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -Isrc -o $@ tests/test_carstab.cpp
 
+test: test-shadowfit
+test-shadowfit: $(OUT)/test_shadow_fit
+	$(OUT)/test_shadow_fit
+$(OUT)/test_shadow_fit: tests/test_shadow_fit.cpp src/shadow_fit.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -O1 -Wall -o $@ tests/test_shadow_fit.cpp
+
 test: test-carstab
 test-carstab: $(OUT)/test_carstab
 	$(OUT)/test_carstab

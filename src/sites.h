@@ -1124,7 +1124,16 @@ constexpr SiteDef kSiteMoreTicks[13] = {
     {"more ticks (manager+834FDCh, 3)", 0x40A90A, 11, {0xD9, 0x05, 0xE0, 0xFF, 0x4A, 0x01, 0x8D, 0xB0, 0xDC, 0x4F, 0x83}},
 };
 
+// The fit of one sun shadow cascade (FUN_007334C0, three times a frame outdoors): `call FUN_00735220` with the light's view and
+// projection to fill in. int __cdecl (float* view, float* projection, const float* eye, const float* viewDirection,
+// const float* lightDirection, float range); on entry the two matrices hold the camera's view and its projection cut to the
+// cascade's slice, on return the light's. The game multiplies them itself right after (0073367Dh) and takes the cascade's
+// planes, the casters' and the receivers' matrices from that product, so the two matrices are all there is to replace.
+constexpr SiteDef kSiteCascadeFitCall = {"sun cascade fit call", 0x733639, 5, {0xE8, 0xE2, 0x1B, 0x00, 0x00}};
+constexpr uint32_t kCascadeFitFn = 0x735220;
+
 constexpr const SiteDef* kAllSites[] = {
+    &kSiteCascadeFitCall,
     &kSiteSteerLimit, &kSiteCarSuspension[0], &kSiteCarSuspension[1], &kSiteCarSuspension[2], &kSiteCarSuspension[3], &kSiteCarSuspension[4], &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,
     &kSiteNanTrap,
