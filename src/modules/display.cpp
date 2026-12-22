@@ -309,6 +309,7 @@ HRESULT WINAPI OurPresent(void* dev, const RECT* src, const RECT* dst, HWND wnd,
                 src ? ", with a source rectangle" : "", dst ? ", with a destination rectangle" : "");
     }
     HangBeat(windowThread);
+    const u64 profEntered = TickNow();  // [Debug] FrameProfile: the marks of this frame's end
     if (windowThread && !src && !dst) {
         static bool named = false;
         if (!named) {  // once, now that the device exists: which Direct3D 9 library is in use
@@ -427,6 +428,7 @@ HRESULT WINAPI OurPresent(void* dev, const RECT* src, const RECT* dst, HWND wnd,
     if (windowThread && !src && !dst) LabWatchFrame();
     if (windowThread && !src && !dst) NetChatFrame(dev);
     if (windowThread && !src && !dst) SessionFrame(dev);  // after the menu: its notice box is drawn on top
+    const u64 profLimit = TickNow();
     if (windowThread && !src && !dst) PacerBeforePresent();  // the 60 frames/s limit (mode 1), then the Present time is measured
     // The Present time must cover the scaled path too (the extra swap chain does the waiting for the video card and the screen).
     LARGE_INTEGER pt0, pt1;
@@ -498,6 +500,7 @@ direct:
     }
     QueryPerformanceCounter(&pt1);
     if (windowThread && !src && !dst) g_lastPresentEnd = pt1;
+    if (windowThread && !src && !dst) ProfPresent(profEntered, profLimit, (u64)pt0.QuadPart, (u64)pt1.QuadPart);
     if (windowThread && !src && !dst) PacerAfterPresent((u64)pt1.QuadPart, Ms(pt1.QuadPart - pt0.QuadPart));
     if (g_presentAccum && windowThread && !src && !dst) *g_presentAccum += Ms(pt1.QuadPart - pt0.QuadPart);
     if (g_cfg.displayDebug && g_switched && windowThread) {

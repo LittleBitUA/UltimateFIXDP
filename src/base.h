@@ -217,6 +217,7 @@ struct Config {
     int cheatClockStop;      // the in-game clock stands still
     int cheatClockSpeed;     // clock speed in tenths (10 = as the game)
     int frameStats;          // separate panel: frame time split (game, physics, Present), worst frame, graph
+    int frameProfile;        // [Debug] FrameProfile: the same split, finer, written to the log every ten seconds (frame_profile.cpp)
     int layerView;           // diagnostics, not saved: 0 the picture, 1 scene, 2 bloom, 3 blur of the depth of field, 4 depth
     int charWatch;           // [Debug] CharacterWatch: labels over characters, odd movements in the log (char_watch.cpp)
     int perfOverlay;         // FPS, frame time and the GPU time of the mod's passes on the screen
@@ -252,6 +253,8 @@ struct Config {
     int expSceneFloor;     // the HDR scene kept at zero and above before the composite (subtractive particles go black on PC, issue 41)
     int expConsoleBlur;    // the blurred scene of the composite as small as the console's, and the console's mix (depth of field, soft focus)
     int expConsoleBlurRows;  // rows of that copy (144 = the console's 256x144)
+    int expConsoleBloom;   // the bloom of the composite as small as the console's (the glow keeps its width on the screen at any 3D resolution)
+    int expConsoleBloomRows;  // rows of that copy (144)
     int expSunLight;       // how far objects still get the sun's light (the depth pass frustum), units; 1000 = the game
     int expSteerRate;      // the player's car: how fast the steering follows the stick or the keys, % of the game's
     int expCarGrip;        // the player's car: the tyre force scale, % of the game's
@@ -423,6 +426,32 @@ void HangBeat(bool windowThread);  // every Present: the hang watchdog (crash_ha
 void PacerBeforePresent();                           // the 60 frames/s limit, in front of the Present
 void PacerAfterPresent(u64 returnedAt, double presentMs);
 double TakePhysicsMs(int frames);  // PhysX step time per frame since the last call
+// frame_profile.cpp: where a frame's time goes, for the log. Only the thread that presents is counted; g_profThread is 0 while
+// the option is off, so a hook pays one comparison.
+struct ProfCounts {
+    u64 drawTicks;  // inside the draw call hooks, outside the world update
+    u32 draws, primitives, textures, constants, targets, drawsInUpdate;
+};
+extern u32 g_profThread;
+extern bool g_profInWorld;
+extern ProfCounts g_prof;
+inline bool ProfHere() { return g_profThread && g_profThread == GetCurrentThreadId(); }
+struct ProfDraw {  // lives for one draw call hook
+    u64 from;
+    explicit ProfDraw(u32 primitives) : from(0) {
+        if (!ProfHere()) return;
+        if (g_profInWorld) { ++g_prof.drawsInUpdate; return; }
+        ++g_prof.draws;
+        g_prof.primitives += primitives;
+        from = TickNow();
+    }
+    ~ProfDraw() {
+        if (from) g_prof.drawTicks += TickNow() - from;
+    }
+};
+void ProfWorld(u64 from, u64 to);    // around the game's world update
+void ProfPhysics(u64 from, u64 to);  // around the PhysX step
+void ProfPresent(u64 entered, u64 limitFrom, u64 presentFrom, u64 returned);  // the end of a frame
 void SetPhysicsFrozen(bool frozen);  // skip the PhysX step (the F10 menu and the photo mode freeze)
 void PhotoThaw(int frames);  // let game time run for a number of frames even while paused
 void RequestPose(int stateAndOne);  // photo mode: 0 untouched, n = state n-1 (applied at the next player update)

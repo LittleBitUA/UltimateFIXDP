@@ -52,7 +52,7 @@ HRESULT WINAPI CompositeDrawHook(void* dev, DWORD type, UINT start, UINT count) 
     }
     // the mod's copy of the composite: for the grading, or (with neutral constants) only for the smooth bloom, the dither or
     // the console's blur
-    const bool copied = (g_cfg.xboxLook || g_cfg.smoothBloom || g_cfg.dither || g_cfg.expConsoleBlur) && ui::XboxLookBegin(dev, &look);
+    const bool copied = (g_cfg.xboxLook || g_cfg.smoothBloom || g_cfg.dither || g_cfg.expConsoleBlur || g_cfg.expConsoleBloom) && ui::XboxLookBegin(dev, &look);
     const bool aliased = !copied && g_cfg.gameAlias > 0 && ui::GameAliasBegin(dev, &look);
     void** vtable = *(void***)dev;
     HRESULT hr = ((HRESULT(WINAPI*)(void*, DWORD, UINT, UINT))vtable[81])(dev, type, start, count);

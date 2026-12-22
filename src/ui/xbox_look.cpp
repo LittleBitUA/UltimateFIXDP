@@ -545,24 +545,34 @@ void SmoothLog(const u32* dims, const LookSaved* saved) {
 
 // The console's blur (point 7 at the top): the mod's console-sized copy of the blurred scene in place of the game's at stage 3
 // for this one draw. The game's texture is kept (with a reference) for ConsoleBlurEnd. False = the game's copy stays.
-bool ConsoleBlurBegin(void* dev, LookSaved* saved) {
+// `which` 0: the blurred scene at stage 3; 1: the bloom at stage 1 ([Experimental] ConsoleBloom, the same pass, no change of
+// the mix: the composite adds the bloom as before, only from a texture with the console's rows).
+bool ConsoleCopyBegin(void* dev, LookSaved* saved, int which) {
+    const DWORD stage = which ? kBloomStage : kBlurStage;
     void* game = nullptr;
-    if (FAILED(Method<GetTextureFn>(dev, kGetTexture)(dev, kBlurStage, &game)) || !game) return false;
+    if (FAILED(Method<GetTextureFn>(dev, kGetTexture)(dev, stage, &game)) || !game) return false;
     u32 w = 0, h = 0;
     void* ours = nullptr;
-    if (Method<GetTypeFn>(game, kResourceGetType)(game) == kTypeTexture) ours = ConsoleBlurPass(dev, game, g_cfg.expConsoleBlurRows, &w, &h);
-    if (!ours || FAILED(Method<SetTextureFn>(dev, kSetTexture)(dev, kBlurStage, ours))) {
+    if (Method<GetTypeFn>(game, kResourceGetType)(game) == kTypeTexture)
+        ours = ConsoleBlurPass(dev, game, which ? g_cfg.expConsoleBloomRows : g_cfg.expConsoleBlurRows, which, &w, &h);
+    if (!ours || FAILED(Method<SetTextureFn>(dev, kSetTexture)(dev, stage, ours))) {
         Method<ReleaseFn>(game, kRelease)(game);
         return false;
     }
-    saved->blurTexture = game;
+    (which ? saved->bloomTexture : saved->blurTexture) = game;
     return true;
 }
+bool ConsoleBlurBegin(void* dev, LookSaved* saved) { return ConsoleCopyBegin(dev, saved, 0); }
 
 void ConsoleBlurEnd(void* dev, const LookSaved* saved) {
-    if (!saved->blurTexture) return;
-    Method<SetTextureFn>(dev, kSetTexture)(dev, kBlurStage, saved->blurTexture);
-    Method<ReleaseFn>(saved->blurTexture, kRelease)(saved->blurTexture);
+    if (saved->blurTexture) {
+        Method<SetTextureFn>(dev, kSetTexture)(dev, kBlurStage, saved->blurTexture);
+        Method<ReleaseFn>(saved->blurTexture, kRelease)(saved->blurTexture);
+    }
+    if (saved->bloomTexture) {
+        Method<SetTextureFn>(dev, kSetTexture)(dev, kBloomStage, saved->bloomTexture);
+        Method<ReleaseFn>(saved->bloomTexture, kRelease)(saved->bloomTexture);
+    }
 }
 
 // What the game hands the blur, in thousandths: the soft focus (c16.x) and the four numbers of the depth of field (c15:
@@ -594,8 +604,9 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
     saved->smooth = false;
     saved->filterSet = 0;
     saved->blurTexture = nullptr;
+    saved->bloomTexture = nullptr;
     const bool grade = g_cfg.xboxLook != 0;
-    if (g_lookFailed || (!grade && !g_cfg.smoothBloom && !g_cfg.dither && !g_cfg.expConsoleBlur)) return false;
+    if (g_lookFailed || (!grade && !g_cfg.smoothBloom && !g_cfg.dither && !g_cfg.expConsoleBlur && !g_cfg.expConsoleBloom)) return false;
     void* shader = nullptr;
     if (FAILED(Method<GetShaderFn>(dev, kGetPixelShader)(dev, &shader)) || !shader) return false;
     const int variant = CompositeVariant(shader);
@@ -609,6 +620,9 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
     }
     // the console's blur first: the smooth upscaling below then reads the size of the copy that is bound
     const bool blur = g_cfg.expConsoleBlur && ConsoleBlurBegin(dev, saved);
+    // The console-sized bloom needs the copy only for its filtering: read through the game's point or linear fetch a 256x144
+    // texture shows its texels, so it is bound with the linear filter below and, with SmoothBloom, read through the spline.
+    const bool smallBloom = g_cfg.expConsoleBloom && ConsoleCopyBegin(dev, saved, 1);
     float sizes[4];
     u32 dims[4];
     bool smooth = g_cfg.smoothBloom && SmoothSizes(dev, sizes, dims);
@@ -618,7 +632,7 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
         Log("composite: the bloom (s1) or the blur (s3) of a composite is not a plain 2D texture, that one is not smoothed");
     }
     bool dither = g_cfg.dither != 0;
-    if (!grade && !smooth && !dither && !blur) {
+    if (!grade && !smooth && !dither && !blur && !smallBloom) {
         Method<ReleaseFn>(shader, kRelease)(shader);
         return false;
     }
@@ -634,7 +648,7 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
     int kind = wanted;
     for (int sub = wanted;; sub = (sub - 1) & wanted) {
         const bool useful =
-            grade || ((sub & kCopyAlias) == (wanted & kCopyAlias) && (blur || (sub & (kCopySmooth | kCopyDither)) != 0));
+            grade || ((sub & kCopyAlias) == (wanted & kCopyAlias) && (blur || smallBloom || (sub & (kCopySmooth | kCopyDither)) != 0));
         if (useful && (copy = CopyShader(dev, sub)) != nullptr) {
             kind = sub;
             break;
@@ -679,7 +693,7 @@ bool XboxLookBegin(void* dev, LookSaved* saved) {
     saved->shader = shader;
     for (int i = 0; i < kOurCount * 4; ++i) saved->constants[i] = Register(game, kOurRegister)[i];
     // linear filtering of the two small buffers: the spline needs it, and so does the console-sized copy of the blurred scene
-    if (smooth || blur) SmoothFiltersBegin(dev, saved);
+    if (smooth || blur || smallBloom) SmoothFiltersBegin(dev, saved);
     if (smooth) {
         saved->smooth = true;
         for (int i = 0; i < 4; ++i) saved->sizeRegister[i] = Register(game, kSizeRegister)[i];

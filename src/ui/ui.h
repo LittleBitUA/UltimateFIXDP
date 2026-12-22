@@ -101,7 +101,7 @@ void AntialiasFrame(void* device, int percent); // edge-directional smoothing (F
 void SceneFloorPass(void* device);  // max(scene, 0) in front of the final composite (subtractive particles, issue 41)
 // The console-sized blurred copy of the scene ([Experimental] ConsoleBlur), made from the game's one (`source`, the texture
 // at stage 3 of the composite) with `rows` rows. Returns the texture (no reference added) and its size, or null.
-void* ConsoleBlurPass(void* device, void* source, int rows, u32* outW, u32* outH);
+void* ConsoleBlurPass(void* device, void* source, int rows, int which, u32* outW, u32* outH);  // which: 0 blurred scene, 1 bloom
 void AmbientOcclusionPass(void* device, int strengthPercent, int radiusPixels);  // in front of the final composite
 void ColorFrame(void* device);                  // photo filters: brightness, contrast, saturation, tint, vignette
 // The same helpers for passes that live in other files: a pixel shader from HLSL (the first profile that compiles; with
@@ -118,6 +118,7 @@ struct LookSaved {
     void* shader;        // the game's pixel shader (a reference is held until End)
     float constants[12];  // c20, c21 and c22 as they were
     void* blurTexture;    // the game's texture at stage 3, while the mod's console-sized copy is bound there (a reference is held)
+    void* bloomTexture;   // the same for the bloom at stage 1 ([Experimental] ConsoleBloom)
     bool offset;         // c17 was changed for the game's 4-tap filter (GameAliasFilter=2)
     float aliasOffset[4];  // c17 as it was
     bool smooth;           // c23 was set for the smooth upscaling (SmoothBloom)

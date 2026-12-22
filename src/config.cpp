@@ -610,6 +610,14 @@ static const char kDefaultIni[] =
     "ConsoleBlur=0\r\n"
     "; Rows of that copy: 144 is the console's. More rows = a weaker blur (252 is about the PC game at its own 1280x720).\r\n"
     "ConsoleBlurRows=144\r\n"
+    "; The console's bloom (the glow round lamps and bright surfaces). The same story as the blur: the glow is a small picture\r\n"
+    "; stretched over the screen, 256x144 on the Xbox 360 whatever the scene, 0.175 of the scene on PC (224x126 at 1280x720,\r\n"
+    "; 672x378 at 3840x2160), so with a raised 3D resolution the glow gets narrower. 1 = the mod makes a copy of the console's\r\n"
+    "; size from the game's bloom. Does nothing at 1280x720 and below (the game's bloom is already that small). Changes at once.\r\n"
+    "; Not compared with the console; best together with SmoothBloom=1, or the small picture shows its squares.\r\n"
+    "ConsoleBloom=0\r\n"
+    "; Rows of that copy: 144 is the console's.\r\n"
+    "ConsoleBloomRows=144\r\n"
     "; A talk whose voiced line never ends (issue 24: York's mumbling in the third storeroom job goes on until the scene is\r\n"
     "; skipped): the game waits for the voice of a line with no time limit. This is how many seconds past the end of the line's\r\n"
     "; text it may wait before the mod stops that voice and lets the talk go on. 0 = no limit (the game), up to 15. Changes at\r\n"
@@ -639,6 +647,11 @@ static const char kDefaultIni[] =
     "PerfOverlayY=0\r\n"
     "; Separate frame statistics panel (top right): total, game, physics, Present, worst frame, graph.\r\n"
     "FrameStats=0\r\n"
+    "; 1 = every ten seconds the log gets where an average frame and the worst frame went: the game's world update (and the\r\n"
+    "; physics in it), the drawing (and the draw calls in it), the mod's own work, the frame limit's wait and the Present, with\r\n"
+    "; the number of draw calls and how busy the processor was. Changes nothing in the game. For finding what holds the frame\r\n"
+    "; rate back: play a few minutes where it is slow, then send UltimateFix\\ufx.log. Also in F10 -> System -> Diagnostics.\r\n"
+    "FrameProfile=0\r\n"
     "; Labels over characters (name, position, motion) and a log line when one moves oddly; Numpad 5 lists them all\r\n"
     "CharacterWatch=0\r\n"
     "; 1 = write every texture, render target and depth surface the game creates (and the viewports it\r\n"
@@ -869,6 +882,7 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.perfOpacity > 100) g_cfg.perfOpacity = 100;
     g_cfg.perfCorner = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCorner", 0, ini);
     g_cfg.frameStats = (int)GetPrivateProfileIntW(L"Debug", L"FrameStats", 0, ini);
+    g_cfg.frameProfile = (int)GetPrivateProfileIntW(L"Debug", L"FrameProfile", 0, ini) ? 1 : 0;
     g_cfg.charWatch = (int)GetPrivateProfileIntW(L"Debug", L"CharacterWatch", 0, ini);
     g_cfg.triggerFire = (int)GetPrivateProfileIntW(L"Input", L"TriggerFire", 1, ini);
     g_cfg.triggerDrive = (int)GetPrivateProfileIntW(L"Input", L"TriggerDrive", 1, ini);
@@ -943,6 +957,8 @@ void LoadConfig(const wchar_t* ini) {
         }
         g_cfg.expConsoleBlur = ranged(L"ConsoleBlur", 0, 0, 1);
         g_cfg.expConsoleBlurRows = ranged(L"ConsoleBlurRows", 144, 72, 720);
+        g_cfg.expConsoleBloom = ranged(L"ConsoleBloom", 0, 0, 1);
+        g_cfg.expConsoleBloomRows = ranged(L"ConsoleBloomRows", 144, 72, 720);
         g_cfg.expVoiceWait = ranged(L"VoiceWaitLimit", 0, 0, 15);
     }
     g_cfg.waypointBeacon = (int)GetPrivateProfileIntW(L"Waypoint", L"Beacon", 1, ini);

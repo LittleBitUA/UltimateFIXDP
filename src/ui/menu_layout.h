@@ -166,6 +166,7 @@ const Place kPlaces[] = {
     {L"Зависла репліка: чекати голос, с", kWorldExperimental, 0, {L"Щоб розмова не застрягала", L"So a talk does not get stuck"}},
     {L"Темні частинки, як на консолі", kWorldExperimental, 0, {L"Бризки тіней не чорні", L"The shadows' spray is not black"}},
     {L"Консольне розмиття", kWorldExperimental, 0, {L"Глибина різкості й м'який фокус, як на Xbox 360", L"Depth of field and soft focus as on the Xbox 360"}},
+    {L"Консольне світіння", kWorldExperimental, 0, {L"Ореол ламп такої ширини, як на Xbox 360", L"The glow of lamps as wide as on the Xbox 360"}},
     {L"Двобічні поверхні (перевірка)", kWorldExperimental, 0, {L"Чи є в мосту низ", L"Whether the bridge has an underside"}},
     {L"Ще 13 лічильників для високого FPS", kWorldExperimental, 0, {L"Таймери, що стоять понад 120 к/с", L"Timers that stand still above 120 fps"}},
     // ---- cheats
@@ -219,6 +220,7 @@ const Place kPlaces[] = {
     {L"Тека журналів", kSysDiag, 0, {L"ufx.log і дампи", L"ufx.log and dumps"}},
     {L"Показувати FPS і час кадру", kSysDiag, 0, {L"Невелика панель у кутку", L"A small panel in a corner"}},
     {L"Панель статистики кадру", kSysDiag, 0, {L"Графік останніх 120 кадрів", L"Graph of the last 120 frames"}},
+    {L"Розкладка часу кадру в журнал", kSysDiag, 0, {L"Куди йде час кадру, для ufx.log", L"Where a frame's time goes, for ufx.log"}},
     {L"Лише FPS і час кадру", kSysDiag, 0, {L"Один маленький рядок", L"One small line"}},
     {L"Де показувати FPS", kSysDiag, 1, {L"Кут екрана", L"Screen corner"}},
     {L"Розмір панелей FPS і статистики, %", kSysDiag, 1, {L"Розмір обох панелей", L"Size of both panels"}},
