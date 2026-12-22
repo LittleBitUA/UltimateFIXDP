@@ -263,6 +263,43 @@ Two settings of 0.8.1 touch lighting distances. Both came out of the comparison 
 
 **Status.** not confirmed in the game.
 
+### 8.6 Experimental: steady cascades (issue #39)
+
+**Symptom.** The edges of sun shadows crawl and "dance" while the camera moves or turns ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)). The game alone does it too; the reporter's own comparison shows that.
+
+**Cause.** The sun shadow pass (`FUN_006D9480`, once a frame) calls `FUN_007334C0` at `0x6D95BC` for the three cascades. Their slices of the view are a table on the stack: 1..50, 50..200 and 200..1000 units outdoors (mode 0, the dword at scene+6708h). For each cascade the function copies the camera's view and projection, rewrites the projection's near and far to the slice's (`[2][2] = f / (f - n)`, `[3][2] = -n f / (f - n)`, `0x7335D0`..`0x7335FB`) and calls the fit `FUN_00735220` at `0x733639`, which turns the two copies into the light's view and projection. That fit does the following:
+
+1. a light view with `D3DXMatrixLookAtLH` along the sun, whose up axis is the camera's view direction flattened across the light (`0x735308`..`0x7354A0`);
+2. a perspective warp along that axis, the method known as light-space perspective shadow maps: its near distance comes from the angle between the view and the light (`0x735560`..`0x735811`);
+3. the box of the slice's eight corners in that warped space, and `D3DXMatrixOrthoOffCenterLH` of the box with a depth margin (`0x7359DB`..`0x735A5F`).
+
+There is no rounding instruction anywhere in it. The axes of the map turn with the camera, the box changes its size with the direction of the view and the warp changes with the angle to the sun, so no texel of a map stays on the same spot of the ground from one frame to the next. Every shadow edge is sampled anew each frame, which is the crawl.
+
+Everything else follows from the two matrices: the game multiplies them itself right after the call (`0x73367D`) and takes the cascade's planes for the caster test, the casters' matrix and the receivers' matrices from the product. The texel size the receivers use comes from the target, the split distances and the bias from literals and a table.
+
+**Fix.** `[Experimental] StableShadows=1`. The call at `0x733639` goes through `CascadeFitHook`; with the option on it fills the two matrices with the mod's own fit (`ShadowFit` in `src/shadow_fit.h`) and returns:
+
+- the slice is read back from the projection it was given (near, far, the two tangents) and wrapped in the smallest sphere with its centre on the view axis. A sphere's size does not depend on where the camera looks, so the map covers the same square of ground while the camera turns;
+- the light's axes come from the world: Z along the light, X across the world's up axis (across its X axis when the sun is within 8 degrees of overhead), Y the third. They do not depend on the camera at all;
+- the map is a square of the sphere's diameter plus one texel on each side, and its centre is rounded to a whole texel. The offset written into the projection is a whole multiple of 2 / size, which a float holds exactly;
+- the depth runs from `StableShadowsPad` units (1000) in front of the sphere, towards the sun, to as many behind it.
+
+The map's side is 1024 texels times `ShadowScale`. With the option off, in the other shadow mode (`FUN_007336B0`, not touched) and whenever the input is not what the arithmetic expects (a projection that is not a symmetric perspective one, a scaled view matrix, a number that is not finite) the game's own fit runs as before, and the log says so for the first three times. The call is always redirected, so the option changes at once and the two fits can be compared on the same shadow.
+
+**Checked outside the game.** `tests/test_shadow_fit.cpp` moves and turns a camera for 600 frames per slice and map size (1024, 2048, 4096) and repeats the game's own steps in single precision (light view times projection, the eye's translation in front, a point relative to the eye): the slice's corners are never outside the map (0 of 43,200), a fixed point of the world moves in the map by whole texels to within 0.0098 of a texel, and a slice's radius does not change with the camera. For a 45 degree view at 16:9 the radii are 42.75, 169 and 845 units, so one texel of a 1024 map is 0.084, 0.33 and 1.65 units on the ground.
+
+**What it costs and what is not known.**
+
+- The game's fit spends more of a map close to the camera; an even grid may make the nearest shadows a little softer. `ShadowScale` gives the texels back.
+- The bias (section 8.3) was tuned for the game's warped depth. With a depth range of twice the radius plus twice the margin its constant part is about 0.04 units in the near cascade and up to 0.55 in the far one with `ShadowBiasFix`. Stripes on lit surfaces or a shadow standing off its caster would be tuned there or with a smaller `StableShadowsPad`.
+- The grid still re-forms when the field of view changes (aiming) and when the sun's direction changes.
+- The list of casters is built from the camera's view earlier in the frame (`0x6D5CAF`), so an object off the screen still loses its shadow; this option does not change that.
+- `FUN_006E1420` (tested at `0x6D95CB`) can skip the redrawing of the maps for a frame while the receivers get new matrices. What sets its flag was not read.
+
+**Code.** `src/shadow_fit.h`, `CascadeFitHook` and its install in `src/modules/experimental.cpp`, `kSiteCascadeFitCall` in `src/sites.h`, `g_shadowMapSize` in `src/modules/render_scale.cpp`. The log writes one line per cascade when the option is switched on: `stable shadows: the mod fitted the slice ...`.
+
+**Status.** not run in the game.
+
 ---
 
 ## 9. Anisotropic filtering
@@ -321,6 +358,31 @@ SMAA needs `ps_3_0` (texture fetches inside loops and branches). The two targets
 **Code.** `src/ui/smaa.cpp`, `src/ui/smaa_shaders.h`, `src/smaa_lut.h`, `AntialiasFrame` in `src/ui/overlay.cpp`. Settings: `[Graphics] Antialias` (0..100), `AntialiasMode`, `SmaaQuality`.
 
 **Status.** confirmed in the game by the tester (SMAA). The FXAA-like pass has no explicit confirmation on record.
+
+### 11.1 Experimental: smoothing over time
+
+**Goal.** What the two passes above cannot do: thin things (grass, fences, wires) that are narrower than a pixel flicker as the camera moves, because each frame samples them at one point per pixel. The usual cure, a vendor's temporal upscaler, needs a 64-bit process and motion vectors the game does not make; this is the mod's own pass.
+
+**Facts of the game it stands on.**
+
+- The view-projection the game draws with is 16 floats at `0x1481238` (a point is a row vector). 310 of the 320 vertex shaders in the executable name it `g_mViewProj` and take it as the registers c245..c248, which hold its columns.
+- The depth the game keeps for every pixel (the packed texture the composite reads at stage 4) is clip.w itself: the depth and normal vertex shader at `0xA0B2D8` hands `dp4(position, c248)` to the pixel shader, which splits it into bytes.
+
+**What the mod does.** `[Experimental] TemporalAA=1`:
+
+1. *The shift.* While the option runs, an upload of c245..c248 that equals the matrix at `0x1481238` and goes to a viewport of the scene's size gets c245 and c246 moved by a fraction of a pixel (`TaaUpload`, called from the constant hook). Eight places in turn, the first points of the Halton sequence for bases 2 and 3, each within half a pixel. The game's own matrix in memory is not changed, so culling and the cascades see no shift.
+2. *The pass* (`TemporalPass`, right after the game's composite, before the mod's filters and the game's interface). For each pixel: the nearest of five depths round it, the clip position rebuilt from the pixel's place and that depth, the place of the same world point in the frame before (`TaaReproject`: the inverse of this frame's matrix times the last frame's, four rows in c2..c5), the kept picture read there with a linear filter, clamped to the range of the pixel's neighbours in this frame, and mixed with this frame (`TemporalAAWeight` percent of the new one, 10). A place outside the screen or a first frame takes this frame alone.
+3. The kept picture is two 16-bit float textures of back-buffer size written in turn. They are released before a device Reset.
+
+`TemporalAAShift=0` leaves only the averaging, for the case that something is drawn wrong with the shift.
+
+**Checked outside the game.** `tests/test_taa.cpp`: the reprojection of 6411 points between two camera positions is off by at most 1.87e-06 of the half screen (a pixel at 3840 is 5.2e-04), a camera that stands still gives no movement (1.1e-14), the eight shifts average to -0.055 and 0.000 of a pixel, the register shift moves a point by exactly the shift and leaves its z and w, and an orthographic matrix is refused.
+
+**What is not known.** Whether every pass of the scene uploads the matrix in the form the check expects (the log counts the uploads that were shifted and those that were not: `temporal smoothing: ... uploads ... were shifted`); how things that move by themselves look, since their place a frame ago is taken as if they stood still (the clamp limits the trail); whether effects drawn after the depth (particles, glass) tremble with the shift. The HLSL is compiled on the player's machine; an error is logged and the pass switches itself off.
+
+**Code.** `src/taa.h`; `TaaUpload`, `TemporalPass`, `TemporalFrameEnd` in `src/ui/overlay.cpp`; the calls in `src/d3d/trace.cpp` (`H_SetVsConstF`), `src/modules/ssao.cpp` (after the composite) and `src/modules/display.cpp` (the end of a frame).
+
+**Status.** not run in the game.
 
 ---
 
@@ -443,11 +505,23 @@ The depth curve itself matches (the console reads it from a 256x32 texture built
 
 **Checked outside the game.** The pass was run as arithmetic on the console's own sharp scene from the capture, starting from a simulated PC copy of 448x252, 672x378 and 717x403: the result differs from the console's blurred copy by 2.3 to 2.8 levels of 255 (root mean square, clipped highlights left out), against 6.3 to 8.5 for the PC copy as it is.
 
-**Not done.** The bloom has the same story (256x144 on the console, 0.175 of the scene on PC: 224x126 at 1280, 672x378 at 3840) and is left as it is; `KeepBlurLook` only keeps the gaussian offsets.
+**The bloom** has the same story and its own option, section 13.8.
 
 **Code.** `ConsoleBlurPass` in `src/ui/overlay.cpp`; `ConsoleBlurBegin` / `ConsoleBlurEnd`, the `c22` line of the shader and point 7 of the header in `src/ui/xbox_look.cpp`. Off by default.
 
 **Status.** tried by the project owner on 2026-12-19 ("seems to work": the shaders build and the blur shows); not compared side by side with the console, and no player's log with it has been seen yet. The HLSL is compiled on the player's machine (a compile error is written to the log and leaves the game's picture as it is). The log names the sizes: `console blur: the blurred scene of the composite is the mod's WxH copy`. The whole comparison behind it is in [09, section 14](09-xbox-360-comparison.md#14-the-consoles-own-files-2026-12-19).
+
+### 13.8 The console's bloom size
+
+**Symptom.** With a raised 3D resolution the glow round lamps and bright surfaces gets narrower than at the game's own 1280x720, and narrower than on the console.
+
+**Cause.** The bloom is a small picture stretched over the screen: 256x144 on the console whatever the scene, 0.175 of the scene on PC (224x126 at 1280x720, 672x378 at 3840x2160). The same blur over a picture three times as large covers a third of the screen's width.
+
+**Fix.** `[Experimental] ConsoleBloom=1`. The pass that makes the console-sized copy of the blurred scene (13.7) serves a second copy: from the game's bloom, with `ConsoleBloomRows` rows (144). The mod's copy of the composite draws with it at the bloom's stage and the game's texture is put back after the draw. At 1280x720 and below the game's bloom already has fewer rows than that and nothing is changed. With `SmoothBloom` the copy is read through the cubic B-spline; without it the squares of the small picture can show.
+
+**Code.** `ConsoleBlurPass` (`which` = 1) in `src/ui/overlay.cpp`; `ConsoleCopyBegin` and `XboxLookBegin` in `src/ui/xbox_look.cpp`.
+
+**Status.** not run in the game and not compared with the console. Only the size comes from the console.
 
 ---
 
@@ -767,6 +841,8 @@ Both capture tools shipped without a formal confirmation, though both were used 
 | `src/modules/texture_override.cpp` | Replacement by hash, dump, in-memory mipmaps call, smoke sheet, black shape, `c8c48237` rule, icon atlases, load timing |
 | `src/mipgen.h` | Mip chain builder and DXT packer |
 | `src/farshadow.h` | Token patch of the 24 sun shadow receivers |
+| `src/shadow_fit.h` | The steady cascade fit (`StableShadows`) |
+| `src/taa.h` | The shift and the reprojection of the smoothing over time (`TemporalAA`) |
 | `src/modules/freecam.cpp` | Near plane (`GameNearBeforeBuild`) |
 | `src/modules/world_distance.cpp`, `src/modules/world_extra.cpp` | Far planes; interior visibility bridge |
 | `src/ui/overlay.cpp` | State block, post passes, FXAA-like pass, unsharp mask and RCAS, SSAO and HBAO, filters under the HUD, GPU timers, release before Reset |

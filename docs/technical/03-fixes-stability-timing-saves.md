@@ -66,6 +66,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x5E19E
     - [10.4 Long-session hint and the sound request pool](#104-long-session-hint-and-the-sound-request-pool)
     - [10.5 Failed CreateDevice, SafeMode and Bisect](#105-failed-createdevice-safemode-and-bisect)
     - [10.6 The FPS panel and the frame statistics panel](#106-the-fps-panel-and-the-frame-statistics-panel)
+    - [10.7 The frame time breakdown in the log](#107-the-frame-time-breakdown-in-the-log)
 11. [Summary table](#11-summary-table)
 
 ---
@@ -552,6 +553,15 @@ These change no game behaviour. They are listed because they are how several fix
 - **Code** — `src/ui/overlay.cpp` (`FrameStatsPanel`, `ReadMachine`, `NvidiaTemperature`, `CoreTempTemperature`).
 - **Status** — the FPS panel and its corners were confirmed in the game by the tester (0.7.19). Dragging, size and opacity (0.7.20) and the computer's names and temperatures (0.8.2) are not confirmed in the game.
 
+### 10.7 The frame time breakdown in the log
+
+- **Symptom** — a player's report of a low frame rate says nothing about where the time goes, and the statistics panel (10.6) has to be photographed while it changes.
+- **Cause** — an addition.
+- **Fix** — `[Debug] FrameProfile=1` writes four `profile:` lines to `ufx.log` every ten seconds (after at least 30 frames). The frame of the game's main thread is cut into parts that add up to the whole: before the world update, the world update (with the physics step inside it given separately), drawing (the time spent inside the device's draw calls, counted in the mod's hooks of them), the mod's own work at Present, the wait of the frame limit, and Present itself. Next to the times: draw calls, primitives, textures set, shader constant writes and target changes per frame; the frames over 25 and over 50 ms; how busy the main thread was (`GetThreadTimes`) and how many processor cores the whole process used (`GetProcessTimes`). A frame longer than a second is counted as a loading pause and left out. The first line explains the parts, so that the log can be read without this document.
+- **What the numbers can and cannot say.** A large "drawing" share with many draw calls points at the processor's cost of the calls (the driver), not at the video card: the video card's own time hides in Present. A large world update with a small physics share points at the game's scripts and objects. The split is by wall clock on one thread; work on other threads shows only in the process's core count.
+- **Code** — `src/modules/frame_profile.cpp`; the counters in `src/d3d/trace.cpp` (`ProfDraw` in the draw hooks), `src/modules/phys_freeze.cpp` (the world update and the physics step), `src/modules/display.cpp` (Present).
+- **Status** — not run in the game. No optimisation has been made from it yet; the first log decides where to look.
+
 ---
 
 ## 11. Summary table
@@ -612,3 +622,4 @@ These change no game behaviour. They are listed because they are how several fix
 | 10.4 Long-session hint | `[General] SessionReminderHours` | 3 | not confirmed |
 | 10.5 CreateDevice report, SafeMode, Bisect | `[Debug] SafeMode`, `[Debug] Bisect` | 0, 0 | not confirmed |
 | 10.6 FPS panel, frame statistics panel | `[Debug] PerfOverlay`, `[Debug] FrameStats` | 0, 0 | panels confirmed (0.7.19 corners); names and temperatures of 0.8.2 not confirmed |
+| 10.7 Frame time breakdown in the log | `[Debug] FrameProfile` | 0 | not confirmed |
