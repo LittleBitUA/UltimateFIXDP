@@ -508,7 +508,7 @@ The depth curve itself matches (the console reads it from a 256x32 texture built
 
 **Code.** `ConsoleBlurPass` (`which` = 1) in `src/ui/overlay.cpp`; `ConsoleCopyBegin` and `XboxLookBegin` in `src/ui/xbox_look.cpp`.
 
-**Status.** not run in the game and not compared with the console. Only the size comes from the console.
+**Status.** ran on the project owner's machine on 2026-12-22 (the log: `console blur: the bloom of the composite is the mod's 256x144 copy (the game's is 1008x567 ...)`); how it looks was not reported, and it has not been compared with the console. Only the size comes from the console.
 
 ---
 
