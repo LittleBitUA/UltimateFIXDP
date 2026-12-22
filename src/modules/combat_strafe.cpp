@@ -498,6 +498,12 @@ void RequestPose(int stateAndOne) { g_poseRequest = stateAndOne; }
 constexpr u32 kFactoryThisVa = 0x143C078, kFactoryFn = 0x5E7620, kResLoadFn = 0x40B330, kResObjectFn = 0x6B2C70, kSetModelFn = 0x6BE6E0,
               kFaceLinkFn = 0x40E780, kResEntryFn = 0x40B2F0, kObjDeleteFn = 0x6C5DA0, kObjLookupFn = 0x6C5FD0, kObjMgrPtrVa = 0xBD7670,
               kNpcMainPtrVa = 0x138A760, kDollVtable = 0x770224, kDollFaceSlot = 0x77028C, kNpcIdleMotion = 0x25AA;
+// Animals have their own skeletons and motions. Their models are the files of UPDATA/CHARA/07_AN (resource numbers D79h..DB2h); the
+// three dogs among them (CAN011, CAN071, CAN081) come with a node file and stand and move in the dogs' set of UPDATA/MOTION/07_ANI,
+// AD01G001..AD08G005 (2A3Eh..2A75h, 47 tracks each; a resident's motion has 71). The game's own dog stands in AD01G001 (004C4642).
+// A resident's idle on a dog bends it into a person's pose, so a doll of an animal never gets a resident's or York's motion.
+constexpr int kAnimalModelFirst = 0xD79, kAnimalModelLast = 0xDB2, kDogMotionFirst = 0x2A3E, kDogMotionLast = 0x2A75;
+int g_dollIdleId = kNpcIdleMotion;  // the idle of the doll that stands now: the residents', the dogs', or 0 for none
 typedef void*(__attribute__((thiscall)) * FactoryFn)(void* self, u32 type, u32 spawn);
 typedef void(__attribute__((thiscall)) * ResLoadFn)(void* game, u32 id, u32 kind, u32 wait);
 typedef void*(__attribute__((thiscall)) * ResObjectFn)(void* res, u32 id, u32 flag);
@@ -640,6 +646,9 @@ void DollSpawn(u8* player) {
     void* game = *(void* volatile*)(uintptr_t)kGameManagerPtrVa;
     void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
     if (!game || !res) return;
+    const bool animal = !NetCoopOn() && xmd >= kAnimalModelFirst && xmd <= kAnimalModelLast;
+    g_dollIdleId = !animal ? (int)kNpcIdleMotion : xnv > 0 ? kDogMotionFirst : 0;
+    if (animal && g_dollIdleId) ((ResLoadFn)(uintptr_t)kResLoadFn)(game, (u32)g_dollIdleId, group, 1);  // not in memory unless a dog is near
     Log("doll: resident %d, model %04X, textures %04X, nodes %04X: loading", id, xmd, xpc, xnv & 0xFFFF);
     ((ResLoadFn)(uintptr_t)kResLoadFn)(game, (u32)xmd, group, 1);
     ((ResLoadFn)(uintptr_t)kResLoadFn)(game, (u32)xpc, group, 1);
@@ -683,7 +692,7 @@ void DollSpawn(u8* player) {
     for (int i = 0; i < 3; ++i) *(volatile float*)(obj + 0x58 + 4 * i) = g_dollBase[i];
     *(volatile float*)(obj + 0x64) = 1.f;
     *(volatile float*)(obj + 0x7C) = *(volatile float*)(obj + 0x6C) = g_dollYaw;
-    void* idle = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, kNpcIdleMotion, 1);
+    void* idle = g_dollIdleId ? ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)g_dollIdleId, 1) : nullptr;
     if (idle) {
         const u32 play = (*(u32* volatile*)obj)[0x54 / 4];
         ((PlayMotionFn)(uintptr_t)play)(obj, idle, 0.f, 0.f, 0, 0);
@@ -701,8 +710,9 @@ void DollSpawn(u8* player) {
     }
     g_dollPendingMotion = 0;
     g_cfg.dollMoveX = g_cfg.dollMoveY = g_cfg.dollMoveZ = g_cfg.dollTurn = 0;
-    Log("doll: resident %d stands at %d %d %d (object %08X, handle %08X, idle motion %s)", id, (int)g_dollBase[0], (int)g_dollBase[1],
-        (int)g_dollBase[2], (u32)(uintptr_t)obj, g_dollHandle, idle ? "played" : "not in memory");
+    Log("doll: resident %d stands at %d %d %d (object %08X, handle %08X, %s idle %04X %s)", id, (int)g_dollBase[0], (int)g_dollBase[1],
+        (int)g_dollBase[2], (u32)(uintptr_t)obj, g_dollHandle, !animal ? "a resident's" : g_dollIdleId ? "a dog's" : "an animal, no", g_dollIdleId,
+        idle ? "played" : g_dollIdleId ? "not in memory" : "");
 }
 
 // Cheats: play as another of the game's playable characters. The game has five player kinds with their own models and motion
@@ -744,17 +754,29 @@ void DollMotionTick(u8* doll) {
             g_dollMotion = nullptr;
             g_dollMotionKey = -1;
             *(volatile float*)(doll + 0x1F8) = 1.f;
-            void* idle = mgr ? ((MotionByIdFn)(uintptr_t)kMotionByIdFn)(mgr, kNpcIdleMotion, 1) : nullptr;
+            void* idle = mgr && g_dollIdleId ? ((MotionByIdFn)(uintptr_t)kMotionByIdFn)(mgr, g_dollIdleId, 1) : nullptr;
             if (idle) ((PlayMotionFn)(uintptr_t)play)(doll, idle, 0.f, 0.f, 0, 0);
         }
         return;
     }
-    const int set = g_cfg.dollBodySet & 3, key = set * 1000 + no;
+    const bool dog = g_dollIdleId == kDogMotionFirst;
+    const int set = dog ? 4 : g_cfg.dollBodySet & 3, key = set * 1000 + no;
     if (key != g_dollMotionKey) {
         g_dollMotionKey = key;
         g_dollMotion = nullptr;
-        int id = kBodySets[set].first + no - 1;
-        if (id > kBodySets[set].last) id = kBodySets[set].last;
+        int id;
+        if (dog) {  // a dog takes the dogs' own motions whichever set is picked; they are loaded when asked for
+            id = kDogMotionFirst + no - 1;
+            if (id > kDogMotionLast) id = kDogMotionLast;
+            void* game = *(void* volatile*)(uintptr_t)kGameManagerPtrVa;
+            if (game) ((ResLoadFn)(uintptr_t)kResLoadFn)(game, (u32)id, 0xB, 1);
+        } else if (g_dollIdleId != (int)kNpcIdleMotion) {
+            Log("doll motion: the doll is an animal without the dogs' skeleton, no motion is put on it");
+            return;
+        } else {
+            id = kBodySets[set].first + no - 1;
+            if (id > kBodySets[set].last) id = kBodySets[set].last;
+        }
         u8* m = mgr ? (u8*)((MotionByIdFn)(uintptr_t)kMotionByIdFn)(mgr, id, 1) : nullptr;
         const u8* cur = *(u8* volatile*)(doll + 0x18C);
         if (!m || (uintptr_t)m < 0x10000) {
