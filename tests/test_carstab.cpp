@@ -354,28 +354,124 @@ int main() {
         Check(!CarCentreStep(f, nan, 2.f, &set) && !CarCentreStep(f, 1e9f, 2.f, &set) && !f.has, "centre: no height, no change", set);
         Check(!CarCentreStep(f, 0.5f, nan, &set) && !f.has, "centre: a lift that is no number is off", set);
     }
-    // 12. The push down: nothing at rest or when off, the set share of the weight at the top speed and no more above it, a
-    // quarter of that at half the speed, never negative, zero for numbers that cannot be a car's.
+    // 12. The push down: nothing when off, at rest, in the air or for a car that has not four wheels; on four wheels the set
+    // multiple of the weight less one; with fewer wheels touching what reaches each of them stays the same; within its bound.
     {
         const float weight = 1100.f * kCarGravity;
-        Check(CarPressForce(0.f, 1100.f, 1.f) == 0.f && CarPressForce(0.5f, 1100.f, 0.f) == 0.f, "press: off or at rest is nothing", 0);
-        Check(std::fabs(CarPressForce(0.5f, 1100.f, 1.f) - 0.5f * weight) < 1.f, "press: the share of the weight at the top speed",
-              CarPressForce(0.5f, 1100.f, 1.f));
-        Check(std::fabs(CarPressForce(1.f, 1100.f, 0.5f) - 0.25f * weight) < 1.f, "press: a quarter at half the speed", CarPressForce(1.f, 1100.f, 0.5f));
-        Check(CarPressForce(1.f, 1100.f, 4.f) == CarPressForce(1.f, 1100.f, 1.f), "press: no more above the top speed", CarPressForce(1.f, 1100.f, 4.f));
-        Check(CarPressForce(9.f, 1100.f, 1.f) <= weight + 1.f, "press: never above the weight", CarPressForce(9.f, 1100.f, 1.f));
+        Check(weight == 110000.f, "press: the car's weight", weight);
+        Check(CarPressForce(1.f, 1100.f, 1.f, 4, 4) == 0.f && CarPressForce(2.f, 1100.f, 0.f, 4, 4) == 0.f && CarPressForce(2.f, 1100.f, 1.f, 0, 4) == 0.f &&
+              CarPressForce(2.f, 1100.f, kCarPressFrom, 4, 4) == 0.f, "press: off, at rest or in the air is nothing", 0);
+        Check(CarPressForce(2.f, 1100.f, 1.f, 2, 2) == 0.f && CarPressForce(2.f, 1100.f, 1.f, 6, 6) == 0.f && CarPressForce(2.f, 1100.f, 1.f, 3, 3) == 0.f,
+              "press: only a car with four wheels", 0);
+        Check(std::fabs(CarPressForce(2.f, 1100.f, 1.f, 4, 4) - weight) < 1.f, "press: twice the load on four wheels is one weight",
+              CarPressForce(2.f, 1100.f, 1.f, 4, 4));
+        Check(std::fabs(CarPressForce(1.5f, 1100.f, 0.5f, 4, 4) - 0.5f * weight) < 1.f, "press: one and a half is half a weight",
+              CarPressForce(1.5f, 1100.f, 0.5f, 4, 4));
+        // What reaches one touching wheel is the push divided by the number touching (the measured law) and by that number
+        // again (they share it): it must not depend on how many touch.
+        const float each = CarPressForce(3.f, 1100.f, 1.f, 4, 4) / 16.f;
+        Check(std::fabs(each - 2.f * weight / 16.f) < 1.f, "press: a wheel gets twice its standing load on top", each);
+        for (int n = 1; n <= 4; ++n) {
+            const float got = CarPressForce(3.f, 1100.f, 1.f, n, 4) / (float)(n * n);
+            Check(std::fabs(got - each) < 1.f, "press: the same for a wheel whatever the number touching", got);
+        }
+        Check(CarPressForce(3.f, 1100.f, 1.f, 9, 4) == CarPressForce(3.f, 1100.f, 1.f, 4, 4), "press: no more wheels than the car has", 0);
+        Check(CarPressForce(3.f, 1100.f, 4.f, 4, 4) == CarPressForce(3.f, 1100.f, 1.f, 4, 4), "press: no more above the top speed", 0);
+        Check(CarPressForce(99.f, 1100.f, 1.f, 4, 4) <= (kCarPressMost - 1.f) * weight + 1.f, "press: never above its bound", CarPressForce(99.f, 1100.f, 1.f, 4, 4));
         const float nan = std::nanf("");
-        Check(CarPressForce(nan, 1100.f, 1.f) == 0.f && CarPressForce(1.f, nan, 1.f) == 0.f && CarPressForce(1.f, 1100.f, nan) == 0.f &&
-              CarPressForce(1.f, -5.f, 1.f) == 0.f && CarPressForce(1.f, 1e9f, 1.f) == 0.f && CarPressForce(-1.f, 1100.f, 1.f) == 0.f &&
-              CarPressForce(1.f, 1100.f, -1.f) == 0.f, "press: numbers that cannot be a car's give nothing", 0);
+        Check(CarPressForce(nan, 1100.f, 1.f, 4, 4) == 0.f && CarPressForce(2.f, nan, 1.f, 4, 4) == 0.f && CarPressForce(2.f, 1100.f, nan, 4, 4) == 0.f &&
+              CarPressForce(2.f, -5.f, 1.f, 4, 4) == 0.f && CarPressForce(2.f, 1e9f, 1.f, 4, 4) == 0.f && CarPressForce(-1.f, 1100.f, 1.f, 4, 4) == 0.f &&
+              CarPressForce(2.f, 1100.f, -1.f, 4, 4) == 0.f && CarPressForce(2.f, 1100.f, 1.f, -3, 4) == 0.f,
+              "press: numbers that cannot be a car's give nothing", 0);
         float last = 0.f;
         for (int i = 0; i <= 100; ++i) {
-            const float f = CarPressForce(1.f, 1100.f, (float)i / 100.f);
-            Check(f >= last && f >= 0.f && f <= weight + 1.f, "press: grows with the speed and stays within the weight", f);
+            const float f = CarPressForce(3.f, 1100.f, (float)i / 100.f, 4, 4);
+            Check(f >= last && f >= 0.f && f <= 2.f * weight + 1.f, "press: grows with the speed and stays within its bound", f);
+            Check(f - last <= 2.f * weight * 0.0401f, "press: comes in gradually", f - last);
             last = f;
         }
-        Check(CarPressShare(0) == 0.f && CarPressShare(1) == 0.25f && CarPressShare(2) == 0.5f && CarPressShare(3) == 1.f && CarPressShare(4) == 0.f,
-              "press: the levels", CarPressShare(3));
+        Check(CarPressRamp(0.f) == 0.f && CarPressRamp(kCarPressFull) == 1.f && CarPressRamp(2.f) == 1.f && CarPressRamp(nan) == 0.f &&
+              std::fabs(CarPressRamp(0.175f) - 0.5f) < 1e-4f, "press: the ramp", CarPressRamp(0.175f));
+        Check(CarPressFactor(0) == 1.f && CarPressFactor(1) == 1.5f && CarPressFactor(2) == 2.f && CarPressFactor(3) == 3.f && CarPressFactor(4) == 1.f,
+              "press: the levels", CarPressFactor(3));
+        // How far the push presses the body down: the extra load of a wheel over 0.7 x spring.
+        Check(std::fabs(CarPressSink(2.f, 1100.f, 1.f, 12600.f) - 6875.f / 8820.f) < 1e-3f, "sink: twice the load", CarPressSink(2.f, 1100.f, 1.f, 12600.f));
+        Check(std::fabs(CarPressSink(3.f, 1100.f, 1.f, 12600.f) - 2.f * 6875.f / 8820.f) < 1e-3f, "sink: three times", CarPressSink(3.f, 1100.f, 1.f, 12600.f));
+        Check(CarPressSink(2.f, 1100.f, 0.f, 12600.f) == 0.f && CarPressSink(1.f, 1100.f, 1.f, 12600.f) == 0.f && CarPressSink(2.f, 1100.f, 1.f, 0.f) == 0.f &&
+              CarPressSink(2.f, 1100.f, 1.f, nan) == 0.f && CarPressSink(2.f, nan, 1.f, 12600.f) == 0.f && CarPressSink(nan, 1100.f, 1.f, 12600.f) == 0.f &&
+              CarPressSink(2.f, 1100.f, nan, 12600.f) == 0.f && CarPressSink(2.f, 1100.f, 1.f, 1e9f) == 0.f, "sink: nothing for what cannot be a car", 0);
+        Check(CarPressSink(3.f, 1e6f, 1.f, 200.f) == kCarPressSinkMost, "sink: within its bound", CarPressSink(3.f, 1e6f, 1.f, 200.f));
+        for (int i = 0; i <= 100; ++i) {
+            const float k = CarPressSink(3.f, 1100.f, (float)i / 100.f, 12600.f);
+            Check(k >= 0.f && k <= kCarPressSinkMost, "sink: within its bound at every speed", k);
+        }
+        // A model of roll and heave on the measured laws (two sides, two wheels a side): a wheel pushes with
+        // 8820 x (compression + 0.35) + 1810 x closing speed while it has a contact, gravity and the push are divided by the
+        // number of wheels touching, the tyres' sideways force acts at the road, roll inertia 80490. The sideways acceleration
+        // comes in over a quarter of a second and is held; the answer is the largest one with every wheel still down.
+        // It is a model: it says which of the designs can work, not what the game will do.
+        struct Roll {
+            static int Lost(double A, double factor, double lift, double h0) {
+                const double M = 1100.0, G = 100.0, I = 80490.0, Y = 11.5, KS = 8820.0, C0 = 0.35, DS = 1810.0, TRAVEL = 4.0;
+                const double xg = M * G / 16.0 / KS - C0;
+                const double xr = (M * G + (factor - 1.0) * M * G) / 16.0 / KS - C0;
+                double z = -(xr - xg), phi = 0.0, vz = 0.0, w = 0.0;
+                int lost = 0;
+                for (int s = 0; s < 105; ++s) {
+                    const double t = s / 60.0, a = A * (t < 0.25 ? t / 0.25 : 1.0);
+                    int n = 0;
+                    for (int u = 0; u < 8; ++u) {
+                        const double h = 1.0 / 480.0;
+                        double F[2];
+                        n = 0;
+                        for (int side = 0; side < 2; ++side) {
+                            const double sg = side ? 1.0 : -1.0;
+                            const double x = xg - (z + sg * Y * phi), v = -(vz + sg * Y * w);
+                            F[side] = 0.0;
+                            if (x < 0.0) continue;
+                            double f = KS * ((x < TRAVEL ? x : TRAVEL) + C0) + DS * v;
+                            if (x > TRAVEL) f += 20.0 * KS * (x - TRAVEL);
+                            F[side] = f > 0.0 ? f : 0.0;
+                            n += 2;
+                        }
+                        const double P = CarPressForce((float)factor, (float)M, 1.f, n, 4);
+                        const double az = 2.0 * (F[0] + F[1]) / M - (G + P / M) / (n > 1 ? n : 1);
+                        const double aw = (2.0 * (F[1] - F[0]) * Y - M * a * (h0 + z + lift)) / I;
+                        vz += az * h;
+                        w += aw * h;
+                        z += vz * h;
+                        phi += w * h;
+                    }
+                    if (n < 4) ++lost;
+                }
+                return lost;
+            }
+            static double Most(double factor, double lift, double h0) {
+                double lo = 0.0, hi = 20000.0;
+                for (int i = 0; i < 40; ++i) {
+                    const double mid = (lo + hi) / 2;
+                    if (Lost(mid, factor, lift, h0) == 0) lo = mid; else hi = mid;
+                }
+                return lo;
+            }
+        };
+        const double game = Roll::Most(1.0, 0.0, 0.2);
+        std::printf("  roll model, mass centre 0.2 over the road: the game holds %.0f units/s^2", game);
+        Check(game > 600.0 && game < 1000.0, "roll model: the game is at the edge in the trace's hard turns (about 750)", (float)game);
+        // The reporter's mass centre tests come out in the order his drives gave (49, 39, 14 and 20 % of the steps on four wheels).
+        const double low1 = Roll::Most(1.0, -1.0, 0.2), high1 = Roll::Most(1.0, 1.0, 0.2), low3 = Roll::Most(1.0, -3.0, 0.2), high3 = Roll::Most(1.0, 3.0, 0.2);
+        Check(low1 < game / 2 && high1 < low1 && low3 < high1 && high3 < high1, "roll model: the mass centre off the road's height is worse both ways", (float)low1);
+        double before = game;
+        for (int level = 1; level <= 3; ++level) {
+            const double f = CarPressFactor(level);
+            const double alone = Roll::Most(f, 0.0, 0.2);
+            const double with = Roll::Most(f, CarPressSink((float)f, 1100.f, 1.f, 12600.f), 0.2);
+            std::printf("; x%.1f alone %.0f, with the mass centre raised %.0f", f, alone, with);
+            Check(with > 1.6 * game && with > before, "roll model: the push with the rise holds more at every level", (float)with);
+            if (level >= 2) Check(alone < 1.2 * game, "roll model: the push alone gains nothing from twice the load on", (float)alone);
+            before = with;
+        }
+        std::printf("\n");
     }
     // 13. The trace's numbers: what is written reads back as the same float to seven digits, never longer than 15 characters,
     // and the special values have their own words.

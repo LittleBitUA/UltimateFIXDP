@@ -261,7 +261,7 @@ The keys of 0.8.2:
 | `CarTrace` | 0 | 0 or 1 (writes `UltimateFix\car_trace.csv`) | at once |
 | `CarTwoWheelGrip` | 0 | 0 to 3 | at once |
 | `CarMassCentre` | 0 | 0 to 3 (units higher; lower in 0.8.30) | at once |
-| `CarDownforce` | 0 | 0 to 3 (25, 50, 100 % of the weight at top speed) | at once |
+| `CarDownforce` | 0 | 0 to 3 (each wheel on the road carries 1.5, 2, 3 times its standing load; another law before 0.8.36) | at once |
 | `SunLightDistance` | 1000 | 1000 to 10000 | at once |
 | `TwoSidedModels` | 0 | 0 or 1 | at once |
 | `SceneFloor` | 0 | 0 or 1 | at once |

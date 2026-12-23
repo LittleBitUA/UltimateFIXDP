@@ -826,8 +826,9 @@ void CarStabilityForCar(const void* car, float units) {
 }
 
 // Called right after the control of each car (phys_freeze.cpp), before the physics step. For the car the player drives: the
-// mass centre goes a set distance above the height the game has just given it (CarMassCentre), a push straight down that
-// grows with the square of the speed is added for the step (CarDownforce), and the call is written into the trace file
+// mass centre goes a set distance above the height the game has just given it (CarMassCentre), a push straight down made
+// from the number of wheels on the road is added for the step, with its own rise of the mass centre (CarDownforce), and the
+// call is written into the trace file
 // (CarTrace). With all of them off and the record off nothing is read.
 void CarPlantForCar(const void* car) {
     if (!car) return;
@@ -857,8 +858,25 @@ void CarPlantForCar(const void* car) {
             "downforce options are off until the game is restarted", Bits(at[0]), Bits(at[1]), Bits(at[2]));
         return;
     }
+    // The push down and how far it presses the body onto its springs: the mass centre is raised by that much with it, so it
+    // stays at the height above the road where the game put it (carstab.h).
+    const float factor = CarPressFactor(press);
+    float force = 0.f, sink = 0.f;
+    if (factor > 1.f) {
+        int wheels = 0;
+        const int touching = LoadedWheels(body, vt, -1.f, &wheels);  // every wheel with a contact, whatever it carries
+        const float mass = ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body);
+        force = CarPressForce(factor, mass, ratio, touching, wheels);
+        void* list[kCarRecWheels];
+        if (wheels == kCarPressWheels && CarWheels(body, vt, list) == kCarPressWheels) {
+            float spring[3] = {0.f, 0.f, 0.f};
+            ((BodyGetVecFn)(*(void***)list[0])[kWheelSuspensionSlot / 4])(list[0], spring);
+            sink = CarPressSink(factor, mass, ratio, spring[0]);
+        }
+        if (!(sink > 0.f)) force = 0.f;  // no push without the rise that goes with it
+    }
     float set = 0.f;
-    const float lift = CarCentreLift(level);
+    const float lift = CarCentreLift(level) + sink;
     const bool had = g_centre.has;
     if (CarCentreStep(g_centre, at[1], lift, &set)) {
         const float game = g_centre.game;
@@ -878,8 +896,9 @@ void CarPlantForCar(const void* car) {
         if (g_centre.has) g_centre.mine = got[1];
         if (!had && g_centre.has && g_plantLines < 12) {
             ++g_plantLines;
-            Log("experimental: car mass centre %d: the game set the height %d thousandths of a unit at %d %% of the top speed, the mod "
-                "puts it %d higher after each call of the car's control", level, Milli(game), (int)(ratio * 100.f), Milli(lift));
+            Log("experimental: car mass centre %d, downforce %d: the game set the height %d thousandths of a unit at %d %% of the top speed, "
+                "the mod puts it %d higher after each call of the car's control (%d of that for the downforce, which changes with the speed)",
+                level, press, Milli(game), (int)(ratio * 100.f), Milli(lift), Milli(sink));
         }
     }
     if (ratio >= kCarStabFrom && g_seen.steps > 0) {  // for the ten-second line: the game's own height, with or without the option
@@ -887,9 +906,7 @@ void CarPlantForCar(const void* car) {
         if (game < g_seen.centreLow) g_seen.centreLow = game;
         if (game > g_seen.centreHigh) g_seen.centreHigh = game;
     }
-    const float share = CarPressShare(press);
-    const float force = share > 0.f ? CarPressForce(share, ((ShapeFloatFn)vt[kBodyMassSlot / 4])(body), ratio) : 0.f;
-    if (force > 0.f) {
+    if (force > 0.f && !g_plantBroken) {
         const float down[3] = {0.f, -force, 0.f};
         ((BodyForceFn)vt[kBodyAddForceSlot / 4])(body, down, 0, 1);  // as the game's own push down: a force for the step, the body kept awake
         if (force > g_seen.press) g_seen.press = force;
@@ -1014,8 +1031,10 @@ bool InstallExperimental() {
         Log("experimental: car two-wheel grip %d (0 = off, 1 to 3: the sideways tyre force goes down to %d %% while fewer than three wheels "
             "carry the car)", g_cfg.expCarTwoWheelGrip, CarGroundPercent(g_cfg.expCarTwoWheelGrip));
         Log("experimental: car mass centre %d (0 = the game's height, 1 to 3: %d thousandths of a unit higher), downforce %d (0 = off, 1 to 3: "
-            "a push down of %d %% of the car's weight at its top speed, growing with the square of the speed)", g_cfg.expCarMassCentre,
-            Milli(CarCentreLift(g_cfg.expCarMassCentre)), g_cfg.expCarDownforce, (int)(CarPressShare(g_cfg.expCarDownforce) * 100.f + 0.5f));
+            "a push down that gives every wheel on the road %d %% of what it carries when the car stands, with the mass centre raised by "
+            "as much as the push presses the body down; nothing in the air, nothing below %d %% of the top speed, all of it from %d %%)", g_cfg.expCarMassCentre, Milli(CarCentreLift(g_cfg.expCarMassCentre)),
+            g_cfg.expCarDownforce, (int)(CarPressFactor(g_cfg.expCarDownforce) * 100.f + 0.5f), (int)(kCarPressFrom * 100.f + 0.5f),
+            (int)(kCarPressFull * 100.f + 0.5f));
         Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d, car trace %d",
             g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarLog, g_cfg.expCarTrace);
     }
