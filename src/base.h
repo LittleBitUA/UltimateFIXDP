@@ -270,6 +270,7 @@ struct Config {
     int expCarSideGrip;    // the player's car: the scale of the sideways tyre force alone, % of the game's (100 = the game's)
     int expCarStability;   // the player's car: the body may not turn much faster than its path does (0 = off, 1 = mild, 2 = strong)
     int expCarLog;         // the player's car: what the body and each wheel do around a sudden turn goes into the log; reads only
+    int expFullWeight;     // the physics library's "adaptive force" off: bodies rest with their whole weight (issue 38); every car's mass centre is raised to match
     int expCarTrace;       // the player's car: every call of its control as a line of UltimateFix\car_trace.csv; reads only
     int expCarTwoWheelGrip;  // the player's car: the sideways tyre force falls while fewer than three wheels carry it (0 = off, 1..3)
     int expCarMassCentre;  // the player's car: the mass centre this many units above the height the game sets (0 = the game's, 1..3)

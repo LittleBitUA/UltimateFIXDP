@@ -405,6 +405,11 @@ int main() {
             const float k = CarPressSink(3.f, 1100.f, (float)i / 100.f, 12600.f);
             Check(k >= 0.f && k <= kCarPressSinkMost, "sink: within its bound at every speed", k);
         }
+        // The full weight (the library's division off): a wheel carries a quarter of the weight instead of a sixteenth.
+        Check(std::fabs(CarWeightSink(1100.f, 12600.f) - 3.f * 6875.f / 8820.f) < 1e-3f, "weight: the sink of the whole weight", CarWeightSink(1100.f, 12600.f));
+        Check(CarWeightSink(1100.f, 0.f) == 0.f && CarWeightSink(nan, 12600.f) == 0.f && CarWeightSink(1100.f, nan) == 0.f && CarWeightSink(-1.f, 12600.f) == 0.f,
+              "weight: nothing for what cannot be a car", 0);
+        Check(CarWeightSink(1e6f, 200.f) == kCarCentreMost, "weight: within its bound", CarWeightSink(1e6f, 200.f));
         // A model of roll and heave on the measured laws (two sides, two wheels a side): a wheel pushes with
         // 8820 x (compression + 0.35) + 1810 x closing speed while it has a contact, gravity and the push are divided by the
         // number of wheels touching, the tyres' sideways force acts at the road, roll inertia 80490. The sideways acceleration

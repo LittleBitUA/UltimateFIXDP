@@ -161,6 +161,7 @@ const Place kPlaces[] = {
     {L"Зчеплення на двох колесах", kWorldExperimental, 0, {L"Щоб одне колесо не розвертало всю машину", L"So one wheel cannot swing the whole car"}},
     {L"Центр мас машини", kWorldExperimental, 0, {L"Щоб машина трималася на чотирьох колесах", L"So the car stays on four wheels"}},
     {L"Притиск машини до дороги", kWorldExperimental, 0, {L"Щоб машина не відривалася від дороги", L"So the car does not leave the road"}},
+    {L"Повна вага тіл у фізиці", kWorldExperimental, 0, {L"Перевірка: бібліотека не ділить вагу", L"A test: the library stops dividing weight"}},
     {L"Запис машини в лог", kWorldExperimental, 0, {L"Що роблять колеса перед розворотом", L"What the wheels do before a spin"}},
     {L"Повний запис машини у файл", kWorldExperimental, 0, {L"Усе про машину щокадру, для звітів", L"Everything about the car each frame, for reports"}},
     {L"Зчеплення шин, %", kWorldExperimental, 0, {L"Машину менше заносить і розвертає", L"The car slides and spins less"}},
