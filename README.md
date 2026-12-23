@@ -32,8 +32,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.35.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: "Steady sun shadows" did nothing in 0.8.34 because of a fault of the mod; it is fixed, please try the option again — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.36.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: why the car goes onto two wheels is found (its wheels carry a quarter of its weight), and the experimental downforce is rebuilt from that — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -206,17 +206,13 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.36**
+
+- **The car on two wheels: the cause is found, and the downforce is now strong enough to matter** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling sent a full trace of a drive, 20,715 physics steps. It shows that while all four wheels are on the road they carry only a quarter of the car's weight: the game's physics library divides gravity by the number of things the body touches. So the suspension stands almost fully extended, and when the body leans by two degrees in a turn, the inner wheels hang in the air; in half of the cases the first wheel to leave the road is the inner front one. The trace also shows why our earlier rows did not help. The downforce of 0.8.30 added about a tenth to the wheels' load, because a push down is divided the same way and our figure for the car's weight was half the real one. Moving the mass centre makes things worse in both directions. **F10 → Game and world → Experimental → "Car's downforce"** is rebuilt from what was measured: every wheel touching the road carries 1.5, 2 or 3 times what it carries when the car stands, with no push in the air and none at rest, and the mass centre is raised by as much as the push presses the body down, so that it stays level with the road, where the game keeps it. Start with "Medium (x2)". Not checked in the game yet: a drive with "Full car trace to a file" on will show whether the wheels stay down.
+
 **0.8.35**
 
 - **"Steady sun shadows" did nothing in 0.8.34; now it can work** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): with the option on, the shadows stayed exactly as they were. The fault was the mod's. The game draws its picture as a mirror of the world (its camera's horizontal scale is negative), the mod's arithmetic took such a camera for "not what it expects" and handed every shadow map back to the game's own fit. We found it by reading how the game builds its camera, after the reporter wrote that nothing had changed. From this version the option does engage. Nobody has seen its picture in the game yet, so please try it again in daylight: **F10 → Game and world → Experimental → "Steady sun shadows"**, and send a screenshot and `UltimateFix\ufx.log`. The log now tells every case apart in lines that begin with `stable shadows:`: whether the game drew sun shadows at all, whether the mod fitted the maps, and if not, why.
-
-**0.8.34**
-
-Three things to try. All are off until you switch them on, and we ask you to test them: tell us what you see in an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), with a screenshot and the file `UltimateFix\ufx.log`.
-
-- **Steady sun shadows** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): the edges of shadows crawl and "dance" as the camera moves or turns, in the game without the mod too. The game fits its three shadow maps to the view anew every frame, turned along the camera's direction, so no pixel of a map stays on its spot of the ground. With **F10 → Game and world → Experimental → "Steady sun shadows"** the mod fits them: a map keeps its direction in the world and moves by whole pixels only. It changes at once, so switch it on and off while looking at the same shadow. Nobody has seen this version in the game yet. Possible price: softer nearest shadows (raise "Shadow map size"), thin stripes on lit surfaces, a shadow standing off its object.
-- **Console bloom**: the glow round lamps and bright surfaces is a small picture stretched over the screen: 256x144 on the Xbox 360 at any resolution, but on PC it grows with the 3D resolution, so the higher the resolution, the narrower the glow. **F10 → Game and world → Experimental → "Console bloom"** makes it the console's size. It ran on the author's machine; it has not been compared with the console. Changes nothing at 1280x720 and below.
-- **Frame time breakdown in the log**: if the game is slow for you, switch on **F10 → System → Diagnostics → "Frame time breakdown in the log"**, play a few minutes where it is slow and send `ufx.log`. Every ten seconds it writes what a frame was spent on: the game's world, the physics, the drawing, the mod itself, showing the frame. It changes nothing in the game and tells us what to speed up.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -411,8 +407,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.35.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: «Стабільні тіні сонця» у 0.8.34 не діяли через помилку мода; виправлено, просимо спробувати опцію ще раз — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.36.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: знайдено, чому машина стає на два колеса (її колеса несуть чверть ваги), і експериментальний притиск перероблено за цим — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -583,17 +579,13 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.36**
+
+- **Машина на двох колесах: причину знайдено, а притиск тепер достатньо сильний** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): гравець, який звітує про керування машиною, надіслав повний запис поїздки, 20 715 кроків фізики. Запис показує: поки всі чотири колеса на дорозі, вони несуть лише чверть ваги машини, бо бібліотека фізики гри ділить силу тяжіння на кількість дотиків тіла. Тому підвіска стоїть майже повністю розтиснута, і щойно кузов у повороті нахиляється на два градуси, внутрішні колеса повисають у повітрі; у половині випадків першим від дороги відривається внутрішнє переднє. Із запису видно й те, чому не допомогли наші попередні рядки. Притиск версії 0.8.30 додавав колесам близько десятої частини навантаження: сила, що тисне вниз, ділиться так само, а вагу машини ми порахували вдвічі меншою за справжню. Зміщення центра мас погіршує справу в обидва боки. **F10 → Гра і світ → Експериментальне → «Притиск машини до дороги»** перероблено за виміряним: кожне колесо, що торкається дороги, несе в 1,5, 2 або 3 рази більше, ніж у машини, яка стоїть; у повітрі й на місці сили немає, а центр мас піднімається на стільки, на скільки сила притискає кузов, щоб він лишився на рівні дороги, де його тримає гра. Почніть із «Середній (×2)». У грі ще не перевірено: поїздка з увімкненим «Повним записом машини у файл» покаже, чи тримаються колеса дороги.
+
 **0.8.35**
 
 - **«Стабільні тіні сонця» у 0.8.34 не діяли; тепер можуть** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): з увімкненою опцією тіні лишалися точнісінько такими, як були. Помилка була в моді. Гра малює картинку як дзеркальне відбиття світу (горизонтальний масштаб її камери від'ємний), а арифметика мода вважала таку камеру «не тим, чого вона чекає», і щоразу віддавала мапи тіней назад ігровій підгонці. Знайшли це, прочитавши, як гра будує камеру, після того як автор звіту написав, що нічого не змінилося. Від цієї версії опція справді вмикається. Її картинку в грі ще ніхто не бачив, тож просимо спробувати ще раз удень: **F10 → Гра і світ → Експериментальне → «Стабільні тіні сонця»**, і надіслати знімок екрана та `UltimateFix\ufx.log`. Журнал тепер розрізняє всі випадки в рядках, що починаються з `stable shadows:`: чи малювала гра тіні сонця взагалі, чи підігнав мапи мод, а якщо ні, то чому.
-
-**0.8.34**
-
-Три речі на пробу. Усі вимкнені, доки ви їх не ввімкнете, і ми просимо їх перевірити: напишіть, що побачили, в [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), зі знімком екрана й файлом `UltimateFix\ufx.log`.
-
-- **Стабільні тіні сонця** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): краї тіней повзуть і «танцюють», коли рухається чи повертається камера; так робить і гра без мода. Гра щокадру заново підганяє три мапи тіней під погляд, повертаючи їх за напрямком камери, тож жоден піксель мапи не лишається на своєму місці на землі. З **F10 → Гра і світ → Експериментальне → «Стабільні тіні сонця»** мапи підганяє мод: вони тримають напрямок у світі й зсуваються лише на цілі пікселі. Змінюється одразу, тож вмикайте й вимикайте, дивлячись на ту саму тінь. Цю версію в грі ще ніхто не бачив. Можлива ціна: м'якші найближчі тіні (збільште «Розмір мап тіней»), тонкі смуги на освітлених поверхнях, тінь, що відстає від предмета.
-- **Консольне світіння**: ореол навколо ламп і яскравих поверхонь — це маленька картинка, розтягнута на екран: на Xbox 360 вона 256x144 за будь-якої роздільності, а на ПК росте разом із роздільністю 3D, тож що вища роздільність, то вужчий ореол. **F10 → Гра і світ → Експериментальне → «Консольне світіння»** робить її консольного розміру. На машині автора запрацювало; з консоллю не порівнювали. При 1280x720 і менше нічого не змінює.
-- **Розкладка часу кадру в журнал**: якщо гра у вас гальмує, увімкніть **F10 → Система → Діагностика → «Розкладка часу кадру в журнал»**, пограйте кілька хвилин там, де гальмує, і надішліть `ufx.log`. Кожні десять секунд туди записується, на що пішов кадр: світ гри, фізика, малювання, сам мод, показ кадру. На гру це не впливає, а нам покаже, що прискорювати.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 

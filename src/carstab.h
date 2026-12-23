@@ -177,8 +177,8 @@ constexpr int kCarGroundWheels = 3;      // with this many loaded wheels the gam
 constexpr int kCarGroundFallSteps = 3;   // steps from the game's force down to the floor
 constexpr int kCarGroundRiseSteps = 20;  // steps from the floor back to the game's force
 constexpr float kCarGroundFloorLeast = 0.01f;
-constexpr float kCarLoadPerMass = 0.5f;  // a wheel carries load when its force is above the car's mass times this (about 4 % of
-                                         // its share of the weight: the measured gravity is 49.8 units/s^2)
+constexpr float kCarLoadPerMass = 0.5f;  // a wheel carries load when its force is above the car's mass times this (8 % of what
+                                         // a wheel carries when the car stands: mass x 6.25, see CarPressForce)
 
 struct CarGround {
     float k = 1.f;  // the share of the game's sideways force scale in use
@@ -236,8 +236,8 @@ inline float CarGroundStep(CarGround& g, int loaded, int wheels, float floor, fl
 //    550. CarMassCentre moves it a fixed distance from there, right after the game has set its own (0.8.30: lower still;
 //    from 0.8.31: higher, see below).
 //  - It pushes the body down with 10000 (a fifth of the weight) while the hand brake is on (00556BCB, 00556E1F), and not at
-//    all in ordinary driving. CarDownforce adds a push straight down that grows with the square of the speed and is a set
-//    share of the car's weight at the top speed: nothing at rest, so the car stands as the game left it.
+//    all in ordinary driving. CarDownforce adds a push straight down (0.8.30: growing with the square of the speed up to a
+//    set share of what was taken for the car's weight; from 0.8.36 by the law at the end of this comment).
 // Both are constants of the option's level: nothing is fed back from the car's motion.
 //
 // The player's drive with 0.8.30 measured both (wheels counted in every step at speed, two-wheel grip at its mildest). With
@@ -249,7 +249,34 @@ inline float CarGroundStep(CarGround& g, int loaded, int wheels, float floor, fl
 // contact is 6.75 below), and the game's own lowering takes it below the road at speed, so the tyres' sideways force acts
 // above it and would lean the car into the turn; but the record holds no orientation of the body, so which side lifts is not
 // measured. The full trace (CarTraceNum below, CarTrace) is there to measure it.
-constexpr float kCarGravity = 49.8f;  // units/s^2, measured in the player's records (0.83 units/s per step of 1/60 s)
+//
+// The player's trace of 0.8.31 (20,715 steps with everything the body and the wheels hold) settled the rest, and corrected
+// two things above. In free fall the vertical speed changes by 1.667 units/s a step of 1/60 s, so gravity is 100 units/s^2
+// (the 0.83 a step read from the records of 0.8.28 came from steps with two wheels on the road, see the law below). And over
+// 11,600 clean steps the body's vertical acceleration is
+//     (the sum of the wheels' reported loads) / mass  -  gravity / n,      n = the wheels touching the road in that step:
+// -100.0 with none, -50.0 with two that carry nothing, balance on four at a summed load of 27,500 = a quarter of the weight
+// of 110,000. So with four wheels down each carries 6,875 (a sixteenth of the weight), the springs sit 0.43 units from full
+// extension out of a travel of 4, and a body that leans 2 degrees has its inner wheels hanging. A push down reaches the
+// wheels the same way: divided by the number of them touching. The cause is in the physics library (PhysXCore 2.8.1, read
+// in its body force update): with its "adaptive force" parameter on, which is the default, a body that touches n > 1 shapes
+// gets its gravity and every force added to it divided by n before the solver runs; torques are not divided. The wheels'
+// reported loads are true forces, and the suspension is the spring and damper the game set (static stiffness 0.7 x spring).
+// The CarDownforce of 0.8.30 was at most 100 % of 54,780 at the
+// top speed and a quarter of that at half of it, so its Medium level added about 12 % to the wheels' load in the corners the
+// player drove: nothing to measure, and the trace shows none (all four wheels down in 72 % of the steps with it, 74 %
+// without). The mass centre is not the lever in either direction (1 unit higher: 39 %, 3 units: 20 %).
+// From 0.8.36 CarDownforce is made from that law (CarPressForce below): each wheel touching the road gets a set multiple of
+// what it carries when the car stands, whatever the number of wheels touching, nothing in the air and nothing at rest.
+// The push alone is not enough, and the mass centre tests say why. The tyres' sideways force acts at the road and the game
+// keeps the mass centre within a quarter of a unit of the road's height (measured in the trace at speed), so the force has
+// next to no arm; one unit lower or higher and the car leans far enough to lift a side. A push presses the body down on
+// its springs (0.78 units at twice the load) and takes the mass centre below the road with it. So with the push the mass
+// centre is raised by the same distance (CarPressSink), which leaves it where the game put it against the road. A model
+// of roll and heave on the measured laws (tests/test_carstab.cpp, section 12) gives the largest sideways acceleration with
+// all wheels down as 800 units/s^2 for the game (the trace's hard turns have about 750), no more than that for the push
+// alone at twice the load, and 1500 / 2200 / 3600 for the three levels with the mass centre raised. A model, not the game.
+constexpr float kCarGravity = 100.f;  // units/s^2: free fall changes the vertical speed by 1.667 units/s a step of 1/60 s
 
 // CarMassCentre's levels in world units (about ten to a metre) above the game's height: 0 = the game's height.
 inline float CarCentreLift(int level) {
@@ -291,18 +318,49 @@ inline bool CarCentreStep(CarCentre& s, float now, float lift, float* set) {
     return true;
 }
 
-// CarDownforce's levels as the share of the car's weight pushed down at the top speed: 0 = off.
-inline float CarPressShare(int level) {
-    return level == 1 ? 0.25f : level == 2 ? 0.5f : level == 3 ? 1.f : 0.f;
+// CarDownforce's levels as what a wheel on the road carries, in multiples of its load when the car stands: 1 = off.
+inline float CarPressFactor(int level) {
+    return level == 1 ? 1.5f : level == 2 ? 2.f : level == 3 ? 3.f : 1.f;
 }
 
-// The push down in the library's force units for a car of `mass` at `ratio` of its top speed: never negative, never above
-// `share` of the weight, zero for numbers that cannot be a car's.
-inline float CarPressForce(float share, float mass, float ratio) {
-    if (!(share > 0.f) || !(mass > 1.f && mass < 1e7f) || !(ratio > 0.f)) return 0.f;
-    if (share > 1.f) share = 1.f;
-    if (ratio > 1.f) ratio = 1.f;
-    return share * mass * kCarGravity * ratio * ratio;
+constexpr float kCarPressFrom = 0.05f;  // of the top speed: below it there is no push (the car stands as the game left it)
+constexpr float kCarPressFull = 0.30f;  // of the top speed: from here on the whole push
+constexpr float kCarPressMost = 3.f;    // the largest factor
+constexpr int kCarPressWheels = 4;      // the law was measured on a car with four wheels: no push for any other
+
+constexpr float kCarSpringShare = 0.7f;   // the library's static stiffness of a wheel's suspension is 0.7 x its spring
+constexpr float kCarPressSinkMost = 2.f;  // units: the largest rise of the mass centre the push may ask for
+
+// How much of the push acts at `ratio` of the top speed: 0 up to kCarPressFrom, 1 from kCarPressFull, a straight line between.
+inline float CarPressRamp(float ratio) {
+    if (!(ratio > kCarPressFrom)) return 0.f;  // also a NaN
+    if (ratio >= kCarPressFull) return 1.f;
+    return (ratio - kCarPressFrom) / (kCarPressFull - kCarPressFrom);
+}
+
+// The push straight down, in the library's force units, for a car of `mass` at `ratio` of its top speed with `touching` of
+// its `wheels` wheels on the road. With n wheels touching a push P reaches them as P / n in all, and a standing car's wheel
+// carries mass x gravity / wheels^2; so for every touching wheel to get (factor - 1) of that on top of what it has,
+//     P = (factor - 1) x mass x gravity x (n / wheels)^2 :
+// (factor - 1) of the car's weight on four wheels, 9/16 of that on three, a quarter on two, a sixteenth on one, nothing in
+// the air. Never negative, never above (kCarPressMost - 1) of the weight, zero for numbers that cannot be a car's.
+inline float CarPressForce(float factor, float mass, float ratio, int touching, int wheels) {
+    if (!(factor > 1.f) || !(mass > 1.f && mass < 1e7f) || wheels != kCarPressWheels || touching <= 0) return 0.f;
+    if (factor > kCarPressMost) factor = kCarPressMost;
+    if (touching > wheels) touching = wheels;
+    const float part = (float)touching / (float)wheels;
+    return (factor - 1.f) * mass * kCarGravity * part * part * CarPressRamp(ratio);
+}
+
+// How far the push presses a four-wheeled body down on its springs, in units: the extra load of a wheel over the static
+// stiffness of its suspension (`spring` as the wheel reports it). The mass centre is raised by this much while the push
+// acts. Zero for numbers that cannot be a car's, never above kCarPressSinkMost.
+inline float CarPressSink(float factor, float mass, float ratio, float spring) {
+    if (!(factor > 1.f) || !(mass > 1.f && mass < 1e7f) || !(spring > 100.f && spring < 1e7f)) return 0.f;
+    if (factor > kCarPressMost) factor = kCarPressMost;
+    const float each = (factor - 1.f) * mass * kCarGravity / (float)(kCarPressWheels * kCarPressWheels);
+    const float sink = each / (kCarSpringShare * spring) * CarPressRamp(ratio);
+    return sink > kCarPressSinkMost ? kCarPressSinkMost : sink;
 }
 
 // ---- The full trace of the car (CarTrace, issue 38): every call of the car's control becomes one line of a CSV file, with

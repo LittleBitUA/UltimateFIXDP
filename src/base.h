@@ -14,7 +14,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.35";
+constexpr const char* kVersion = "0.8.36";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
@@ -268,7 +268,7 @@ struct Config {
     int expCarTrace;       // the player's car: every call of its control as a line of UltimateFix\car_trace.csv; reads only
     int expCarTwoWheelGrip;  // the player's car: the sideways tyre force falls while fewer than three wheels carry it (0 = off, 1..3)
     int expCarMassCentre;  // the player's car: the mass centre this many units above the height the game sets (0 = the game's, 1..3)
-    int expCarDownforce;   // the player's car: a push down growing with the square of the speed (0 = off, 1..3 = 25/50/100 % of the weight at top speed)
+    int expCarDownforce;   // the player's car: a push down by the number of wheels on the road (0 = off, 1..3 = each carries 1.5/2/3 times its standing load)
     int expSteerEase;      // the player's car: how much the steering limit shrinks at top speed, % (0 = the game's)
     int expMoreTicks;      // 13 more frame counters that stand still above 120 frames/s (restart, needs HighFpsPhysics)
     int sceneCameras;      // the stage's fixed camera areas, as on the Xbox 360 (the PC build finds the areas but no longer moves the camera)
