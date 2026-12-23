@@ -591,6 +591,13 @@ static const char kDefaultIni[] =
     "; the end of its travel sooner on a hard bump. The levels of 0.8.30 to 0.8.35 were many times weaker and gave no gain.\r\n"
     "; Changes at once.\r\n"
     "CarDownforce=0\r\n"
+    "; A test for issue 38: 1 = the physics library stops dividing gravity by the number of things a body touches (its\r\n"
+    "; \"adaptive force\"), so a car rests on its springs with its whole weight instead of a quarter. It acts on every body of the\r\n"
+    "; game, not only on your car: all cars sit about 23 cm lower, and things that lie or lean on something press with their whole\r\n"
+    "; weight. The mod raises the mass centre of every driven car by the distance its springs give way. While it is on, the\r\n"
+    "; downforce row does nothing. A model says it is about as good as the downforce at its Medium level; the point of the row\r\n"
+    "; is to see whether the division is the cause. Changes at once.\r\n"
+    "PhysicsFullWeight=0\r\n"
     "; The full trace of the car you drive, for reports about its handling: 1 = on. It changes nothing in the game. While the car\r\n"
     "; moves, every call of its control becomes one line of UltimateFix\\car_trace.csv: time, speed, steering, the body's place,\r\n"
     "; orientation, velocity and turn rate, the mass centre, and for every wheel its load, the point and directions of its\r\n"
@@ -955,6 +962,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarSideGrip = ranged(L"CarSideGrip", 100, 5, 100);
         g_cfg.expCarLog = ranged(L"CarLog", 0, 0, 1);
         g_cfg.expCarTrace = ranged(L"CarTrace", 0, 0, 1);
+        g_cfg.expFullWeight = ranged(L"PhysicsFullWeight", 0, 0, 1);
         g_cfg.expCarTwoWheelGrip = ranged(L"CarTwoWheelGrip", 0, 0, 3);
         g_cfg.expCarMassCentre = ranged(L"CarMassCentre", 0, 0, 3);
         g_cfg.expCarDownforce = ranged(L"CarDownforce", 0, 0, 3);

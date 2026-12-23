@@ -301,7 +301,7 @@ inline bool CarCentreStep(CarCentre& s, float now, float lift, float* set) {
         return false;
     }
     if (!(lift > 0.f)) lift = 0.f;  // off (also a NaN)
-    if (lift > 3.f) lift = 3.f;
+    if (lift > 3.f) lift = 3.f;  // kCarCentreMost
     const bool mine = s.has && now == s.mine;
     if (mine && lift == s.lift) return false;
     if (!mine) s.game = now;
@@ -361,6 +361,18 @@ inline float CarPressSink(float factor, float mass, float ratio, float spring) {
     const float each = (factor - 1.f) * mass * kCarGravity / (float)(kCarPressWheels * kCarPressWheels);
     const float sink = each / (kCarSpringShare * spring) * CarPressRamp(ratio);
     return sink > kCarPressSinkMost ? kCarPressSinkMost : sink;
+}
+
+// PhysicsFullWeight switches the library's division off for every body, so a car's springs carry its whole weight instead
+// of a quarter: each wheel mass x gravity / 4 instead of / 16. How far that presses a four-wheeled body down, in units; the
+// mass centre of every car that is driven is raised by it, for the reason given above. Zero for numbers that cannot be a
+// car's, never above kCarCentreMost.
+constexpr float kCarCentreMost = 3.f;  // units: the largest rise of the mass centre (CarCentreStep's own bound)
+inline float CarWeightSink(float mass, float spring) {
+    if (!(mass > 1.f && mass < 1e7f) || !(spring > 100.f && spring < 1e7f)) return 0.f;
+    const float n = (float)kCarPressWheels;
+    const float sink = mass * kCarGravity * (1.f / n - 1.f / (n * n)) / (kCarSpringShare * spring);
+    return sink > kCarCentreMost ? kCarCentreMost : sink;
 }
 
 // ---- The full trace of the car (CarTrace, issue 38): every call of the car's control becomes one line of a CSV file, with

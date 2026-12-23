@@ -353,6 +353,21 @@ CarGround g_ground;   // CarTwoWheelGrip: the rule's state for the car g_stab be
 int g_groundLines = 0;
 u32 g_groundTold = 0;  // GetTickCount of the last "lowered" line
 int g_recLines = 0;   // records written
+// PhysicsFullWeight: the library's adaptive force parameter. -1 = not looked at yet, 0 = the game's value stands, 1 = the
+// mod's zero is in. g_weightGame is what the library held before the mod's first write.
+typedef char(__attribute__((thiscall)) * SdkSetFn)(void* self, int number, float value);
+typedef float(__attribute__((thiscall)) * SdkGetFn)(void* self, int number);
+int g_weightIn = -1;
+float g_weightGame = 1.f;
+bool g_weightBroken = false;
+// The mass centres the mod raised on cars other than the player's while the full weight is on.
+struct OtherCar {
+    const void* car = nullptr;
+    CarCentre centre;
+};
+constexpr int kOtherCars = 16;
+OtherCar g_others[kOtherCars];
+int g_otherLines = 0;
 CarCentre g_centre;   // CarMassCentre: the state for the car g_centreCar
 const void* g_centreCar = nullptr;
 bool g_plantBroken = false;  // the body's answers made no sense: both options are off until the game restarts
@@ -825,6 +840,86 @@ void CarStabilityForCar(const void* car, float units) {
     g_stabHeld = now;
 }
 
+// Brings the library's adaptive force in line with PhysicsFullWeight. Called with every car's control (the game's thread,
+// where the game itself adds forces, so no scene is locked). Nothing is touched until the option is switched on for the
+// first time; switching it off puts back the value the library held. Returns whether the full weight is in force.
+bool PhysicsWeightStep() {
+    const bool want = g_cfg.expFullWeight != 0;
+    if (g_weightBroken || (!want && g_weightIn <= 0)) return false;
+    void* sdk = *(void* const volatile*)(uintptr_t)kPhysicsSdkAddr;
+    if (!sdk) return false;
+    void** vt = *(void***)sdk;
+    const SdkGetFn get = (SdkGetFn)vt[kSdkGetParameterSlot / 4];
+    const SdkSetFn set = (SdkSetFn)vt[kSdkSetParameterSlot / 4];
+    // Already in: one read confirms it (the game makes the library's object anew in places, and a new one starts at its default).
+    if (want && g_weightIn == 1 && get(sdk, kSdkAdaptiveForce) == 0.f) return true;
+    if (g_weightIn < 0) {
+        const float game = get(sdk, kSdkAdaptiveForce);
+        if (!(game >= 0.f && game <= 1000.f)) {  // not a parameter's value (also a NaN): leave the library alone
+            g_weightBroken = true;
+            Log("experimental: full weight: the library answered %08X for its parameter %d, which is no value of it; the option is off "
+                "until the game is restarted", Bits(game), kSdkAdaptiveForce);
+            return false;
+        }
+        g_weightGame = game;
+    }
+    const float value = want ? 0.f : g_weightGame;
+    const char took = set(sdk, kSdkAdaptiveForce, value);
+    const float now = get(sdk, kSdkAdaptiveForce);
+    if (now != value) {
+        g_weightBroken = true;
+        Log("experimental: full weight: asked the library for %d thousandths in its parameter %d (it answered %d) and it holds %d; the "
+            "option is off until the game is restarted", Milli(value), kSdkAdaptiveForce, (int)took, Milli(now));
+        return false;
+    }
+    g_weightIn = want ? 1 : 0;
+    Log("experimental: full weight %s: the library's parameter %d (adaptive force) was %d thousandths and is %d now. With it at zero "
+        "the library no longer divides gravity and added forces by the number of shapes a body touches; every body of the game is "
+        "affected", want ? "on" : "off", kSdkAdaptiveForce, Milli(want ? g_weightGame : 0.f), Milli(now));
+    return want;
+}
+
+// With the full weight on, a car that is not the player's gets its mass centre raised by the distance its springs give way,
+// like the player's (carstab.h). `on`: whether the full weight is in force. When it goes off, the game's height is put back.
+void CarWeightForOther(const void* car, void* body, void** vt, bool on) {
+    OtherCar* e = nullptr;
+    OtherCar* spare = nullptr;
+    for (OtherCar& o : g_others) {
+        if (o.car == car) e = &o;
+        else if (!o.car && !spare) spare = &o;
+    }
+    if (!e) {
+        if (!on || !spare) return;
+        e = spare;
+        e->car = car;
+        e->centre = CarCentre();
+    }
+    float at[3] = {0.f, 0.f, 0.f};
+    ((BodyGetVecFn)vt[kBodyMassCentreSlot / 4])(body, at);
+    float sink = 0.f;
+    void* wheels[kCarRecWheels];
+    if (on && Finite(at[0], 1000.f) && Finite(at[1], 1000.f) && Finite(at[2], 1000.f) && CarWheels(body, vt, wheels) == kCarPressWheels) {
+        float spring[3] = {0.f, 0.f, 0.f};
+        ((BodyGetVecFn)(*(void***)wheels[0])[kWheelSuspensionSlot / 4])(wheels[0], spring);
+        sink = CarWeightSink(((ShapeFloatFn)vt[kBodyMassSlot / 4])(body), spring[0]);
+    }
+    float set = 0.f;
+    const bool had = e->centre.has;
+    if (CarCentreStep(e->centre, at[1], sink, &set)) {
+        at[1] = set;
+        ((BodySetVecFn)vt[kBodySetMassCentreSlot / 4])(body, at);
+        float got[3] = {0.f, 0.f, 0.f};
+        ((BodyGetVecFn)vt[kBodyMassCentreSlot / 4])(body, got);
+        if (e->centre.has) e->centre.mine = got[1];
+        if (!had && e->centre.has && g_otherLines < 8) {
+            ++g_otherLines;
+            Log("experimental: full weight: another car's mass centre goes %d thousandths of a unit up from the game's %d", Milli(sink),
+                Milli(e->centre.game));
+        }
+    }
+    if (!e->centre.has) e->car = nullptr;  // nothing of the mod's is in this car any more
+}
+
 // Called right after the control of each car (phys_freeze.cpp), before the physics step. For the car the player drives: the
 // mass centre goes a set distance above the height the game has just given it (CarMassCentre), a push straight down made
 // from the number of wheels on the road is added for the step, with its own rise of the mass centre (CarDownforce), and the
@@ -834,14 +929,20 @@ void CarPlantForCar(const void* car) {
     if (!car) return;
     const int level = g_cfg.expCarMassCentre, press = g_cfg.expCarDownforce;
     const bool trace = g_cfg.expCarTrace != 0 && !g_traceFull;
-    if ((level == 0 && press == 0 && g_cfg.expCarLog == 0 && !trace) || g_plantBroken) return;
+    const bool heavy = PhysicsWeightStep();
+    const bool weight = heavy || g_weightIn == 0;  // on, or just switched off: the raised mass centres are put back
+    if ((level == 0 && press == 0 && g_cfg.expCarLog == 0 && !trace && !weight) || g_plantBroken) return;
     const u8* c = (const u8*)car;
     const u32 flags = *(const volatile u32*)(c + kCarFlagsOffset);
-    if (!*(const volatile u8*)(c + kCarDrivenOffset) || !(flags & kCarPlayerFlag) || (flags & kCarNoBodyFlag)) return;
+    if (flags & kCarNoBodyFlag) return;
     void** holder = *(void** const*)(c + kCarBodyOffset);
     void* body = holder ? *holder : nullptr;
     if (!body) return;
     void** vt = *(void***)body;
+    if (!*(const volatile u8*)(c + kCarDrivenOffset) || !(flags & kCarPlayerFlag)) {
+        if (weight) CarWeightForOther(car, body, vt, heavy);
+        return;
+    }
     const float speed = *(const volatile float*)(c + kCarSpeedOffset);
     const float top = *(const volatile float*)(c + kCarTopSpeedOffset);
     float ratio = top > 1.f ? (speed < 0.f ? -speed : speed) / top : 0.f;
@@ -860,8 +961,16 @@ void CarPlantForCar(const void* car) {
     }
     // The push down and how far it presses the body onto its springs: the mass centre is raised by that much with it, so it
     // stays at the height above the road where the game put it (carstab.h).
-    const float factor = CarPressFactor(press);
+    const float factor = heavy ? 1.f : CarPressFactor(press);  // the push's law holds only while the library divides
     float force = 0.f, sink = 0.f;
+    if (heavy) {
+        void* list[kCarRecWheels];
+        if (CarWheels(body, vt, list) == kCarPressWheels) {
+            float spring[3] = {0.f, 0.f, 0.f};
+            ((BodyGetVecFn)(*(void***)list[0])[kWheelSuspensionSlot / 4])(list[0], spring);
+            sink = CarWeightSink(((ShapeFloatFn)vt[kBodyMassSlot / 4])(body), spring[0]);
+        }
+    }
     if (factor > 1.f) {
         int wheels = 0;
         const int touching = LoadedWheels(body, vt, -1.f, &wheels);  // every wheel with a contact, whatever it carries
@@ -1035,8 +1144,9 @@ bool InstallExperimental() {
             "as much as the push presses the body down; nothing in the air, nothing below %d %% of the top speed, all of it from %d %%)", g_cfg.expCarMassCentre, Milli(CarCentreLift(g_cfg.expCarMassCentre)),
             g_cfg.expCarDownforce, (int)(CarPressFactor(g_cfg.expCarDownforce) * 100.f + 0.5f), (int)(kCarPressFrom * 100.f + 0.5f),
             (int)(kCarPressFull * 100.f + 0.5f));
-        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d, car trace %d",
-            g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarLog, g_cfg.expCarTrace);
+        Log("experimental: car stability %d (0 = off, 1 = mild, 2 = strong), sideways tyre grip %d %%, car record %d, car trace %d, full "
+            "weight of bodies %d (1 = the physics library's adaptive force is switched off once a car is driven)",
+            g_cfg.expCarStability, g_cfg.expCarSideGrip, g_cfg.expCarLog, g_cfg.expCarTrace, g_cfg.expFullWeight);
     }
     {   // the far end of the sun shadow: all seven or none
         bool ok = true;

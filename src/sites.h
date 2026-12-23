@@ -1067,6 +1067,14 @@ constexpr uint32_t kWheelFlagsSlot = 0xD4, kWheelAxleSpeedSlot = 0xF4, kWheelCon
 // one of three: the wheel's place in the body by the order of the library's header (getLocalPose, getLocalPosition,
 // getLocalOrientation); it takes the result's address. It only feeds a line of the car record.
 constexpr uint32_t kBodySetMassCentreSlot = 0x7C, kBodyAddForceSlot = 0x120, kShapeLocalPositionSlot = 0x2C;
+// The physics library's own object and its parameters (PhysicsFullWeight). The game keeps what NxCreatePhysicsSDK returned
+// at 01493FA8h (006EC4A4; data, the same address in both builds) and sets a parameter through slot +8 of its table right
+// after (006EC4FF..006EC518: push the float, push the number 8, ECX = the object). In PhysXCore.dll 2.8.1 slot +8 of
+// NpPhysicsSDK is the setter (it refuses while a scene is locked) and +0Ch the getter (one argument, the number; the float
+// comes back on the x87 stack). Parameter 68 is the one the body's force update tests before it divides gravity and added
+// forces by the number of shapes the body touches ("adaptive force", default 1): read in the library at 10033C70h.
+constexpr uint32_t kPhysicsSdkAddr = 0x01493FA8, kSdkSetParameterSlot = 0x8, kSdkGetParameterSlot = 0xC;
+constexpr int kSdkAdaptiveForce = 68;
 // What the full trace (CarTrace) reads besides the above. Of the body: +28h getGlobalPosition and +30h
 // getGlobalOrientationQuat, the second and fourth of the four getters between setGlobalOrientationQuat (+20h) and
 // moveGlobalPose (+34h) by the order of the library's header; read in PhysXCore.dll 2.8.1 (10123420, 10123460): each takes the
