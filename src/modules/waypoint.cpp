@@ -805,6 +805,13 @@ extern "C" void __cdecl WaypointMapOverlay() {
             const float k = zoom * 1024.f / 10000.f * (g_mapOrient == 2 ? -1.f : 1.f);
             NetMapMark(cx + (fx - F(g_wpMapObj, 0x8ED0)) * k, cy + (fz - F(g_wpMapObj, 0x8ED8)) * k, W, H);
         }
+        if (g_mapFixInstalled && (g_mapOrient == 1 || g_mapOrient == 2) && zoom > 0.f) {  // the players the figure does not show
+            NetOther others[4];
+            const int n = NetOthers(others, 4);
+            const float k = zoom * 1024.f / 10000.f * (g_mapOrient == 2 ? -1.f : 1.f);
+            for (int i = 0; i < n && i < 3; ++i)
+                NetMapMark(cx + (others[i].pos[0] - F(g_wpMapObj, 0x8ED0)) * k, cy + (others[i].pos[2] - F(g_wpMapObj, 0x8ED8)) * k, W, H, 1 + i, others[i].nick);
+        }
     }
     if (!g_cfg.waypoint) return;
     Print(cx, cy - 8.f, kWhite, "+", 0);

@@ -1436,6 +1436,7 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     u8* myCar = !riding && (st == 0x87 || st == 0x88) ? DrivenCar(player) : nullptr;
     me.inCar = !riding && (st == 0x87 || st == 0x88);
     me.passenger = riding;
+    me.rideWith = riding ? NetFigureWho() : -1;  // whose car: the player the figure shows (the only car this game shows)
     me.kind = me.inCar ? 3 : mineKind;
     me.motion = -1;
     void* playing = *(void* volatile*)(player + 0x18C);
@@ -1512,8 +1513,18 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     static bool shown = false, carShown = false;
     static float carAt[3], carRot[3];
     const bool heardPeer = NetCoopPeer(&peer);
-    if (heardPeer) NetWorldFollow(peer);
-    const bool see = heardPeer && peer.zone[0] == me.zone[0] && peer.zone[1] == me.zone[1] && peer.zone[2] == me.zone[2];
+    {
+        NetPeerState server;
+        if (NetCoopServer(&server)) NetWorldFollow(server);  // the day is the server's, whoever the figure shows
+    }
+    // The figure shows one player at a time. When it turns to another one (the first left this place, or the session), it is
+    // not seen for this one update: everything kept from the first player (his car, his weapon, his count of shots) is let go
+    // by the same code that lets it go when a player walks out of sight.
+    static int figureWho = -1;
+    const int who = NetFigureWho();
+    const bool turned = who != figureWho;
+    figureWho = who;
+    const bool see = heardPeer && !turned && peer.zone[0] == me.zone[0] && peer.zone[1] == me.zone[1] && peer.zone[2] == me.zone[2];
     const int suitWanted = see ? (peer.suit == g_netSuitFailed ? 0 : peer.suit) : g_netSuitRow;
     if (suitWanted != g_netSuitRow) {  // another suit: the figure is made again in it (DollTick asks for a new one)
         Log("net partner: the friend wears suit row %d, the figure is made again", suitWanted);
@@ -1586,7 +1597,7 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         if (g_ride.on) RideStep(player, nullptr, false, yp);  // out, before the car is let go
         else MaskRelease();
         // the friend rides in THIS York's car: his figure on the seat beside the driver of the real car
-        const bool rides = see && peer.passenger && myCar && NetFnsOk();
+        const bool rides = see && peer.passenger && peer.rideWith >= 0 && peer.rideWith == NetMyNumber() && myCar && NetFnsOk();
         static u8* seatedIn = nullptr;
         if (g_netSeated && (!rides || seatedIn != myCar)) NetUnseat(doll);
         if (carShown) NetCarRelease(see ? "the friend got out" : "the friend is not seen");

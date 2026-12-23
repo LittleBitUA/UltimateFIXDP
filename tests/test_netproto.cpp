@@ -227,6 +227,7 @@ int main() {
             FromWire(w, &s);
             CHECK(s.suit >= 0 && s.suit < 41 && s.kind >= 0 && s.kind <= 3 && s.weapon >= 0 && s.weapon <= 0x16D);
             CHECK(fabsf(s.pos[0]) < 1.0e6f && fabsf(s.carPos[2]) < 1.0e6f && fabsf(s.yaw) < 100.f);
+            CHECK(w.who < kMaxPlayers && w.you < kMaxPlayers && s.rideWith >= -1 && s.rideWith < kMaxPlayers && (s.passenger || s.rideWith == -1));
             b.Push(w.time, Rnd(), s);
             NetPeerState out = {};
             if (b.Sample(Rnd(), 100, &out)) CHECK(fabsf(out.pos[0]) < 3.0e6f && out.pos[0] == out.pos[0]);
@@ -328,6 +329,178 @@ int main() {
         CHECK(b.Delay() == SnapBuffer::kDelayMin);
         b.Reset();
         CHECK(b.Delay() == SnapBuffer::kDelayMin);
+    }
+
+    // ---- protocol 8: whose state it is, whom it goes to, who is there, whose car a passenger rides in
+    {
+        NetPeerState s = At(1.f, 2.f);
+        s.passenger = true;
+        s.rideWith = 2;
+        WireState w = {};
+        ToWire(s, &w);
+        CHECK(w.rideWith == 3 && w.who == 0 && w.you == 0 && w.present == 0 && ValidState(w));
+        NetPeerState r = {};
+        FromWire(w, &r);
+        CHECK(r.passenger && r.rideWith == 2);
+        s.passenger = false;  // no ride: nobody's car, whatever the field held
+        ToWire(s, &w);
+        FromWire(w, &r);
+        CHECK(w.rideWith == 0 && !r.passenger && r.rideWith == -1);
+        WireState b = w; b.who = kMaxPlayers; CHECK(!ValidState(b));
+        b = w; b.you = kMaxPlayers; CHECK(!ValidState(b));
+        b = w; b.present = 1u << kMaxPlayers; CHECK(!ValidState(b));
+        b = w; b.rideWith = kMaxPlayers + 1; CHECK(!ValidState(b));
+        b = w; b.who = 3; b.you = 3; b.present = 15; b.rideWith = kMaxPlayers; CHECK(ValidState(b));
+        // a state passed on by the server: whose it is, and nothing to measure a ping from
+        w.echo = 1234; w.echoAge = 5; w.seq = 77; w.time = 9000;
+        WireState q;
+        Relayed(w, 2, 3, 0x0D, &q);
+        CHECK(q.who == 2 && q.you == 3 && q.present == 0x0D && q.seq == 77 && q.time == 9000 && RoundTrip(10000, q.echo, q.echoAge) == -1 && ValidState(q));
+    }
+    // ---- one other player's book
+    {
+        static PeerView v;
+        WireState w = {};
+        ToWire(At(5.f, 6.f), &w);
+        w.seq = 10; w.time = 5000; w.nick[0] = 'A'; w.nick[1] = 'b';
+        for (int i = 2; i < 16; ++i) w.nick[i] = 'x';  // not ended on the wire
+        CHECK(!v.heard && v.Take(w, 100000, 200000, true) == PeerView::kFirst);
+        CHECK(v.heard && v.seq == 10 && v.time == 5000 && v.heardAt == 200000 && v.nick[15] == 0 && v.nick[14] == 'x' && v.ping == -1);
+        CHECK(v.Take(w, 100050, 200050, true) == PeerView::kOld && v.heardAt == 200000);  // the same one again
+        w.seq = 9; w.time = 4950;
+        CHECK(v.Take(w, 100050, 200050, true) == PeerView::kOld);                         // one that came late
+        // our clock comes back in his next state: the ping, only when he sent it himself
+        w.seq = 11; w.time = 5050; w.echo = 99990; w.echoAge = 20;
+        CHECK(v.Take(w, 100050, 200050, false) == PeerView::kTaken && v.ping == -1);
+        w.seq = 12; w.time = 5100;
+        CHECK(v.Take(w, 100050, 200100, true) == PeerView::kTaken && v.ping == 40);
+        // what goes back to him: his clock and how long it was held
+        WireState out = {};
+        v.Echo(100075, &out);
+        CHECK(out.echo == 5100 && out.echoAge == 25);
+        // his game started again: numbers from one, his clock went on
+        w.seq = 1; w.time = 9000; w.echo = 0;
+        CHECK(v.Take(w, 104000, 204000, true) == PeerView::kRestarted && v.seq == 1 && v.ping == -1);
+        v.Reset();
+        v.Echo(100075, &out);
+        CHECK(!v.heard && out.echo == 0 && out.echoAge == 0xFFFF && v.nick[0] == 0);
+    }
+    // ---- the server's seats
+    {
+        Roster r;
+        bool moved = true;
+        CHECK(r.Count() == 1 && r.Present() == 1 && r.Find(10, 1) == 0 && !r.Used(0) && !r.Used(1));
+        CHECK(r.Admit(10, 1, 1000, &moved) == 1 && !moved && r.Admit(20, 1, 1000, &moved) == 2 && r.Admit(10, 2, 1100, &moved) == 3 && !moved);
+        CHECK(r.Count() == 4 && r.Present() == 15 && r.Find(10, 2) == 3 && r.Find(20, 1) == 2 && r.Find(20, 2) == 0);
+        CHECK(r.Admit(30, 1, 1200, &moved) == 0);  // full
+        // the same computer from another port while its old port is silent for over a second: the same player
+        r.Heard(1, 5000); r.Heard(2, 5000); r.Heard(3, 5000);
+        CHECK(r.Admit(20, 7, 5500, &moved) == 0);                      // his old port spoke half a second ago: a stranger, and no seat is free
+        CHECK(r.Admit(20, 7, 6100, &moved) == 2 && moved && r.Find(20, 7) == 2 && r.Find(20, 1) == 0 && r.Count() == 4);
+        // silence frees a seat for the next caller
+        r.Heard(1, 9000); r.Heard(2, 9000);
+        CHECK(r.Silent(9500, 5000) == 0 && r.Silent(10200, 5000) == 3);
+        r.Free(3);
+        CHECK(r.Count() == 3 && r.Present() == 7 && !r.Used(3) && r.Silent(10200, 5000) == 0);
+        CHECK(r.Admit(30, 1, 10200, &moved) == 3 && !moved);
+        r.Free(0); r.Free(9); r.Heard(-1, 0);  // nothing to break
+        CHECK(r.Count() == 4);
+    }
+    // ---- whose figure is shown while there is one figure
+    {
+        bool heard[4] = {false, false, false, false}, here[4] = {false, false, false, false};
+        CHECK(FigurePlayer(-1, heard, here) == -1);
+        heard[2] = true;
+        CHECK(FigurePlayer(-1, heard, here) == 2);            // somewhere else, but the only one
+        heard[3] = here[3] = true;
+        CHECK(FigurePlayer(2, heard, here) == 3);             // the one who is here before the one who is not
+        heard[1] = here[1] = true;
+        CHECK(FigurePlayer(3, heard, here) == 3);             // the one shown stays while he is here
+        here[3] = false;
+        CHECK(FigurePlayer(3, heard, here) == 1);
+        here[1] = false;
+        CHECK(FigurePlayer(1, heard, here) == 1);             // nobody is here: no change for nothing
+        heard[1] = false;
+        CHECK(FigurePlayer(1, heard, here) == 2);
+        CHECK(FigurePlayer(7, heard, here) == 2 && FigurePlayer(-5, heard, here) == 2);
+    }
+    // ---- a session of four over a pretend network: every caller hears the server and the two other callers by their numbers
+    {
+        struct Side {
+            PeerView view[kMaxPlayers];
+            int me = -1;
+            uint32_t seq = 0;
+        };
+        static Side side[kMaxPlayers];  // 0 = the server
+        static Roster roster;
+        roster.Reset();
+        side[0].me = 0;
+        uint32_t now = 50000;
+        for (int round = 0; round < 60; ++round, now += 50) {
+            // every caller sends its state to the server (caller n from "address" 100 + n, and its clock runs n seconds ahead)
+            for (int n = 1; n < kMaxPlayers; ++n) {
+                if (round < n * 3) continue;  // they join one after another
+                WireState w = {};
+                NetPeerState s = At(100.f * (float)n + (float)round, 0.f);
+                s.zone[0] = 7;
+                ToWire(s, &w);
+                w.seq = ++side[n].seq;
+                w.time = now + (uint32_t)n * 1000u;
+                w.who = (uint8_t)(side[n].me > 0 ? side[n].me : 0);
+                w.nick[0] = (uint16_t)('A' + n);
+                side[n].view[0].Echo(w.time, &w);
+                // the server's end
+                CHECK(ValidState(w));
+                int seat = roster.Find(100u + (uint32_t)n, 1);
+                bool moved = false;
+                if (!seat) seat = roster.Admit(100u + (uint32_t)n, 1, now, &moved);
+                CHECK(seat > 0 && !moved);
+                roster.Heard(seat, now);
+                if (side[0].view[seat].Take(w, now, now, true) == PeerView::kOld) continue;
+                for (int to = 1; to < kMaxPlayers; ++to) {
+                    if (to == seat || !roster.Used(to)) continue;
+                    WireState q;
+                    Relayed(w, seat, to, roster.Present(), &q);
+                    CHECK(ValidState(q));
+                    // (seats are given in the order of joining here, so seat `to` is side `to`)
+                    if (q.you > 0) side[to].me = q.you;
+                    CHECK(q.who != side[to].me);
+                    side[to].view[q.who].Take(q, now + (uint32_t)to * 1000u, now, false);
+                }
+            }
+            // the server's own state to every caller
+            WireState w = {};
+            NetPeerState s = At((float)round, 50.f);
+            s.zone[0] = 7;
+            ToWire(s, &w);
+            w.seq = ++side[0].seq;
+            w.time = now;
+            w.present = roster.Present();
+            for (int to = 1; to < kMaxPlayers; ++to) {
+                if (!roster.Used(to)) continue;
+                w.you = (uint8_t)to;
+                side[0].view[to].Echo(now, &w);
+                side[to].me = w.you;
+                side[to].view[0].Take(w, now + (uint32_t)to * 1000u, now, true);
+            }
+        }
+        CHECK(roster.Count() == 4 && roster.Present() == 15);
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            CHECK(side[n].me == n);
+            for (int other = 0; other < kMaxPlayers; ++other) {
+                if (other == n) { CHECK(!side[n].view[other].heard); continue; }
+                const PeerView& v = side[n].view[other];
+                CHECK(v.heard);
+                NetPeerState got = {};
+                // each is shown from his own clock: caller `other` was at 100 * other + round, the server at round
+                CHECK(v.snaps.Sample(now - 50 + (uint32_t)n * 1000u, 0, &got));
+                if (other) CHECK(Near(got.pos[0], 100.f * (float)other + 59.f, 0.5f) && v.nick[0] == (uint16_t)('A' + other));
+                else CHECK(Near(got.pos[0], 59.f, 0.5f) && Near(got.pos[2], 50.f));
+                // the ping is measured only on a direct link (here nothing takes time: 0), never through the server
+                if (n == 0 || other == 0) CHECK(v.ping == 0);
+                else CHECK(v.ping == -1);
+            }
+        }
     }
 
     if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }

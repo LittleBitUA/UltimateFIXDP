@@ -600,7 +600,7 @@ enum { kNetOff, kNetMirror, kNetHost, kNetClient };
 struct NetServer {
     u32 ip;                 // network order
     int port;
-    int players;            // 1 or 2 (of 2)
+    int players;            // how many play there, 1..4 (4 = full)
     wchar_t name[24], nick[16];
     DWORD at;               // when it answered last
 };
@@ -609,7 +609,7 @@ bool NetHostStart();                      // false: the port could not be opened
 bool NetJoin(const wchar_t* address, bool remember = true);     // a.b.c.d or a.b.c.d:port; false: not an address
 void NetMirrorStart();
 void NetLeave();
-bool NetPeerText(wchar_t* out);           // the other player's address (24 characters)
+bool NetPeerText(wchar_t* out);           // the address this game plays with (24 characters): the server's, or a server's caller's
 bool NetPeerHeard();
 bool NetStats(int* pingMs, int* lossPercent, bool* peerPaused);  // false while nobody is heard; ping -1 = not measured yet
 bool NetOwnAddresses(wchar_t* out, int max);  // this computer's addresses in its networks
@@ -620,13 +620,25 @@ const wchar_t* NetRecent(int i);          // 0..3, "" = none
 // One text field typed into from the keyboard (net_chat.cpp): 0 nothing, 1 Enter, 2 Esc, 3 Tab. `prev` = 256 key states of the caller.
 int NetTypeInto(wchar_t* text, int* length, int max, bool* prev);
 void NetCoopExchange(const NetPeerState& mine);  // from the partner's update, game thread
-bool NetCoopPeer(NetPeerState* out);
-const wchar_t* NetPeerNick();                    // the friend's name ("" while not known)
+bool NetCoopPeer(NetPeerState* out);             // the player the figure shows (one figure for the other players so far)
+bool NetCoopServer(NetPeerState* out);           // a game that joined: the server's York (whose clock and weather it follows)
+int NetMyNumber();                               // this game's number in the session: 0 the server, 1..3 a caller, -1 not known
+int NetFigureWho();                              // the number of the player the figure shows, -1 = nobody
+int NetNames(wchar_t* out, int max);             // the names of the players heard ("A, B"), returns how many they are
+struct NetOther {
+    int number;
+    wchar_t nick[16];
+    float pos[3];           // his place (his car's while he drives)
+    bool inCar;
+};
+int NetOthers(NetOther* out, int max);           // the players in this York's place whom the figure does not show
+const wchar_t* NetPeerNick();                    // the name of the player the figure shows ("" while not known)
 bool NetPeerOnMap(float* x, float* z, float* y = nullptr);           // the friend's place while he is in the same area as this York
 void NetChatSay(const wchar_t* text);            // a chat line to the friend (net_coop.cpp)
 bool NetChatTake(wchar_t* text, int max);        // the next line that came from the friend
 void NetFigureAt(const float* pos, bool shown);  // combat_strafe.cpp tells where the friend's figure stands (for the name over it)
-void NetMapMark(float x, float y, float w, float h);  // waypoint.cpp: where the friend is on the pause map drawn this frame (HUD units)
+// waypoint.cpp: where a player is on the pause map drawn this frame (HUD units); slot 0 = the figure's player, 1.. = the others
+void NetMapMark(float x, float y, float w, float h, int slot = 0, const wchar_t* nick = nullptr);
 bool NetChatBlocksInput();                       // net_chat.cpp: the chat line is being typed, the game must see no keys
 void NetChatFrame(void* device);                 // once per frame from the Present hook
 u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]);  // cheats.cpp

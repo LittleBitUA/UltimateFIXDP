@@ -30,8 +30,23 @@ bool g_prev[256];
 float g_figure[3];
 DWORD g_figureAt = 0;
 bool g_figureShown = false;
-float g_mark[4];
-DWORD g_markAt = 0;
+// Points of the pause map drawn this frame: slot 0 is the player the figure shows, the rest are the other players.
+struct Mark {
+    float v[4];
+    DWORD at;
+    wchar_t nick[16];
+} g_marks[net::kMaxPlayers];
+// A place of the world on the screen (the mod's 1280 x 720 units); false when it is behind the camera or off the screen.
+bool OnScreen(const float* pos, float up, float* x, float* y) {
+    const float* m = (const float*)(uintptr_t)kViewProjVa;
+    const float in[4] = {pos[0], pos[1] + up, pos[2], 1.f};
+    float c[4];
+    for (int j = 0; j < 4; ++j) c[j] = in[0] * m[j] + in[1] * m[4 + j] + in[2] * m[8 + j] + in[3] * m[12 + j];
+    if (!(c[3] > 0.5f && c[3] < 4000.f)) return false;
+    *x = (c[0] / c[3] * 0.5f + 0.5f) * 1280.f;
+    *y = (-c[1] / c[3] * 0.5f + 0.5f) * 720.f;
+    return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
+}
 
 struct Command { const wchar_t* name; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
@@ -178,12 +193,15 @@ void NetFigureAt(const float* pos, bool shown) {
     g_figureAt = GetTickCount();
 }
 
-void NetMapMark(float x, float y, float w, float h) {
-    g_mark[0] = x;
-    g_mark[1] = y;
-    g_mark[2] = w;
-    g_mark[3] = h;
-    g_markAt = GetTickCount();
+void NetMapMark(float x, float y, float w, float h, int slot, const wchar_t* nick) {
+    if (slot < 0 || slot >= net::kMaxPlayers) return;
+    Mark& k = g_marks[slot];
+    k.v[0] = x;
+    k.v[1] = y;
+    k.v[2] = w;
+    k.v[3] = h;
+    k.at = GetTickCount();
+    lstrcpynW(k.nick, nick ? nick : NetPeerNick(), 16);
 }
 
 void NetChatFrame(void* device) {
@@ -219,29 +237,37 @@ void NetChatFrame(void* device) {
     float nameX = 0, nameY = 0;
     bool name = false;
     const wchar_t* nick = NetPeerNick();
-    if (g_figureShown && now - g_figureAt < 250 && nick[0] && !ui::IsOpen()) {
-        const float* m = (const float*)(uintptr_t)kViewProjVa;
-        const float in[4] = {g_figure[0], g_figure[1] + 21.f, g_figure[2], 1.f};  // over the head
-        float c[4];
-        for (int j = 0; j < 4; ++j) c[j] = in[0] * m[j] + in[1] * m[4 + j] + in[2] * m[8 + j] + in[3] * m[12 + j];
-        if (c[3] > 0.5f && c[3] < 4000.f) {
-            nameX = (c[0] / c[3] * 0.5f + 0.5f) * 1280.f;
-            nameY = (-c[1] / c[3] * 0.5f + 0.5f) * 720.f;
-            name = nameX > -100.f && nameX < 1380.f && nameY > 0.f && nameY < 720.f;
-        }
+    if (g_figureShown && now - g_figureAt < 250 && nick[0] && !ui::IsOpen()) name = OnScreen(g_figure, 21.f, &nameX, &nameY);  // over the head
+    // The players in this place who have no figure here (the game has one figure for the other players so far): a point and a
+    // name where each of them is, so that a third player is not lost from sight altogether.
+    NetOther others[net::kMaxPlayers];
+    float otherX[net::kMaxPlayers], otherY[net::kMaxPlayers];
+    int otherCount = 0;
+    if (!ui::IsOpen() && WorldActive()) {
+        const int n = NetOthers(others, net::kMaxPlayers);
+        for (int i = 0; i < n; ++i)
+            if (OnScreen(others[i].pos, others[i].inCar ? 14.f : 21.f, &otherX[otherCount], &otherY[otherCount])) others[otherCount++] = others[i];
     }
-    const bool mark = now - g_markAt < 100 && g_mark[2] > 100.f && g_mark[3] > 100.f;
-    if (!visible && !g_open && !name && !mark) return;
+    bool mark = false;
+    for (const Mark& k : g_marks) mark = mark || (now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f);
+    if (!visible && !g_open && !name && !mark && !otherCount) return;
     if (!ui::OverlayBegin(device)) return;
     if (name) {
         const float w = ui::TextWidth(nick, 16, ui::kSemibold);
         Shadowed(nick, ui::SnapWhole(nameX - w * 0.5f), ui::SnapWhole(nameY - 18.f), 0xFFFFFFFF, 16, ui::kSemibold);
     }
-    if (mark) {
-        const float x = ui::SnapWhole(g_mark[0] * 1280.f / g_mark[2]), y = ui::SnapWhole(g_mark[1] * 720.f / g_mark[3]);
+    for (int i = 0; i < otherCount; ++i) {
+        const float w = ui::TextWidth(others[i].nick, 16, ui::kSemibold);
+        const float x = ui::SnapWhole(otherX[i]), y = ui::SnapWhole(otherY[i]);
+        ui::FillRoundFramed(x - 6, y - 6, 12, 12, 6, 0xFF2F9BFF, 0xFFFFFFFF, 2.f);
+        Shadowed(others[i].nick, ui::SnapWhole(x - w * 0.5f), y - 28.f, 0xFFFFFFFF, 16, ui::kSemibold);
+    }
+    for (const Mark& k : g_marks) {
+        if (!(now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f)) continue;
+        const float x = ui::SnapWhole(k.v[0] * 1280.f / k.v[2]), y = ui::SnapWhole(k.v[1] * 720.f / k.v[3]);
         if (x > 20.f && x < 1260.f && y > 20.f && y < 700.f) {
             ui::FillRoundFramed(x - 7, y - 7, 14, 14, 7, 0xFF2F9BFF, 0xFFFFFFFF, 2.f);
-            if (nick[0]) Shadowed(nick, x + 11, y - 10, 0xFFFFFFFF, 15, ui::kSemibold);
+            if (k.nick[0]) Shadowed(k.nick, x + 11, y - 10, 0xFFFFFFFF, 15, ui::kSemibold);
         }
     }
     const float left = 28.f, top = 96.f, lineH = 21.f;

@@ -23,7 +23,7 @@ struct NetPeerState {
     uint32_t layerSeq;      // goes up when that motion starts again
     uint32_t shots;         // goes up with every shot
     float waist[4];         // the turn of his waist while he aims (up and down)
-    bool passenger;         // he rides in OUR York's car, on the seat beside the driver
+    bool passenger;         // he rides in another player's car, on the seat beside the driver (whose: rideWith)
     bool paused;            // his game does not run (the pause, the menu): the state is his last one, kept alive
     float carSpeed;         // the car's signed speed as the game keeps it (car+13E4h): turns the wheels and drives the engine's sound
     float carSteer;         // the steering angle in radians (car+4E0h): front wheels and the steering wheel
@@ -32,6 +32,7 @@ struct NetPeerState {
     uint8_t weather;        // his weather profile of the day (0..15), bit 7 = forced by his story; FFh = not known
     float motionFrame;      // where his motion stands (animator +194h), in frames; below 0 = not known (no keeping in step)
     float motionRate;       // the rate his motion plays at (obj+1F8h); the game sets it every update while he walks
+    int rideWith;           // while `passenger`: the number of the player whose car he rides in (net::kMaxPlayers numbers), -1 = not told
 };
 
 namespace net {
@@ -39,7 +40,12 @@ namespace net {
 constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark = 0x51584655u, kInfoMark = 0x49584655u,
                    kByeMark = 0x42584655u;
 // 7: sender's clock and an echo of the other clock in every state (smooth movement, ping), the "paused" flag, the goodbye packet
-constexpr uint16_t kVersion = 7;
+// 8: more than two players. Every state says whose it is (`who`), the server tells each caller his number (`you`) and who is in
+//    the session (`present`), and passes every caller's states and chat lines on to the others; a passenger says whose car he
+//    rides in. The datagrams keep their sizes: the new bytes were spare.
+constexpr uint16_t kVersion = 8;
+// The server's York is player 0, those who joined are 1, 2 and 3 in the order the server took them.
+constexpr int kMaxPlayers = 4;
 enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1 };
 // Bits of a car's flags (car+434h) that are shown on the other player's car: winkers 2 and 4, headlights 10h, the back lamp
 // 40h, the brake lamp 80h, the siren 40000h. Nothing else of that field is ever written from the network.
@@ -67,12 +73,15 @@ struct WireState {
     uint32_t time;     // the sender's clock in milliseconds when this state was read from his game
     uint32_t echo;     // the `time` of the last state he took from us, 0 = none yet
     uint16_t echoAge;  // milliseconds between taking it and sending this (65535 = longer)
-    uint16_t spare;
+    uint8_t rideWith;  // a passenger: 1 + the number of the player whose car he rides in; 0 = no ride
+    uint8_t spare;
     float carSpeed, carSteer;
     uint32_t carLamps;
     uint32_t clock;
     uint8_t weather;
-    uint8_t pad[3];
+    uint8_t who;       // whose state this is: 0 the server's York, 1..3 a caller's (set by the server when it passes a state on)
+    uint8_t you;       // from the server: the number of the player this datagram goes to (1..3); 0 from a caller
+    uint8_t present;   // from the server: bit n = player n is in the session (bit 0, the server itself, always)
     float motionFrame, motionRate;
 };
 struct WireChat {
@@ -90,7 +99,7 @@ struct WireQuery {
 struct WireInfo {
     uint32_t mark;     // 'UFXI'
     uint16_t version;
-    uint16_t players;  // 1 = only the host, 2 = full
+    uint16_t players;  // how many play there, the server's own York counted: 1..kMaxPlayers (kMaxPlayers = full)
     uint16_t name[24];
     uint16_t nick[16];
 };
@@ -128,6 +137,7 @@ inline bool ValidState(const WireState& p) {
     if (p.clock != 0xFFFFFFFFu && p.clock >= 86400u) return false;
     if (p.weather != 0xFF && (p.weather & 0x7F) >= 16) return false;
     if (!Finite(p.motionFrame, 1.0e6f) || !Finite(p.motionRate, 100.f)) return false;
+    if (p.who >= kMaxPlayers || p.you >= kMaxPlayers || p.rideWith > kMaxPlayers || p.present >= (1u << kMaxPlayers)) return false;
     return true;
 }
 
@@ -147,6 +157,7 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->waistOn = (p.flags & 4) != 0;
     s->paused = (p.flags & 8) != 0;
     s->passenger = (p.flags & 0x10) != 0;
+    s->rideWith = s->passenger && p.rideWith ? (int)p.rideWith - 1 : -1;
     s->car = (int)p.car;
     s->weapon = p.weapon;
     s->layerMotion = p.layerMotion;
@@ -191,6 +202,9 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     p->weather = s.weather;
     p->motionFrame = s.motionFrame;
     p->motionRate = s.motionRate;
+    p->rideWith = (uint8_t)(s.passenger && s.rideWith >= 0 && s.rideWith < kMaxPlayers ? s.rideWith + 1 : 0);
+    p->spare = 0;
+    p->who = p->you = p->present = 0;  // the sender's part: who sends it and to whom is set where it goes out
 }
 
 // Is `seq` newer than the last one taken? A number far behind is the other game started again, and is taken too.
@@ -454,6 +468,160 @@ inline int RoundTrip(uint32_t now, uint32_t echo, uint16_t echoAge) {
     if (!echo || echoAge == 0xFFFF) return -1;
     const int32_t rt = (int32_t)(now - echo) - (int32_t)echoAge;
     return rt >= 0 && rt < 5000 ? rt : -1;
+}
+
+// One other player as this game knows him: the last state taken, the buffer he is shown from, the numbers of his link. The
+// server keeps one for every caller, a caller one for the server and one for each of the other callers (whose states the
+// server passes on). The game and the bot both take states through this, so what is tried with bots on the build host is the
+// game's own bookkeeping.
+struct PeerView {
+    enum Took { kOld = 0, kTaken = 1, kFirst = 2, kRestarted = 3 };
+    bool heard = false;        // a state of his has been taken, and he has not left or fallen silent since
+    uint32_t seq = 0;          // the number of the last state taken
+    uint32_t time = 0;         // his clock in it (never 0 once heard), echoed back to him for his ping
+    uint32_t timeAt = 0;       // our precise clock when it came
+    uint32_t heardAt = 0;      // our coarse clock when it came (for the silence test)
+    int ping = -1;             // milliseconds there and back, smoothed; -1 = not measured (always so for a player heard through the server)
+    NetPeerState last = NetPeerState();
+    SnapBuffer snaps;
+    LossMeter loss;
+    uint16_t nick[16] = {0};
+
+    void Reset() {
+        heard = false;
+        seq = time = timeAt = heardAt = 0;
+        ping = -1;
+        snaps.Reset();
+        loss.Reset();
+        nick[0] = 0;
+    }
+    // A state of his that passed ValidState. `clock` = our precise clock, `now` = our coarse one. `direct`: it came from him
+    // himself and not through the server, so its echo of our clock is an answer to us and gives the ping.
+    Took Take(const WireState& p, uint32_t clock, uint32_t now, bool direct) {
+        Took result = heard ? kTaken : kFirst;
+        if (heard && !NewerSeq(p.seq, seq)) {
+            if (!Restarted(p.seq, seq, p.time, time)) return kOld;
+            snaps.Reset();
+            loss.Reset();
+            ping = -1;
+            result = kRestarted;
+        }
+        seq = p.seq;
+        FromWire(p, &last);
+        snaps.Push(p.time, clock, last);
+        loss.Took(p.seq);
+        time = p.time ? p.time : 1;
+        timeAt = clock;
+        if (direct) {
+            const int rt = RoundTrip(clock, p.echo, p.echoAge);
+            if (rt >= 0) ping = ping < 0 ? rt : (ping * 7 + rt) / 8;
+        }
+        for (int i = 0; i < 15; ++i) nick[i] = p.nick[i];
+        nick[15] = 0;
+        heard = true;
+        heardAt = now;
+        return result;
+    }
+    // What goes into a state sent to him: his clock back, and how long it was held here.
+    void Echo(uint32_t clock, WireState* p) const {
+        const uint32_t held = clock - timeAt;
+        p->echo = heard ? time : 0;
+        p->echoAge = (uint16_t)(heard && held < 0xFFFFu ? held : 0xFFFFu);
+    }
+};
+
+// A state as the server passes it on to the other callers: whose it is, and no echo (the clock it echoes is the server's, not
+// the receiver's, so nothing can be measured from it).
+inline void Relayed(const WireState& from, int who, int you, uint8_t present, WireState* to) {
+    *to = from;
+    to->who = (uint8_t)who;
+    to->you = (uint8_t)you;
+    to->present = present;
+    to->echo = 0;
+    to->echoAge = 0xFFFF;
+}
+
+// The server's seats: which address plays as which number. Addresses are whatever the caller compares them by (the IPv4 address
+// and the port as the socket gives them).
+class Roster {
+public:
+    struct Seat {
+        bool used;
+        uint32_t ip;
+        uint16_t port;
+        uint32_t heardAt;
+    };
+    void Reset() {
+        for (Seat& s : seats_) s = Seat();
+    }
+    int Find(uint32_t ip, uint16_t port) const {  // the number of the player at this address, 0 = nobody
+        for (int i = 1; i < kMaxPlayers; ++i)
+            if (seats_[i].used && seats_[i].ip == ip && seats_[i].port == port) return i;
+        return 0;
+    }
+    // A state came from an address nobody plays at. Returns the number it gets, or 0 when every seat is taken. `moved`: it is a
+    // player the server already had, from another port: the same computer while its old port has been silent for a second
+    // means his game was started again (or his router gave the route a new port), not one more player.
+    int Admit(uint32_t ip, uint16_t port, uint32_t now, bool* moved) {
+        *moved = false;
+        for (int i = 1; i < kMaxPlayers; ++i)
+            if (seats_[i].used && seats_[i].ip == ip && (int32_t)(now - seats_[i].heardAt) > 1000) {
+                seats_[i].port = port;
+                seats_[i].heardAt = now;
+                *moved = true;
+                return i;
+            }
+        for (int i = 1; i < kMaxPlayers; ++i)
+            if (!seats_[i].used) {
+                seats_[i].used = true;
+                seats_[i].ip = ip;
+                seats_[i].port = port;
+                seats_[i].heardAt = now;
+                return i;
+            }
+        return 0;
+    }
+    void Heard(int seat, uint32_t now) {
+        if (seat > 0 && seat < kMaxPlayers) seats_[seat].heardAt = now;
+    }
+    void Free(int seat) {
+        if (seat > 0 && seat < kMaxPlayers) seats_[seat] = Seat();
+    }
+    // A seat nothing has come from for `ms`, 0 = none.
+    int Silent(uint32_t now, uint32_t ms) const {
+        for (int i = 1; i < kMaxPlayers; ++i)
+            if (seats_[i].used && (int32_t)(now - seats_[i].heardAt) > (int32_t)ms) return i;
+        return 0;
+    }
+    bool Used(int seat) const { return seat > 0 && seat < kMaxPlayers && seats_[seat].used; }
+    const Seat& At(int seat) const { return seats_[seat > 0 && seat < kMaxPlayers ? seat : 0]; }
+    uint8_t Present() const {  // bit n = player n is here; the server itself is bit 0
+        uint8_t bits = 1;
+        for (int i = 1; i < kMaxPlayers; ++i)
+            if (seats_[i].used) bits |= (uint8_t)(1u << i);
+        return bits;
+    }
+    int Count() const {  // players, the server's own York counted
+        int n = 1;
+        for (int i = 1; i < kMaxPlayers; ++i) n += seats_[i].used ? 1 : 0;
+        return n;
+    }
+
+private:
+    Seat seats_[kMaxPlayers] = {};
+};
+
+// Whose figure a game shows while it has one figure for the other players: the one it shows already, as long as he is heard and
+// in this York's place; otherwise the first player heard who is in this place; otherwise the one it had, or the first heard.
+// `heard[n]` and `here[n]` (he is in the same place as this York) for each player number; `now` = the one shown, -1 = none.
+inline int FigurePlayer(int now, const bool* heard, const bool* here) {
+    if (now >= 0 && now < kMaxPlayers && heard[now] && here[now]) return now;
+    for (int i = 0; i < kMaxPlayers; ++i)
+        if (heard[i] && here[i]) return i;
+    if (now >= 0 && now < kMaxPlayers && heard[now]) return now;
+    for (int i = 0; i < kMaxPlayers; ++i)
+        if (heard[i]) return i;
+    return -1;
 }
 
 }  // namespace net

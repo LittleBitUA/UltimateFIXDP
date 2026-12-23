@@ -11,7 +11,7 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo };
 struct Hit { float x, y, w, h; int action, row; };
 Hit g_hits[40];
 int g_hitCount = 0;
@@ -104,7 +104,7 @@ void StartBotHost() {
     NetJoin(address, false);  // not one of the addresses to remember
 }
 
-void StartBot(bool car) {
+void StartBot(bool car, bool two = false) {
     wchar_t exe[MAX_PATH + 32], cmd[MAX_PATH + 96];
     wsprintfW(exe, L"%stools\\netbot.exe", g_paths.dataDir);
     if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
@@ -121,7 +121,7 @@ void StartBot(bool car) {
     }
     StopBot();
     const int port = g_cfg.netPort >= 1024 && g_cfg.netPort <= 65535 ? g_cfg.netPort : 47900;
-    wsprintfW(cmd, L"\"%s\" 127.0.0.1:%d%s", exe, port, car ? L" --car" : L"");
+    wsprintfW(cmd, L"\"%s\" 127.0.0.1:%d%s", exe, port, two ? L" --players 2" : car ? L" --car" : L"");
     STARTUPINFOW si = {};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESHOWWINDOW;
@@ -134,7 +134,7 @@ void StartBot(bool car) {
     }
     CloseHandle(pi.hThread);
     g_botProcess = pi.hProcess;
-    Log("multiplayer: the stand-in player was started (%s)", car ? "driving a circle" : "the double");
+    Log("multiplayer: the stand-in player was started (%s)", two ? "two players: the double and a walker" : car ? "driving a circle" : "the double");
 }
 
 void Do(int action, int row) {
@@ -153,6 +153,7 @@ void Do(int action, int row) {
         case kBotWalk: Focus(-1); StartBot(false); break;
         case kBotCar: Focus(-1); StartBot(true); break;
         case kBotHost: Focus(-1); StartBotHost(); break;
+        case kBotTwo: Focus(-1); StartBot(false, true); break;
         case kRow:
             Focus(-1);
             if (row == g_sel && row < g_rowCount) Join(g_rows[row].address);  // a second click on the chosen row joins
@@ -296,7 +297,11 @@ void NetPage(float left, float top, float right, float bottom) {
                 if (ping >= 0) wsprintfW(link, T(L" Пінг %d мс, втрати %d %%.", L" Ping %d ms, loss %d %%."), ping, loss);
                 if (paused) lstrcatW(link, T(L" Він на паузі.", L" He is paused."));
             }
-            wsprintfW(line, T(L"У грі з %s (%s).%s Чат: клавіша T.", L"Playing with %s (%s).%s Chat: the T key."), nick[0] ? nick : L"?", peer, link);
+            wchar_t names[80];
+            if (NetNames(names, 80) > 1)  // several players: their names (the address shown for one would be only one of them)
+                wsprintfW(line, T(L"У грі з %s.%s Чат: клавіша T.", L"Playing with %s.%s Chat: the T key."), names, link);
+            else
+                wsprintfW(line, T(L"У грі з %s (%s).%s Чат: клавіша T.", L"Playing with %s (%s).%s Chat: the T key."), nick[0] ? nick : names[0] ? names : L"?", peer, link);
         } else if (mode == kNetHost) {
             dot = 0xFFE0B040;
             wchar_t own[100];
@@ -350,13 +355,13 @@ void NetPage(float left, float top, float right, float bottom) {
         if (r.answered) {
             DrawFitted(r.server.name, left + 14, y + 9, kText, 15, w * 0.34f, kSemibold);
             DrawFitted(r.server.nick, left + 14 + w * 0.36f, y + 10, kMuted, 14, w * 0.18f);
-            wsprintfW(state, T(L"%d з 2", L"%d of 2"), r.server.players);
+            wsprintfW(state, T(L"%d з 4", L"%d of 4"), r.server.players);
         } else {
             DrawFitted(T(L"недавній, не відповідає", L"recent, no answer"), left + 14, y + 10, kFaint, 14, w * 0.5f);
             state[0] = 0;
         }
         DrawFitted(r.address, left + 14 + w * 0.56f, y + 10, kMuted, 14, w * 0.26f);
-        DrawText(state, right - 14 - TextWidth(state, 14), y + 10, r.answered && r.server.players < 2 ? 0xFF3CC46A : kFaint, 14);
+        DrawText(state, right - 14 - TextWidth(state, 14), y + 10, r.answered && r.server.players < 4 ? 0xFF3CC46A : kFaint, 14);
         AddHit(left, y, w, kRowH - 4, kRow, i);
         y += kRowH;
     }
@@ -377,16 +382,19 @@ void NetPage(float left, float top, float right, float bottom) {
     const wchar_t* botCar = T(L"Бот у машині", L"Bot in a car");
     const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
     const wchar_t* botHost = T(L"Бот-сервер (22:00)", L"Bot server (22:00)");
-    const float bw1 = TextWidth(botWalk, 14, kSemibold) + 28, bw2 = TextWidth(botCar, 14, kSemibold) + 28, bw3 = TextWidth(botHost, 14, kSemibold) + 28;
-    if (mode == kNetOff) Button(botHost, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8 - bw3 - 8, ny + 6, kBotHost);
+    const wchar_t* botTwo = T(L"Два боти", L"Two bots");  // two players from one program: the server then has three
+    const float bw1 = TextWidth(botWalk, 14, kSemibold) + 28, bw2 = TextWidth(botCar, 14, kSemibold) + 28, bw3 = TextWidth(botHost, 14, kSemibold) + 28,
+                bw4 = TextWidth(botTwo, 14, kSemibold) + 28;
+    if (mode == kNetOff) Button(botHost, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8 - bw4 - 8 - bw3 - 8, ny + 6, kBotHost);
     if (bot) {
         Button(botCar, right - mw - bw2 - (mw > 0 ? 8 : 0), ny + 6, kBotCar);
         Button(botWalk, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8, ny + 6, kBotWalk);
+        Button(botTwo, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8 - bw4 - 8, ny + 6, kBotTwo);
     }
     const float mirrorW = mw;
-    if (bot) mw += bw1 + bw2 + 16 + (mw > 0 ? 8 : 0) + (mode == kNetOff ? bw3 + 8 : 0);
-    DrawLines(T(L"Список показує сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса того, хто створив сервер, і відкритий у нього UDP-порт 47900. Грають двоє.",
-                L"The list shows the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the address of whoever runs the server, with UDP port 47900 open there. Two players."),
+    if (bot) mw += bw1 + bw2 + bw4 + 24 + (mw > 0 ? 8 : 0) + (mode == kNetOff ? bw3 + 8 : 0);
+    DrawLines(T(L"Список показує сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса того, хто створив сервер, і відкритий у нього UDP-порт 47900. До чотирьох гравців; фігуру поки має один з інших, решту видно за іменем.",
+                L"The list shows the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the address of whoever runs the server, with UDP port 47900 open there. Up to four players; one of the others has a figure so far, the rest are shown by name."),
               left, ny, kFaint, 12, 16, w - mw - 16, 3, true);
     if (test) Button(mirror, right - mirrorW, ny + 6, kMirror);
 }
