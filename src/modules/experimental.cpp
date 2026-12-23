@@ -42,53 +42,149 @@ bool g_torqueReady = false;
 // game's own fit runs as before.
 using CascadeFitFn = int(__cdecl*)(float*, float*, const float*, const float*, const float*, float);
 using CascadeFitWorldFn = int(__cdecl*)(float*, float*, const float*, const float*, const float*);
+inline u32 Bits(float x) {
+    union {
+        float f;
+        u32 u;
+    } b = {x};
+    return b.u;
+}
 bool g_stableReady = false;
-u32 g_stableFits = 0, g_stableRefused = 0, g_stableNoted = 0;
+u32 g_stableCalls[2] = {0, 0};  // calls of the two fits since the game started: [0] the other stages', [1] the open world's
+u32 g_stableFits = 0, g_stableRefused = 0, g_stableNoted = 0, g_stableSaid = 0, g_stableSince = 0;
+u32 g_stableWhy[16] = {};       // refusals by reason (kShadowFit...)
 int g_stableWas = -1;
 
-// Fills the two matrices with the mod's fit; `world`: in the open world's form (the whole matrix and the identity).
-bool StableFit(float* view, float* proj, const float* eye, const float* light, bool world) {
+// One call of a fit as the game makes it.
+struct FitCall {
+    float* view;
+    float* proj;
+    const float* eye;
+    const float* viewDir;
+    const float* light;
+    float range;
+    bool world;  // the open world's fit (five arguments), else the other stages' (six)
+};
+int GameFit(const FitCall& c, float* view, float* proj) {
+    if (c.world) return ((CascadeFitWorldFn)(uintptr_t)kCascadeFitWorldFn)(view, proj, c.eye, c.viewDir, c.light);
+    return ((CascadeFitFn)(uintptr_t)kCascadeFitFn)(view, proj, c.eye, c.viewDir, c.light, c.range);
+}
+void FitProduct(const float* a, const float* b, float* out) {
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) {
+            float t = 0.f;
+            for (int k = 0; k < 4; ++k) t += a[i * 4 + k] * b[k * 4 + j];
+            out[i * 4 + j] = t;
+        }
+}
+int Thousandths(float x) {
+    if (!(x > -2e6f && x < 2e6f)) return x > 0.f ? 2000000000 : -2000000000;  // also a NaN
+    return (int)(x * 1000.f + (x < 0.f ? -0.5f : 0.5f));
+}
+// The numbers of a call exactly as the game gave them, so that the fit can be repeated outside the game.
+void LogFitInput(const char* what, const FitCall& c, const float* view, const float* proj) {
+    char t[700];
+    int n = 0;
+    for (int i = 0; i < 16; ++i) n += wsprintfA(t + n, "%08X ", Bits(view[i]));
+    n += wsprintfA(t + n, "| ");
+    for (int i = 0; i < 16; ++i) n += wsprintfA(t + n, "%08X ", Bits(proj[i]));
+    n += wsprintfA(t + n, "| ");
+    for (int i = 0; i < 3; ++i) n += wsprintfA(t + n, "%08X ", Bits(c.eye[i]));
+    n += wsprintfA(t + n, "| ");
+    for (int i = 0; i < 3; ++i) n += wsprintfA(t + n, "%08X ", c.viewDir ? Bits(c.viewDir[i]) : 0u);
+    n += wsprintfA(t + n, "| ");
+    for (int i = 0; i < 3; ++i) n += wsprintfA(t + n, "%08X ", Bits(c.light[i]));
+    Log("stable shadows: %s; the call's view | projection | eye | view direction | light as float bits: %s", what, t);
+}
+void LogFitRange(const char* whose, const ShadowRange& r) {
+    Log("stable shadows: %s puts the slice's corners at x %d..%d, y %d..%d, depth %d..%d thousandths of the map (%d of 8 behind it)",
+        whose, Thousandths(r.lo[0]), Thousandths(r.hi[0]), Thousandths(r.lo[1]), Thousandths(r.hi[1]), Thousandths(r.lo[2]),
+        Thousandths(r.hi[2]), r.behind);
+}
+
+// Fills the two matrices with the mod's fit and returns true; false leaves them for the game's own fit.
+bool StableFit(const FitCall& c) {
+    ++g_stableCalls[c.world ? 1 : 0];
     const int on = g_cfg.expStableShadows;
     if (on != g_stableWas) {  // the lines below are written again each time the option is switched on
         g_stableWas = on;
         g_stableNoted = 0;
+        g_stableSaid = 0;
+        g_stableSince = 0;
+        g_stableFits = 0;
+        g_stableRefused = 0;
+        for (u32& w : g_stableWhy) w = 0;
+        if (on)
+            Log("stable shadows: switched on. Since the game started it has called the open world's fit %u times and the other "
+                "stages' fit %u times (three calls a frame while the sun casts shadows; none means no sun shadows are drawn here)",
+                g_stableCalls[1], g_stableCalls[0]);
     }
-    if (!on || !view || !proj || !eye || !light) return false;
-    ShadowFitInfo info;
+    if (!on || !c.view || !c.proj || !c.eye || !c.light) return false;
+    ++g_stableSince;
+    ShadowFitInfo info = {};
     float lv[16], lp[16];
-    if (!ShadowFit(view, proj, eye, light, (double)g_shadowMapSize, (double)g_cfg.expStableShadowsPad, lv, lp, &info)) {
-        if (++g_stableRefused <= 3)
-            Log("stable shadows: the camera's matrices are not what the fit expects (projection %d %d %d %d thousandths), the game "
-                "fits this cascade itself", (int)(proj[0] * 1000.f), (int)(proj[5] * 1000.f), (int)(proj[10] * 1000.f), (int)(proj[14] * 1000.f));
-        return false;
-    }
-    if (world) {
-        ShadowFitWhole(lv, lp, view, proj);
+    const bool fitted = ShadowFit(c.view, c.proj, c.eye, c.light, (double)g_shadowMapSize, (double)g_cfg.expStableShadowsPad, lv, lp, &info);
+    if (!fitted) {
+        ++g_stableRefused;
+        ++g_stableWhy[info.refused & 15];
+        if (g_stableSaid < 3) {
+            ++g_stableSaid;
+            char what[160];
+            wsprintfA(what, "the mod's fit turned this call down (reason %d), the game fits the cascade itself", info.refused);
+            LogFitInput(what, c, c.view, c.proj);
+        }
     } else {
-        for (int i = 0; i < 16; ++i) {
-            view[i] = lv[i];
-            proj[i] = lp[i];
+        ++g_stableFits;
+        if (g_stableNoted < 3) {  // the first three calls are the three cascades of one frame
+            ++g_stableNoted;
+            Log("stable shadows: the mod fitted the slice %d..%d of the view (%s): radius %d units, one texel of the %u map is %d "
+                "thousandths of a unit, casters taken %d units towards the sun",
+                (int)(info.sliceNear + 0.5), (int)(info.sliceFar + 0.5), c.world ? "the open world's fit" : "the other stages' fit",
+                (int)(info.radius + 0.5), g_shadowMapSize, (int)(info.texel * 1000.0 + 0.5), g_cfg.expStableShadowsPad);
+            LogFitInput("fitted", c, c.view, c.proj);
+            // The same call through the game's own fit, on copies: where each of the two maps puts the slice.
+            float gv[16], gp[16], whole[16];
+            for (int i = 0; i < 16; ++i) {
+                gv[i] = c.view[i];
+                gp[i] = c.proj[i];
+            }
+            ShadowRange range;
+            GameFit(c, gv, gp);
+            FitProduct(gv, gp, whole);
+            ShadowSliceRange(c.view, c.proj, c.eye, whole, &range);
+            LogFitRange("the game's own map", range);
+            FitProduct(lv, lp, whole);
+            ShadowSliceRange(c.view, c.proj, c.eye, whole, &range);
+            LogFitRange("the mod's map", range);
         }
     }
-    ++g_stableFits;
-    if (g_stableNoted < 3) {
-        ++g_stableNoted;
-        Log("stable shadows: the mod fitted the slice %d..%d of the view (%s): radius %d units, one texel of the %u map is %d "
-            "thousandths of a unit, casters taken %d units towards the sun (fits so far %u, left to the game %u)",
-            (int)(info.sliceNear + 0.5), (int)(info.sliceFar + 0.5), world ? "the open world's fit" : "the other stages' fit",
-            (int)(info.radius + 0.5), g_shadowMapSize, (int)(info.texel * 1000.0 + 0.5), g_cfg.expStableShadowsPad, g_stableFits,
-            g_stableRefused);
+    // Every ten seconds or so of sun shadows (three calls a frame), a few times after each switching on.
+    if (g_stableSince == 1800 || g_stableSince == 18000 || g_stableSince == 180000)
+        Log("stable shadows: of the last %u calls the mod fitted %u and left %u to the game (by reason 1..12: %u %u %u %u %u %u %u %u %u "
+            "%u %u %u)", g_stableSince, g_stableFits, g_stableRefused, g_stableWhy[1], g_stableWhy[2], g_stableWhy[3], g_stableWhy[4],
+            g_stableWhy[5], g_stableWhy[6], g_stableWhy[7], g_stableWhy[8], g_stableWhy[9], g_stableWhy[10], g_stableWhy[11],
+            g_stableWhy[12]);
+    if (!fitted) return false;
+    if (c.world) {
+        ShadowFitWhole(lv, lp, c.view, c.proj);
+    } else {
+        for (int i = 0; i < 16; ++i) {
+            c.view[i] = lv[i];
+            c.proj[i] = lp[i];
+        }
     }
     return true;
 }
 
 int __cdecl CascadeFitHook(float* view, float* proj, const float* eye, const float* viewDir, const float* light, float range) {
-    if (StableFit(view, proj, eye, light, false)) return 1;
-    return ((CascadeFitFn)(uintptr_t)kCascadeFitFn)(view, proj, eye, viewDir, light, range);
+    const FitCall c = {view, proj, eye, viewDir, light, range, false};
+    if (StableFit(c)) return 1;
+    return GameFit(c, view, proj);
 }
 int __cdecl CascadeFitWorldHook(float* view, float* proj, const float* eye, const float* viewDir, const float* light) {
-    if (StableFit(view, proj, eye, light, true)) return 1;
-    return ((CascadeFitWorldFn)(uintptr_t)kCascadeFitWorldFn)(view, proj, eye, viewDir, light);
+    const FitCall c = {view, proj, eye, viewDir, light, 0.f, true};
+    if (StableFit(c)) return 1;
+    return GameFit(c, view, proj);
 }
 
 bool Matches(const SiteDef& s) {
@@ -241,13 +337,6 @@ inline float Size(float x) { return x < 0.f ? -x : x; }
 
 inline bool Finite(float x, float most) { return x == x && x > -most && x < most; }
 inline int Milli(float x) { return (int)(x * 1000.f); }
-inline u32 Bits(float x) {
-    union {
-        float f;
-        u32 u;
-    } b = {x};
-    return b.u;
-}
 
 // ---- The record of the car around a sudden turn (CarLog): reads the body and the wheels, writes only the log.
 typedef float(__attribute__((thiscall)) * ShapeFloatFn)(void* self);
