@@ -187,8 +187,8 @@ int main() {
         };
         memcpy(bad, proj, sizeof(bad)); bad[11] = 0.f; bad[15] = 1.f;
         refused(view, bad, eyeF, light, 1024, "an orthographic projection");
-        memcpy(bad, proj, sizeof(bad)); bad[8] = 0.2f;
-        refused(view, bad, eyeF, light, 1024, "an off-centre projection");
+        memcpy(bad, proj, sizeof(bad)); bad[8] = 0.3f;
+        refused(view, bad, eyeF, light, 1024, "a projection far off the centre");
         memcpy(bad, proj, sizeof(bad)); bad[10] = 1.0f;
         refused(view, bad, eyeF, light, 1024, "a projection with no far plane");
         memcpy(bad, view, sizeof(bad)); bad[2] *= 3.f; bad[6] *= 3.f; bad[10] *= 3.f;
@@ -199,6 +199,73 @@ int main() {
         refused(view, proj, nanEye, light, 1024, "a NaN eye");
         refused(view, proj, eyeF, light, 8, "a map of 8 texels");
         CHECK(ShadowFit(view, proj, eyeF, light, 1024, 1000, lv, lp, nullptr), "the good input was refused");
+    }
+
+    // 3a. The game's own camera: FUN_006B62E0 multiplies the projection's first scale by -1 (the picture is a mirror of the
+    // world). The slice is the same solid, so the fit must be the same to the last bit; 0.8.34 refused every such call.
+    // The reasons of a refusal are told apart, and the slice lands inside the map whichever sign the scale has.
+    for (int slice = 0; slice < 6; ++slice) {
+        float view[16], proj[16], mirror[16], lvA[16], lpA[16], lvB[16], lpB[16], whole[16];
+        const V3 eye = {812.5, 31.0, -455.25};
+        const float eyeF[4] = {(float)eye.x, (float)eye.y, (float)eye.z, 1.f};
+        LookAt(eye, {eye.x + 0.6, eye.y - 0.2, eye.z + 0.77}, {0, 1, 0}, view);
+        Perspective(0.7854, 16.0 / 9.0, slices[slice][0], slices[slice][1], proj);
+        memcpy(mirror, proj, sizeof(mirror));
+        mirror[0] = -mirror[0];
+        ShadowFitInfo a = {}, b = {};
+        CHECK(ShadowFit(view, proj, eyeF, light, 2048, 2000, lvA, lpA, &a), "slice %d refused", slice);
+        CHECK(ShadowFit(view, mirror, eyeF, light, 2048, 2000, lvB, lpB, &b), "slice %d refused with the game's mirrored projection (reason %d)",
+              slice, b.refused);
+        CHECK(a.refused == 0 && b.refused == 0, "a reason was left behind by a fit that was made");
+        CHECK(memcmp(lvA, lvB, sizeof(lvA)) == 0 && memcmp(lpA, lpB, sizeof(lpA)) == 0, "slice %d: the mirrored projection gives another fit", slice);
+        for (const float* pr : {proj, mirror}) {
+            ShadowRange r;
+            Mul(lvB, lpB, whole);
+            ShadowSliceRange(view, pr, eyeF, whole, &r);
+            CHECK(r.behind == 0 && r.lo[0] >= -1.f && r.hi[0] <= 1.f && r.lo[1] >= -1.f && r.hi[1] <= 1.f && r.lo[2] > 0.f && r.hi[2] < 1.f,
+                  "slice %d: its corners are at x %.3f..%.3f y %.3f..%.3f depth %.3f..%.3f", slice, r.lo[0], r.hi[0], r.lo[1], r.hi[1],
+                  r.lo[2], r.hi[2]);
+            // the sphere is not wasteful: the slice reaches at least half way to the map's edge along one axis
+            CHECK(r.hi[0] - r.lo[0] > 1.0f || r.hi[1] - r.lo[1] > 1.0f, "slice %d fills too little of the map", slice);
+        }
+        // a centre a little off the middle is taken, and the slice still lies inside the map
+        float off[16];
+        memcpy(off, mirror, sizeof(off));
+        off[8] = 0.02f;
+        off[9] = -0.03f;
+        ShadowFitInfo c = {};
+        CHECK(ShadowFit(view, off, eyeF, light, 2048, 2000, lvB, lpB, &c), "slice %d refused with a centre a little off (reason %d)", slice, c.refused);
+        ShadowRange r;
+        Mul(lvB, lpB, whole);
+        ShadowSliceRange(view, off, eyeF, whole, &r);
+        CHECK(r.behind == 0 && r.lo[0] >= -1.f && r.hi[0] <= 1.f && r.lo[1] >= -1.f && r.hi[1] <= 1.f, "slice %d off centre: corners outside", slice);
+        CHECK(c.radius >= a.radius && c.radius < a.radius * 1.06, "slice %d off centre: radius %g against %g", slice, c.radius, a.radius);
+    }
+    {
+        float view[16], proj[16], lv[16], lp[16], bad[16];
+        const float eyeF[4] = {0.f, 0.f, 0.f, 1.f};
+        LookAt({0, 0, 0}, {0, 0, 1}, {0, 1, 0}, view);
+        Perspective(0.8, 16.0 / 9.0, 1, 50, proj);
+        const auto why = [&](const float* v, const float* p, const float* l, double size) {
+            ShadowFitInfo info = {};
+            info.refused = -1;
+            ShadowFit(v, p, eyeF, l, size, 1000, lv, lp, &info);
+            return info.refused;
+        };
+        CHECK(why(view, proj, light, 1024) == 0, "a good call has a reason");
+        memcpy(bad, proj, sizeof(bad)); bad[0] = 0.f;
+        CHECK(why(view, bad, light, 1024) == kShadowFitScale, "no scale: reason %d", why(view, bad, light, 1024));
+        memcpy(bad, proj, sizeof(bad)); bad[10] = 1.f;
+        CHECK(why(view, bad, light, 1024) == kShadowFitDepth, "no far plane: reason %d", why(view, bad, light, 1024));
+        memcpy(bad, proj, sizeof(bad)); bad[11] = 0.f; bad[15] = 1.f;
+        CHECK(why(view, bad, light, 1024) == kShadowFitForm, "orthographic: reason %d", why(view, bad, light, 1024));
+        memcpy(bad, proj, sizeof(bad)); bad[9] = -0.4f;
+        CHECK(why(view, bad, light, 1024) == kShadowFitCentre, "off centre: reason %d", why(view, bad, light, 1024));
+        CHECK(why(view, proj, light, 8) == kShadowFitMap, "a map of 8 texels: reason %d", why(view, proj, light, 8));
+        memcpy(bad, view, sizeof(bad)); bad[2] *= 3.f; bad[6] *= 3.f; bad[10] *= 3.f;
+        CHECK(why(bad, proj, light, 1024) == kShadowFitView, "a scaled view: reason %d", why(bad, proj, light, 1024));
+        const float noLight[4] = {0.f, 0.f, 0.f, 0.f};
+        CHECK(why(view, proj, noLight, 1024) == kShadowFitLight, "no light: reason %d", why(view, proj, noLight, 1024));
     }
 
     // 4. The numbers quoted in the documentation: radius and texel size of the three slices for a 45 degree view at 16:9.

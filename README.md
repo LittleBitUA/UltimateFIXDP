@@ -32,8 +32,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.34.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: three things to try and tell us about: steady sun shadows, the console's bloom, and a frame time breakdown for those whose game is slow — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.35.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: "Steady sun shadows" did nothing in 0.8.34 because of a fault of the mod; it is fixed, please try the option again — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -206,6 +206,10 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.35**
+
+- **"Steady sun shadows" did nothing in 0.8.34; now it can work** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): with the option on, the shadows stayed exactly as they were. The fault was the mod's. The game draws its picture as a mirror of the world (its camera's horizontal scale is negative), the mod's arithmetic took such a camera for "not what it expects" and handed every shadow map back to the game's own fit. We found it by reading how the game builds its camera, after the reporter wrote that nothing had changed. From this version the option does engage. Nobody has seen its picture in the game yet, so please try it again in daylight: **F10 → Game and world → Experimental → "Steady sun shadows"**, and send a screenshot and `UltimateFix\ufx.log`. The log now tells every case apart in lines that begin with `stable shadows:`: whether the game drew sun shadows at all, whether the mod fitted the maps, and if not, why.
+
 **0.8.34**
 
 Three things to try. All are off until you switch them on, and we ask you to test them: tell us what you see in an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), with a screenshot and the file `UltimateFix\ufx.log`.
@@ -213,13 +217,6 @@ Three things to try. All are off until you switch them on, and we ask you to tes
 - **Steady sun shadows** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): the edges of shadows crawl and "dance" as the camera moves or turns, in the game without the mod too. The game fits its three shadow maps to the view anew every frame, turned along the camera's direction, so no pixel of a map stays on its spot of the ground. With **F10 → Game and world → Experimental → "Steady sun shadows"** the mod fits them: a map keeps its direction in the world and moves by whole pixels only. It changes at once, so switch it on and off while looking at the same shadow. Nobody has seen this version in the game yet. Possible price: softer nearest shadows (raise "Shadow map size"), thin stripes on lit surfaces, a shadow standing off its object.
 - **Console bloom**: the glow round lamps and bright surfaces is a small picture stretched over the screen: 256x144 on the Xbox 360 at any resolution, but on PC it grows with the 3D resolution, so the higher the resolution, the narrower the glow. **F10 → Game and world → Experimental → "Console bloom"** makes it the console's size. It ran on the author's machine; it has not been compared with the console. Changes nothing at 1280x720 and below.
 - **Frame time breakdown in the log**: if the game is slow for you, switch on **F10 → System → Diagnostics → "Frame time breakdown in the log"**, play a few minutes where it is slow and send `ufx.log`. Every ten seconds it writes what a frame was spent on: the game's world, the physics, the drawing, the mod itself, showing the frame. It changes nothing in the game and tells us what to speed up.
-
-**0.8.33**
-
-- **Why the videos were black, found and fixed**: the game places every flat picture (a frame of a video, the interface) by one shader constant, and a pass of the mod that ran before the final picture left that constant changed, so the video was drawn off the screen. Every pass of the mod now writes the shader constants back itself. The mod's author ran it: videos play with "Dark particles as on the console" switched on. That row stays off by default.
-- **A mod's textures switch without a restart**: switching a mod with textures on or off on the Mods page now shows in the running game at once (seen working by the mod's author). On by default; the switch "Textures without a restart" at the top of the Mods page turns it off and is used from the next start. A mod's texts and game files still need a restart.
-- **A replacement texture keeps its own smaller levels**: a DDS replacement that carries its own mip levels is now loaded with them. Before, a texture the game keeps in one level got one level of the replacement too.
-- **A placed dog stood like a person**: the "Character" row of the photo page gave every model the residents' stance, and on a dog that bent the body into a person's pose. A dog now gets the dogs' own stance, and its body-motion row walks the dogs' motions. Not run in the game.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -414,8 +411,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.34.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: три речі на пробу, про які просимо розповісти: стабільні тіні сонця, консольне світіння й розкладка часу кадру для тих, у кого гра гальмує — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.35.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: «Стабільні тіні сонця» у 0.8.34 не діяли через помилку мода; виправлено, просимо спробувати опцію ще раз — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -586,6 +583,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.35**
+
+- **«Стабільні тіні сонця» у 0.8.34 не діяли; тепер можуть** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): з увімкненою опцією тіні лишалися точнісінько такими, як були. Помилка була в моді. Гра малює картинку як дзеркальне відбиття світу (горизонтальний масштаб її камери від'ємний), а арифметика мода вважала таку камеру «не тим, чого вона чекає», і щоразу віддавала мапи тіней назад ігровій підгонці. Знайшли це, прочитавши, як гра будує камеру, після того як автор звіту написав, що нічого не змінилося. Від цієї версії опція справді вмикається. Її картинку в грі ще ніхто не бачив, тож просимо спробувати ще раз удень: **F10 → Гра і світ → Експериментальне → «Стабільні тіні сонця»**, і надіслати знімок екрана та `UltimateFix\ufx.log`. Журнал тепер розрізняє всі випадки в рядках, що починаються з `stable shadows:`: чи малювала гра тіні сонця взагалі, чи підігнав мапи мод, а якщо ні, то чому.
+
 **0.8.34**
 
 Три речі на пробу. Усі вимкнені, доки ви їх не ввімкнете, і ми просимо їх перевірити: напишіть, що побачили, в [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues), зі знімком екрана й файлом `UltimateFix\ufx.log`.
@@ -593,13 +594,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Стабільні тіні сонця** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): краї тіней повзуть і «танцюють», коли рухається чи повертається камера; так робить і гра без мода. Гра щокадру заново підганяє три мапи тіней під погляд, повертаючи їх за напрямком камери, тож жоден піксель мапи не лишається на своєму місці на землі. З **F10 → Гра і світ → Експериментальне → «Стабільні тіні сонця»** мапи підганяє мод: вони тримають напрямок у світі й зсуваються лише на цілі пікселі. Змінюється одразу, тож вмикайте й вимикайте, дивлячись на ту саму тінь. Цю версію в грі ще ніхто не бачив. Можлива ціна: м'якші найближчі тіні (збільште «Розмір мап тіней»), тонкі смуги на освітлених поверхнях, тінь, що відстає від предмета.
 - **Консольне світіння**: ореол навколо ламп і яскравих поверхонь — це маленька картинка, розтягнута на екран: на Xbox 360 вона 256x144 за будь-якої роздільності, а на ПК росте разом із роздільністю 3D, тож що вища роздільність, то вужчий ореол. **F10 → Гра і світ → Експериментальне → «Консольне світіння»** робить її консольного розміру. На машині автора запрацювало; з консоллю не порівнювали. При 1280x720 і менше нічого не змінює.
 - **Розкладка часу кадру в журнал**: якщо гра у вас гальмує, увімкніть **F10 → Система → Діагностика → «Розкладка часу кадру в журнал»**, пограйте кілька хвилин там, де гальмує, і надішліть `ufx.log`. Кожні десять секунд туди записується, на що пішов кадр: світ гри, фізика, малювання, сам мод, показ кадру. На гру це не впливає, а нам покаже, що прискорювати.
-
-**0.8.33**
-
-- **Чому відеоролики були чорні: знайдено й виправлено**: кожну пласку картинку (кадр ролика, інтерфейс) гра ставить на екран за однією константою шейдера, а прохід мода, що працював перед фінальною картинкою, лишав цю константу зміненою, тож ролик малювався поза екраном. Тепер кожен прохід мода сам повертає константи шейдерів на місце. Автор мода перевірив: ролики йдуть з увімкненими «Темними частинками, як на консолі». Сам рядок типово лишається вимкненим.
-- **Текстури мода перемикаються без перезапуску**: увімкнення чи вимкнення мода з текстурами на сторінці «Моди» тепер видно одразу, у запущеній грі (автор мода бачив це в грі). Типово увімкнено; перемикач «Текстури без перезапуску» вгорі сторінки модів вимикає це й діє з наступного запуску. Тексти й файли гри з мода, як і раніше, потребують перезапуску.
-- **Замінена текстура зберігає власні менші рівні**: заміна у форматі DDS із власними рівнями деталізації тепер завантажується разом із ними. Раніше текстура, яку гра тримає в одному рівні, отримувала й один рівень заміни.
-- **Поставлений собака стояв як людина**: рядок «Персонаж» у фоторежимі давав кожній моделі стійку мешканців міста, і на собаці це згинало тіло в людську позу. Тепер собака отримує собачу стійку, а рядок анімації тіла перебирає собачі рухи. У грі не перевірено.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
