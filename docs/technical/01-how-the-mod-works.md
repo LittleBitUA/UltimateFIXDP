@@ -262,9 +262,11 @@ The keys of 0.8.2:
 | `CarTwoWheelGrip` | 0 | 0 to 3 | at once |
 | `CarMassCentre` | 0 | 0 to 3 (units higher; lower in 0.8.30) | at once |
 | `CarDownforce` | 0 | 0 to 3 (each wheel on the road carries 1.5, 2, 3 times its standing load; another law before 0.8.36) | at once |
+| `PhysicsFullWeight` | 0 | 0 or 1 (the physics library stops dividing gravity by the number of shapes a body touches; every body is affected) | at once |
 | `SunLightDistance` | 1000 | 1000 to 10000 | at once |
 | `TwoSidedModels` | 0 | 0 or 1 | at once |
 | `SceneFloor` | 0 | 0 or 1 | at once |
+| `ConsoleShadowSpray` | 0 | 0 or 1 (the shadows' spray effects and pictures rebuilt as on the console) | after a restart |
 | `ConsoleBlur` | 0 | 0 or 1 | at once |
 | `ConsoleBlurRows` | 144 | 72 to 720 (144 = the console's 256x144) | at once |
 | `ConsoleBloom` | 0 | 0 or 1 | at once |

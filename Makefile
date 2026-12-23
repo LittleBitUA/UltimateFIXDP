@@ -166,6 +166,14 @@ test: test-netproto
 test-netproto: $(OUT)/test_netproto
 	$(OUT)/test_netproto
 
+# the console's spray of the shadows rebuilt from the PC game's green set (src/spray.h, issue 41)
+$(OUT)/test_spray: tests/test_spray.cpp src/spray.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_spray.cpp
+test: test-spray
+test-spray: $(OUT)/test_spray
+	$(OUT)/test_spray
+
 # the table of switchable textures (LiveTextures), driven as texture_override.cpp drives it
 $(OUT)/test_pairtable: tests/test_pairtable.cpp src/pairtable.h
 	@mkdir -p $(OUT)
