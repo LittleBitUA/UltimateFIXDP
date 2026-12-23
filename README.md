@@ -32,8 +32,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.36.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: why the car goes onto two wheels is found (its wheels carry a quarter of its weight), and the experimental downforce is rebuilt from that — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.37.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: the console's bright spray of the shadows can be rebuilt from the game's own files, and there is a second experimental way to keep the car on four wheels — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -206,13 +206,14 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.37**
+
+- **The shadows' spray as on the Xbox 360** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): when a shadow is hit, the console shows bright magenta drops and the PC version a dark splash. The cause is found in the game's files: the Director's Cut keeps one and the same effect under the five names of the spray effects, with two darkened pictures, where the console has five different effects and bright pictures. The console's set is still in the game's archives in another colour, and the mod can now rebuild it from there when the game starts; the five rebuilt effect files equal the console's byte for byte. **F10 → Game and world → Experimental → "Shadows' spray as on the Xbox 360"**, then restart the game. Nothing is downloaded and the game's files are not changed. Not checked in the game yet. The dark cloud a shadow dies with on the console is a separate difference, and its cause is not found.
+- **A second way to keep the car on four wheels** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): a new row in the same place, **"Full weight of bodies in the physics"**, switches off the division of weight in the game's physics library that 0.8.36 found, instead of pushing the car down. The springs then carry the car's whole weight, which is what "Car's downforce" at Medium reaches by its push; the difference is that this row acts on every car and every loose body of the game, at any speed. It is there for comparison: drive with the downforce, then with this row instead (while it is on, the downforce row does nothing). Also read from the reporter's trace: the inner front wheel leaves the road first because the front suspension has less room to extend than the rear. Not checked in the game.
+
 **0.8.36**
 
 - **The car on two wheels: the cause is found, and the downforce is now strong enough to matter** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling sent a full trace of a drive, 20,715 physics steps. It shows that while all four wheels are on the road they carry only a quarter of the car's weight: the game's physics library divides gravity by the number of things the body touches. So the suspension stands almost fully extended, and when the body leans by two degrees in a turn, the inner wheels hang in the air; in half of the cases the first wheel to leave the road is the inner front one. The trace also shows why our earlier rows did not help. The downforce of 0.8.30 added about a tenth to the wheels' load, because a push down is divided the same way and our figure for the car's weight was half the real one. Moving the mass centre makes things worse in both directions. **F10 → Game and world → Experimental → "Car's downforce"** is rebuilt from what was measured: every wheel touching the road carries 1.5, 2 or 3 times what it carries when the car stands, with no push in the air and none at rest, and the mass centre is raised by as much as the push presses the body down, so that it stays level with the road, where the game keeps it. Start with "Medium (x2)". Not checked in the game yet: a drive with "Full car trace to a file" on will show whether the wheels stay down.
-
-**0.8.35**
-
-- **"Steady sun shadows" did nothing in 0.8.34; now it can work** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): with the option on, the shadows stayed exactly as they were. The fault was the mod's. The game draws its picture as a mirror of the world (its camera's horizontal scale is negative), the mod's arithmetic took such a camera for "not what it expects" and handed every shadow map back to the game's own fit. We found it by reading how the game builds its camera, after the reporter wrote that nothing had changed. From this version the option does engage. Nobody has seen its picture in the game yet, so please try it again in daylight: **F10 → Game and world → Experimental → "Steady sun shadows"**, and send a screenshot and `UltimateFix\ufx.log`. The log now tells every case apart in lines that begin with `stable shadows:`: whether the game drew sun shadows at all, whether the mod fitted the maps, and if not, why.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -407,8 +408,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.36.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: знайдено, чому машина стає на два колеса (її колеса несуть чверть ваги), і експериментальний притиск перероблено за цим — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.37.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: яскраві консольні бризки тіней можна зібрати з власних файлів гри, і є другий експериментальний спосіб утримати машину на чотирьох колесах — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -579,13 +580,14 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.37**
+
+- **Бризки тіней, як на Xbox 360** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): коли влучаєте в тінь, на консолі з неї летять яскраві пурпурові краплі, а на ПК видно темну пляму. Причину знайдено у файлах гри: у Director's Cut під п'ятьма назвами ефектів бризок лежить один і той самий ефект із двома затемненими картинками, а на консолі це п'ять різних ефектів і яскраві картинки. Консольний набір зберігся в архівах гри в іншому кольорі, і мод тепер уміє зібрати його звідти під час запуску; п'ять зібраних файлів ефектів збігаються з консольними байт у байт. **F10 → Гра і світ → Експериментальне → «Бризки тіней, як на Xbox 360»**, потім перезапустіть гру. Нічого не завантажується, файли гри не змінюються. У грі ще не перевірено. Темна хмара, з якою тінь гине на консолі, — окрема відмінність, її причину не знайдено.
+- **Другий спосіб утримати машину на чотирьох колесах** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): новий рядок там само, **«Повна вага тіл у фізиці»**, не тисне машину вниз, а вимикає в бібліотеці фізики гри той поділ ваги, який знайшла версія 0.8.36. Пружини тоді несуть усю вагу машини, тобто те саме, чого «Притиск машини до дороги» на рівні «Середній» досягає силою; різниця в тому, що цей рядок діє на всі машини й усі вільні тіла гри, на будь-якій швидкості. Він потрібен для порівняння: проїдьте з притиском, а потім із цим рядком замість нього (поки він увімкнений, рядок притиску нічого не робить). Із запису гравця також видно, чому першим від дороги відривається внутрішнє переднє колесо: передній підвісці лишається менше ходу на розтискання, ніж задній. У грі не перевірено.
+
 **0.8.36**
 
 - **Машина на двох колесах: причину знайдено, а притиск тепер достатньо сильний** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): гравець, який звітує про керування машиною, надіслав повний запис поїздки, 20 715 кроків фізики. Запис показує: поки всі чотири колеса на дорозі, вони несуть лише чверть ваги машини, бо бібліотека фізики гри ділить силу тяжіння на кількість дотиків тіла. Тому підвіска стоїть майже повністю розтиснута, і щойно кузов у повороті нахиляється на два градуси, внутрішні колеса повисають у повітрі; у половині випадків першим від дороги відривається внутрішнє переднє. Із запису видно й те, чому не допомогли наші попередні рядки. Притиск версії 0.8.30 додавав колесам близько десятої частини навантаження: сила, що тисне вниз, ділиться так само, а вагу машини ми порахували вдвічі меншою за справжню. Зміщення центра мас погіршує справу в обидва боки. **F10 → Гра і світ → Експериментальне → «Притиск машини до дороги»** перероблено за виміряним: кожне колесо, що торкається дороги, несе в 1,5, 2 або 3 рази більше, ніж у машини, яка стоїть; у повітрі й на місці сили немає, а центр мас піднімається на стільки, на скільки сила притискає кузов, щоб він лишився на рівні дороги, де його тримає гра. Почніть із «Середній (×2)». У грі ще не перевірено: поїздка з увімкненим «Повним записом машини у файл» покаже, чи тримаються колеса дороги.
-
-**0.8.35**
-
-- **«Стабільні тіні сонця» у 0.8.34 не діяли; тепер можуть** ([#39](https://github.com/LittleBitUA/UltimateFIXDP/issues/39)): з увімкненою опцією тіні лишалися точнісінько такими, як були. Помилка була в моді. Гра малює картинку як дзеркальне відбиття світу (горизонтальний масштаб її камери від'ємний), а арифметика мода вважала таку камеру «не тим, чого вона чекає», і щоразу віддавала мапи тіней назад ігровій підгонці. Знайшли це, прочитавши, як гра будує камеру, після того як автор звіту написав, що нічого не змінилося. Від цієї версії опція справді вмикається. Її картинку в грі ще ніхто не бачив, тож просимо спробувати ще раз удень: **F10 → Гра і світ → Експериментальне → «Стабільні тіні сонця»**, і надіслати знімок екрана та `UltimateFix\ufx.log`. Журнал тепер розрізняє всі випадки в рядках, що починаються з `stable shadows:`: чи малювала гра тіні сонця взагалі, чи підігнав мапи мод, а якщо ні, то чому.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 

@@ -598,6 +598,12 @@ static const char kDefaultIni[] =
     "; downforce row does nothing. A model says it is about as good as the downforce at its Medium level; the point of the row\r\n"
     "; is to see whether the division is the cause. Changes at once.\r\n"
     "PhysicsFullWeight=0\r\n"
+    "; The shadows' spray as on the Xbox 360 (issue 41): bright magenta drops instead of the PC game's dark splash. The PC game\r\n"
+    "; has one description under the five names W0SPL008..012 and dark pictures in the packs BLOOD_SP07 / BLOOD_SP08; the\r\n"
+    "; console's five descriptions and two pictures are rebuilt at start from the game's own \"green\" set (nothing is\r\n"
+    "; downloaded) into UltimateFix\\cache\\spray and loaded in place of the game's. A mod's own file of the same name wins.\r\n"
+    "; Takes effect after a restart. Not seen in the game yet.\r\n"
+    "ConsoleShadowSpray=0\r\n"
     "; The full trace of the car you drive, for reports about its handling: 1 = on. It changes nothing in the game. While the car\r\n"
     "; moves, every call of its control becomes one line of UltimateFix\\car_trace.csv: time, speed, steering, the body's place,\r\n"
     "; orientation, velocity and turn rate, the mass centre, and for every wheel its load, the point and directions of its\r\n"
@@ -963,6 +969,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarLog = ranged(L"CarLog", 0, 0, 1);
         g_cfg.expCarTrace = ranged(L"CarTrace", 0, 0, 1);
         g_cfg.expFullWeight = ranged(L"PhysicsFullWeight", 0, 0, 1);
+        g_cfg.expConsoleSpray = ranged(L"ConsoleShadowSpray", 0, 0, 1);
         g_cfg.expCarTwoWheelGrip = ranged(L"CarTwoWheelGrip", 0, 0, 3);
         g_cfg.expCarMassCentre = ranged(L"CarMassCentre", 0, 0, 3);
         g_cfg.expCarDownforce = ranged(L"CarDownforce", 0, 0, 3);
