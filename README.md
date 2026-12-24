@@ -219,7 +219,7 @@ port with the Xbox 360 original:
 
 - **The multiplayer is still being tested, and we ask you to join in** (_experimental_). Below is everything new in it since 0.8.38.
 - **A crash on changing the location is fixed**: with a session running, going into a building could crash the game, because the other players' figures outlived the old location. The mod now takes them away before the change and puts them back after it. Fixed from two logs and the game's code, not yet run in the game.
-- **Places**: `/go` in the chat or the Multiplayer page takes you to 20 buildings of the town, inside or to the door; `/all` gathers every player there.
+- **Places**: `/go` in the chat or the Multiplayer page takes you to 19 buildings of the town, inside or to the door; `/all` gathers every player there.
 - **Friendly fire** (`/ff`): players can hurt each other. The beaten one gets no Game Over: he falls, his health comes back, and nobody can touch him for five seconds. Everybody has a health bar over the head. `/heal` restores your health, but not within ten seconds of the last hit.
 - **Races** on the town's three circuits for all players: `/race 1`, `2` or `3`.
 - **Time and weather for everybody**: `/time 18:30`, `/weather rain`.
@@ -616,7 +616,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 - **Мультиплеєр ще тестуємо, просимо приєднуватися** (_експериментально_). Нижче — усе, що в ньому нового після 0.8.38.
 - **Виправлено краш під час зміни локації**: коли сеанс уже йшов, перехід у будівлю міг обвалити гру, бо фігури інших гравців переживали стару локацію. Тепер мод прибирає їх перед переходом і ставить заново після нього. Виправлено за двома журналами й кодом гри, у самій грі ще не запускали.
-- **Локації**: `/go` у чаті або сторінка «Мультиплеєр» ведуть до 20 будівель міста, всередину чи до входу; `/all` збирає там усіх гравців.
+- **Локації**: `/go` у чаті або сторінка «Мультиплеєр» ведуть до 19 будівель міста, всередину чи до входу; `/all` збирає там усіх гравців.
 - **Вогонь по своїх** (`/ff`): гравці можуть шкодити одне одному. Переможений не бачить Game Over: він падає, здоров'я повертається, і п'ять секунд його ніхто не чіпає. Над головою кожного — смужка здоров'я. `/heal` відновлює ваше здоров'я, але не раніше ніж за десять секунд після останнього влучання.
 - **Перегони** трьома трасами міста для всіх гравців: `/race 1`, `2` або `3`.
 - **Час і погода для всіх**: `/time 18:30`, `/weather дощ`.

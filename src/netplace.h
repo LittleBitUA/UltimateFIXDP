@@ -46,10 +46,14 @@ inline const Place& PlaceOf(uint32_t value) {
     const uint32_t i = (value > kOutside ? value - kOutside : value) - 1u;
     return places[i < (uint32_t)kPlaces ? i : 0];
 }
+// Nobody is taken to number 5, inside or to its door: the place gives the story away. The others keep their numbers (they go over
+// the wire, and players know them); whoever is in there is still known to be in a building (PlaceByArea).
+constexpr uint32_t kPlaceClosed = 5;
+constexpr int kPlacesOpen = kPlaces - 1;
 // 1..kPlaces inside, 101..100 + kPlaces before the door
 inline bool PlaceOk(uint32_t value) {
     if (value > kOutside) value -= kOutside;
-    return value >= 1 && value <= (uint32_t)kPlaces;
+    return value >= 1 && value <= (uint32_t)kPlaces && value != kPlaceClosed;
 }
 // The number of the building an area is, 0 = none of the table.
 inline int PlaceByArea(uint32_t area) {

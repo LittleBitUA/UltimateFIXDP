@@ -279,12 +279,22 @@ void Run(int id, const wchar_t* arg) {
         while (*word == L' ') ++word;
         const bool outside = Word(word, L"out") || Word(word, L"двір") || Word(word, L"надвір");
         const u32 value = (u32)number + (outside ? net::kOutside : 0u);
-        if (number < 1 || number > net::kPlaces || (*word && !outside)) {
+        if (number < 1 || number > net::kPlaces || !net::PlaceOk((u32)number) || (*word && !outside)) {
             g_lineCount = 0;  // (the list and what is said about it take the whole chat)
-            for (int i = 1; i <= net::kPlaces; i += 2) {
-                const net::Place &a = net::PlaceOf((u32)i), &b = net::PlaceOf((u32)(i < net::kPlaces ? i + 1 : i));
-                if (i < net::kPlaces) wsprintfW(line, L"* %d. %s;  %d. %s", i, En() ? a.en : a.uk, i + 1, En() ? b.en : b.uk);
-                else wsprintfW(line, L"* %d. %s", i, En() ? a.en : a.uk);
+            int first = 0;  // (two in a line)
+            for (int i = 1; i <= net::kPlaces; ++i) {
+                if (!net::PlaceOk((u32)i)) continue;
+                if (!first) {
+                    first = i;
+                    continue;
+                }
+                const net::Place &a = net::PlaceOf((u32)first), &b = net::PlaceOf((u32)i);
+                wsprintfW(line, L"* %d. %s;  %d. %s", first, En() ? a.en : a.uk, i, En() ? b.en : b.uk);
+                AddLine(line, kOwnLine);
+                first = 0;
+            }
+            if (first) {
+                wsprintfW(line, L"* %d. %s", first, En() ? net::PlaceOf((u32)first).en : net::PlaceOf((u32)first).uk);
                 AddLine(line, kOwnLine);
             }
             if (id == kCmdAll) Own(L"* /all 2 збирає всіх у готелі, /all 2 двір перед входом", L"* /all 2 takes everybody to the hotel, /all 2 out before its door");

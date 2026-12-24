@@ -414,18 +414,20 @@ void NetPage(float left, float top, float right, float bottom) {
             Button(who, x, y - 5, kPlaceAll);
         }
         y += 34;
-        const int columns = 4, rows = (net::kPlaces + columns - 1) / columns;
+        const int columns = 4, rows = (net::kPlacesOpen + columns - 1) / columns;
         const float gapX = 8, cell = (w - gapX * (columns - 1)) / columns;
         float pitch = (bottom - noteH - y) / rows;
         pitch = pitch > 33 ? 33 : pitch < 24 ? 24 : pitch;
         const float cellH = pitch - 5;
-        for (int i = 0; i < net::kPlaces; ++i) {
-            const net::Place& p = net::PlaceOf((u32)i + 1u);
+        for (int number = 1, i = 0; number <= net::kPlaces; ++number) {
+            if (!net::PlaceOk((u32)number)) continue;
+            const net::Place& p = net::PlaceOf((u32)number);
             const float px = left + (cell + gapX) * (float)(i % columns), py = y + pitch * (float)(i / columns);
             if (py + cellH > bottom - noteH) break;  // (a panel made small: /go has them all)
             FillRoundFramed(px, py, cell, cellH, 6, kSelected, kLine2);
             DrawFitted(T(p.uk, p.en), px + 10, py + (cellH - 17) * 0.5f, kText, 13, cell - 20);
-            AddHit(px, py, cell, cellH, kPlace, i + 1);
+            AddHit(px, py, cell, cellH, kPlace, number);
+            ++i;
         }
     } else {
     // ---- the list

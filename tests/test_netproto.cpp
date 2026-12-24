@@ -1712,7 +1712,7 @@ static void FightTests() {
         {
             WireList bad;
             memcpy(&bad, LastSent(0, 2, kListMark).data, sizeof bad);
-            for (int place : {0, kPlaces + 1, 100, 101 + kPlaces, 255}) {  // a place that is none
+            for (int place : {0, 5, 105, kPlaces + 1, 100, 101 + kPlaces, 255}) {  // a place that is none
                 ++bad.placeId;
                 bad.place = (uint8_t)place;
                 Inject(c, &bad, sizeof bad, host.ip, host.port);
@@ -2653,7 +2653,7 @@ int main() {
             CHECK(back.health == 0);
         }
         // the places: every number leads to a building of its own, and only those numbers are places
-        for (uint32_t v = 0; v < 600; ++v) CHECK(PlaceOk(v) == ((v >= 1 && v <= (uint32_t)kPlaces) || (v > kOutside && v <= kOutside + (uint32_t)kPlaces)));
+        for (uint32_t v = 0; v < 600; ++v) CHECK(PlaceOk(v) == (v != 5 && v != 105 && ((v >= 1 && v <= (uint32_t)kPlaces) || (v > kOutside && v <= kOutside + (uint32_t)kPlaces))));
         CHECK(!PlaceOk(0xFFFFFFFFu) && !PlaceByArea(0) && !PlaceByArea(17) && !PlaceByArea(0xFFFFFFFFu));
         for (int i = 1; i <= kPlaces; ++i) {
             const Place& pl = PlaceOf((uint32_t)i);
