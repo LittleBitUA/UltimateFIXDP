@@ -128,6 +128,14 @@ static void Step(int n = 1) {
         }
     }
 }
+static void RunsTo(Sim& s, int n) {
+    struct To { int t; } to = {n};
+    s.play.TellRuns(n, [](void* c, const StoryMsg& m) { g_air.push_back({g_now + g_lag, ((To*)c)->t, m}); }, &to);
+}
+static void Deaf() {  // no word of an event gets through, the state does
+    for (size_t k = 0; k < g_air.size();)
+        if (g_air[k].m.kind >= kStEvent) g_air.erase(g_air.begin() + (long)k); else ++k;
+}
 static void Begin() {
     g_air.clear();
     g_now += 100000;
@@ -227,6 +235,80 @@ int main() {
     CHECK(!g_sim[1].play.PutsOff(same));
     Step(600);
     CHECK(!g_sim[1].play.PutsOff(other));
+    // One whose game is still loading hears nothing; he is told what runs when he comes, and sees it whole: once, answered alike.
+    for (int early = 0; early < 2; ++early) {  // 1 = he begins the same scene himself before that word reaches him
+        Begin();
+        CHECK(Trigger(g_sim[0], kScripts[1]));
+        for (int t = 0; t < 275; ++t) { Step(); Deaf(); }
+        CHECK(g_sim[1].shown == 0 && !g_sim[0].procs.empty());
+        CHECK(g_sim[0].play.At(0).count == 1);  // the dice have fallen
+        if (early) CHECK(Trigger(g_sim[1], kScripts[1]));
+        for (int n = 1; n < 3; ++n) RunsTo(g_sim[0], n);
+        Step(600);
+        CHECK(Agree());
+        CHECK(g_sim[0].mem.item == 5 && g_sim[1].shown == (early ? 0 : 1) && g_sim[2].shown == 1);
+    }
+    // told again while it is shown: nothing twice; the values he has had are not offered to a later question again
+    Begin();
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    Step(20);
+    const PlayValue v1 = {7, 1, 0, false}, v2 = {7, 2, 0, false};
+    g_sim[0].play.Decided(0, v1);
+    Step(10);
+    int here = g_sim[1].play.At(0).phase == StoryPlay::kRunning ? 0 : -1;
+    CHECK(g_sim[1].play.ShownHere(g_sim[0].play.At(0).e, g_now) == StoryPlay::kShows);
+    PlayValue got = {};
+    CHECK(here == 0 && g_sim[1].play.ValueFor(0, 7, &got) == StoryPlay::kValue && got.result == 1);
+    g_sim[1].play.Left(0, g_now);  // (the link broke: taken for gone)
+    RunsTo(g_sim[0], 1);
+    Step(10);
+    CHECK(!g_sim[1].play.At(0).ended && g_sim[1].play.ValueFor(0, 7, &got) == StoryPlay::kWait);
+    g_sim[0].play.Decided(0, v2);
+    Step(10);
+    CHECK(g_sim[1].play.ValueFor(0, 7, &got) == StoryPlay::kValue && got.result == 2);
+    for (int k = 0; k < 600 && g_sim[1].play.Busy(); ++k) Step();
+    CHECK(g_sim[1].play.ShownHere(g_sim[0].play.At(0).e, g_now) == StoryPlay::kWas);
+    Step(600);
+    CHECK(Agree() && g_sim[0].mem.item == 5 && g_sim[1].shown == 1);
+    // told again when it is over here already
+    g_sim[0].play.Started([] { PlayEvent e = {}; e.dsb = kScripts[1].dsb; e.ev = kScripts[1].ev; e.cls = kScripts[1].cls; return e; }(), Run(g_sim[0], &kScripts[1]), g_now);
+    PlayEvent was = g_sim[0].play.At(0).e;
+    Step(20);
+    CHECK(g_sim[1].play.ShownHere(was, g_now) == StoryPlay::kWas);  // (the script saw its flag and ended at once)
+    Step(1200);
+    CHECK(g_sim[1].play.ShownHere(was, g_now) == StoryPlay::kNew);
+    const int shown = g_sim[1].shown;
+    static std::vector<StoryMsg> again;
+    again.clear();
+    StoryPlay::TellStart(was, [](void*, const StoryMsg& x) { again.push_back(x); }, nullptr);
+    { bool on; for (const StoryMsg& x : again) g_sim[1].play.Take(x, g_now, &on); }
+    Step(20);
+    CHECK(g_sim[1].shown == shown);
+    // a leader who counts anew: his old event is over, the new one with the same number is another
+    Begin();
+    CHECK(Trigger(g_sim[1], kScripts[2]));
+    Step(20);
+    g_sim[1].procs.clear();
+    g_sim[1].play.Bind({&g_sim[1], TellIt, Wish, Ready, StartIt, AliveIt, SkipIt, MirrorIt}, 1);
+    g_air.clear();
+    CHECK(Trigger(g_sim[1], kScripts[0]));
+    Step(10);
+    CHECK(g_sim[0].play.At(0).ended && g_sim[0].play.At(1).phase == StoryPlay::kRunning && !g_sim[0].play.At(1).ended);
+    // only his own events are told by a caller whose link broke
+    Begin();
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    Step(20);
+    again.clear();
+    g_sim[1].play.TellRuns(-1, [](void*, const StoryMsg& x) { again.push_back(x); }, nullptr);
+    CHECK(again.empty());
+    g_sim[0].play.TellRuns(-1, [](void*, const StoryMsg& x) { again.push_back(x); }, nullptr);
+    CHECK(again.size() == 4);
+    // the leader waits for a game that is loading
+    Begin();
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    for (int t = 0; t < 170; ++t) { g_now += 16; }
+    CHECK(!g_sim[0].play.Gathered(0, 6, g_now, 4));
+    CHECK(g_sim[0].play.Gathered(0, 6, g_now, 0));
     // an event at a place the game does not have
     for (int k = 0; k < 3; ++k) {
         Begin();

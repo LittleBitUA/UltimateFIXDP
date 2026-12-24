@@ -49,16 +49,18 @@ While a mirrored scene runs (section 4), what it changes is held back until it e
 Every event of the story is a DSB script started by one function, `FUN_0070E300` (95 callers). The mod asks the script itself what it is: whether it takes the controls away, shows a scene or a film, changes the place or the chapter. Those are shared; pedestrians' routines and clock scripts stay each game's own.
 
 - Whoever's game starts such an event **leads** it. The others start the same event of their own copy: a **mirror**.
-- The start waits up to 2.5 seconds for players nearby and up to 25 seconds for one who is on the way from another place.
+- The start waits up to 2.5 seconds for players nearby and up to 25 seconds for one who is on the way from another place, or whose game is still loading.
+- A place's own script (event 30001, started by `FUN_00446AF0` at every arrival) begins its scenes with the command `0Bh`, which runs another script inside the same process, so `FUN_0070E300` never hears of them. The opening scene of a new game is one of these. The mod looks at that command in such scripts and shares the scene by itself; the rest of the place's script stays each game's own.
+- A game that comes into the story while a scene runs is told the start, what was decided so far and whether the scene was skipped. The same telling repairs a link that broke. A start that is known already is not begun twice.
 - Answers, timed buttons and random numbers are the leader's. `FUN_00447B50` runs every command of a script; when a mirror comes to a command whose result the leader decided, it waits for that value and takes it. A command is known by its place in the script: the interpreter (`FUN_00722B70`) copies each header to the same spot on the stack (`FUN_00448C20`), so the pointer a command gets says nothing.
-- Pages of a talk turn when the leader turns them. A scene is skipped for everybody when the leader skips it.
+- Pages of a talk turn when the leader turns them; a player whose leader is at another page already, or who has waited eight seconds, turns his own. A scene is skipped for everybody when the leader skips it.
 - If the leader leaves or says nothing for long, the mirror decides for itself. Nothing waits for ever.
 - The same event begun in two games at once is led by the lower number.
 - Scripts the game asks for only once, such as what follows an enemy's death (`0049973B`), are begun after another player's scene instead of being refused.
 
 ## 5. Places and their things
 
-When the story changes the place, everybody goes. Into the story's buildings the others follow by themselves; elsewhere players may be apart. `/come` takes York to another player.
+When the story changes the place, everybody goes. The game goes there by its own return after a Game Over (`0061B51F`: `CEvent+29h` lets the place's own script run). An event the game keeps for its next start (`CGame+8C5ECh`, bit `1000000h`) is put aside on the way, or it would run in the wrong place. Into the story's buildings the others follow by themselves; elsewhere players may be apart. `/come` takes York to another player.
 
 The game's tables of a place are read when a thing is **made**, so a changed table alone would show only after leaving and coming back. For the place York stands in the mod does this at once:
 

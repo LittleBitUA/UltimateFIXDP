@@ -70,7 +70,7 @@ public:
         uint8_t here, coming;  // (a leader's) the players whose games show it, and who are on their way
         int id;
         uint32_t since, endedAt;
-        int count;
+        int count, known;  // known = how many of the values that come next are here already (the start was told again)
         PlayValue value[kValues];
         bool used[kValues];
     };
@@ -223,15 +223,47 @@ public:
             r->ended = true;
         } else if (m.kind == kStEventSkip) {
             r->skipped = true;
-        } else if (r->count < kValues) {
-            r->used[r->count] = false;
-            r->value[r->count++] = {m.b, m.c, m.d & 0x7FFFFFFFu, (m.d >> 31) != 0};
-        } else {  // a script that decides without end: the oldest are let go
-            for (int i = 1; i < kValues; ++i) { r->value[i - 1] = r->value[i]; r->used[i - 1] = r->used[i]; }
-            r->value[kValues - 1] = {m.b, m.c, m.d & 0x7FFFFFFFu, (m.d >> 31) != 0};
-            r->used[kValues - 1] = false;
+        } else if (r->known > 0) {
+            --r->known;
+        } else {
+            Keep(r, {m.b, m.c, m.d & 0x7FFFFFFFu, (m.d >> 31) != 0});
         }
         return true;
+    }
+
+    // The events that run now, told whole to a player whose game has just come into the story (or was away for a while): the start,
+    // everything decided so far, the skip. `who` leads his own ones himself. A game that knows them already takes nothing twice.
+    // `who` = -1: this game's own events only, for a link that broke.
+    void TellRuns(int who, void (*tell)(void*, const StoryMsg&), void* ctx) const {
+        for (const Run& r : run_) {
+            if (r.phase == kFree || r.ended || r.e.who == who || (who < 0 && r.phase != kOwn)) continue;
+            TellStart(r.e, tell, ctx);
+            StoryMsg m = {};
+            m.who = r.e.who;
+            m.a = r.e.serial;
+            m.kind = kStEventValue;
+            for (int i = 0; i < r.count; ++i) {
+                m.b = r.value[i].mark;
+                m.c = r.value[i].result;
+                m.d = (r.value[i].buttons & 0x7FFFFFFFu) | (r.value[i].condition ? 0x80000000u : 0u);
+                tell(ctx, m);
+            }
+            if (!r.skipped) continue;
+            m.kind = kStEventSkip;
+            m.b = m.c = m.d = 0;
+            tell(ctx, m);
+        }
+    }
+    // Is `e` on this screen as another player's, or was it a moment ago?
+    enum Shown { kNew, kShows, kWas };
+    Shown ShownHere(const PlayEvent& e, uint32_t now) const {
+        for (const Run& r : run_)
+            if (r.phase == kRunning && Same(r.e, e)) return kShows;
+        for (const Run& r : run_)
+            if (r.phase == kGone && Same(r.e, e)) return kWas;
+        for (const Past& p : past_)
+            if (p.at && p.dsb == e.dsb && p.ev == e.ev && now - p.at < kAgainMs) return kWas;
+        return kNew;
     }
 
     // Once an update.
@@ -307,12 +339,13 @@ public:
         return -1;
     }
     const Run& At(int i) const { return run_[i]; }
-    // The leader's script waits at its first command until the others' games are there (`others` = their numbers as bits).
-    bool Gathered(int run, uint8_t others, uint32_t now) {
+    // The leader's script waits at its first command until the others' games are there (`others` = their numbers as bits;
+    // `loading` = those of them whose games are on their way into the story: they cannot say yet that they come).
+    bool Gathered(int run, uint8_t others, uint32_t now, uint8_t loading = 0) {
         if (run < 0 || run_[run].phase != kOwn) return true;
         Run& r = run_[run];
         const uint32_t waited = now - r.since;
-        if (!r.gathered && ((r.here & others) == others || waited >= kComeMs || (waited >= kGatherMs && !(r.coming & others & ~r.here)))) r.gathered = true;
+        if (!r.gathered && ((r.here & others) == others || waited >= kComeMs || (waited >= kGatherMs && !((r.coming | loading) & others & ~r.here)))) r.gathered = true;
         return r.gathered;
     }
     void Decided(int run, const PlayValue& v) {
@@ -325,6 +358,7 @@ public:
         m.c = v.result;
         m.d = (v.buttons & 0x7FFFFFFFu) | (v.condition ? 0x80000000u : 0u);
         g_.tell(g_.ctx, m);
+        Keep(&run_[run], v);  // (for those who come later)
     }
     void Skipped(int run) {
         if (run < 0 || run_[run].phase != kOwn || run_[run].skipped) return;
@@ -349,10 +383,35 @@ public:
 private:
     static constexpr int kPeople = 4;
     struct Part { PlayEvent e; int parts; };
-    struct Past { uint16_t dsb, ev; uint32_t at; };
+    struct Past { uint16_t dsb, ev; uint32_t at; uint8_t who; uint16_t serial; };
     static bool Same(const PlayEvent& a, const PlayEvent& b) { return a.dsb == b.dsb && a.ev == b.ev; }
+    static void Keep(Run* r, const PlayValue& v) {
+        if (r->count == kValues) {  // a script that decides without end: the oldest are let go
+            for (int i = 1; i < kValues; ++i) { r->value[i - 1] = r->value[i]; r->used[i - 1] = r->used[i]; }
+            --r->count;
+        }
+        r->used[r->count] = false;
+        r->value[r->count++] = v;
+    }
     // False: the event is led by this game (a server does not pass the other's start on).
     bool Begin(const PlayEvent& e, uint32_t now) {
+        for (Run& r : run_)
+            if (r.phase > kOwn && r.e.who == e.who && r.e.serial == e.serial) {
+                if (Same(r.e, e)) {  // told again: its leader is there after all, and his values come from the first one
+                    r.ended = false;
+                    r.known = r.count;
+                    TellHere(e, r.phase == kQueued ? 0 : 1);
+                    return true;
+                }
+                r.ended = true;  // (he counts anew: this one is of a game he has left)
+                r.endedAt = now;
+                r.e.serial = 0;
+            }
+        for (const Past& p : past_)  // told again after it was over here
+            if (p.at && p.who == e.who && p.serial == e.serial && p.dsb == e.dsb && p.ev == e.ev && now - p.at < kLongMs) {
+                TellHere(e, 1);
+                return true;
+            }
         for (Run& r : run_)
             if (r.phase == kOwn && Same(r.e, e)) {
                 if (me_ < e.who) return false;
@@ -386,7 +445,7 @@ private:
         r->id = -1;
         r->since = now;
         r->endedAt = 0;
-        r->count = 0;
+        r->count = r->known = 0;
     }
     Run* Room() {
         for (Run& r : run_)
@@ -404,7 +463,7 @@ private:
             if (q.dsb == e.dsb && q.ev == e.ev) { p = &q; break; }
             if (q.at == 0 || (p->at && (int32_t)(q.at - p->at) < 0)) p = &q;
         }
-        *p = {e.dsb, e.ev, (now ? now : 1u)};
+        *p = {e.dsb, e.ev, (now ? now : 1u), e.who, e.serial};
     }
     void Tell(uint8_t kind, uint16_t serial) {
         StoryMsg m = {};

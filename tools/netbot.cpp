@@ -183,7 +183,7 @@ struct Bot {
                 printf("%s: the beginning of run %u: place %u %u %u, chapter %u\n", tag, m.a, m.b & 255, m.b >> 8 & 255, m.b >> 16 & 255, m.c >> 16 & 255);
             } else if (m.kind == kNew || m.kind == kReady) {
                 printf("%s: run %u: %s\n", tag, m.a, m.kind == kNew ? "a new game" : "everything has come");
-                session.TellStory(0, Rec(kRun, m.a));
+                session.TellStory(0, Rec(kRun, m.a, 1));  // (its game is always ready: it plays in the run at once)
             }
             if (m.kind == kStEvent) printf("%s: player %d starts event %u of script %u\n", tag, m.who, m.b >> 16, m.b & 0xFFFF);
             else if (m.kind == kStEventAt) session.TellStory(from, Rec(kStEventHere, m.a, m.who, 1));
