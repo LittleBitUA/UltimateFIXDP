@@ -327,7 +327,7 @@ void PlayersPanel() {
     const int count = NetPlayers(list, net::kMaxPlayers);
     const float w = 760.f, rowH = 34.f, headH = 78.f, h = headH + rowH * (float)count + 14.f, left = 640.f - w * 0.5f, top = 150.f;
     const u32 text = 0xFFF2F4F7, muted = 0xFFB8C0CC, line = 0x30FFFFFF;
-    ui::FillRoundFramed(left, top, w, h, 10, 0xE0101216, 0x40FFFFFF, 1.f);
+    ui::FillRoundFramed(left, top, w, h, 10, 0xF6101216, 0x40FFFFFF, 1.f);  // (at 0xE0 the town's signs showed through the rows)
     wchar_t t[64];
     wsprintfW(t, En() ? L"Players: %d of %d" : L"Гравці: %d з %d", count, net::kMaxPlayers);
     ui::DrawText(t, left + 22, top + 14, text, 19, ui::kSemibold);
@@ -335,7 +335,7 @@ void PlayersPanel() {
         const wchar_t* door = En() ? L"The door is closed" : L"Вхід закрито";
         ui::DrawText(door, left + w - 22 - ui::TextWidth(door, 14), top + 18, 0xFFE0B040, 14);
     }
-    const float cName = left + 58, cRole = left + 250, cDoes = left + 390, cPing = left + 590, cLoss = left + 665, cTime = left + w - 22;
+    const float cName = left + 58, cRole = left + 250, cDoes = left + 390, cPing = left + 575, cLoss = left + 645, cTime = left + w - 22;
     const auto right = [](const wchar_t* s, float x, float y, u32 colour, int px) { ui::DrawPlain(s, x - ui::PlainWidth(s, px), y, colour, px); };
     const auto head = [&](const wchar_t* s, float x, bool atRight) { ui::DrawText(s, atRight ? x - ui::TextWidth(s, 13) : x, top + 50, muted, 13); };
     head(L"№", left + 22, false);
@@ -358,14 +358,16 @@ void PlayersPanel() {
         const wchar_t* does = p.paused ? (En() ? L"paused" : L"на паузі") : !p.here ? (En() ? L"in another place" : L"в іншій локації") : p.inCar ? (En() ? L"in a car" : L"у машині") : (En() ? L"on foot" : L"пішки");
         if (p.muted) wsprintfW(t, En() ? L"%s, no chat" : L"%s, без чату", does);
         else lstrcpyW(t, does);
-        ui::DrawFitted(t, cDoes, y + 4, muted, 15, 160.f);
+        ui::DrawFitted(t, cDoes, y + 4, muted, 15, 135.f);
         if (p.ping >= 0) wsprintfW(t, En() ? L"%d ms" : L"%d мс", p.ping);
         else lstrcpyW(t, L"·");
         right(t, cPing, y + 4, p.ping < 0 ? muted : p.ping < 80 ? 0xFF3CC46A : p.ping < 160 ? 0xFFE0B040 : 0xFFFF8A8A, 15);
         if (p.loss >= 0) wsprintfW(t, L"%d %%", p.loss);
         else lstrcpyW(t, L"·");
         right(t, cLoss, y + 4, p.loss > 4 ? 0xFFFF8A8A : muted, 15);
-        if (p.minutes >= 0) wsprintfW(t, L"%d:%02d", p.minutes / 60, p.minutes % 60);
+        if (p.minutes >= 60) wsprintfW(t, En() ? L"%d h %d min" : L"%d год %d хв", p.minutes / 60, p.minutes % 60);
+        else if (p.minutes > 0) wsprintfW(t, En() ? L"%d min" : L"%d хв", p.minutes);
+        else if (p.minutes == 0) lstrcpyW(t, En() ? L"< 1 min" : L"< 1 хв");
         else lstrcpyW(t, L"·");
         right(t, cTime, y + 4, muted, 15);
     }
