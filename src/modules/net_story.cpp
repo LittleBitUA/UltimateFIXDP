@@ -46,7 +46,7 @@ constexpr u32 kChannelVersion = 1;
 constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
 constexpr u32 kRecordTo = 0x834FF8;
 
-// ---- the shared fields: offsets from CGame, bounds (docs/technical/12). Everything a script or the player changes for good.
+// ---- the shared fields: offsets from CGame, bounds (docs/technical/11). Everything a script or the player changes for good.
 const net::StoryField kShared[] = {
     {0x8C5F0, 4, net::kFieldAddFloat, 1, 0, 99999, 0},       // money
     {0x8C5E0, 4, net::kFieldBits, 1, 0, 0, 0},               // the car's parts, and three bits of the scripts

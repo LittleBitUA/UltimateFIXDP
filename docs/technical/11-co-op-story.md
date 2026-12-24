@@ -1,0 +1,102 @@
+# 11. The co-op story: how the game keeps its story, and how the mod shares it
+
+**State: an experiment. Nothing on this page about the co-op has been seen in the running game yet.** The facts about the game are read in the code of `DP.exe` 1.01b; the rules of the mod are tested on the build computer, with stand-in players and lost datagrams. Switches: `[Coop] CoopStory` (the whole mode and all of its hooks, needs a restart) and `[Coop] CoopFoes` (common enemies). Outside a co-op session the hooks hand every call on unchanged.
+
+The multiplayer under it (the connection, the figures, the ride in one car, the chat) is described in [06](06-multiplayer-and-quest-editor.md).
+
+Contents: [1. The idea](#1-the-idea) · [2. Into the same game](#2-into-the-same-game) · [3. The shared state](#3-the-shared-state) · [4. Scenes and scripts](#4-scenes-and-scripts) · [5. Places and their things](#5-places-and-their-things) · [6. Enemies](#6-enemies) · [7. Rules of the mode](#7-rules-of-the-mode) · [8. The main menu](#8-the-main-menu) · [9. What goes over the wire](#9-what-goes-over-the-wire) · [10. What is not shared](#10-what-is-not-shared) · [11. How it was tested](#11-how-it-was-tested)
+
+## 1. The idea
+
+The engine knows one player: his object is looked up by one handle (`008A9BA4h`) in hundreds of places. Two players inside one running copy would mean rewriting all of them. So every player's own game runs the whole story, and the mod keeps the copies in step:
+
+- **state** (what the players own and what has happened) is compared ten times a second, and changes are told;
+- **scenes** start in every game together, and what one player or the dice decide is told to the others;
+- **enemies** are each run by one game and shown by the rest.
+
+The server's player is the one whose save it is. Guests never write `dp.sav`.
+
+## 2. Into the same game
+
+The server has a **run** number. It goes up when its player starts a new game, loads a save, replays a chapter or tries again after a Game Over. A guest whose run differs goes over:
+
+1. The server waits for a calm moment (no scene, no script in control) and tells the beginning: the place, the chapter, the clock, then the whole shared state.
+2. The guest's game leaves what it was doing through the game's own soft restart (`00502FC4..0050309A`), without its saving.
+3. The title launches the game as if a save were loaded. In place of the save the mod runs the reset of a new game (`FUN_00452BC0`) and writes the told state over it. The game does the rest.
+
+A new game on the server is a new game for the guests as well. Until a guest's game is in the same run, its state goes into a separate block of memory, so nothing half-told reaches a running game.
+
+## 3. The shared state
+
+Everything the game saves lies in one object, `CGame` (`FUN_0040A320`); its map is in [10](10-save-format.md). The mod shares a fixed list of fields of it, each with bounds, and nothing outside that list can be written from the network.
+
+| What | How changes travel |
+| --- | --- |
+| money, items carried, in the box and waiting for it | as differences, so two players can earn or spend at once |
+| the scripts' flags, items ever had, messages read, cards, goods seen | bits that are set or cleared |
+| the scripts' variables, side stories, times of the destinations, wear of the weapons | the new value |
+| what was taken, doors, locks, lamps, events that have been | entries of the game's own tables, by their key and not by their row |
+| the chapter and its part | through the game's own function (`004526D0`), which also refreshes the timetable |
+
+A sum over the state is compared every five seconds; where it differs, the server tells its state again. Not shared on purpose: health, hunger, sleepiness, the weapon in the hand, the suit, the beard, the statistics.
+
+While a mirrored scene runs (section 4), what it changes is held back until it ends, because the same scene changes the same things in every game.
+
+## 4. Scenes and scripts
+
+Every event of the story is a DSB script started by one function, `FUN_0070E300` (95 callers). The mod asks the script itself what it is: whether it takes the controls away, shows a scene or a film, changes the place or the chapter. Those are shared; pedestrians' routines and clock scripts stay each game's own.
+
+- Whoever's game starts such an event **leads** it. The others start the same event of their own copy: a **mirror**.
+- The start waits up to 2.5 seconds for players nearby and up to 25 seconds for one who is on the way from another place.
+- Answers, timed buttons and random numbers are the leader's. `FUN_00447B50` runs every command of a script; when a mirror comes to a command whose result the leader decided, it waits for that value and takes it.
+- Pages of a talk turn when the leader turns them. A scene is skipped for everybody when the leader skips it.
+- If the leader leaves or says nothing for long, the mirror decides for itself. Nothing waits for ever.
+- The same event begun in two games at once is led by the lower number.
+
+## 5. Places and their things
+
+When the story changes the place, everybody goes. Into the story's buildings the others follow by themselves; elsewhere players may be apart. `/come` takes York to another player.
+
+The game's tables of a place are read when a thing is **made**, so a changed table alone would show only after leaving and coming back. For the place York stands in the mod does this at once:
+
+| Table in `CGame` | What | At once |
+| --- | --- | --- |
+| `CB468h`, `CBC68h` | taken items (for a visit, for good) | the item that lies here is removed (`FUN_006C5DA0`) |
+| `CBD68h` | locks | `FUN_00454110` writes them into the place's nodes, as at its beginning |
+| `CCD68h` | lamps | the lamp gets the message the place itself sends when it is made (`6Ah` on, `6Bh` off) |
+| `CAC68h` | doors | on the next visit |
+| `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn | on the next visit |
+
+A thing that is being pushed writes its record at every update. It is told once it has rested for 0.4 s, and only when it moved by more than a hair.
+
+## 6. Enemies
+
+`src/netfoe.h`, `src/modules/net_foe.cpp`. Each enemy is **led** by one game, which runs him as ever: he sees, chases and grips that game's York. The lead goes to whoever's York is clearly nearer, so an enemy turns on the player beside him. The others call the game's own step for him with the enemy paused, then put him where the leader's stands, in the same motion.
+
+- An enemy in the files of a place has the game's own number for his save record; the same number means the same enemy everywhere.
+- The ones the open country makes at night have none. `FUN_004B3570` makes them by chance (kind, weapon). The game that made one gives him a number and tells what he is, and the others make the same one where he stands. He counts towards the game's own limit in every game, so more players do not mean more enemies.
+- A hit works at once where it was made; the health it took is taken off everywhere. A death is final everywhere.
+- A boss is fought by every game for itself, with common health.
+
+## 7. Rules of the mode
+
+No damage between players. A blow that would kill knocks York down instead: he gets up with 35 % of his health and is safe for three seconds. Some grips and timed buttons can still end in a Game Over; a guest who tries again comes back beside the server's York, and when the server's player tries again, everybody goes back with him. Races, `/go`, `/all`, `/switch` and friendly fire are off, because they would pull the story apart.
+
+## 8. The main menu
+
+The title is one function (`FUN_00642640`) with a state number. The mod adds the entry in the free place of its second row and a page behind it, drawn with the game's letters and moved through with the game's buttons and sounds. If the code of the title or of the scripts differs from 1.01b, the entry does not appear and nothing is hooked.
+
+## 9. What goes over the wire
+
+Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, and datagrams of enemies ten times a second. A field is named by its row in the mod's own list, a script by its number in the game's own list, a place by its area. There is no text, path, address or code, and a number outside its bounds is refused and counted. The server writes whose record it is, so nobody can speak for another player.
+
+## 10. What is not shared
+
+- Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
+- Doors that stand open and crates that were moved show on the next visit.
+- Positions and phases of bosses.
+- Fishing, shops and most small games are played by one player; their results (items, money, flags) are common.
+
+## 11. How it was tested
+
+`tests/test_netstory.cpp`, `test_netplay.cpp`, `test_netfoe.cpp` and `test_netproto.cpp` drive the same headers the game uses, under the sanitizers, with up to 35 % of datagrams lost. The guards were weakened one at a time in a copy; the two whose loss no test noticed got a test. The stand-in player can take either side: `netbot <address> --story` joins a story, `netbot --host --story` is a server of one.

@@ -782,7 +782,12 @@ static const char kDefaultIni[] =
     "NetRideCamera=1\r\n"
     "; 1 = the other player is a point of the game's map while he is in the same area: the minimap's arrows point at him and\r\n"
     "; the pause map shows an objective icon where he is (needs [Waypoint] Minimap=1, which is the default).\r\n"
-    "NetMinimap=1\r\n";
+    "NetMinimap=1\r\n"
+    "; EXPERIMENTAL, not seen in the game yet. CoopStory: 1 = a server can play the whole story together (the MULTIPLAYER entry of\r\n"
+    "; the main menu); 0 takes the entry and all of its hooks away. CoopFoes: 1 = enemies are common in that story, 0 = each\r\n"
+    "; player has enemies of their own; it should be the same for everybody.\r\n"
+    "CoopStory=1\r\n"
+    "CoopFoes=1\r\n";
 
 int g_clampedOutput = 0;
 
