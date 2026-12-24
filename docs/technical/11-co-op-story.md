@@ -24,7 +24,9 @@ The server has a **run** number. It goes up when its player starts a new game, l
 2. The guest's game leaves what it was doing through the game's own soft restart (`00502FC4..0050309A`), without its saving.
 3. The title launches the game as if a save were loaded. In place of the save the mod runs the reset of a new game (`FUN_00452BC0`) and writes the told state over it. The game does the rest.
 
-A new game on the server is a new game for the guests as well. Until a guest's game is in the same run, its state goes into a separate block of memory, so nothing half-told reaches a running game.
+A new game on the server is a new game for the guests as well. Until a guest's game is in the same run, its state goes into a separate block of memory, so nothing half-told reaches a running game. The other way round the server takes nothing from a guest who is still in the run before: a load would otherwise fill up with what the abandoned game did. The enemies' records carry the run as well.
+
+A guest whose connection broke says his run again when the server is back, and is told the whole state.
 
 ## 3. The shared state
 
@@ -48,10 +50,11 @@ Every event of the story is a DSB script started by one function, `FUN_0070E300`
 
 - Whoever's game starts such an event **leads** it. The others start the same event of their own copy: a **mirror**.
 - The start waits up to 2.5 seconds for players nearby and up to 25 seconds for one who is on the way from another place.
-- Answers, timed buttons and random numbers are the leader's. `FUN_00447B50` runs every command of a script; when a mirror comes to a command whose result the leader decided, it waits for that value and takes it.
+- Answers, timed buttons and random numbers are the leader's. `FUN_00447B50` runs every command of a script; when a mirror comes to a command whose result the leader decided, it waits for that value and takes it. A command is known by its place in the script: the interpreter (`FUN_00722B70`) copies each header to the same spot on the stack (`FUN_00448C20`), so the pointer a command gets says nothing.
 - Pages of a talk turn when the leader turns them. A scene is skipped for everybody when the leader skips it.
 - If the leader leaves or says nothing for long, the mirror decides for itself. Nothing waits for ever.
 - The same event begun in two games at once is led by the lower number.
+- Scripts the game asks for only once, such as what follows an enemy's death (`0049973B`), are begun after another player's scene instead of being refused.
 
 ## 5. Places and their things
 
@@ -64,7 +67,7 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 | `CB468h`, `CBC68h` | taken items (for a visit, for good) | the item that lies here is removed (`FUN_006C5DA0`) |
 | `CBD68h` | locks | `FUN_00454110` writes them into the place's nodes, as at its beginning |
 | `CCD68h` | lamps | the lamp gets the message the place itself sends when it is made (`6Ah` on, `6Bh` off) |
-| `CAC68h` | doors | on the next visit |
+| `CAC68h` | doors: how far a swing door stands open (`+4`), flags (`+6`, bit 0 = locked) | a door gets its own message, `68h` locked or `69h` unlocked (`FUN_005711C0`; scripts send the same ones through `FUN_005EA350`); the angle shows on the next visit |
 | `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn | on the next visit |
 
 A thing that is being pushed writes its record at every update. It is told once it has rested for 0.4 s, and only when it moved by more than a hair.
@@ -93,7 +96,7 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 ## 10. What is not shared
 
 - Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
-- Doors that stand open and crates that were moved show on the next visit.
+- Swing doors that stand open and crates that were moved show on the next visit.
 - Positions and phases of bosses.
 - Fishing, shops and most small games are played by one player; their results (items, money, flags) are common.
 
