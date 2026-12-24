@@ -111,6 +111,11 @@ u8 g_need[net::kMaxPlayers];                 // what the server has to tell a ca
 u16 g_runOf[net::kMaxPlayers];
 DWORD g_liveOf[net::kMaxPlayers];            // (the server) since when a caller plays in the run, 0 = he does not yet
 bool g_awayOf[net::kMaxPlayers];
+DWORD g_beganAt[net::kMaxPlayers];           // when a caller was told the beginning
+DWORD g_toldAt[net::kMaxPlayers];            // when he was told the state or what runs, for the last time
+bool g_wantsRuns[net::kMaxPlayers];
+DWORD g_readyAt = 0;                         // (a caller) when the server had told everything
+u16 g_goingNew = 0;                          // (a caller) the title launches this run as a new game
 DWORD g_setOut[net::kMaxPlayers];            // when a caller said that his game goes into the run
 DWORD g_runAt = 0;                           // (the server) when the run began
 u32 g_oldPlayer = 0;                         // York's handle then: until it changes the game is still the one before the load
@@ -118,6 +123,7 @@ bool g_seenOut = false;
 int g_enter[4];                              // the scripts of places just entered (event 30001), by their numbers in this game
 int g_enterAt = 0;
 DWORD g_enterSince = 0;                      // one of them waits since then for the shared story
+struct First { int id; u16 dsb, ev, actor; u32 a, flags; } g_first;  // (the server) the event the game runs at once in a loaded place
 u8 g_storedBack = 0;                         // (the server) the game's own next event was put aside for a pull: 1 = on the way, 2 = arrived
 bool g_dirtyItems = false, g_dirtyMap = false;
 StoryMsg g_keysHeld[2600];   // (all of the lists at once, and their two marks)
@@ -168,12 +174,13 @@ bool Server() { return NetMode() == kNetHost; }
 // (The server) the callers whose games come into this run just now: they were told of it and do not play in it yet, or have only
 // just said so and are being told what runs.
 u8 LoadingMask() {
-    if (!Server()) return 0;
     const DWORD now = GetTickCount();
+    if (!Server()) return !g_haveAll || now - g_readyAt < 3000 ? 1 : 0;  // (a caller may be in the new game before the server is)
     u8 m = 0;
     for (int n = 1; n < net::kMaxPlayers; ++n) {
         if (!g_modeTold[n] || g_awayOf[n]) continue;
-        const bool coming = g_runOf[n] == g_run ? (g_liveOf[n] ? now - g_liveOf[n] < 3000 : now - g_setOut[n] < 60000) : g_kind == 0 && now - g_runAt < 20000;
+        const bool coming = g_runOf[n] == g_run ? (g_liveOf[n] ? now - g_liveOf[n] < 3000 : now - g_setOut[n] < 60000)
+                                                  : g_kind == 0 ? now - g_runAt < 20000 : g_beganAt[n] && now - g_beganAt[n] < 25000;
         if (coming) m |= (u8)(1u << n);
     }
     return m;
@@ -852,10 +859,7 @@ void Receive() {
                 if (!plays) g_liveOf[from] = 0;
                 else if (!g_liveOf[from]) g_liveOf[from] = StampNow();
                 if (g_live && !(m.b & 4u)) g_need[from] = m.a == g_run ? 1 : 2;
-                if (g_live && g_bound && plays) {  // the scenes that run: their starts passed him by
-                    To to = {from};
-                    g_play.TellRuns(from, TellOne, &to);
-                }
+                if (g_live && g_bound && plays) g_wantsRuns[from] = true;  // the scenes that run: their starts passed him by
             }
             break;
         default:
@@ -925,6 +929,7 @@ void Receive() {
                 if (m.a != g_run) break;
                 if (g_bound) KeyStep(m);
                 g_haveAll = true;
+                g_readyAt = GetTickCount();
                 g_wantLaunchAt = GetTickCount();
                 Log("story: everything about run %u has come (%u refused)", g_run, g_state.Refused() + g_lists.Refused() + g_objects.Refused());
                 break;
@@ -958,7 +963,8 @@ void Talk() {
                 if (g_runOf[n] && g_bound) g_play.Left(n, GetTickCount());
                 g_runOf[n] = 0;
                 g_liveOf[n] = 0;
-                g_awayOf[n] = false;
+                g_beganAt[n] = 0;
+                g_awayOf[n] = g_wantsRuns[n] = false;
             }
             if (!g_modeTold[n] && NetStoryTell(n, [] { StoryMsg m = {}; m.kind = kStMode; m.b = kChannelVersion; return m; }())) {
                 g_modeTold[n] = true;  // (he answers with the run he is in, and then he is told what he lacks)
@@ -985,6 +991,7 @@ void SessionStep() {
         g_kind = 1;
         g_storedBack = 0;
         g_enterSince = 0;
+        g_first.id = 0;
         for (int& e : g_enter) e = 0;
         g_play.Clear();
         NetFoeForget();
@@ -1043,6 +1050,7 @@ void Before() {
         return;
     }
     const DWORD now = GetTickCount();
+    const bool holding = g_enterSince && now - g_enterSince < 9000;  // the first script of a place waits for the story
     if (g_storedBack == 2 && FreePlay() && !g_pull) {
         g_storedBack = 0;
         *(volatile u32*)(Game() + 0x8C5EC) |= 0x1000000u;
@@ -1057,12 +1065,23 @@ void Before() {
         return;
     }
     if (Server()) {
-        const bool calm = FreePlay() && !g_play.Busy() && !(*(volatile u32*)(Game() + 0x8C5EC) & 0x2000u);
+        // (after a load the others are told the beginning before the first scene runs, so that they can see it; who begins a new game
+        // with the server is on his way already)
+        const bool calm = (g_kind == 0 ? FreePlay() && !holding : FreePlay() || holding) && !g_play.Busy() && !(*(volatile u32*)(Game() + 0x8C5EC) & 0x2000u);
         for (int n = 1; n < net::kMaxPlayers; ++n) {
+            if (g_toldAt[n] && now - g_toldAt[n] < 1000) continue;  // (however often he asks)
             if (g_need[n] == 1 || (g_need[n] == 2 && calm)) {
                 BeginTell(n, g_need[n] == 2);
+                if (g_need[n] == 2) g_beganAt[n] = StampNow();
                 g_need[n] = 0;
+                g_toldAt[n] = g_wantsRuns[n] ? 0 : StampNow();
                 return;  // (one an update)
+            }
+            if (g_wantsRuns[n]) {
+                To to = {n};
+                g_play.TellRuns(n, TellOne, &to);
+                g_wantsRuns[n] = false;
+                g_toldAt[n] = StampNow();
             }
         }
         if (g_state.TakeWantsFull()) {
@@ -1132,9 +1151,9 @@ void THISCALL UpdateHook(void* ev) {
     ((void(THISCALL*)(void*))(uintptr_t)0x4474F0)(ev);
     After();
 }
-void THISCALL ScriptsHook(void* core) {
+void THISCALL ScriptsHook(void* core, const float* step) {
     ++g_inScripts;
-    ((void(THISCALL*)(void*))(uintptr_t)0x70D9D0)(core);
+    ((void(THISCALL*)(void*, const float*))(uintptr_t)0x70D9D0)(core, step);
     --g_inScripts;
     g_nowProcess = -1;
 }
@@ -1149,10 +1168,25 @@ int THISCALL StartHook(void* core, const Desc* d, u32 a, u32 flags) {
     if (!g_inScripts && !d->grp) {
         const u8* at = nullptr;
         const u16* which = Record(*d, &at);
+        if (which && which[1] >= 30000 && which[1] <= 30001) {  // a place begins: this game is not the one before the load any more
+            g_seenOut = true;
+            if (g_storedBack == 1) g_storedBack = 2;
+        }
         if (which && at && which[1] == 30001) {  // the script of a place York has come into: it may hold a scene (EnterScene)
             const int id = g_startWas(core, d, a, flags);
             if (id > 0) g_enter[g_enterAt++ % 4] = id;
             g_enterSince = 0;
+            return id;
+        }
+        // A save's or a retry's own event, begun with the place (446F12, 447012) before the story is on again: shared from its first command.
+        if (which && at && !g_live && Server() && *(volatile int*)(uintptr_t)kGameplayModeVa == 2 && !NobodyElses(which[0], which[1], flags) &&
+            (ClassOf(0, which[0], which[1]) & net::kPlayScene)) {
+            const u16 dsb = which[0], ev = which[1];
+            const int id = g_startWas(core, d, a, flags);
+            if (id > 0) {
+                g_first = {id, dsb, ev, d->actor, a, flags};
+                g_enterSince = 0;
+            }
             return id;
         }
     }
@@ -1266,6 +1300,47 @@ int SlotOf(const u8* thread) {
     return at < 80 * 0xC4 ? (int)(at / 0xC4) : 0;
 }
 
+// The first scene of a place comes before this game is in the shared story, and after a load before the others know of it: it waits
+// for both, nine seconds at most. True: it waits (the command comes again).
+bool WaitsForStory(u8* thread, u16 dsb, u16 ev, DWORD now) {
+    if (!g_live && !Server() && !(g_run && g_myRun == g_run)) return false;
+    bool wait = !g_live;
+    if (g_live && Server() && g_kind != 0 && g_enterSince)
+        for (int n = 1; n < net::kMaxPlayers; ++n) wait = wait || (g_need[n] == 2 && !g_awayOf[n]);
+    if (!wait) return false;
+    if (!g_enterSince) {
+        g_enterSince = (now ? now : 1u);
+        if (Say()) Log("story: the scene %u/%u of this place waits for the shared story", dsb, ev);
+    }
+    if (now - g_enterSince > 9000) return false;
+    Hold(thread);
+    return true;
+}
+bool FirstScene(u8* thread) {  // (g_first; true: it waits)
+    const DWORD now = GetTickCount();
+    const First f = g_first;
+    if (WaitsForStory(thread, f.dsb, f.ev, now)) return true;
+    g_first.id = 0;
+    g_enterSince = 0;
+    const u8* p = Player();
+    if (!g_live || !p) return false;
+    PlayEvent e = {};
+    e.dsb = f.dsb;
+    e.ev = f.ev;
+    e.cls = ClassOf(0, f.dsb, f.ev);
+    e.actor = f.actor;
+    e.a = f.a;
+    e.flags = f.flags;
+    for (int i = 0; i < 3; ++i) {
+        e.zone[i] = Zone(i);
+        e.pos[i] = *(volatile const float*)(p + 0x58 + 4 * i);
+    }
+    if (g_play.Wants(e, now) == StoryPlay::kDeny) return false;
+    g_play.Started(e, f.id, now);
+    if (Say()) Log("story: script %u event %u, which this game goes on with, is shared, run %d", e.dsb, e.ev, f.id);
+    return false;
+}
+
 // A place's own script begins its scenes by itself (command 0Bh: the scene runs in the same process, 70E300 never hears of it), and
 // it does so before this game is back in the shared story. The scene is shared like any other start; what else the script does is
 // for each game alone. True: the command was dealt with.
@@ -1277,20 +1352,14 @@ bool EnterScene(u8* thread, const u8* h) {
     const u8* proc = Process(id);
     if (!proc || (*(volatile const u32*)(proc + 4) & 0x30u)) return false;  // (passed over by a skip)
     const u16* a = *(const u16* const*)(thread + 0x18);
+    const bool yes = *(volatile const u32*)(thread + 0x70) != 0;
+    if ((a[0] == 1 && !yes) || (a[0] == 2 && yes)) return false;  // the call has a condition (7239A0): the scene does not run now
     if (a[1]) return false;
     const u8 cls = ClassOf(0, a[2], a[3]);
     if (!(cls & net::kPlayScene)) return false;
     const DWORD now = GetTickCount();
-    if (!g_live) {
-        if (!Server() && !(g_run && g_myRun == g_run)) return false;
-        if (!g_enterSince) {
-            g_enterSince = (now ? now : 1u);
-            if (Say()) Log("story: the scene %u/%u of this place waits for the shared story", a[2], a[3]);
-        }
-        if (now - g_enterSince > 9000) return false;
-        Hold(thread);
-        return true;
-    }
+    if (WaitsForStory(thread, a[2], a[3], now)) return true;
+    if (!g_live) return false;
     const u8* p = Player();
     if (!p || g_play.Own(id) >= 0 || g_play.Mirror(id) >= 0) return false;
     PlayEvent e = {};
@@ -1317,13 +1386,17 @@ bool EnterScene(u8* thread, const u8* h) {
         if (Say()) Log("story: the scene %u/%u of this place is shown to this player alone", e.dsb, e.ev);
         return false;
     }
+    g_enterSince = 0;
     g_play.Started(e, id, now);
     if (Say()) Log("story: the scene %u/%u of this place begins here%s, run %d", e.dsb, e.ev, g_play.Own(id) >= 0 ? ", led from here" : ", another player leads it", id);
     return false;  // (and goes on as the command of a shared run)
 }
 
 void THISCALL CommandHook(u8* thread, const u8* h) {
-    if (g_on && thread && h && h[4] == 0x0B && EnterScene(thread, h)) return;
+    if (g_on && thread && h) {
+        if (g_first.id > 0 && *(volatile int*)(thread + 0x20) == g_first.id && FirstScene(thread)) return;
+        if (h[4] == 0x0B && EnterScene(thread, h)) return;
+    }
     if (!g_on || !g_live || !thread || !h) {
         g_commandWas(thread, h);
         return;
@@ -1336,6 +1409,11 @@ void THISCALL CommandHook(u8* thread, const u8* h) {
     const u8* at = PlaceOf(thread);
     if (own >= 0) {
         if (!g_play.Gathered(own, (u8)(OthersMask() | LoadingMask()), now, LoadingMask())) {
+            static DWORD told = 0;
+            if (now - g_play.At(own).since > 3000 && (!told || now - told > 30000)) {
+                told = (now ? now : 1u);
+                ShowNotice(L"Зачекайте трохи", L"One moment", L"Сцена почнеться, коли інший гравець буде тут.", L"The scene begins when the other player is here.", 5);
+            }
             Hold(thread);
             g_nowProcess = was;
             return;
@@ -1532,8 +1610,10 @@ void NewRun(int kind) {
     g_oldPlayer = *(volatile u32*)(uintptr_t)0x8A9BA4;
     g_runAt = GetTickCount();
     g_enterSince = 0;
+    g_first.id = 0;
     for (int& e : g_enter) e = 0;
     for (DWORD& t : g_liveOf) t = 0;
+    for (DWORD& t : g_beganAt) t = 0;
     g_play.Clear();
     NetFoeForget();
     g_kind = kind;
@@ -1553,8 +1633,9 @@ void THISCALL NewHook(u8* g) {
         return;
     }
     g_going = g_left = false;
-    if (g_launchNew) {
+    if (g_launchNew || (g_goingNew && g_goingNew == g_run)) {  // (a beginning told meanwhile does not matter: the state is told anew)
         g_launchNew = false;
+        g_goingNew = 0;
         g_myRun = g_run;
         NetFoeForget();
         Bind(g);
@@ -1683,7 +1764,10 @@ int NetStoryTitle(bool idle) {
     }
     return !g_on || !WantsLaunch() ? 0 : g_launchNew ? 1 : 2;
 }
-void NetStoryGoing() { g_going = true; }
+void NetStoryGoing(bool load) {
+    g_going = load;
+    g_goingNew = g_launchNew ? g_run : 0;
+}
 bool NetStoryLeft() { return g_left; }
 bool NetStoryAway() { return g_on && g_away; }
 void NetStoryBack() { g_away = false; }

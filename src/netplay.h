@@ -65,6 +65,7 @@ public:
         PlayEvent e;
         Phase phase;
         bool ended;      // the leader's run is over
+        bool shown;      // it ran on this screen
         bool skipped, held;  // held = the shared state waits for this run
         bool gathered;
         uint8_t here, coming;  // (a leader's) the players whose games show it, and who are on their way
@@ -114,21 +115,23 @@ public:
     // This game is about to start an event the others should see. kAllow: it goes on, and Started() is told the run's number.
     Say Wants(const PlayEvent& e, uint32_t now) {
         for (Run& r : run_)
-            if ((r.phase == kRunning || r.phase == kGone) && Same(r.e, e)) return kDeny;  // it runs here already, as a mirror
+            if ((r.phase == kRunning || (r.phase == kGone && !CanStillShow(r))) && Same(r.e, e)) return kDeny;  // it runs here already, as a mirror
         for (const Past& p : past_)
             if (p.at && p.dsb == e.dsb && p.ev == e.ev && now - p.at < kAgainMs) return kDeny;  // both came to the same place
         for (Run& r : run_)
-            if (r.phase == kQueued && Same(r.e, e)) return kAllow;  // told by another already: this start becomes the mirror
+            if ((r.phase == kQueued || CanStillShow(r)) && Same(r.e, e)) return kAllow;  // told by another already: this start becomes the mirror
         return ScenePending() ? kDeny : kAllow;
     }
     // The run of an event Wants() allowed: it is led from here, or it is the mirror that waited.
     void Started(PlayEvent e, int id, uint32_t now) {
         for (Run& r : run_)
-            if (r.phase == kQueued && Same(r.e, e)) {
+            if ((r.phase == kQueued || CanStillShow(r)) && Same(r.e, e)) {
                 r.phase = kRunning;
                 r.id = id;
                 r.since = now;
+                r.shown = r.held = true;
                 TellHere(r.e, 1);
+                Mirrored();
                 return;
             }
         Run* r = Room();
@@ -260,7 +263,7 @@ public:
         for (const Run& r : run_)
             if (r.phase == kRunning && Same(r.e, e)) return kShows;
         for (const Run& r : run_)
-            if (r.phase == kGone && Same(r.e, e)) return kWas;
+            if (r.phase == kGone && !CanStillShow(r) && Same(r.e, e)) return kWas;
         for (const Past& p : past_)
             if (p.at && p.dsb == e.dsb && p.ev == e.ev && now - p.at < kAgainMs) return kWas;
         return kNew;
@@ -288,6 +291,7 @@ public:
                 const int id = g_.start(g_.ctx, next->e);
                 if (id != -1 && next->phase == kQueued) {  // (start may have gone through Started already)
                     next->phase = kRunning;
+                    next->shown = true;
                     next->id = id;
                     next->since = now;
                     TellHere(next->e, 1);
@@ -385,6 +389,8 @@ private:
     struct Part { PlayEvent e; int parts; };
     struct Past { uint16_t dsb, ev; uint32_t at; uint8_t who; uint16_t serial; };
     static bool Same(const PlayEvent& a, const PlayEvent& b) { return a.dsb == b.dsb && a.ev == b.ev; }
+    // It was not shown here (the player was elsewhere), and its leader is still in it: who comes to it now sees it after all.
+    static bool CanStillShow(const Run& r) { return r.phase == kGone && !r.shown && !r.ended; }
     static void Keep(Run* r, const PlayValue& v) {
         if (r->count == kValues) {  // a script that decides without end: the oldest are let go
             for (int i = 1; i < kValues; ++i) { r->value[i - 1] = r->value[i]; r->used[i - 1] = r->used[i]; }
@@ -439,6 +445,7 @@ private:
         r->e = e;
         r->phase = phase;
         r->ended = r->skipped = false;
+        r->shown = phase == kOwn || phase == kRunning;
         r->held = phase != kOwn;
         r->gathered = false;
         r->here = r->coming = 0;

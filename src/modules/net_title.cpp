@@ -279,7 +279,7 @@ void Launch(int kind) {
     *(volatile int*)(uintptr_t)0x147372C = 0;  // (the last step would wait for the load screen, which was never opened)
     *(volatile int*)(uintptr_t)0x148C944 = 0;
     g_typing = 0;
-    if (kind == 2) NetStoryGoing();
+    NetStoryGoing(kind == 2);
 }
 
 bool ReadyToLaunch(int state) {

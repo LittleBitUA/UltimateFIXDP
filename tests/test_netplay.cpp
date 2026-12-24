@@ -303,6 +303,21 @@ int main() {
     CHECK(again.empty());
     g_sim[0].play.TellRuns(-1, [](void*, const StoryMsg& x) { again.push_back(x); }, nullptr);
     CHECK(again.size() == 4);
+    // he was elsewhere and comes while the leader is still in it: his own start becomes the mirror; once it is over, it is not
+    for (int late = 0; late < 2; ++late) {
+        Begin();
+        g_sim[1].zone = 7;
+        CHECK(Trigger(g_sim[0], kScripts[0]));
+        Step(late ? 700 : 40);
+        CHECK(g_sim[1].shown == 0 && g_sim[1].play.At(0).phase == (late ? StoryPlay::kFree : StoryPlay::kGone));
+        g_sim[1].zone = 0;
+        CHECK(g_sim[1].play.ShownHere(g_sim[0].play.At(0).e, g_now) == StoryPlay::kNew);
+        if (late) continue;
+        CHECK(Trigger(g_sim[1], kScripts[0]));
+        CHECK(g_sim[1].play.At(0).phase == StoryPlay::kRunning && g_sim[1].play.Mirroring());
+        Step(700);
+        CHECK(Agree() && g_sim[1].mem.item == 3);
+    }
     // the leader waits for a game that is loading
     Begin();
     CHECK(Trigger(g_sim[0], kScripts[1]));

@@ -243,6 +243,7 @@ test: $(OUT)/verify_sites $(OUT)/dump_stub $(OUT)/test_pacer $(OUT)/test_hash $(
 	$(OUT)/test_dsreport
 	$(OUT)/test_mes $(if $(MES),"$(MES)")
 	$(OUT)/verify_sites "$(DPEXE)"
+	@if python3 -c "import capstone" 2>/dev/null; then python3 tools/check_calls.py "$(DPEXE)"; else echo "capstone is not installed: the arguments of the calls into the game were not checked"; fi
 	@if [ -n "$(GOGEXE)" ]; then python3 tools/gog_apply.py $(OUT)/gogtest && $(HOSTCXX) -std=c++17 -I$(OUT)/gogtest/src -o $(OUT)/verify_sites_gog tests/verify_sites.cpp && $(OUT)/verify_sites_gog "$(GOGEXE)" | tail -n 2; else echo "GOGEXE not given: the GOG sites were not checked"; fi
 	$(OUT)/dump_stub $(OUT)/zero_delta_stub.bin $(OUT)/scale_thunk.bin $(OUT)/backbuffer_thunk.bin $(OUT)/hud_stub.bin $(OUT)/diff_store.bin $(OUT)/title_dialog.bin $(OUT)/aim_h.bin $(OUT)/aim_v.bin $(OUT)/stick_orig.bin $(OUT)/aim_shape.bin $(OUT)/vis_bridge.bin $(OUT)/trig1.bin $(OUT)/trig2.bin $(OUT)/trig3.bin $(OUT)/nav1.bin $(OUT)/nav2.bin $(OUT)/cambridge.bin $(OUT)/strafebridge.bin $(OUT)/entryhook.bin
 
