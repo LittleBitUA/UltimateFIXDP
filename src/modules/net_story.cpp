@@ -1,0 +1,1331 @@
+// Multiplayer: the co-op story. Every player's game runs the whole story, and this keeps the runs one: what the players have, what
+// has happened, the chapter, and the scenes, which begin together and take the same turns. The rules are portable and tested on the
+// build host (netstory.h: the state and the channel, netplay.h: the events); here they meet the game.
+//
+//   the start    the server's player starts a game or loads a save as ever. The others' games are at the title (or anywhere else) and
+//                go into the same game: the state comes over the channel, the game's own way of loading a save does the rest.
+//   the state    flags, variables, items, money, what was taken from where: compared ten times a second (kShared, kKeyed).
+//   the events   a script that shows a scene, changes the place or the chapter is started in every game (70E300 is where all of them
+//                begin); answers, buttons in time and dice are the leader's (447B50 runs every command of a script).
+//   the places   a story event fetches the others; into a building of the story they follow by themselves.
+//
+// What goes over the wire are records of four numbers (StoryMsg). A field is named by its place in the tables below, a script by its
+// number, and it is looked up in the game's own list of scripts. Nothing is a text, a path or an address.
+//
+// Only the server saves. The guests' games never write dp.sav (net_save.cpp).
+//
+// Read in the code of DP.exe 1.01b; NOT yet run in a game with two players.
+#include "../base.h"
+#include "../sites.h"
+#include "../netplay.h"
+
+namespace ufx {
+namespace {
+using net::PlayEvent;
+using net::PlayValue;
+using net::StoryMsg;
+using net::StoryPlay;
+
+#define THISCALL __attribute__((thiscall))
+
+enum : u8 {
+    kStMode = 32,       // the server plays a story; b = the version of this channel
+    kStBegin = 33,      // a = the run, b = area | variant << 8 | room << 16 | mark << 24, c = kind | difficulty << 8 | chapter << 16 | sub-step << 24, d = the picks | episode << 24
+    kStBeginAt = 34,    // b c d = where the server's York stands
+    kStBeginTo = 35,    // b = his heading, c = the clock (day << 17 | seconds), d = 0
+    kStNew = 36,        // a = the run: a new game begins there
+    kStChapter = 37,    // b = chapter | sub-step << 8, c = the picks
+    kStPage = 38,       // a = serial, b = the message, c = its line, d = the leader
+    kStSceneSkip = 39,  // a = serial, b = which scene or film, d = the leader
+    kStReady = 40,      // a = the run: everything about its beginning has been told
+    kStRun = 41,        // a caller: a = the run he is in, 0 = none
+    kStKeysBegin = 42,  // the lists of keys follow, from nothing
+};
+constexpr u32 kChannelVersion = 1;
+
+constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
+constexpr u32 kRecordTo = 0x834FF8;
+
+// ---- the shared fields: offsets from CGame, bounds (docs/technical/12). Everything a script or the player changes for good.
+const net::StoryField kShared[] = {
+    {0x8C5F0, 4, net::kFieldAddFloat, 1, 0, 99999, 0},       // money
+    {0x8C5E0, 4, net::kFieldBits, 1, 0, 0, 0},               // the car's parts, and three bits of the scripts
+    {0x8CA10, 1, net::kFieldSet, 1, -128, 127, 0},
+    {0x8CA14, 1, net::kFieldSet, 200, 0, 255, 0},            // side stories: two counters, the chapters they were taken and done in
+    {0x8CADC, 4, net::kFieldSet, 199, -2147483647 - 1, 2147483647, 0},  // the scripts' variables
+    // the story's flags; 4732..4859 are rebuilt at every change of the place and stay each game's own
+    {0x8CDF8, 1, net::kFieldBits, 591, 0, 0, 0},
+    {0x8CDF8 + 591, 1, net::kFieldBits, 1, 0x0F, 0, 0},
+    {0x8CDF8 + 607, 1, net::kFieldBits, 1, 0xF0, 0, 0},
+    {0x8CDF8 + 608, 1, net::kFieldBits, 166, 0, 0, 0},
+    {0x97698, 4, net::kFieldAdd, 379, 0, 999, 0},            // items: sent to the box, in the box, carried
+    {0x97C84, 4, net::kFieldAdd, 379, 0, 999, 0},
+    {0x98270, 4, net::kFieldAdd, 379, 0, 999, 0},
+    {0x98F5C, 4, net::kFieldBits, 12, 0, 0, 0},              // ever had
+    {0xCD368, 4, net::kFieldBytes, 128, 0, 59, 0},           // when the destinations are open
+    {0xCD568, 4, net::kFieldBytes, 416, 0, 59, 0},
+    {0xCDD74, 4, net::kFieldFloat, 2, 0, 100000, 0},
+    {0xCED80, 4, net::kFieldBits, 1024, 0, 0, 0},            // messages read
+    {0xCFD90, 4, net::kFieldBits, 32, 0, 0, 0},              // goods seen in the shops
+    {0xCFF1C, 4, net::kFieldBits, 4, 0, 0, 0},               // the cards
+    {0xCFF2C, 4, net::kFieldSet, 2, 0, 10, 0},
+    {0xD00A4, 4, net::kFieldFloat, 1072, 0, 100, 0},         // how worn the weapons are: carried, in the box
+    {0xD1164, 4, net::kFieldFloat, 1072, 0, 100, 0},
+};
+constexpr u32 kCarriedOff = 0x98270, kCarriedAsideOff = 0x9885C;
+// what was taken from where, doors, switches, events that were
+const net::StoryList kKeyed[] = {
+    {0xCAC68, 256, 8, 2, 0}, {0xCB468, 512, 4, 2, 0}, {0xCBC68, 64, 4, 2, 0},  {0xCBD68, 256, 8, 2, 0}, {0xCCD68, 128, 8, 2, 0},
+    {0xCDDF0, 512, 4, 0, 0}, {0xCE5F8, 128, 4, 0, 0}, {0x8C610, 512, 2, 0, 0xFFFF},
+};
+constexpr u32 kBlockEnd = 0xD2300;
+
+net::StoryState g_state;
+net::StoryLists g_lists;
+StoryPlay g_play;
+u8* g_block = nullptr;       // a caller's copy of the state object while his own game is somewhere else
+
+bool g_hooks = false;
+bool g_wanted = false;       // this game's server is a co-op one
+bool g_on = false;           // a story is played in this session
+bool g_bound = false;
+bool g_live = false;         // this game is in the shared story now
+u16 g_run = 0;               // the run of the story: goes up with every load
+u16 g_myRun = 0;             // (a caller) the run his game is in
+int g_kind = 0;              // of g_run: 0 = a new game, 1 = a save
+bool g_launchNew = false;
+bool g_haveBegin = false, g_haveAll = false;
+struct Begin {
+    u16 run;
+    u8 zone[4];
+    u8 difficulty, chapter, sub, episode, picks[3];
+    float pos[3], yaw;
+    u32 clock;
+} g_begin;
+u8 g_chapter = 0, g_sub = 0, g_picks[3];     // the story's
+u8 g_chapterHere = 0, g_subHere = 0;         // what this game had when it was last looked at
+bool g_modeTold[net::kMaxPlayers];
+u8 g_need[net::kMaxPlayers];                 // what the server has to tell a caller: 1 = the state, 2 = the beginning too
+u16 g_runOf[net::kMaxPlayers];
+bool g_dirtyItems = false, g_dirtyMap = false;
+StoryMsg g_keysHeld[256];
+int g_keysCount = 0;
+int g_inScripts = 0;         // depth: the scripts' step runs
+int g_nowProcess = -1;       // whose command runs
+struct Child { int id, root; } g_child[16];
+int g_childAt = 0;
+DWORD g_lastLook = 0, g_lastAudit = 0, g_liveAt = 0, g_wantLaunchAt = 0;
+bool g_mirrorStart = false;
+bool g_going = false;  // the title launches the server's game: from here there is no way back to a save of his own
+bool g_left = false, g_away = false;  // left for the shared game; a guest at his title by his own choice
+int g_said = 0;
+
+bool Say() { return g_said < 400 && ++g_said; }
+
+// ---- the game
+u8* Game() { return *(u8* volatile*)(uintptr_t)kGameManagerPtrVa; }
+u8* Ev() { return *(u8* volatile*)(uintptr_t)0xBD9E58; }
+u8* Core() { return *(u8* volatile*)(uintptr_t)0xBD9FE8; }
+u8* Player() {
+    void* table = *(void* volatile*)(uintptr_t)0xBD7670;
+    const u32 handle = *(volatile u32*)(uintptr_t)0x8A9BA4;
+    if (!table || handle == 0xFFFFFFFFu) return nullptr;
+    return ((u8*(THISCALL*)(void*, u32))(uintptr_t)0x6C5FD0)(table, handle);
+}
+u8* Process(int id) { return Core() ? ((u8*(THISCALL*)(void*, int))(uintptr_t)0x70E9A0)(Core(), id) : nullptr; }
+u32 Zone(int i) { return *(volatile u32*)(Game() + kAreaOff + 4 * i); }
+bool InPlay() { return Game() && Ev() && Core() && *(volatile int*)(uintptr_t)kGameplayModeVa == 3 && Player(); }
+bool FreePlay() {
+    return InPlay() && !(*(volatile u32*)(Ev() + 0x44) & 0x40000u) && *(volatile u32*)(Ev() + 0x34) == 0 && *(volatile int*)(uintptr_t)kEventModeVa >= 0 &&
+           *(volatile int*)(uintptr_t)0x8A721C >= 0 && *(volatile int*)(uintptr_t)0x8C4C14 >= 0 && *(volatile u32*)(uintptr_t)0x1470F24 == 0;
+}
+bool Seated(const u8* p) {
+    const u32 st = *(volatile const u32*)(p + 0x654);
+    return st == 0x87 || st == 0x88 || st == 0x38;
+}
+u8 OthersMask() {
+    bool heard[net::kMaxPlayers];
+    NetHeard(heard);
+    u8 m = 0;
+    for (int n = 0; n < net::kMaxPlayers; ++n)
+        if (heard[n] && n != NetMyNumber() && (NetMode() != kNetHost || g_runOf[n] == g_run)) m |= (u8)(1u << n);
+    return m;
+}
+bool Server() { return NetMode() == kNetHost; }
+
+// ---- to the others
+void Tell(void*, const StoryMsg& m) {
+    StoryMsg out = m;
+    out.who = (u8)(NetMyNumber() < 0 ? 0 : NetMyNumber());
+    NetStoryTell(-1, out);
+}
+struct To { int n; };
+void TellOne(void* ctx, const StoryMsg& m) { NetStoryTell(((To*)ctx)->n, m); }
+void Send(u8 kind, u16 a, u32 b, u32 c, u32 d, int to = -1) {
+    StoryMsg m = {};
+    m.kind = kind;
+    m.who = (u8)(NetMyNumber() < 0 ? 0 : NetMyNumber());
+    m.a = a;
+    m.b = b;
+    m.c = c;
+    m.d = d;
+    NetStoryTell(to, m);
+}
+
+void Wrote(void*, int cell, u32 was, u32 now) {
+    const u32 off = g_state.FieldOf(cell).offset;
+    if (off == 0x98270 || off == 0x97C84 || off == 0x97698 || off == 0xD00A4 || off == 0xD1164) g_dirtyItems = true;
+    if (off >= 0x8CDF8 && off < 0x8D0FE) g_dirtyMap = true;
+    if (off == 0xCFF1C || off == 0xCD368 || off == 0xCD568) g_dirtyMap = true;
+    if (off == 0x98270 && now > was && Say()) Log("story: item %d came (%u -> %u)", g_state.IndexOf(cell), was, now);
+}
+
+// ---- which scripts are for everybody: read from the script itself, as it lies in the game's memory
+struct Desc {
+    u16 grp, dsb, ev, z6;
+    u32 z8;
+    const char *section, *event;
+    u16 actor, z16;
+};
+static_assert(sizeof(Desc) == 24, "the game's start record");
+const u16* Record(const Desc& d, const u8** code) {
+    *code = nullptr;
+    return ((const u16*(THISCALL*)(void*, const Desc*, const u8**))(uintptr_t)0x70ED70)(Core(), &d, code);
+}
+struct Known { u16 dsb, ev; u8 cls; bool on; } g_known[128];
+int g_knownAt = 0;
+struct Seen { u16 dsb, ev; } g_seen[48];
+int g_seenCount = 0;
+struct Marks { bool mode, scene, text, area, chapter; };
+
+void Scan(u16 grp, u16 dsb, u16 ev, int depth, Marks* f) {
+    if (g_seenCount >= 48) return;
+    for (int i = 0; i < g_seenCount; ++i)
+        if (g_seen[i].dsb == dsb && g_seen[i].ev == ev) return;
+    g_seen[g_seenCount++] = {dsb, ev};
+    Desc d = {};
+    d.grp = grp;
+    d.dsb = dsb;
+    d.ev = ev;
+    const u8* p = nullptr;
+    if (!Record(d, &p) || !p || IsBadReadPtr(p, 8)) return;
+    const u8* blockEnd = p;  // (blocks lie inside one another; the end of the outermost is enough to know that an End is a real one)
+    for (int i = 0; i < 6000; ++i) {
+        if (IsBadReadPtr(p, 16)) return;
+        const u16 blk = *(const u16*)p, len = *(const u16*)(p + 2);
+        const u8 op = p[4], fl = p[6];
+        const u16* a = (const u16*)(p + 8);
+        const bool inside = p < blockEnd;
+        if (len > 1024) return;
+        if (op == 0x85 && len >= 2 && a[0]) f->mode = true;
+        else if (op == 0x8F && len >= 2 && (a[0] == 1000 || a[0] == 1001 || a[0] == 1002)) f->scene = true;
+        else if (op == 0x80) f->text = true;
+        else if (op == 0x9F) f->area = true;
+        else if (op == 0xB1) f->chapter = true;
+        else if (op == 0x0B && len >= 8 && depth < 4) Scan(a[1], a[2], a[3], depth + 1, f);
+        p += 8 + len;
+        if ((fl & 1) && p + blk > blockEnd) blockEnd = p + blk;
+        if (op == 1 && !inside && !(fl & 1)) return;
+    }
+}
+u8 ClassOf(u16 grp, u16 dsb, u16 ev) {
+    for (const Known& k : g_known)
+        if (k.on && k.dsb == dsb && k.ev == ev) return k.cls;
+    Marks f = {};
+    g_seenCount = 0;
+    Scan(grp, dsb, ev, 0, &f);
+    u8 cls = 0;
+    // A plain door changes the place and says nothing: everybody walks through doors for himself.
+    if (f.mode || f.scene) cls |= net::kPlayScene;
+    if (f.scene || f.chapter || (f.area && f.mode && f.text)) cls |= net::kPlayStory;
+    g_known[g_knownAt] = {dsb, ev, cls, true};
+    g_knownAt = (g_knownAt + 1) % 128;
+    return cls;
+}
+bool NobodyElses(u16 dsb, u16 ev, u32 flags) {
+    if (ev >= 30000 || (flags & 0x20000000u)) return true;  // the set-up of a place; shopping
+    switch (dsb) {
+    case 3: case 0x23C: case 0x6A: case 0x87: case 0x67: case 0x86: case 0x68: case 0x55: case 0x14D: return true;
+    case 0x0E: return ev != 6 && ev != 0x37;
+    default: return false;
+    }
+}
+
+int RootOf(int id) {
+    for (const Child& c : g_child)
+        if (c.id == id && id > 0) return c.root;
+    return id;
+}
+int MirrorScene() {  // the run of another player's scene that is on this screen, -1 = none
+    for (int i = 0; i < StoryPlay::kRuns; ++i)
+        if (g_play.At(i).phase == StoryPlay::kRunning && (g_play.At(i).e.cls & net::kPlayScene)) return i;
+    return -1;
+}
+int OwnScene() {
+    for (int i = 0; i < StoryPlay::kRuns; ++i)
+        if (g_play.At(i).phase == StoryPlay::kOwn && (g_play.At(i).e.cls & net::kPlayScene)) return i;
+    return -1;
+}
+
+// ---- pages and skips of the leader
+struct Page { bool on; u16 serial; u8 who; u32 id, line; } g_page[24], g_filmSkip[8];
+int g_pageAt = 0, g_filmAt = 0;
+u32 g_turning[2];       // the page this window is being turned from
+bool g_turnOn = false;
+u32 g_pageTold[2];
+
+// ---- going to where the story is
+volatile bool g_pull = false;
+u8 g_pullZone[4];
+float g_pullPos[3], g_pullYaw = 0.f;
+DWORD g_pullAsked = 0, g_pulledAt = 0;
+void PullTo(const u32 zone[3], const float pos[3], float yaw, const char* why) {
+    if (g_pull || (g_pulledAt && GetTickCount() - g_pulledAt < 8000)) return;
+    g_pull = true;
+    g_pullAsked = GetTickCount();
+    for (int i = 0; i < 3; ++i) {
+        g_pullZone[i] = (u8)zone[i];
+        g_pullPos[i] = pos[i];
+    }
+    g_pullZone[3] = 0;
+    g_pullYaw = yaw;
+    if (Say()) Log("story: York goes to place %u %u %u: %s", zone[0], zone[1], zone[2], why);
+}
+void PutPlace(u8* g, const u8 zone[4], const float pos[3], float yaw) {  // into the record of the game's last place
+    g[0x99040] = zone[1];
+    g[0x99041] = zone[0];
+    g[0x99042] = zone[2];
+    g[0x99043] = zone[3];
+    float* p = (float*)(g + 0x99048);
+    for (int i = 0; i < 3; ++i) p[i] = pos[i];
+    p[3] = 1.f;
+    float* r = (float*)(g + 0x99058);
+    r[0] = r[2] = r[3] = 0.f;
+    r[1] = yaw;
+}
+void PullStep() {
+    if (!g_pull) return;
+    if (GetTickCount() - g_pullAsked > 40000) {
+        g_pull = false;
+        if (Say()) Log("story: York could not go there, the game was busy");
+        return;
+    }
+    u8* player = Player();
+    if (!FreePlay() || Seated(player) || *(volatile u32*)(player + 0x654) == 0x40 || (*(volatile u32*)(uintptr_t)kActionGateVa & 0x268u)) return;
+    g_pull = false;
+    g_pulledAt = GetTickCount() | 1u;
+    u8* g = Game();
+    NetLevelGoes("York goes to where the story is");
+    // the game's own "again" after a Game Over (61B370..61B5D9) without its counters: the record's place, loaded anew
+    PutPlace(g, g_pullZone, g_pullPos, g_pullYaw);
+    *(volatile u32*)(g + 0x8C5EC) |= 0x80000000u;
+    *(volatile u8*)(uintptr_t)0x1393A1A = 1;
+    typedef void(THISCALL * GoToFn)(void* task, u32 area, u32 variant, u32 entry, u32 mode, u32 force);
+    ((GoToFn)(uintptr_t)0x5DF190)((void*)(uintptr_t)0x13936F0, g_pullZone[0], g_pullZone[1], 0, *(volatile u32*)(g + kRecordTo), 1);
+    *(volatile u32*)(g + 0x8C5EC) |= 0x40000u;
+}
+
+// The others are in a building of the story: York follows them in. Only when they enter it; whoever leaves again is let be.
+void FollowStep() {
+    static u32 was[net::kMaxPlayers][2];
+    static DWORD since[net::kMaxPlayers];
+    if (!FreePlay()) return;
+    const DWORD now = GetTickCount();
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        NetPeerState s;
+        if (n == NetMyNumber() || !NetCoopPlayer(n, &s)) continue;
+        if (s.zone[0] != was[n][0] || s.zone[1] != was[n][1]) {
+            was[n][0] = s.zone[0];
+            was[n][1] = s.zone[1];
+            since[n] = s.zone[1] && !s.paused ? now | 1u : 0;
+        }
+        if (!since[n]) continue;
+        if ((Zone(0) == s.zone[0] && Zone(1) == s.zone[1]) || now - since[n] > 90000) {
+            since[n] = 0;
+            continue;
+        }
+        if (now - since[n] < 3000 || g_play.Busy()) continue;
+        if (Zone(1) && NetMyNumber() < n) continue;  // both are in the story's places: the higher number comes to the lower
+        since[n] = 0;
+        PullTo(s.zone, s.pos, s.yaw, "another player went into a building of the story");
+        return;
+    }
+}
+
+// ---- the events' game (StoryPlay::Game)
+float Far2(const PlayEvent& e) {
+    const u8* p = Player();
+    if (!p) return 1.0e12f;
+    const float x = *(volatile const float*)(p + 0x58) - e.pos[0], z = *(volatile const float*)(p + 0x60) - e.pos[2];
+    return x * x + z * z;
+}
+int Wish(void*, const PlayEvent& e) {
+    if (e.cls & net::kPlayStory) return 1;
+    if (!InPlay() || Zone(0) != e.zone[0] || Zone(1) != e.zone[1]) return 0;
+    if (e.zone[1]) return 1;  // inside a building of the story everything is for everybody
+    const float reach = e.cls & net::kPlayTalk ? 80.f : 200.f;
+    return Zone(2) == e.zone[2] && Far2(e) < reach * reach;
+}
+int Ready(void*, const PlayEvent& e) {
+    static DWORD told = 0;
+    if (!FreePlay()) return 0;
+    if (g_pull) return 0;
+    u8* player = Player();
+    if (Seated(player) && !(e.cls & net::kPlayTalk && Zone(0) == e.zone[0])) {
+        // a passenger is let out by the scene itself (combat_strafe.cpp); a driver gets out himself
+        if (*(volatile u32*)(player + 0x654) != 0x87 && (!told || GetTickCount() - told > 20000)) {
+            told = GetTickCount() | 1u;
+            ShowNotice(L"Починається сцена", L"A scene begins", L"Вийдіть із машини, щоб побачити її разом з іншим гравцем.", L"Get out of the car to see it with the other player.", 6);
+        }
+        if (*(volatile u32*)(player + 0x654) != 0x87) return 0;
+    }
+    const u32 here[3] = {Zone(0), Zone(1), Zone(2)};
+    if (!net::SamePlace(here, e.zone)) {
+        float yaw = 0.f;
+        NetPeerState s;
+        if (NetCoopPlayer(e.who, &s)) yaw = s.yaw;
+        PullTo(e.zone, e.pos, yaw, "a scene of the story");
+        return 0;
+    }
+    return *(volatile float*)(player + 0x5C) == *(volatile float*)(player + 0x5C) ? 1 : 0;
+}
+int Start(void*, const PlayEvent& e) {
+    Desc d = {};
+    d.dsb = e.dsb;
+    d.ev = e.ev;
+    d.actor = e.actor;
+    const u8* code = nullptr;
+    if (!Record(d, &code) || !code) {
+        if (Say()) Log("story: script %u event %u is not loaded here", e.dsb, e.ev);
+        return -1;
+    }
+    if (Far2(e) > 20.f * 20.f) {
+        NetPeerState s;
+        u8* p = Player();
+        for (int i = 0; i < 3; ++i) *(volatile float*)(p + 0x58 + 4 * i) = *(volatile float*)(p + 0x3B0 + 4 * i) = e.pos[i];
+        if (NetCoopPlayer(e.who, &s)) *(volatile float*)(p + 0x7C) = *(volatile float*)(p + 0x6C) = s.yaw;
+    }
+    if (e.cls & net::kPlayTalk) {  // what the talk's start leaves for its script (440140)
+        u8* ev = Ev();
+        *(volatile u32*)(ev + 0x44) |= 0x10u;
+        *(volatile u16*)(ev + 0x52) = e.line;
+        for (int i = 0; i < 4; ++i) *(volatile u16*)(ev + 0x307C + 2 * i) = e.talk[i];
+        *(volatile u16*)(ev + 0x3086) = e.talk[4];
+        *(volatile u16*)(ev + 0x3088) = e.talk[5];
+        *(volatile u16*)(ev + 0x3084) = 0;
+        *(volatile u16*)(ev + 0x308A) = 0;
+    }
+    g_mirrorStart = true;
+    const int id = ((int(THISCALL*)(void*, const Desc*, u32, u32))(uintptr_t)0x70E300)(Core(), &d, e.a, e.flags);
+    g_mirrorStart = false;
+    if (Say()) Log("story: player %u's script %u event %u runs here as well: %d", e.who, e.dsb, e.ev, id);
+    if (id != -1) g_turnOn = false;
+    return id;
+}
+bool Alive(void*, int id) { return Process(id) != nullptr; }
+void SkipRun(void*, int) {}  // (through the game's own skip: SkipHook)
+void AfterMirror();
+void MirrorOn(void*, bool on) {
+    if (!g_bound) return;
+    if (on) {
+        g_state.MirrorBegins();
+        g_lists.Look();
+        return;
+    }
+    g_state.MirrorEnds(true);
+    g_lists.Look(true);
+    AfterMirror();
+}
+
+void Bind(u8* base) {
+    g_state.Bind(kShared, sizeof kShared / sizeof kShared[0], base, Server(), Tell, Wrote, nullptr);
+    g_lists.Bind(kKeyed, sizeof kKeyed / sizeof kKeyed[0], base, Tell, nullptr, nullptr);
+    const StoryPlay::Game game = {nullptr, Tell, Wish, Ready, Start, Alive, SkipRun, MirrorOn};
+    g_play.Bind(game, NetMyNumber() < 0 ? 0 : NetMyNumber());
+    for (Child& c : g_child) c.id = 0;
+    g_keysCount = 0;
+    g_bound = true;
+}
+
+void TakeKey(const StoryMsg& m) {
+    const bool fresh = g_lists.Take(m);
+    if (fresh && Server())
+        for (int n = 1; n < net::kMaxPlayers; ++n)
+            if (n != m.who) NetStoryTell(n, m);
+}
+void AfterMirror() {
+    for (int i = 0; i < g_keysCount; ++i) TakeKey(g_keysHeld[i]);
+    g_keysCount = 0;
+}
+
+// ---- the chapter
+void ReadPicks(const u8* g, u8 p[3]) {
+    p[0] = g[0xCED66];
+    p[1] = g[0xCED67];
+    p[2] = g[0x8CA11];
+}
+void ChapterTell(int to) { Send(kStChapter, 0, g_chapter | (u32)g_sub << 8, g_picks[0] | (u32)g_picks[1] << 8 | (u32)g_picks[2] << 16, 0, to); }
+void ChapterLook(bool quiet) {
+    const u8* g = Game();
+    if (g[0x8C609] == g_chapterHere && g[0x8C60A] == g_subHere) return;
+    g_chapterHere = g[0x8C609];
+    g_subHere = g[0x8C60A];
+    if (quiet) return;
+    g_chapter = g_chapterHere;
+    g_sub = g_subHere;
+    ReadPicks(g, g_picks);
+    Log("story: chapter %u, part %u from here", g_chapter, g_sub);
+    ChapterTell(-1);
+}
+void ChapterApply() {
+    u8* g = Game();
+    if ((g[0x8C609] == g_chapter && g[0x8C60A] == g_sub) || g_play.Mirroring() || !FreePlay()) return;
+    void* npcs = ((void*(__cdecl*)())(uintptr_t)0x4AD980)();
+    void* weather = *(void* volatile*)(uintptr_t)0xBDA0F4;
+    void* timer = *(void* volatile*)(uintptr_t)0xBE1EA0;
+    if (!npcs || !weather || !timer) return;
+    Log("story: chapter %u.%u -> %u.%u", g[0x8C609], g[0x8C60A], g_chapter, g_sub);
+    // what the script's command does (42F3C0), with the other game's picks instead of new ones
+    if (g[0x8C609] != g_chapter) {
+        ((void(THISCALL*)(void*, u32))(uintptr_t)0x4526D0)(g, g_chapter);
+        ((void(THISCALL*)(void*, u32))(uintptr_t)0x44F7E0)(g, g_sub);
+        ((void(THISCALL*)(void*))(uintptr_t)0x4722B0)(weather);
+        ((void(THISCALL*)(void*))(uintptr_t)0x472C70)(weather);
+        ((void(THISCALL*)(void*, int, int))(uintptr_t)0x4735F0)(weather, *(volatile int*)((u8*)timer + 0xC), 1);
+        ((void(__cdecl*)())(uintptr_t)0x4AECA0)();
+        g[0xCED66] = g_picks[0];
+        g[0xCED67] = g_picks[1];
+        g[0x8CA11] = g_picks[2];
+    } else {
+        ((void(THISCALL*)(void*, u32))(uintptr_t)0x44F7E0)(g, g_sub);
+    }
+    ((void(THISCALL*)(void*))(uintptr_t)0x4AEF10)(npcs);
+    ((void(THISCALL*)(void*, u32))(uintptr_t)0x4B5430)(npcs, 5);
+    g_chapterHere = g_chapter;
+    g_subHere = g_sub;
+}
+
+// ---- the beginning, from the server
+void BeginTell(int n, bool all) {
+    u8* g = Game();
+    const u8* p = Player();
+    if (all) {
+        const u8 picks[3] = {g[0xCED66], g[0xCED67], g[0x8CA11]};
+        Send(kStBegin, g_run, (Zone(0) & 0xFF) | (Zone(1) & 0xFF) << 8 | (Zone(2) & 0xFF) << 16 | (*(volatile u32*)(g + kRecordTo) & 0xFF) << 24,
+             1u | (u32)(g[0x8C60B] & 0x7F) << 8 | (u32)g[0x8C609] << 16 | (u32)g[0x8C60A] << 24, picks[0] | (u32)picks[1] << 8 | (u32)picks[2] << 16 | (u32)g[0x8C608] << 24, n);
+        Send(kStBeginAt, g_run, *(volatile const u32*)(p + 0x58), *(volatile const u32*)(p + 0x5C), *(volatile const u32*)(p + 0x60), n);
+        const u8* timer = *(const u8* volatile*)(uintptr_t)0xBE1EA0;
+        u32 clock = 7 * 3600;
+        if (timer) clock = (u32)(*(volatile const int*)(timer + 0xC) * 3600 + *(volatile const int*)(timer + 0x10) * 60 + *(volatile const int*)(timer + 0x14));
+        Send(kStBeginTo, g_run, *(volatile const u32*)(p + 0x7C), clock, (u32)(timer ? *(volatile const int*)(timer + 8) : 0), n);
+    }
+    To to = {n};
+    g_state.TellAll(TellOne, &to);
+    Send(kStKeysBegin, g_run, 0, 0, 0, n);
+    g_lists.TellAll(TellOne, &to);
+    ChapterTell(n);
+    Send(kStReady, g_run, 0, 0, 0, n);
+    Log("story: player %d is told the %s (run %u, %u records wait)", n, all ? "beginning" : "state", g_run, NetStoryWaiting(n));
+}
+
+float Number(u32 bits, float most) {
+    const float f = net::StoryFloat(bits);
+    return f > -most && f < most ? f : 0.f;
+}
+bool ZoneOk(const u8 z[4]) { return z[0] < 0x60 && z[1] < 2 && z[2] < 0x40; }  // (levels: 2 for each area)
+
+// ---- a caller's game goes into the server's
+bool WantsLaunch() { return NetMode() == kNetClient && !g_away && g_on && g_run && g_myRun != g_run && (g_launchNew || (g_haveBegin && g_haveAll && g_begin.run == g_run)); }
+
+// From inside the game to the title, by the block of the game's own soft restart (502FC4..50309A) without its saving.
+void LeaveGame() {
+    u8* g = Game();
+    Log("story: this game is left for the shared one");
+    NetLevelGoes("another game begins");
+    g_live = false;
+    g_left = true;
+    *(volatile u32*)(uintptr_t)0xBE1EBC = 0;
+    *(volatile u32*)(uintptr_t)0x13936F8 |= 0x200u;
+    *(volatile u8*)(uintptr_t)0xBE5EEC = 0;
+    ((void(THISCALL*)(void*, int, int, int))(uintptr_t)0x4094C0)(((void*(__cdecl*)())(uintptr_t)0x4092E0)(), 1, 0, 0);
+    void* sound = ((void*(__cdecl*)())(uintptr_t)0x4183D0)();
+    for (int i = 0; i < 3; ++i) ((void(THISCALL*)(void*, int, int))(uintptr_t)0x46B100)(sound, i, 0);
+    ((void(THISCALL*)(void*, int))(uintptr_t)0x4ACA20)(((void*(__cdecl*)())(uintptr_t)0x4AD980)(), 0);
+    u8* ev = Ev();
+    ((void(THISCALL*)(void*))(uintptr_t)0x433440)(ev);
+    *(volatile u32*)(ev + 0x308C) = 0;
+    *(volatile u32*)(ev + 0x3090) = 0;
+    *(volatile u32*)(g + 0x8C5EC) &= ~0x2000000u;
+    ((void(THISCALL*)(void*, int))(uintptr_t)0x446AF0)(ev, 9);
+    *(volatile u32*)(uintptr_t)0xBE1EB8 = 1;
+    *(volatile u32*)(uintptr_t)0xBE1EB4 = 0;
+}
+
+void Receive() {
+    StoryMsg m;
+    int from = 0;
+    for (int k = 0; k < 4000 && NetStoryNext(&from, &m); ++k) {
+        const bool server = Server();
+        if (m.kind == net::kStKey) {
+            if (!g_bound) continue;
+            if (g_play.Mirroring() && g_live) {
+                if (g_keysCount < 256) g_keysHeld[g_keysCount++] = m;
+            } else {
+                TakeKey(m);
+            }
+            continue;
+        }
+        if (m.kind < net::kStFirstOther) {
+            bool pass = false;
+            if (!g_bound) continue;
+            if (g_state.Take(m, !server && m.who == NetMyNumber(), &pass) && pass)
+                for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
+            continue;
+        }
+        if (m.kind <= net::kStEventHere) {
+            bool pass = false;
+            if (!g_bound || !g_live) continue;
+            g_play.Take(m, GetTickCount(), &pass);
+            if (!server || !pass) continue;
+            if (m.kind == net::kStEventAt) {  // the start is passed on whole, as this game took it
+                for (int i = 0; i < StoryPlay::kRuns; ++i)
+                    if (g_play.At(i).phase != StoryPlay::kFree && g_play.At(i).e.who == m.who && g_play.At(i).e.serial == m.a)
+                        for (int n = 1; n < net::kMaxPlayers; ++n) {
+                            To to = {n};
+                            if (n != m.who) StoryPlay::TellStart(g_play.At(i).e, TellOne, &to);
+                        }
+                continue;
+            }
+            for (int n = 1; n < net::kMaxPlayers; ++n)
+                if (n != m.who) NetStoryTell(n, m);
+            continue;
+        }
+        switch (m.kind) {
+        case kStChapter: {
+            const u8 c = (u8)m.b, s = (u8)(m.b >> 8);
+            if (c > 0x19 || s > 4) break;
+            g_chapter = c;
+            g_sub = s;
+            for (int i = 0; i < 3; ++i) g_picks[i] = (u8)(m.c >> (8 * i)) & 3;
+            if (server)
+                for (int n = 1; n < net::kMaxPlayers; ++n)
+                    if (n != m.who) NetStoryTell(n, m);
+            break;
+        }
+        case kStPage:
+        case kStSceneSkip: {
+            if (server)
+                for (int n = 1; n < net::kMaxPlayers; ++n)
+                    if (n != m.who) NetStoryTell(n, m);
+            Page& p = m.kind == kStPage ? g_page[g_pageAt++ % 24] : g_filmSkip[g_filmAt++ % 8];
+            p.on = true;
+            p.serial = m.a;
+            p.who = m.who;
+            p.id = m.b;
+            p.line = m.c;
+            break;
+        }
+        case kStRun:
+            if (server && from > 0 && from < net::kMaxPlayers) {
+                g_runOf[from] = m.a;
+                if (g_live) g_need[from] = m.a == g_run ? 1 : 2;
+            }
+            break;
+        default:
+            if (server) break;  // the rest is the server's word
+            switch (m.kind) {
+            case kStMode:
+                if (!g_on) {
+                    Log("story: the server plays a co-op story (channel %u, this game's %u)", m.b, kChannelVersion);
+                    if (m.b != kChannelVersion) {
+                        ShowNotice(L"Різні версії мода", L"Different versions of the mod", L"Для кооперативу потрібна однакова версія UltimateFIXDP.",
+                                   L"The co-op story needs the same version of UltimateFIXDP.", 8);
+                        break;
+                    }
+                    g_on = g_hooks;
+                    Send(kStRun, g_myRun, 0, 0, 0);
+                }
+                break;
+            case kStNew:
+                if (!m.a || !g_on) break;
+                if (g_run != m.a) g_live = false;
+                g_run = m.a;
+                g_launchNew = g_myRun != g_run;
+                g_haveBegin = g_haveAll = false;
+                g_wantLaunchAt = GetTickCount();
+                Log("story: the server begins a new game (run %u)", g_run);
+                break;
+            case kStBegin: {
+                if (!m.a || !g_on) break;
+                Begin& b = g_begin;
+                b.run = m.a;
+                for (int i = 0; i < 4; ++i) b.zone[i] = (u8)(m.b >> (8 * i));
+                if (b.zone[2] == 0xFF) b.zone[2] = 0;  // (FFh = "no place in the record" to the game)
+                b.difficulty = (u8)(m.c >> 8) & 0x7F;
+                b.chapter = (u8)(m.c >> 16);
+                b.sub = (u8)(m.c >> 24);
+                for (int i = 0; i < 3; ++i) b.picks[i] = (u8)(m.d >> (8 * i)) & 3;
+                b.episode = (u8)(m.d >> 24);
+                if (!ZoneOk(b.zone) || b.chapter > 0x19 || b.sub > 4 || b.episode > 9 || b.difficulty > 3) {
+                    Log("story: a beginning that cannot be: %08X %08X", m.b, m.c);
+                    break;
+                }
+                if (g_run != m.a) {
+                    g_live = false;
+                    if (!g_block) g_block = (u8*)VirtualAlloc(nullptr, kBlockEnd, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+                    if (!g_block) break;
+                    Bind(g_block);  // (this game's own state is left alone until it goes over)
+                }
+                g_run = m.a;
+                g_haveBegin = true;
+                g_haveAll = false;
+                g_launchNew = false;
+                break;
+            }
+            case kStBeginAt: {
+                const u32 w[3] = {m.b, m.c, m.d};
+                for (int i = 0; i < 3; ++i) g_begin.pos[i] = Number(w[i], 200000.f);
+                break;
+            }
+            case kStBeginTo:
+                g_begin.yaw = Number(m.b, 100.f);
+                g_begin.clock = m.c < 86400u ? m.c : 7 * 3600;
+                break;
+            case kStKeysBegin:
+                if (g_bound) g_lists.Empty();
+                g_keysCount = 0;
+                break;
+            case kStReady:
+                if (m.a != g_run) break;
+                g_haveAll = true;
+                g_wantLaunchAt = GetTickCount();
+                Log("story: everything about run %u has come (%u refused)", g_run, g_state.Refused() + g_lists.Refused());
+                break;
+            default: break;
+            }
+        }
+    }
+}
+
+// What the server has to say to those who came, and what goes on whether a game runs or not.
+void Talk() {
+    if (Server()) {
+        const bool on = g_wanted && g_hooks;
+        if (on != g_on) {
+            g_on = on;
+            g_live = false;
+            NetStoryOpen(on);
+            for (bool& t : g_modeTold) t = false;
+            for (u16& r : g_runOf) r = 0;
+            for (u8& n : g_need) n = 0;
+            if (!g_run) g_run = (u16)(GetTickCount() | 1u);
+            Log("story: the co-op story is %s", on ? "on" : "off");
+        }
+        if (!g_on) return;
+        for (int n = 1; n < net::kMaxPlayers; ++n) {
+            const bool with = NetStoryWith(n);
+            if (NetStoryLost(n) || !with) {
+                g_modeTold[n] = false;
+                g_need[n] = 0;
+                if (g_runOf[n] && g_bound) g_play.Left(n, GetTickCount());
+                g_runOf[n] = 0;
+            }
+            if (!g_modeTold[n] && NetStoryTell(n, [] { StoryMsg m = {}; m.kind = kStMode; m.b = kChannelVersion; return m; }())) {
+                g_modeTold[n] = true;  // (he answers with the run he is in, and then he is told what he lacks)
+                if (!g_live && g_kind == 0 && g_run && g_liveAt == 0) Send(kStNew, g_run, 0, 0, 0, n);
+            }
+        }
+        return;
+    }
+    if (NetMode() == kNetClient) {
+        if (g_on && NetStoryLost(0)) Send(kStRun, g_myRun, 0, 0, 0);
+        return;
+    }
+}
+void SessionStep() {
+    static int mode = kNetOff;
+    const int now = NetMode();
+    if (now != mode) {
+        if (mode == kNetClient && g_on && g_myRun) NetSaveMoved("the co-op story is over");
+        mode = now;
+        g_on = g_live = g_bound = g_pull = g_away = false;
+        g_haveBegin = g_haveAll = g_launchNew = false;
+        g_run = g_myRun = 0;
+        g_liveAt = 0;
+        g_kind = 1;
+        g_play.Clear();
+    }
+    if (now < kNetHost) return;
+    Talk();
+    if (g_on || now == kNetClient) Receive();
+}
+
+// This game is in play now, in the run of the story.
+void GoesLive() {
+    u8* g = Game();
+    if (Server()) {
+        Bind(g);
+        g_chapter = g_chapterHere = g[0x8C609];
+        g_sub = g_subHere = g[0x8C60A];
+        ReadPicks(g, g_picks);
+        for (int n = 1; n < net::kMaxPlayers; ++n) g_need[n] = g_modeTold[n] ? (g_runOf[n] == g_run ? 1 : 2) : 0;
+    } else {
+        g_play.SetMe(NetMyNumber());
+        g_chapterHere = g[0x8C609];
+        g_subHere = g[0x8C60A];
+    }
+    g_live = true;
+    g_liveAt = GetTickCount() | 1u;
+    g_lastLook = g_lastAudit = GetTickCount();
+    Log("story: run %u is in play (%s, place %u %u %u, chapter %u.%u)", g_run, Server() ? "the server" : "a guest", Zone(0), Zone(1), Zone(2), g[0x8C609], g[0x8C60A]);
+}
+
+// ---- once an update of the event module, before it
+void Before() {
+    SessionStep();
+    if (!g_on || !InPlay()) return;
+    const DWORD now = GetTickCount();
+    if (!g_live) {
+        if (Server() ? (g_kind == 0 || FreePlay()) : (g_run && g_myRun == g_run)) GoesLive();
+        else if (WantsLaunch() && FreePlay()) LeaveGame();
+        if (!g_live) return;
+    }
+    if (!Server() && WantsLaunch()) {
+        if (FreePlay()) LeaveGame();
+        return;
+    }
+    if (Server()) {
+        const bool calm = FreePlay() && !g_play.Busy() && !(*(volatile u32*)(Game() + 0x8C5EC) & 0x2000u);
+        for (int n = 1; n < net::kMaxPlayers; ++n) {
+            if (g_need[n] == 1 || (g_need[n] == 2 && calm)) {
+                BeginTell(n, g_need[n] == 2);
+                g_need[n] = 0;
+                return;  // (one an update)
+            }
+        }
+        if (g_state.TakeWantsFull()) {
+            for (int n = 1; n < net::kMaxPlayers; ++n)
+                if (g_runOf[n] == g_run) g_need[n] = 1;
+            if (Say()) Log("story: the state is told again, a guest's sums did not agree");
+        }
+    }
+    g_state.Shift(kCarriedOff, (*(volatile u32*)(Game() + 0x8C5EC) & 0x2000u) ? (int32_t)(kCarriedAsideOff - kCarriedOff) : 0);
+    g_play.Step(now);
+    ChapterApply();
+    PullStep();
+    FollowStep();
+}
+void After() {
+    if (!g_on || !g_live || !InPlay()) return;
+    const DWORD now = GetTickCount();
+    for (int i = 0; i < StoryPlay::kRuns; ++i) {  // the leader skipped his scene
+        const StoryPlay::Run& r = g_play.At(i);
+        if (r.phase != StoryPlay::kOwn || r.skipped) continue;
+        const u8* p = Process(r.id);
+        if (p && (*(volatile const u32*)(p + 4) & 0x20u)) g_play.Skipped(i);
+    }
+    const bool scene = MirrorScene() >= 0 && !FreePlay();
+    if (scene) {  // nothing in here is this player's doing
+        g_state.Swallow();
+        g_lists.Look(true);
+        ChapterLook(true);
+    } else if (now - g_lastLook >= 100) {
+        g_lastLook = now;
+        g_state.Look();
+        g_lists.Look();
+        ChapterLook(false);
+    }
+    if (Server() && now - g_lastAudit >= 5000 && !g_play.Mirroring()) {
+        g_lastAudit = now;
+        g_state.TellAudit();
+    }
+    if ((g_dirtyItems || g_dirtyMap) && FreePlay()) {
+        u8* g = Game();
+        if (g_dirtyItems) {
+            ((void(THISCALL*)(void*))(uintptr_t)0x4FD450)(g);  // the lists the menus show
+            const int hand = *(volatile int*)(g + 0x98E48);
+            if (hand > 0 && hand < 379 && *(volatile int*)(g + kCarriedOff + 4 * hand) <= 0 && !(*(volatile u32*)(g + 0x8C5EC) & 0x2000u)) {
+                Log("story: item %d left York's hand, another player used or put away the last one", hand);
+                ((void(THISCALL*)(void*, int, int))(uintptr_t)0x4FD8A0)(Player(), 0, 0);
+                ((void(__cdecl*)())(uintptr_t)0x4DFEA0)();
+            }
+        }
+        if (g_dirtyMap) ((void(__cdecl*)())(uintptr_t)0x5E71A0)();
+        g_dirtyItems = g_dirtyMap = false;
+    }
+}
+
+// ---- the hooks
+void THISCALL UpdateHook(void* ev) {
+    Before();
+    ((void(THISCALL*)(void*))(uintptr_t)0x4474F0)(ev);
+    After();
+}
+void THISCALL ScriptsHook(void* core) {
+    ++g_inScripts;
+    ((void(THISCALL*)(void*))(uintptr_t)0x70D9D0)(core);
+    --g_inScripts;
+    g_nowProcess = -1;
+}
+
+typedef int(THISCALL* StartFn)(void* core, const Desc* d, u32 a, u32 flags);
+typedef void(THISCALL* CommandFn)(u8* thread, const u8* header);
+StartFn g_startWas = nullptr;
+CommandFn g_commandWas = nullptr;
+
+int THISCALL StartHook(void* core, const Desc* d, u32 a, u32 flags) {
+    if (!g_on || !g_live || g_mirrorStart || !d) return g_startWas(core, d, a, flags);
+    if (g_inScripts) {  // a script starts another one: it belongs to the same run
+        const int id = g_startWas(core, d, a, flags);
+        const int root = RootOf(g_nowProcess);
+        if (id > 0 && g_nowProcess > 0 && (g_play.Own(root) >= 0 || g_play.Mirror(root) >= 0)) g_child[g_childAt++ % 16] = {id, root};
+        return id;
+    }
+    const u8* code = nullptr;
+    const u16* rec = Record(*d, &code);
+    if (!rec || !code || d->grp || NobodyElses(rec[0], rec[1], flags) || !InPlay()) return g_startWas(core, d, a, flags);
+    PlayEvent e = {};
+    e.dsb = rec[0];
+    e.ev = rec[1];
+    e.cls = ClassOf(0, e.dsb, e.ev);
+    if (!e.cls) return g_startWas(core, d, a, flags);
+    const u8* ev = Ev();
+    if (*(volatile const u32*)(ev + 0x44) & 0x10u) e.cls |= net::kPlayTalk;
+    e.actor = d->actor;
+    e.a = a;
+    e.flags = flags;
+    e.line = *(volatile const u16*)(ev + 0x52);
+    for (int i = 0; i < 4; ++i) e.talk[i] = *(volatile const u16*)(ev + 0x307C + 2 * i);
+    e.talk[4] = *(volatile const u16*)(ev + 0x3086);
+    e.talk[5] = *(volatile const u16*)(ev + 0x3088);
+    const u8* p = Player();
+    for (int i = 0; i < 3; ++i) {
+        e.zone[i] = Zone(i);
+        e.pos[i] = *(volatile const float*)(p + 0x58 + 4 * i);
+    }
+    const DWORD now = GetTickCount();
+    if (g_play.Wants(e, now) == StoryPlay::kDeny) {
+        static u32 last = 0;
+        const u32 which = e.dsb | (u32)e.ev << 16;
+        if (which != last && Say()) Log("story: script %u event %u is not begun here, another player's is on", e.dsb, e.ev);
+        last = which;
+        return -1;
+    }
+    const int id = g_startWas(core, d, a, flags);
+    if (id == -1) return id;
+    g_play.Started(e, id, now);
+    if (Say()) Log("story: script %u event %u begins here (class %u%s), run %d", e.dsb, e.ev, e.cls, g_play.Own(id) >= 0 ? ", led from here" : ", another player leads it", id);
+    return id;
+}
+
+// A script's command. What it decides by this computer's dice, player or distances is the leader's to say.
+struct Pending { u32 mark; const u8* at; int root; } g_pending[80];
+struct Waiting { u32 mark; DWORD since; const u8* at; } g_waiting[80];
+
+u32 MarkOf(const u8* thread, const u8* h) {
+    u32 x = 2166136261u;
+    const u16* rec = *(const u16* const*)(thread + 0x14);
+    if (rec && (uintptr_t)rec > 0x10000) x = (x ^ (rec[0] | (u32)rec[1] << 16)) * 16777619u;
+    int len = 8 + *(const u16*)(h + 2);
+    if (len > 72) len = 72;
+    for (int i = 0; i < len; ++i) x = (x ^ h[i]) * 16777619u;
+    return x;
+}
+enum Decides { kNot, kResult, kCondition, kInput };
+Decides DecidesOf(const u8* h, const u8* thread) {
+    const u16* a = *(const u16* const*)(thread + 0x18);
+    const u16 sub = *(const u16*)(h + 2) >= 2 && a ? a[0] : 0xFFFF;
+    switch (h[4]) {
+    case 0x83: case 0x10: return kInput;
+    case 0xAF: case 0xB9: case 0xBA: return kCondition;
+    case 0xAA: return sub == 3 ? kResult : kNot;
+    case 0x84: return sub == 4 || sub == 5 ? kResult : kNot;
+    case 0x8F:
+        switch (sub) {
+        case 0x08: case 0x0B: case 0x0D: case 0x17: case 0x18: case 0x19: case 0x23: case 0x24: case 0x27: case 0x2C: case 0x2713:
+        case 0x7D3: case 0x7D5: case 0x7D6: case 0x266: case 0x192: return kResult;
+        default: return kNot;
+        }
+    default: return kNot;
+    }
+}
+void Hold(u8* thread) {  // the same command again in the next update (the script's own timer)
+    *(u32*)(thread + 0x18) -= 8;
+    *(float*)(thread + 0x50) = 1.0f;
+    *(u32*)(thread + 0x78) |= 8u;
+}
+void Drop(u8* thread, const u8* h, const PlayValue& v, Decides what) {  // as if it had run, with the leader's outcome
+    *(u32*)(thread + 0x18) += *(const u16*)(h + 2);
+    if (h[6] & 1) *(u32*)(thread + 0x18) += *(const u16*)h;
+    *(u32*)(thread + 0x68) = *(u32*)(thread + 0x6C) = 0;
+    if (what == kCondition) {
+        *(u32*)(thread + 0x70) = v.condition ? 1u : 0u;
+        return;
+    }
+    if (u8* p = Process(*(int*)(thread + 0x20))) *(u32*)(p + 0x38) = v.result;
+    if (h[4] == 0x8F) ((void(THISCALL*)(void*, u32, u32, u32))(uintptr_t)0x70E070)(Core(), 0x44, 0, v.result);
+}
+bool OnlyShows(u8 op) {
+    switch (op) {
+    case 0x01: case 0x06: case 0x07: case 0x08: case 0x09: case 0x0B: case 0x0C: case 0x0F: case 0x10: case 0x11: case 0x33: case 0x34: case 0x38: case 0x3A:
+    case 0x80: case 0x81: case 0x82: case 0x83: case 0x90: return true;
+    default: return false;
+    }
+}
+int SlotOf(const u8* thread) {
+    const u32 at = (u32)(uintptr_t)thread - 0xBDC960;
+    return at < 80 * 0xC4 ? (int)(at / 0xC4) : 0;
+}
+
+void THISCALL CommandHook(u8* thread, const u8* h) {
+    if (!g_on || !g_live || !thread || !h) {
+        g_commandWas(thread, h);
+        return;
+    }
+    const int id = *(volatile int*)(thread + 0x20), root = RootOf(id), was = g_nowProcess;
+    g_nowProcess = id;
+    const int slot = SlotOf(thread);
+    const int own = g_play.Own(root), mirror = own < 0 ? g_play.Mirror(root) : -1;
+    const DWORD now = GetTickCount();
+    if (own >= 0) {
+        if (!g_play.Gathered(own, OthersMask(), now)) {
+            Hold(thread);
+            g_nowProcess = was;
+            return;
+        }
+        Pending& p = g_pending[slot];
+        if (p.mark && p.root == root && p.at != h) {
+            const u8* proc = Process(id);
+            PlayValue v = {p.mark, proc ? *(volatile const u32*)(proc + 0x38) : 0, *(volatile u32*)(thread + 0x74), *(volatile u32*)(thread + 0x70) != 0};
+            g_play.Decided(own, v);
+        }
+        p.mark = 0;
+        const Decides what = DecidesOf(h, thread);
+        const u32 mark = what == kNot ? 0 : MarkOf(thread, h);
+        g_commandWas(thread, h);
+        if (mark) p = {mark, h, root};
+        g_nowProcess = was;
+        return;
+    }
+    if (mirror < 0) {
+        g_commandWas(thread, h);
+        g_nowProcess = was;
+        return;
+    }
+    const Decides what = DecidesOf(h, thread);
+    Waiting& w = g_waiting[slot];
+    if (what == kInput) {
+        w = {MarkOf(thread, h), now, h};  // (the choice and the button ask for it themselves: ChoiceHook, ButtonsHook)
+    } else if (what != kNot) {
+        PlayValue v;
+        const u32 mark = MarkOf(thread, h);
+        const StoryPlay::Answer a = g_play.ValueFor(mirror, mark, &v);
+        if (a == StoryPlay::kValue) {
+            Drop(thread, h, v, what);
+            w.at = nullptr;
+            g_nowProcess = was;
+            return;
+        }
+        if (w.at != h || w.mark != mark) w = {mark, now, h};
+        if (a == StoryPlay::kWait && now - w.since < 180000) {
+            Hold(thread);
+            g_nowProcess = was;
+            return;
+        }
+        if (Say()) Log("story: command %02X of script event %u is decided here, the leader said nothing", h[4], g_play.At(mirror).e.ev);
+    }
+    const bool writes = !OnlyShows(h[4]);
+    if (writes) {
+        if (FreePlay()) {
+            g_state.Look();
+            g_lists.Look();
+            ChapterLook(false);
+        } else {
+            g_state.Swallow();
+        }
+    }
+    g_commandWas(thread, h);
+    if (writes) {
+        g_state.Swallow();
+        g_lists.Look(true);
+        ChapterLook(true);
+    }
+    g_nowProcess = was;
+}
+
+int MirrorOfProcess(int id) { return g_on && g_live ? g_play.Mirror(RootOf(id)) : -1; }
+void THISCALL ChoiceHook(u8* ev) {
+    typedef void(THISCALL * Fn)(void*);
+    const Fn original = (Fn)(uintptr_t)0x432950;
+    if (!g_on || !g_live || !(*(volatile u32*)(ev + 4) & 2u)) {
+        original(ev);
+        return;
+    }
+    u8* proc = *(u8* volatile*)(ev + 0x2DB0);
+    if (!proc) proc = Process(*(volatile int*)(ev + 0x84));
+    const int id = proc ? *(volatile int*)(proc + 8) : -1, run = MirrorOfProcess(id);
+    if (run < 0) {
+        original(ev);
+        return;
+    }
+    // the mirror shows the question; the answer is the leader's
+    const Waiting* asked = nullptr;
+    for (int i = 0; i < 80; ++i) {
+        const u8* t = (const u8*)(uintptr_t)(0xBDC960 + i * 0xC4);
+        if (*(volatile const int*)(t + 0x20) == id && g_waiting[i].at && g_waiting[i].at[4] == 0x83 && (!asked || (int)(g_waiting[i].since - asked->since) > 0)) asked = &g_waiting[i];
+    }
+    PlayValue v;
+    const StoryPlay::Answer a = asked ? g_play.ValueFor(run, asked->mark, &v) : StoryPlay::kNever;
+    if (a == StoryPlay::kNever) {
+        original(ev);
+        return;
+    }
+    if (a == StoryPlay::kWait) return;
+    *(volatile u32*)(ev + 0x2DB0) = (u32)(uintptr_t)proc;
+    *(volatile u32*)(proc + 0x38) = v.result;
+    *(volatile u32*)(ev + 0x2DA8) = v.result;
+    *(volatile u32*)(ev + 4) &= ~0x2000002u;
+    if (Say()) Log("story: the leader's answer is %u", v.result);
+}
+int THISCALL ButtonsHook(u8* thread) {
+    typedef int(THISCALL * Fn)(void*);
+    const Fn original = (Fn)(uintptr_t)0x723BE0;
+    const int run = MirrorOfProcess(*(volatile int*)(thread + 0x20));
+    if (run < 0) return original(thread);
+    PlayValue v;
+    const StoryPlay::Answer a = g_play.ValueFor(run, g_waiting[SlotOf(thread)].mark, &v);
+    if (a == StoryPlay::kNever) return original(thread);
+    *(volatile u32*)(thread + 0x74) = a == StoryPlay::kValue ? v.buttons : 0;
+    return a == StoryPlay::kValue ? 1 : 0;
+}
+
+typedef int(THISCALL* PadFn)(void* pad, u32 which, int mode, u32 mask);
+int PadAsk(void* pad, u32 which, int mode, u32 mask) { return ((PadFn)(uintptr_t)0x708910)(pad, which, mode, mask); }
+bool EnterDown() { return GetAsyncKeyState(0x0D) != 0 && *(volatile u8*)(uintptr_t)0x14810F0 == 0; }
+int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's own test behind it is passed over: both are asked here)
+    const bool asked = PadAsk(pad, which, mode, mask) != 0 || EnterDown();
+    if (!g_on || !g_live) return asked;
+    const int m = MirrorScene();
+    if (m < 0 || g_play.At(m).ended) return asked;
+    return g_play.At(m).skipped;
+}
+u32 FilmNow(bool scene) { return scene ? *(volatile u32*)(uintptr_t)0x8A6078 & 0xFFFF : 0x10000u | (*(volatile u32*)(uintptr_t)0x8A7220 & 0xFFFF); }
+int FilmSkip(int asked, bool scene) {
+    if (!g_on || !g_live) return asked;
+    const u32 film = FilmNow(scene);
+    const int m = MirrorScene();
+    if (m >= 0 && !g_play.At(m).ended) {
+        for (const Page& p : g_filmSkip)
+            if (p.on && p.serial == g_play.At(m).e.serial && p.who == g_play.At(m).e.who && p.id == film) return 1;
+        return 0;
+    }
+    static u32 told = 0;
+    const int own = OwnScene();
+    if (asked && own >= 0 && told != film + ((u32)g_play.At(own).e.serial << 17)) {
+        told = film + ((u32)g_play.At(own).e.serial << 17);
+        Send(kStSceneSkip, g_play.At(own).e.serial, film, 0, 0);
+    }
+    return asked;
+}
+int THISCALL SceneSkipHook(void* pad, u32 which, int mode, u32 mask) { return FilmSkip(PadAsk(pad, which, mode, mask), true); }
+int THISCALL MovieSkipHook(void* pad, u32 which, int mode, u32 mask) { return FilmSkip(PadAsk(pad, which, mode, mask), false); }
+int __cdecl MovieEnterHook() { return FilmSkip(GetAsyncKeyState(0x0D) ? 1 : 0, false); }
+
+int THISCALL PageHook(void* game, u32 mask) {
+    const int asked = ((int(THISCALL*)(void*, u32))(uintptr_t)0x4547B0)(game, mask);
+    if (!g_on || !g_live) return asked;
+    const u8* msg = *(const u8* volatile*)(uintptr_t)0xBDA000;
+    const u32 id = *(volatile const u32*)(msg + 0x120A8), line = *(volatile const u32*)(msg + 0x120AC);
+    const int m = MirrorScene();
+    if (m >= 0 && !g_play.At(m).ended) {
+        if (g_turnOn && g_turning[0] == id && g_turning[1] == line) return 1;
+        g_turnOn = false;
+        for (Page& p : g_page)
+            if (p.on && p.serial == g_play.At(m).e.serial && p.who == g_play.At(m).e.who && p.id == id && p.line == line) {
+                p.on = false;
+                g_turnOn = true;
+                g_turning[0] = id;
+                g_turning[1] = line;
+                return 1;
+            }
+        return 0;
+    }
+    const int own = OwnScene();
+    if (asked && own >= 0 && (g_pageTold[0] != id || g_pageTold[1] != line)) {
+        g_pageTold[0] = id;
+        g_pageTold[1] = line;
+        Send(kStPage, g_play.At(own).e.serial, id, line, 0);
+    }
+    if (!asked) g_pageTold[0] = 0xFFFFFFFFu;
+    return asked;
+}
+
+// ---- a game begins: from the title, after a Game Over
+void NewRun(int kind) {
+    g_live = false;
+    g_liveAt = 0;
+    g_kind = kind;
+    g_run = (u16)(g_run + 1 ? g_run + 1 : 1);
+    if (kind == 0) Send(kStNew, g_run, 0, 0, 0);
+    Log("story: the server's game begins (%s), run %u", kind ? "a save" : "a new one", g_run);
+}
+void THISCALL NewHook(u8* g) {
+    ((void(THISCALL*)(void*))(uintptr_t)0x452BC0)(g);
+    if (!g_on) return;
+    if (Server()) {
+        NewRun(0);
+        return;
+    }
+    g_going = g_left = false;
+    if (g_launchNew) {
+        g_launchNew = false;
+        g_myRun = g_run;
+        Bind(g);
+        Send(kStRun, g_myRun, 0, 0, 0);
+        Log("story: this game begins anew with the server's, run %u", g_run);
+    }
+}
+void THISCALL LoadHook(u8* g) {
+    typedef void(THISCALL * Fn)(void*);
+    const Fn original = (Fn)(uintptr_t)0x647130;
+    const bool going = g_going && NetMode() != kNetHost;
+    g_going = g_left = false;
+    if (!going && (!g_on || Server() || !WantsLaunch() || g_launchNew)) {
+        original(g);
+        if (g_on && Server()) NewRun(1);
+        return;
+    }
+    // the server's game in place of a save: everything as a new game has it, then what the story knows
+    ((Fn)(uintptr_t)0x452BC0)(g);
+    g_state.MoveTo(g);
+    g_lists.MoveTo(g);
+    const Begin& b = g_begin;
+    g[0x8C608] = b.episode;
+    g[0x8C609] = b.chapter;
+    g[0x8C60A] = b.sub;
+    g[0x8C60B] = b.difficulty;
+    g[0xCED66] = b.picks[0];
+    g[0xCED67] = b.picks[1];
+    g[0x8CA11] = b.picks[2];
+    g_chapter = g_chapterHere = b.chapter;
+    g_sub = g_subHere = b.sub;
+    PutPlace(g, b.zone, b.pos, b.yaw);
+    int* clock = (int*)(g + 0x8C5F8);
+    clock[1] = (int)(b.clock / 3600);
+    clock[2] = (int)(b.clock / 60 % 60);
+    clock[3] = (int)(b.clock % 60);
+    u32* flags = (u32*)(g + 0x8C5EC);
+    *flags |= 0x40000000u | 0x40000u;
+    *flags &= ~(0x4000000u | 0x8000000u | 0x20000000u | 0x2000000u | 0x4000u);
+    ((void(__cdecl*)(int))(uintptr_t)0x629000)(b.episode ? (int)b.chapter : -1);
+    original(g);
+    g_myRun = g_run;
+    g_liveAt = 0;
+    Send(kStRun, g_myRun, 0, 0, 0);
+    if (!g_on) NetSaveMoved("the co-op story ended while this game went into it");
+    Log("story: this game goes into the server's, run %u: place %u %u %u, chapter %u.%u, %02d:%02d, money %d", g_run, b.zone[0], b.zone[1], b.zone[2], b.chapter, b.sub, clock[1],
+        clock[2], (int)*(float*)(g + 0x8C5F0));
+}
+int THISCALL ReplayHook(u8* g, int chapter) {
+    const int r = ((int(THISCALL*)(void*, int))(uintptr_t)0x454BE0)(g, chapter);
+    if (g_on && Server()) NewRun(1);
+    return r;
+}
+void THISCALL RetryHook(u8* g) {
+    ((void(THISCALL*)(void*))(uintptr_t)0x61A830)(g);
+    if (!g_on) return;
+    if (Server()) {  // his game went back to his last save: everybody goes with it
+        NewRun(1);
+        return;
+    }
+    if (!g_live) return;
+    g_state.MoveTo(g);
+    g_lists.MoveTo(g);
+    g[0x8C609] = g_chapter;
+    g[0x8C60A] = g_sub;
+    NetPeerState s;
+    if (NetCoopPlayer(0, &s) && s.zone[0] < 0x60) {
+        const u8 zone[4] = {(u8)s.zone[0], (u8)s.zone[1], (u8)s.zone[2], g[0x99043]};
+        PutPlace(g, zone, s.inCar ? s.carPos : s.pos, s.yaw);
+        for (int i = 0; i < 3; ++i) *(u32*)(g + kAreaOff + 4 * i) = s.zone[i];
+    }
+    Log("story: York comes back beside the server's player");
+}
+
+bool Detour(const SiteDef& s, const void* hook, void** was) {
+    u8* stub = AllocStub(16);
+    if (!stub || !BytesMatch(s.va, s.bytes, s.len)) return false;
+    for (int i = 0; i < s.len; ++i) stub[i] = s.bytes[i];
+    stub[s.len] = 0xE9;
+    const u32 rel = s.va + s.len - ((u32)(uintptr_t)stub + s.len + 5);
+    for (int i = 0; i < 4; ++i) stub[s.len + 1 + i] = (u8)(rel >> (8 * i));
+    *was = stub;
+    return PatchJump(s.va, s.bytes, s.len, hook);
+}
+bool Call(const SiteDef& s, const void* hook) { return PatchCall(s.va, s.bytes, s.len, hook); }
+
+}  // namespace
+
+bool NetStoryOn() { return g_on; }
+bool NetStoryLive() { return g_on && g_live; }
+bool NetStoryHooks() { return g_hooks; }
+void NetStoryWant(bool on) { g_wanted = on && g_hooks; }
+bool NetStoryWanted() { return g_wanted; }
+bool NetStoryWaits() { return g_on && !g_live; }
+// The title's update (net_title.cpp): the channel is read there too, and a guest's game that should go over is told how.
+// `idle`: its menu is open, so no game of this player runs.
+int NetStoryTitle(bool idle) {
+    SessionStep();
+    g_live = false;
+    if (idle && g_on && !Server() && g_myRun && g_myRun == g_run) {  // he left the game by himself: he can go in again
+        Log("story: this player is at the title again");
+        g_away = true;
+        g_myRun = 0;
+        g_haveBegin = g_haveAll = false;
+        if (!g_block) g_block = (u8*)VirtualAlloc(nullptr, kBlockEnd, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (g_block) Bind(g_block);
+        Send(kStRun, 0, 0, 0, 0);
+    }
+    return !g_on || !WantsLaunch() ? 0 : g_launchNew ? 1 : 2;
+}
+void NetStoryGoing() { g_going = true; }
+bool NetStoryLeft() { return g_left; }
+bool NetStoryAway() { return g_on && g_away; }
+void NetStoryBack() { g_away = false; }
+// York goes to that player, wherever he is (the chat's /come); false: he is not heard, or York is with him.
+bool NetStoryCome(int who) {
+    NetPeerState s;
+    if (!g_on || !g_live || !NetCoopPlayer(who, &s)) return false;
+    PullTo(s.zone, s.inCar ? s.carPos : s.pos, s.yaw, "the player asked for it");
+    return g_pull;
+}
+
+void InstallNetStory() {
+    if (!g_cfg.netStory) {
+        Log("story: the co-op story is switched off in the settings");
+        return;
+    }
+    // Looked at first, all of them: half of these hooks would be worse than none.
+    const SiteDef* all[] = {&kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter,
+                            &kSiteStorySceneSkip, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryMovieEnter, &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2],
+                            &kSiteStoryPage[3], &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry};
+    for (const SiteDef* s : all)
+        if (!BytesMatch(s->va, s->bytes, s->len)) {
+            Log("story: %s at %08X differs from DP.exe 1.01b, no co-op story", s->name, s->va);
+            return;
+        }
+    bool ok = Detour(kSiteStoryStart, (const void*)StartHook, (void**)&g_startWas) && Detour(kSiteStoryCommand, (const void*)CommandHook, (void**)&g_commandWas);
+    ok = ok && Call(kSiteStoryScripts, (const void*)ScriptsHook) && Call(kSiteStoryUpdate, (const void*)UpdateHook);
+    ok = ok && Call(kSiteStoryChoice, (const void*)ChoiceHook) && Call(kSiteStoryButtons, (const void*)ButtonsHook);
+    static const u8 past[2] = {0xEB, 0x19};
+    ok = ok && Call(kSiteStorySkip, (const void*)SkipHook) && WriteCode(kSiteStorySkipEnter.va, past, 2);
+    ok = ok && Call(kSiteStorySceneSkip, (const void*)SceneSkipHook) && Call(kSiteStoryMovieSkip[0], (const void*)MovieSkipHook) &&
+         Call(kSiteStoryMovieSkip[1], (const void*)MovieSkipHook) && Call(kSiteStoryMovieEnter, (const void*)MovieEnterHook);
+    for (const SiteDef& s : kSiteStoryPage) ok = ok && Call(s, (const void*)PageHook);
+    ok = ok && Call(kSiteStoryLoad, (const void*)LoadHook) && Call(kSiteStoryNew, (const void*)NewHook) && Call(kSiteStoryReplay, (const void*)ReplayHook) &&
+         Call(kSiteStoryRetry, (const void*)RetryHook);
+    g_hooks = ok;
+    Log("story: the co-op story is %s", ok ? "ready (an experiment)" : "not ready, a hook could not be set");
+}
+
+}  // namespace ufx

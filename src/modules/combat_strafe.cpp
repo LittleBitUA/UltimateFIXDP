@@ -2405,6 +2405,8 @@ bool InstallCombatStrafe() {
         Log("doll: the figures are taken away before a level change (%d of 2 places)", (int)a + (int)b);
     }
     InstallNetSave();
+    InstallNetStory();
+    InstallNetTitle();
     {   // multiplayer: the game's get-in and get-out calls (see NetGetInHook)
         const bool in = PatchCall(kSiteGetInCall.va, kSiteGetInCall.bytes, kSiteGetInCall.len, (const void*)NetGetInHook);
         const bool out = PatchCall(kSiteGetOutCall.va, kSiteGetOutCall.bytes, kSiteGetOutCall.len, (const void*)NetGetOutHook);

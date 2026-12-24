@@ -47,7 +47,8 @@ void __attribute__((thiscall)) SaveCommandHook(void* script) {
 }
 }  // namespace
 
-bool NetNoSaving() { return g_moved || NetMode() != kNetOff; }
+// (the server of a co-op story saves as ever: the story is his own, and the guests' games never write)
+bool NetNoSaving() { return g_moved || (NetMode() != kNetOff && !(NetMode() == kNetHost && NetStoryOn())); }
 void NetSaveMoved(const char* what) {
     if (!g_moved) Log("multiplayer: %s: no saving until a save is loaded", what);
     g_moved = true;

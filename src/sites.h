@@ -1173,7 +1173,41 @@ constexpr uint32_t kCascadeFitFn = 0x735220;
 constexpr SiteDef kSiteCascadeFitCallWorld = {"sun cascade fit call (open world)", 0x73365D, 5, {0xE8, 0x4E, 0x00, 0x00, 0x00}};
 constexpr uint32_t kCascadeFitWorldFn = 0x7336B0;
 
+// ---- the co-op story (modules/net_story.cpp, modules/net_title.cpp). Read in the code of DP.exe 1.01b; the calls lead to the function
+// named behind them, which the hook calls itself.
+constexpr SiteDef kSiteStoryUpdate = {"story: the event module's update", 0x5D3E1D, 5, {0xE8, 0xCE, 0x36, 0xE7, 0xFF}};  // -> 4474F0
+constexpr SiteDef kSiteStoryScripts = {"story: the scripts' step", 0x43C7D6, 5, {0xE8, 0xF5, 0x11, 0x2D, 0x00}};  // -> 70D9D0
+constexpr SiteDef kSiteStoryStart = {"story: a script begins", 0x70E300, 6, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08}};
+constexpr SiteDef kSiteStoryCommand = {"story: a script's command", 0x447B50, 6, {0x56, 0x8B, 0xF1, 0x8B, 0x46, 0x18}};
+constexpr SiteDef kSiteStoryChoice = {"story: the player's answer", 0x447B1B, 5, {0xE8, 0x30, 0xAE, 0xFE, 0xFF}};  // -> 432950
+constexpr SiteDef kSiteStoryButtons = {"story: a button in time", 0x722856, 5, {0xE8, 0x85, 0x13, 0x00, 0x00}};  // -> 723BE0
+constexpr SiteDef kSiteStorySkip = {"story: the skip button", 0x4407A7, 5, {0xE8, 0x64, 0x81, 0x2C, 0x00}};  // -> 708910
+constexpr SiteDef kSiteStorySkipEnter = {"story: the skip key", 0x4407B0, 2, {0x6A, 0x0D}};
+constexpr SiteDef kSiteStorySceneSkip = {"story: the scene's skip", 0x424B5C, 5, {0xE8, 0xAF, 0x3D, 0x2E, 0x00}};  // -> 708910
+constexpr SiteDef kSiteStoryMovieEnter = {"story: a film's key", 0x427F37, 8, {0x6A, 0x0D, 0xFF, 0x15, 0x48, 0xE2, 0x76, 0x00}};
+constexpr SiteDef kSiteStoryLoad = {"story: the save goes into play", 0x643A74, 5, {0xE8, 0xB7, 0x36, 0x00, 0x00}};  // -> 647130
+constexpr SiteDef kSiteStoryNew = {"story: a new game's reset", 0x643AAB, 5, {0xE8, 0x10, 0xF1, 0xE0, 0xFF}};  // -> 452BC0
+constexpr SiteDef kSiteStoryReplay = {"story: a chapter again", 0x6439D0, 5, {0xE8, 0x0B, 0x12, 0xE1, 0xFF}};  // -> 454BE0
+constexpr SiteDef kSiteStoryRetry = {"story: again after a Game Over", 0x61B369, 5, {0xE8, 0xC2, 0xF4, 0xFF, 0xFF}};  // -> 61A830
+constexpr SiteDef kSiteTitleUpdate = {"title: update", 0x642BD8, 5, {0xA1, 0xD4, 0x36, 0x47, 0x01}};
+constexpr SiteDef kSiteTitleDraw = {"title: draw", 0x644AC0, 5, {0xA1, 0xD4, 0x36, 0x47, 0x01}};
+constexpr SiteDef kSiteTitleConfirm = {"title: confirm", 0x643225, 5, {0xA1, 0xDC, 0x36, 0x47, 0x01}};
+constexpr SiteDef kSiteTitleUp = {"title: up", 0x643392, 5, {0xA1, 0xDC, 0x36, 0x47, 0x01}};
+constexpr SiteDef kSiteTitleDown = {"title: down", 0x64343F, 5, {0xA1, 0xDC, 0x36, 0x47, 0x01}};
+constexpr SiteDef kSiteTitleRow = {"title: the row", 0x645132, 7, {0x83, 0x3D, 0xDC, 0x36, 0x47, 0x01, 0x05}};
+constexpr SiteDef kSiteStoryMovieSkip[2] = {
+    {"story: a film's button", 0x427F08, 5, {0xE8, 0x03, 0x0A, 0x2E, 0x00}},
+    {"story: a film's button", 0x427F2E, 5, {0xE8, 0xDD, 0x09, 0x2E, 0x00}},
+};
+constexpr SiteDef kSiteStoryPage[4] = {
+    {"story: a page is turned", 0x45F429, 5, {0xE8, 0x82, 0x53, 0xFF, 0xFF}},
+    {"story: a page is turned", 0x45F46F, 5, {0xE8, 0x3C, 0x53, 0xFF, 0xFF}},
+    {"story: a page is turned", 0x45F50D, 5, {0xE8, 0x9E, 0x52, 0xFF, 0xFF}},
+    {"story: a page is turned", 0x45F52B, 5, {0xE8, 0x80, 0x52, 0xFF, 0xFF}},
+};
+
 constexpr const SiteDef* kAllSites[] = {
+    &kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter, &kSiteStorySceneSkip, &kSiteStoryMovieEnter, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry, &kSiteTitleUpdate, &kSiteTitleDraw, &kSiteTitleConfirm, &kSiteTitleUp, &kSiteTitleDown, &kSiteTitleRow, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2], &kSiteStoryPage[3],
     &kSiteCascadeFitCall, &kSiteCascadeFitCallWorld,
     &kSiteGetInCall, &kSiteGetOutCall, &kSiteGetInJump, &kSiteGetOutCall2,
     &kSiteSteerLimit, &kSiteCarSuspension[0], &kSiteCarSuspension[1], &kSiteCarSuspension[2], &kSiteCarSuspension[3], &kSiteCarSuspension[4], &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,

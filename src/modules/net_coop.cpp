@@ -294,10 +294,12 @@ void SeedSession() {
 }
 
 // The session's part of this file starts anew (the session itself is reset by its own Host, Join and Leave).
+bool g_storyLost[net::kMaxPlayers];
 struct Pain { int by, item, rays; } g_painIn[16];
 int g_painCount = 0;
 void ResetShell() {
     g_painCount = 0;
+    for (bool& l : g_storyLost) l = false;
     NetDayRelease();
     g_figure = -1;
     g_lastSend = NetClock() - 1000u;  // (not 0: "a quarter of a second since the last one" is asked of the difference)
@@ -504,6 +506,10 @@ void Events(DWORD now) {
             ChatOwn(uk);
             break;
         }
+        case NetEvent::kStoryLost:
+            if (MayLog(now)) Log("multiplayer: the story's channel with player %d begins anew", e.who);
+            if (e.who >= 0 && e.who < kPlayers) g_storyLost[e.who] = true;
+            break;
         case NetEvent::kFire:
             Log("multiplayer: friendly fire is %s", e.a ? "on" : "off");
             ChatOwn(e.a ? (g_cfg.language == 1 ? L"* Friendly fire is on: the players can hurt each other" : L"* Вогонь по своїх увімкнено: гравці можуть шкодити одне одному")
@@ -632,18 +638,19 @@ int NetMode() {
     return g_mode;
 }
 
-bool NetHostStart() {
+bool NetHostStart(bool story) {
     Lock lock;
     g_started = true;
     EndSession();
+    NetStoryWant(story);
     if (!EnsureSocket(true)) return false;
     SeedSession();
     LoadBans();
     g_s.Host(GetTickCount());
     g_mode = kNetHost;
-    if (g_cfg.netFire) g_s.Act(net::kActFireOn, 0, GetTickCount());
+    if (g_cfg.netFire && !NetStoryWanted()) g_s.Act(net::kActFireOn, 0, GetTickCount());  // (never among friends in a story)
     Log("multiplayer: server \"%S\" on UDP port %d, waiting for players (up to %d with this game)", g_cfg.netServerName, g_boundPort, kPlayers);
-    ChatOwn(NetSaveText());
+    if (!NetStoryWanted()) ChatOwn(NetSaveText());
     return true;
 }
 
@@ -1006,7 +1013,43 @@ int NetPlayers(NetPlayer* out, int max) {
 }
 bool NetAmAdmin() { return g_mode >= kNetHost && g_s.AmAdmin(); }
 bool NetLocked() { return g_mode >= kNetHost && g_s.Locked(); }
-bool NetFire() { return g_mode >= kNetHost && g_s.Fire(); }
+bool NetFire() { return g_mode >= kNetHost && g_s.Fire() && !NetStoryOn(); }
+void NetStoryOpen(bool on) {
+    Lock lock;
+    if (g_mode == kNetHost) g_s.SetStory(on, GetTickCount());
+}
+bool NetStoryWith(int n) {
+    Lock lock;
+    return g_mode >= kNetHost && g_s.StoryWith(n);
+}
+// False: nobody to tell, or his queue is full. A player whose queue runs full has stopped listening: his channel begins anew.
+bool NetStoryTell(int n, const net::StoryMsg& m) {
+    Lock lock;
+    if (g_mode < kNetHost) return false;
+    bool told = false;
+    for (int k = n < 0 ? 0 : n; k < (n < 0 ? kPlayers : n + 1); ++k) {
+        if (!g_s.StoryWith(k)) continue;
+        if (g_s.TellStory(k, m)) { told = true; continue; }
+        Log("multiplayer: the story's queue for player %d is full", k);
+        g_s.StoryAnew(k, GetTickCount());
+        g_storyLost[k] = true;
+    }
+    return told;
+}
+bool NetStoryNext(int* from, net::StoryMsg* m) {
+    Lock lock;
+    return g_mode >= kNetHost && g_s.NextStory(from, m);
+}
+u32 NetStoryWaiting(int n) {
+    Lock lock;
+    return g_mode >= kNetHost ? g_s.StoryWaiting(n) : 0;
+}
+bool NetStoryLost(int n) {
+    Lock lock;
+    if (n < 0 || n >= kPlayers || !g_storyLost[n]) return false;
+    g_storyLost[n] = false;
+    return true;
+}
 bool NetStrike(int who, int item, int rays) {
     Lock lock;
     return g_mode >= kNetHost && g_s.Strike(who, item, rays, GetTickCount());

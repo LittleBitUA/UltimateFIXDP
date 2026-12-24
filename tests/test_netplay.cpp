@@ -66,6 +66,7 @@ static void Scripts(Sim& s) {
             Proc& p = s.procs[i];
             if (p.at >= p.s->steps.size()) { over = true; break; }
             const auto step = p.s->steps[p.at];
+            if (!s.play.Gathered(s.play.Own(id), (uint8_t)(7 & ~(1 << s.me)), g_now)) break;
             const uint32_t mark = (uint32_t)(p.s->dsb * 100 + p.at);
             const int own = s.play.Own(id), mirror = s.play.Mirror(id);
             if (step.first == kSay || step.first == kHang) {
@@ -137,8 +138,8 @@ static void Begin() {
         s.play.Bind({&s, TellIt, Wish, Ready, StartIt, AliveIt, SkipIt, MirrorIt}, n);
     }
     // the callers have the whole state (both begin with nothing in it)
-    StoryMsg e = {}; e.kind = kStFullEnd; bool pass;
-    for (int n = 1; n < 3; ++n) g_sim[n].st.Take(e, false, &pass);
+    StoryMsg b = {}, e = {}; b.kind = kStFullBegin; e.kind = kStFullEnd; bool pass;
+    for (int n = 1; n < 3; ++n) { g_sim[n].st.Take(b, false, &pass); g_sim[n].st.Take(e, false, &pass); }
 }
 static bool Agree() {
     for (int n = 1; n < 3; ++n) if (memcmp(&g_sim[n].mem, &g_sim[0].mem, sizeof(State))) return false;
@@ -199,6 +200,22 @@ int main() {
     g_sim[1].mem.item += 2;  // found meanwhile
     Step(4200);
     CHECK(!g_sim[1].play.Mirroring() && g_sim[0].mem.item == 2 && g_sim[2].mem.item == 2 && g_sim[1].mem.item == 2);
+    // the leader waits for the one who is fetched, and not for a game that says nothing
+    Begin();
+    g_sim[2].zone = 7;
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    Step(20);
+    CHECK(!g_sim[0].play.Gathered(0, 6, g_now) && g_sim[1].play.Busy());
+    Step(100);
+    CHECK(g_sim[0].play.Gathered(0, 6, g_now));
+    for (int k = 0; k < 2; ++k) {
+        Begin();
+        CHECK(Trigger(g_sim[0], kScripts[1]));
+        for (int t = 0; t < 8; ++t) { Step(); g_air.clear(); }
+        CHECK(!g_sim[0].play.Gathered(0, 6, g_now));
+        for (int t = 0; t < 160; ++t) { Step(); g_air.clear(); }
+        CHECK(g_sim[0].play.Gathered(0, 6, g_now));
+    }
     // nonsense from the wire
     Begin();
     bool pass;

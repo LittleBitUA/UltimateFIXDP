@@ -24,6 +24,7 @@ enum PlayKind : uint8_t {
     kStEventEnd = 20,  // a = serial
     kStEventValue = 21,// a = serial, b = the command's mark, c = the script's result, d = the buttons | condition << 31
     kStEventSkip = 22, // a = serial: the leader skipped the scene
+    kStEventHere = 23, // a = serial, b = its leader, c = 0 on the way to it, 1 = it runs here now (or will not run here at all)
 };
 enum PlayClass : uint8_t {
     kPlayScene = 1,    // takes the players' control away (event mode), or shows a scene or a film
@@ -47,6 +48,7 @@ struct PlayValue { uint32_t mark, result, buttons; bool condition; };
 class StoryPlay {
 public:
     static constexpr int kRuns = 12, kValues = 96;
+    static constexpr uint32_t kGatherMs = 2500, kComeMs = 25000;  // how long a leader waits at the beginning for the others
     static constexpr uint32_t kAgainMs = 4000, kStartMs = 45000, kLongMs = 60000, kTailMs = 30000;
     struct Game {
         void* ctx;
@@ -64,7 +66,8 @@ public:
         Phase phase;
         bool ended;      // the leader's run is over
         bool skipped, held;  // held = the shared state waits for this run
-        bool answered;
+        bool gathered;
+        uint8_t here, coming;  // (a leader's) the players whose games show it, and who are on their way
         int id;
         uint32_t since, endedAt;
         int count;
@@ -118,6 +121,7 @@ public:
                 r.phase = kRunning;
                 r.id = id;
                 r.since = now;
+                TellHere(r.e, 1);
                 return;
             }
         Run* r = Room();
@@ -157,7 +161,7 @@ public:
     // A record about an event from player `m.who`. `*pass`: a server passes it on to the others. False: not one of these.
     bool Take(const StoryMsg& m, uint32_t now, bool* pass) {
         *pass = false;
-        if (m.kind < kStEvent || m.kind > kStEventSkip) return false;
+        if (m.kind < kStEvent || m.kind > kStEventHere) return false;
         if (m.who >= kPeople || m.who == me_) return true;
         if (m.kind <= kStEventAt) {
             Part& p = part_[m.who];
@@ -193,6 +197,14 @@ public:
                 p.parts = 0;
                 *pass = Begin(p.e, now);
             }
+            return true;
+        }
+        if (m.kind == kStEventHere) {
+            *pass = m.b != (uint32_t)me_;
+            for (Run& own : run_)
+                if (m.b == (uint32_t)me_ && own.phase == kOwn && own.e.serial == m.a) {
+                    if (m.c) own.here |= (uint8_t)(1u << m.who); else own.coming |= (uint8_t)(1u << m.who);
+                }
             return true;
         }
         Run* r = Find(m.who, m.a);
@@ -238,12 +250,14 @@ public:
                     next->phase = kRunning;
                     next->id = id;
                     next->since = now;
+                    TellHere(next->e, 1);
                 }
             }
             if (next->phase == kQueued && (ready < 0 || now - next->since > kStartMs)) {
                 next->phase = next->ended ? kFree : kGone;  // only the state is taken, once the leader is done
                 next->since = now;
                 next->held = false;
+                TellHere(next->e, 1);
                 ++missed_;
             }
         }
@@ -285,6 +299,14 @@ public:
         return -1;
     }
     const Run& At(int i) const { return run_[i]; }
+    // The leader's script waits at its first command until the others' games are there (`others` = their numbers as bits).
+    bool Gathered(int run, uint8_t others, uint32_t now) {
+        if (run < 0 || run_[run].phase != kOwn) return true;
+        Run& r = run_[run];
+        const uint32_t waited = now - r.since;
+        if (!r.gathered && ((r.here & others) == others || waited >= kComeMs || (waited >= kGatherMs && !(r.coming & others & ~r.here)))) r.gathered = true;
+        return r.gathered;
+    }
     void Decided(int run, const PlayValue& v) {
         if (run < 0 || run_[run].phase != kOwn) return;
         StoryMsg m = {};
@@ -330,6 +352,7 @@ private:
                 const int id = r.id;
                 Fresh(&r, e, kRunning, now);
                 r.id = id;
+                TellHere(e, 1);
                 Mirrored();
                 return true;
             }
@@ -340,6 +363,7 @@ private:
         if (Run* r = Room()) {
             Fresh(r, e, g_.wish(g_.ctx, e) ? kQueued : kGone, now);
             if (r->phase == kGone) r->held = false;
+            TellHere(e, r->phase == kGone ? 1 : 0);
             Mirrored();
         }
         return true;
@@ -349,7 +373,8 @@ private:
         r->phase = phase;
         r->ended = r->skipped = false;
         r->held = phase != kOwn;
-        r->answered = false;
+        r->gathered = false;
+        r->here = r->coming = 0;
         r->id = -1;
         r->since = now;
         r->endedAt = 0;
@@ -378,6 +403,15 @@ private:
         m.kind = kind;
         m.who = (uint8_t)me_;
         m.a = serial;
+        g_.tell(g_.ctx, m);
+    }
+    void TellHere(const PlayEvent& e, uint32_t here) {
+        StoryMsg m = {};
+        m.kind = kStEventHere;
+        m.who = (uint8_t)me_;
+        m.a = e.serial;
+        m.b = e.who;
+        m.c = here;
         g_.tell(g_.ctx, m);
     }
     void Mirrored() {

@@ -168,9 +168,10 @@ enum StoryKind : uint8_t {
     kStSet = 1,       // a = cell, b = value (a cell of bits: b = which bits, c = their values)
     kStAdd = 2,       // a = cell, b = what is added (a signed number, or a float's bits)
     kStFull = 3,      // a = cell, b = value: the server's word on it, whatever was there
-    kStFullEnd = 4,   // the whole state has been told; b = its sum
+    kStFullEnd = 4,   // the whole state has been told (what was not named is zero); b = its sum
     kStAudit = 5,     // b = the sum of the server's state here in the order
     kStAskFull = 6,   // a caller's sums do not agree
+    kStFullBegin = 8, // the whole state follows
     kStFirstOther = 16,  // everything above is for the layer above (events, enemies, the start)
 };
 
@@ -232,7 +233,10 @@ public:
             pending_[c] = 0;
             ownBits_[c] = 0;
             shadow_[c] = picture_[c] = Read(c);
+            stage_[c] = 0;
         }
+        staging_ = false;
+        asked_ = false;
         ready_ = server;   // a caller waits for the whole state first
         mirror_ = false;
         fullSum_ = 0;
@@ -336,12 +340,13 @@ public:
     // On the server the caller of this function passes the record on to everybody when `*pass` says so.
     bool Take(const StoryMsg& m, bool mine, bool* pass) {
         *pass = false;
-        if (m.kind < kStSet || m.kind > kStAskFull) return false;
+        if ((m.kind < kStSet || m.kind > kStAskFull) && m.kind != kStFullBegin) return false;
         if (m.kind == kStSet || m.kind == kStAdd) {
             const int c = m.a;
             if (c >= cells_) { ++wrong_; return true; }
             const uint8_t cls = table_[field_[c]].cls;
             if ((m.kind == kStAdd) != (cls == kFieldAdd || cls == kFieldAddFloat)) { ++wrong_; return true; }
+            if (staging_) Stage(c, m);
             if (mine) {
                 if (pending_[c]) --pending_[c];
                 if (!pending_[c]) ownBits_[c] = 0;
@@ -359,15 +364,28 @@ public:
             Merge(c, m);
             return true;
         }
+        if (m.kind == kStFullBegin && !server_) {
+            for (int c = 0; c < cells_; ++c) stage_[c] = 0;
+            staging_ = true;
+            return true;
+        }
         if (m.kind == kStFull && !server_) {
             const int c = m.a;
             if (c >= cells_ || !ValueOk(c, m.b)) { ++wrong_; return true; }
+            if (staging_) { stage_[c] = m.b; return true; }
             pending_[c] = 0;
             ownBits_[c] = 0;
             Put(c, m.b);
             return true;
         }
         if (m.kind == kStFullEnd && !server_) {
+            if (!staging_) return true;
+            staging_ = false;
+            for (int c = 0; c < cells_; ++c) {
+                pending_[c] = 0;
+                ownBits_[c] = 0;
+                Put(c, stage_[c]);
+            }
             ready_ = true;
             asked_ = false;
             return true;
@@ -400,7 +418,11 @@ public:
     // The whole state, told by the server. `to` gets the records (one caller, or all).
     void TellAll(TellFn to, void* ctx) {
         Look();
+        StoryMsg b = {};
+        b.kind = kStFullBegin;
+        to(ctx, b);
         for (int c = 0; c < cells_; ++c) {
+            if (!shadow_[c]) continue;
             StoryMsg m = {};
             m.kind = kStFull;
             m.a = (uint16_t)c;
@@ -516,6 +538,11 @@ private:
             Put(c, m.b);
         }
     }
+    void Stage(int c, const StoryMsg& m) {
+        if (!Allowed(c, m)) return;
+        const uint8_t cls = table_[field_[c]].cls;
+        stage_[c] = m.kind == kStAdd ? Plus(c, stage_[c], m.b) : cls == kFieldBits ? (stage_[c] & ~m.b) | (m.c & m.b) : m.b;
+    }
     uint32_t Plus(int c, uint32_t to, uint32_t what) const {
         const StoryField& f = table_[field_[c]];
         if (f.cls == kFieldAddFloat) {
@@ -562,13 +589,13 @@ private:
     const StoryField* table_ = nullptr;
     int fields_ = 0, cells_ = 0;
     uint8_t* base_ = nullptr;
-    bool server_ = false, ready_ = false, mirror_ = false, asked_ = false, wantsFull_ = false;
+    bool server_ = false, ready_ = false, mirror_ = false, asked_ = false, wantsFull_ = false, staging_ = false;
     TellFn tell_ = nullptr;
     WroteFn wrote_ = nullptr;
     void* ctx_ = nullptr;
     int32_t shift_[kMaxFields];
     uint16_t field_[kMaxCells], index_[kMaxCells], pending_[kMaxCells];
-    uint32_t shadow_[kMaxCells], picture_[kMaxCells], ownBits_[kMaxCells];
+    uint32_t shadow_[kMaxCells], picture_[kMaxCells], ownBits_[kMaxCells], stage_[kMaxCells];
     uint32_t fullSum_ = 0, wrong_ = 0, healed_ = 0;
 };
 
@@ -667,6 +694,15 @@ public:
         Write(l, room, m.b, m.c);
         if (added_) added_(ctx_, l, m.b, m.c);
         return true;
+    }
+    // Every place of the tables is made free (a new telling of all of them follows).
+    void Empty() {
+        for (int l = 0; l < lists_; ++l)
+            for (int i = 0; i < table_[l].count; ++i) {
+                uint32_t k, v;
+                Read(l, i, &k, &v);
+                if (!Free(l, k)) Write(l, i, table_[l].freeAt == 2 ? 0xFFFFFFFFu : table_[l].freeKey, 0);
+            }
     }
     uint32_t Refused() const { return refused_; }
 

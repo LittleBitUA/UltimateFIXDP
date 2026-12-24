@@ -185,6 +185,7 @@ struct Config {
     int netMinimap;     // the other player as a point of the game's map: the minimap's arrows point at him (default on)
     int netRideCamera;  // a passenger's camera: 0 = left as the game leaves it, 1 = the mod's view from behind the car (default), 2 = the car's own camera, 3 = the walking camera
     int netFire;             // [Coop] FriendlyFire: a server of this game lets the players hurt each other from the start
+    int netStory;            // [Coop] CoopStory: the co-op story can be played (an experiment)
     int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
     int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
     wchar_t netServerName[24]; // the name of this game's server in the other players' lists
@@ -608,7 +609,7 @@ struct NetServer {
     DWORD at;               // when it answered last
 };
 int NetMode();
-bool NetHostStart();                      // false: the port could not be opened
+bool NetHostStart(bool story = false);    // false: the port could not be opened; `story` = a co-op one (net_story.cpp)
 bool NetJoin(const wchar_t* address, bool remember = true);     // a.b.c.d or a.b.c.d:port; false: not an address
 void NetMirrorStart();
 void NetLeave();
@@ -697,6 +698,28 @@ void NetSaveRefused();                           // saves.cpp: a write of dp.sav
 void NetSaveRead();                              // saves.cpp: dp.sav is opened for reading
 const wchar_t* NetSaveText();                    // the chat's line about it when a session begins
 void InstallNetSave();
+// net_story.cpp: the co-op story (an experiment)
+bool NetStoryOn();                               // a story is played in this session
+bool NetStoryLive();                             // ... and this game is in it
+bool NetStoryHooks();                            // the game's code is as expected, and the switch is on
+bool NetStoryWaits();                            // a story is on, this game is not in it yet
+void NetStoryWant(bool on);                      // the server that is about to start plays a story
+bool NetStoryWanted();
+int NetStoryTitle(bool idle);                    // the title's update: 0 = nothing, 1 = begin a new game now, 2 = go into the server's game now
+bool NetStoryLeft();                             // this game was left for the shared one and is on its way
+void NetStoryGoing();                            // the title has begun to launch the server's game
+bool NetStoryAway();                             // a guest who went back to his title by himself
+void NetStoryBack();                             // ... and wants to be in it again
+bool NetStoryCome(int who);
+void InstallNetStory();
+void InstallNetTitle();                          // net_title.cpp: the MULTIPLAYER entry of the main menu
+// net_coop.cpp: the story's channel. n = a player, -1 = everybody it reaches
+void NetStoryOpen(bool on);
+bool NetStoryWith(int n);
+bool NetStoryTell(int n, const net::StoryMsg& m);
+bool NetStoryNext(int* from, net::StoryMsg* m);
+u32 NetStoryWaiting(int n);
+bool NetStoryLost(int n);                        // true once: that player has to be told everything again
 void NetPlaceText(wchar_t* to, int value);       // "the hotel", "the hotel, outside"; at least 64 characters
 void ChatTell(const wchar_t* text);              // net_coop.cpp: a line of the mod's own in this game's chat
 void NetDayRelease();                            // the session ended: the game has its weather and its clock back

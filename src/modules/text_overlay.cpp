@@ -623,6 +623,15 @@ struct LabText {
     const char* uk;
     const char* en;
 };
+constexpr u16 kMenuStyle = 0xFFFF;  // the header of the main menu's "New Game" (3A49h) as the loaded file has it
+constexpr u32 kMenuRecord = 0x3A49;
+MesOriginal g_menuHeader = {};
+MesOriginal LabHeader(u16 style) {
+    MesOriginal o = {};
+    if (style == kMenuStyle) o = g_menuHeader;
+    else o.w0 = style;
+    return o;
+}
 const LabText kLabTexts[] = {
     {0x4413, 10, u8"Тест редактора місій.{NEXT_SEGMENT}", "Mission editor test.{NEXT_SEGMENT}"},
     {0x4414, 10, u8"Продовжити?{NEXT_SEGMENT}", "Continue?{NEXT_SEGMENT}"},
@@ -642,6 +651,21 @@ const LabText kLabTexts[] = {
     {0x4424, 16, u8"Ні", "No"},
     {0x4425, 10, u8"...{NEXT_SEGMENT}", "...{NEXT_SEGMENT}"},
     {0x4426, 10, u8"...{NEXT_SEGMENT}", "...{NEXT_SEGMENT}"},
+    // the multiplayer's entry in the main menu and its page (net_title.cpp writes them)
+    {0x4430, kMenuStyle, " ", " "},
+    {0x4431, kMenuStyle, " ", " "},
+    {0x4432, kMenuStyle, " ", " "},
+    {0x4433, kMenuStyle, " ", " "},
+    {0x4434, kMenuStyle, " ", " "},
+    {0x4435, kMenuStyle, " ", " "},
+    {0x4436, kMenuStyle, " ", " "},
+    {0x4437, kMenuStyle, " ", " "},
+    {0x4438, kMenuStyle, " ", " "},
+    {0x4439, kMenuStyle, " ", " "},
+    {0x443A, kMenuStyle, " ", " "},
+    {0x443B, kMenuStyle, " ", " "},
+    {0x443C, kMenuStyle, " ", " "},
+    {0x443D, kMenuStyle, " ", " "},
 };
 constexpr u32 kLabSlotBytes = 512;  // the room of one lab record (255 words at most and the end word)
 u8* g_labFile = nullptr;            // the bound copy the lab records lie in
@@ -658,14 +682,19 @@ u8* WithLabRecords(const u8* base, u32 size, const u8* icons) {
             Log("lab: text id %04X is not free in the loaded MES_ALL.MES (%u ids), the lab texts are left out", t.id, f.count);
             return nullptr;
         }
+    if (const u32 off = kMenuRecord < f.count ? MesOffset(f, kMenuRecord) : 0) {
+        g_menuHeader = {};
+        g_menuHeader.w0 = (u16)MesRd16(base + off);
+        g_menuHeader.w2 = (u16)MesRd16(base + off + 4);
+        g_menuHeader.w3 = (u16)MesRd16(base + off + 6);
+    }
     const u32 start = (size + 1) & ~1u, cap = start + kLabTextCount * 512 + 64;
     u8* out = (u8*)VirtualAlloc(nullptr, cap, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!out) return nullptr;
     for (u32 i = 0; i < size; ++i) out[i] = base[i];
     u32 pos = start, latin = 0;
     for (const LabText& t : kLabTexts) {
-        MesOriginal orig = {};
-        orig.w0 = t.style;
+        const MesOriginal orig = LabHeader(t.style);
         MesErrorInfo info = {0, 0, 0, 0};
         u32 words = 0;
         MesError e = MesEncode(t.uk, t.uk + lstrlenA(t.uk), g_map, orig, icons, g_encoded, 250, &words, &info);
@@ -759,7 +788,7 @@ u8* MergedFor(const u8* data, u32 size) {
             "keeps its own text", b.files, b.same, b.refused);
     }
     g_labTextsIn = false;
-    if (g_cfg.missionLab || g_cfg.questTexts) {  // the quests speak through these records; the lab keys are a separate switch
+    if (g_cfg.missionLab || g_cfg.questTexts || g_cfg.netStory) {  // the quests speak through these records; the lab keys are a separate switch
         u8* lab = g_merged ? WithLabRecords(g_merged, mergedSize, b.icons) : WithLabRecords(data, size, b.icons);
         if (lab) {  // an earlier merged copy is left alone, like every copy made here
             g_merged = lab;
@@ -1107,7 +1136,7 @@ void TextToolsFrame() {
 
 bool InstallTextTools() {
     const bool wantDraw = g_cfg.glyphLog || g_cfg.showMessageId;
-    const bool wantData = g_cfg.textDump || g_cfg.missionLab || g_cfg.questTexts || (g_cfg.textOverlay && (HaveJson() || ListTextFiles(nullptr) > 0));
+    const bool wantData = g_cfg.textDump || g_cfg.missionLab || g_cfg.questTexts || g_cfg.netStory || (g_cfg.textOverlay && (HaveJson() || ListTextFiles(nullptr) > 0));
     if (!wantDraw && !wantData) return false;  // no text files and no tool asked for: nothing is patched
     if (g_cfg.safeMode) {
         Log("text: SafeMode: the text overlay, the text dump, the glyph log and the message ids are off for this run");
@@ -1208,8 +1237,7 @@ bool ufx::LabSetText(u32 id, const char* text) {
     if (!g_labTextsIn || !g_labFile || !text) return false;
     for (u32 k = 0; k < kLabTextCount; ++k) {
         if (kLabTexts[k].id != id) continue;
-        MesOriginal orig = {};
-        orig.w0 = kLabTexts[k].style;
+        const MesOriginal orig = LabHeader(kLabTexts[k].style);
         MesErrorInfo info = {0, 0, 0, 0};
         u32 words = 0;
         const MesError e = MesEncode(text, text + lstrlenA(text), g_map, orig, nullptr, g_encoded, 250, &words, &info);
