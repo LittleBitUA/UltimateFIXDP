@@ -889,6 +889,8 @@ struct NetFig {
     // NetShowStep
     u8* stepDoll = nullptr;
     bool shown = false, carShown = false, bodiesTaken = false;
+    int bodyWait = 3;        // updates the figure stays without bodies of the physics (it is hidden, or it has just jumped)
+    DWORD clothesAt = 0;     // when its clothes were measured last
     float carAt[3] = {0.f, 0.f, 0.f}, carRot[3] = {0.f, 0.f, 0.f};
     int who = -1;           // the number of the player it shows
     int shownNumber = -1;   // the number of the game's car that shows his
@@ -1703,6 +1705,59 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
     mine->withCar = st == 0x38 || st == 0x87 || st == 0x88;
 }
 
+// The figure's bodies of the physics (its clothes and hair) go, by the game's own function, and its flag that asks for them.
+void NetBodiesAway(u8* doll, const char* why) {
+    static const u8 kFree[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x44, 0x89, 0x4D};
+    volatile u32* bits = (volatile u32*)(doll + 0xDC);
+    if (!(*bits & 0x100000u) || !BytesMatch(0x718F00, kFree, 8)) return;
+    *bits &= ~0x100000u;
+    typedef void(__thiscall* FreeFn)(void*);
+    if (*(void* volatile*)(doll + 0x264)) ((FreeFn)(uintptr_t)0x718F00)(doll);
+    static int said = 0;
+    if (!g_nf.bodiesTaken && said < 30) {
+        ++said;
+        Log("net partner: the figure's physics bodies are put away (%s)", why);
+    }
+    g_nf.bodiesTaken = true;
+}
+
+// How far the clothes' bones are from the figure's first bone, in tenths of a unit; -1 = it has no bodies now. Reads only what
+// the game's own FUN_007184F0 reads for every object with bodies: the list at +264h, the bone's number behind each body.
+int ClothesReach(const u8* obj) {
+    const u8* const* body = *(const u8* const* volatile*)(obj + 0x264);
+    const u8* bones = *(const u8* volatile*)(obj + 0x1E8);
+    const u8* nodes = *(const u8* volatile*)(obj + 0x1E4);
+    if (!body || !bones || !nodes) return -1;
+    float most = 0.f;
+    for (int k = 0; k < 64 && body[k]; ++k) {
+        const u32* tied = *(const u32* const*)(body[k] + 4);
+        if (!tied || *tied >= 256) continue;
+        if (!(*(const u32*)(nodes + *tied * 0xA0 + 0x70) & 0x10)) continue;  // led by its bone, not free
+        const float* a = (const float*)(bones + *tied * 0x40 + 0x30);
+        const float* b = (const float*)(bones + 0x30);
+        const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2], d = x * x + y * y + z * z;
+        if (d > most) most = d;
+    }
+    if (!(most < 1.0e6f)) return 10000;
+    float root = most > 1.f ? most : 1.f;
+    for (int i = 0; i < 16; ++i) root = 0.5f * (root + most / root);
+    return (int)(root * 10.f);
+}
+
+// Clothes that fly show in the log: the figure's reach against York's own, once in five seconds and when it is out of measure.
+void NetClothesWatch(const u8* player, const u8* doll, int who) {
+    static int lines = 0;
+    const DWORD now = GetTickCount();
+    if (lines >= 60 || now - g_nf.clothesAt < 500) return;
+    const int his = ClothesReach(doll), own = ClothesReach(player);
+    if (his < 0) return;
+    const bool flies = own > 0 && his > own * 3 / 2 + 10;
+    if (!flies && now - g_nf.clothesAt < 5000) return;
+    g_nf.clothesAt = now;
+    ++lines;
+    Log("net partner: clothes of player %d reach %d tenths of a unit from his root, York's %d%s", who, his, own, flies ? " (they fly)" : "");
+}
+
 // One figure shows player `who` (-1 = nobody: it is put out of sight). The plain globals are this figure's while this runs.
 // `want` = the learnt motion to fall back on. False = the figure was removed (it is made again in another suit).
 bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float yp[3], float dt, int* want) {
@@ -1716,16 +1771,17 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     // While this York drives, the figure has no bodies of the physics: tied to its bones, they shove his real car (the figure of
     // a friend who walks up to it), and the pushed car's place is what gets sent. On foot they are given back.
     {
-        static const u8 kFree[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x44, 0x89, 0x4D};
         volatile u32* bits = (volatile u32*)(doll + 0xDC);
         const bool driving = st == 0x87 || st == 0x88;
-        if (driving && (*bits & 0x100000u) && BytesMatch(0x718F00, kFree, 8)) {
-            *bits &= ~0x100000u;
-            typedef void(__thiscall* FreeFn)(void*);
-            if (*(void* volatile*)(doll + 0x264)) ((FreeFn)(uintptr_t)0x718F00)(doll);
-            if (!f.bodiesTaken) Log("net partner: the figure's physics bodies are put away while York drives");
-            f.bodiesTaken = true;
-        } else if (!driving && f.bodiesTaken) {
+        // Nor while it is hidden, or for a moment after it was put somewhere else at once. The coat and the hair are bodies held
+        // to its bones: carried over by a jump (from 400 units under York to its player, or through a door) the bones are at the
+        // new place and the bodies still at the old one, and the clothes fly until they have come after. The game builds them
+        // anew (006BCF10) at the bones once bit 100000h is back.
+        const bool jumped = f.bodyWait > 0;
+        if (f.bodyWait > 0) --f.bodyWait;
+        if (driving || jumped) {
+            NetBodiesAway(doll, driving ? "York drives" : "it is hidden, or was just moved at once");
+        } else if (!driving && !jumped && f.bodiesTaken) {
             *bits |= 0x100000u;
             f.bodiesTaken = false;
         }
@@ -1872,6 +1928,10 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
             for (int i = 0; i < 3; ++i) labelAt[i] = *(volatile float*)(rideCar + 0x58 + 4 * i);
         } else if (see) {
             const float ex = peer.pos[0] - g_dollBase[0], ey = peer.pos[1] - g_dollBase[1], ez = peer.pos[2] - g_dollBase[2];
+            if (!f.shown || ex * ex + ez * ez > 40.f * 40.f || ey * ey > 20.f * 20.f) {
+                f.bodyWait = 3;
+                NetBodiesAway(doll, "it is moved at once");  // before this very update carries them over
+            }
             const float k = !f.shown || ex * ex + ez * ez > 40.f * 40.f || dt <= 0.f ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // a jump at once; otherwise close behind the smoothed place
             g_dollBase[0] += ex * k;
             g_dollBase[1] += ey * k;
@@ -1886,6 +1946,8 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
             g_dollBase[2] = yp[2];
         }
     }
+    if (!onFoot && !g_netSeated) f.bodyWait = 3;
+    else NetClothesWatch(player, doll, who);
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
     NetFightFigure(doll, who, onFoot && !peer.paused && !mine.withCar);
     if (who >= 0) NetFigureAt(who, labelAt, onFoot || g_netSeated);
