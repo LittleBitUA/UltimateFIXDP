@@ -672,6 +672,7 @@ u8* g_labFile = nullptr;            // the bound copy the lab records lie in
 u32 g_labFirstOff = 0;              // where the first of them lies
 constexpr u32 kLabTextCount = sizeof(kLabTexts) / sizeof(kLabTexts[0]);
 bool g_labTextsIn = false;
+u32 g_labCopies = 0;
 
 // A copy of the file `base` with the lab records behind it, null when it cannot be made (the reason goes to the log)
 u8* WithLabRecords(const u8* base, u32 size, const u8* icons) {
@@ -712,6 +713,7 @@ u8* WithLabRecords(const u8* base, u32 size, const u8* icons) {
         pos += kLabSlotBytes;
     }
     g_labFile = out;
+    ++g_labCopies;
     g_labFirstOff = start;
     Log("lab: %u texts added to the game's messages (ids %04X..%04X, %u in Latin letters: no cell for a Ukrainian letter); file %u -> %u bytes",
         kLabTextCount, kLabTexts[0].id, kLabTexts[kLabTextCount - 1].id, latin, size, pos);
@@ -1230,6 +1232,7 @@ extern "C" INTEGER_ONLY void __cdecl LocGlyphWorker(ufx::u32 message, const ufx:
 }
 
 bool ufx::LabTextsIn() { return g_labTextsIn; }
+ufx::u32 ufx::LabTextsCopy() { return g_labCopies; }
 
 // One of the lab's records rewritten in place (the mission editor's texts). `text` is UTF-8 in the marker language of mes.h.
 // False when the id is not one of the lab's, the lab texts are not in, or the text cannot be encoded into the record's room.

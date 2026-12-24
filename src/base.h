@@ -703,6 +703,7 @@ void InstallNetSave();
 // The time as a mark, where 0 means "never". (Not `| 1`: that lies a millisecond ahead, and "how long ago" comes out as weeks.)
 inline DWORD StampNow() { const DWORD t = GetTickCount(); return t ? t : 1u; }
 bool NetStoryOn();                               // a story is played in this session
+u16 NetStoryRun();                               // the number of the game this one plays in
 bool NetStoryLive();                             // ... and this game is in it
 bool NetStoryHooks();                            // the game's code is as expected, and the switch is on
 bool NetStoryWaits();                            // a story is on, this game is not in it yet
@@ -791,6 +792,7 @@ void EditorOpenBrowser();
 void EditorOpenStudio();   // DPQuest Studio, the separate program
 int CarNumberOf(int pick);            // menu.cpp: the game's number of the car 1..16 of the spawner's list
 const wchar_t* CarNameOf(int pick);
+u32 LabTextsCopy();                              // another number each time the records were made anew (their texts are the first ones again)
 bool LabSetText(u32 id, const char* text);  // text_overlay.cpp: one of the lab's message records rewritten in place
 bool LabTextsIn();  // text_overlay.cpp: the mission lab's texts are in the game's messages
 void ShowNotice(const wchar_t* titleUk, const wchar_t* titleEn, const wchar_t* textUk, const wchar_t* textEn, int seconds,

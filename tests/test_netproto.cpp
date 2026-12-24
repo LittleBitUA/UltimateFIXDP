@@ -567,7 +567,7 @@ static void SessionTests() {
         // ---- the server vanishes without a word: told after five seconds
         host.on = false;
         Rounds(110);
-        for (int c = 1; c <= 2; ++c) CHECK(g_n[c].Count(NetEvent::kServerLost) == 1 && !g_n[c].S().AnyHeard());
+        for (int c = 1; c <= 2; ++c) CHECK(g_n[c].Count(NetEvent::kServerLost) == 1 && g_n[c].Count(NetEvent::kStoryLost) >= 1 && !g_n[c].S().AnyHeard());
         host.on = true;
     }
 

@@ -1870,6 +1870,7 @@ private:
         }
         noAnswerSaid_ = true;
         StoryAnew(0, 0);
+        Push(NetEvent::kStoryLost).who = 0;
     }
     bool Seen(int who, uint32_t id) const {
         for (int i = 0; i < kSeen; ++i)

@@ -216,6 +216,30 @@ int main() {
         for (int t = 0; t < 160; ++t) { Step(); g_air.clear(); }
         CHECK(g_sim[0].play.Gathered(0, 6, g_now));
     }
+    // another scene puts a start off, the same one does not
+    Begin();
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    Step(20);
+    PlayEvent other = {}, same = {};
+    other.dsb = kScripts[0].dsb; other.ev = kScripts[0].ev; other.cls = kPlayScene;
+    same.dsb = kScripts[1].dsb; same.ev = kScripts[1].ev; same.cls = kScripts[1].cls;
+    CHECK(g_sim[1].play.Wants(other, g_now) == StoryPlay::kDeny && g_sim[1].play.PutsOff(other));
+    CHECK(!g_sim[1].play.PutsOff(same));
+    Step(600);
+    CHECK(!g_sim[1].play.PutsOff(other));
+    // an event at a place the game does not have
+    for (int k = 0; k < 3; ++k) {
+        Begin();
+        bool on;
+        PlayEvent e = {};
+        e.who = 0; e.serial = 5; e.dsb = kScripts[1].dsb; e.ev = kScripts[1].ev; e.cls = kScripts[1].cls;
+        e.zone[0] = k == 1 ? 0x60 : 1; e.zone[1] = k == 2 ? 8 : 0;
+        static std::vector<StoryMsg> said;
+        said.clear();
+        StoryPlay::TellStart(e, [](void*, const StoryMsg& x) { said.push_back(x); }, nullptr);
+        for (const StoryMsg& x : said) g_sim[1].play.Take(x, g_now, &on);
+        CHECK(g_sim[1].play.Busy() == (k == 0));
+    }
     // nonsense from the wire
     Begin();
     bool pass;

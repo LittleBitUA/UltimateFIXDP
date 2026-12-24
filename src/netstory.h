@@ -641,6 +641,8 @@ public:
         return true;
     }
     void Adopt() {
+        for (bool& o : ours_) o = false;
+        retelling_ = false;
         for (int l = 0; l < lists_; ++l)
             for (int i = 0; i < table_[l].count; ++i) Read(l, i, &key_[first_[l] + i], &state_[first_[l] + i]);
     }
@@ -662,7 +664,10 @@ public:
                 const bool moved = k != key_[at] && Known(l, k, v);
                 key_[at] = k;
                 state_[at] = v;
+                ours_[at] = false;
+                if (moved) ours_[at] = true;  // (whose it was is not looked up: it stays)
                 if (quiet || moved || Free(l, k)) continue;
+                ours_[at] = true;
                 Tell(l, k, v, tell_, ctx_);
                 ++told;
             }
@@ -683,6 +688,7 @@ public:
         for (int i = 0; i < table_[l].count; ++i) {
             const int at = first_[l] + i;
             if (key_[at] == m.b) {
+                named_[at] = true;
                 if (state_[at] == m.c || table_[l].size != 8) return false;
                 Write(l, i, m.b, m.c);
                 if (added_) added_(ctx_, l, m.b, m.c);
@@ -692,8 +698,35 @@ public:
         }
         if (room < 0) { ++refused_; return false; }  // full: the game itself writes past the table here
         Write(l, room, m.b, m.c);
+        named_[first_[l] + room] = true;
+        ours_[first_[l] + room] = false;
         if (added_) added_(ctx_, l, m.b, m.c);
         return true;
+    }
+    // All of the lists are told again to a game that runs with them: nothing is emptied on the way. Between the two calls Take()
+    // marks what the server names; at the end the rest goes, but for what this game itself has told over this link.
+    void Retell() {
+        Look();
+        for (bool& n : named_) n = false;
+        retelling_ = true;
+    }
+    int Retold() {
+        if (!retelling_) return 0;
+        Look();
+        retelling_ = false;
+        int gone = 0;
+        for (int l = 0; l < lists_; ++l)
+            for (int i = 0; i < table_[l].count; ++i) {
+                const int at = first_[l] + i;
+                if (Free(l, key_[at]) || named_[at] || ours_[at]) continue;
+                Write(l, i, table_[l].freeAt == 2 ? 0xFFFFFFFFu : table_[l].freeKey, 0);
+                ++gone;
+            }
+        return gone;
+    }
+    // The link broke: what was told over it may not have come.
+    void Unsent() {
+        for (bool& o : ours_) o = false;
     }
     // Every place of the tables is made free (a new telling of all of them follows).
     void Empty() {
@@ -750,6 +783,8 @@ private:
     uint32_t refused_ = 0;
     uint16_t first_[kMaxLists];
     uint32_t key_[kMaxEntries], state_[kMaxEntries];
+    bool ours_[kMaxEntries], named_[kMaxEntries];  // told by this game over this link; named since Retell()
+    bool retelling_ = false;
 };
 
 // ---- The things of a place ----------------------------------------------------------------------------------------------------------

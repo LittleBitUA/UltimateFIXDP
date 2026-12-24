@@ -55,6 +55,11 @@ bool Put(int id, const wchar_t* text) {
     return LabSetText((u32)id, utf);
 }
 void Say(int id, const wchar_t* uk, const wchar_t* en) {
+    static u32 copy = 0;
+    if (copy != LabTextsCopy()) {  // the game has read its texts again: these are blank there
+        copy = LabTextsCopy();
+        for (auto& s : g_said) s[0] = 0;
+    }
     wchar_t* said = g_said[id - kIdEntry];
     const wchar_t* want = g_cfg.language == 1 ? en : uk;
     if (!lstrcmpW(said, want)) return;

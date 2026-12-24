@@ -167,7 +167,8 @@ void __cdecl YorkEvent(void* object, int event, void* data) {
     const EventFn game = g_yorks;
     if (!game) return;
     u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
-    if (event != kHitEvent || !data || !gm || object != g_guarded) return game(object, event, data);
+    // (the session may be over while York still has this handler: then every blow is the game's own again)
+    if (event != kHitEvent || !data || !gm || object != g_guarded || !NetStoryLive() || !NetPeerHeard()) return game(object, event, data);
     const int kind = *(volatile signed char*)(gm + 0x8CA12);
     if (kind < 0 || kind > 4) return game(object, event, data);
     if (g_fellAt && GetTickCount() - g_fellAt < kRiseMs) return;  // nothing touches him while he gets up

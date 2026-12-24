@@ -103,6 +103,13 @@ public:
         return false;
     }
 
+    // Wants() says no to `e` only because of another scene: it may be begun after that.
+    bool PutsOff(const PlayEvent& e) const {
+        for (const Run& r : run_)
+            if (r.phase != kFree && Same(r.e, e)) return false;
+        return ScenePending();
+    }
+
     enum Say { kAllow, kDeny };
     // This game is about to start an event the others should see. kAllow: it goes on, and Started() is told the run's number.
     Say Wants(const PlayEvent& e, uint32_t now) {
@@ -184,6 +191,7 @@ public:
                 p.e.zone[0] = m.c & 0xFFFFu;
                 p.e.zone[1] = m.c >> 16;
                 p.e.zone[2] = m.d & 0xFFFFu;
+                if (p.e.zone[0] >= 0x60 || p.e.zone[1] >= 8) { p.parts = 0; return true; }  // no such place
                 p.e.line = (uint16_t)(m.d >> 16);
             } else if (m.kind == kStEventTalk) {
                 const uint32_t w[3] = {m.b, m.c, m.d};

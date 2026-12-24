@@ -338,6 +338,40 @@ static void KindTests() {
     CHECK(!memcmp(guard, a + 128, 128) && la.Refused() > 3);
 }
 
+// The lists told again to a game that runs with them: nothing is empty on the way, what the server does not know goes, what this
+// game told over the same link stays.
+static void RetellTests() {
+    static const StoryList lists[] = {{0, 6, 8, 2, 0}, {64, 6, 4, 0, 0}};
+    static uint8_t a[128], b[128];
+    static StoryLists la, lb;
+    memset(a, 0xFF, 48); memset(b, 0xFF, 48); memset(a + 64, 0, 24); memset(b + 64, 0, 24);
+    const auto put = [](uint8_t* t, int off, uint32_t v) { memcpy(t + off, &v, 4); };
+    const auto has = [](const uint8_t* t, uint32_t key) { for (int i = 0; i < 6; ++i) if (!memcmp(t + 64 + 4 * i, &key, 4)) return true; return false; };
+    put(a, 0, 0x00120304); put(a, 4, 9); put(a, 64, 0x11);
+    put(b, 0, 0x00120304); put(b, 4, 8); put(b, 64, 0x22);  // (a story that went another way while the link was down)
+    CHECK(la.Bind(lists, 2, a, Note, nullptr, nullptr) && lb.Bind(lists, 2, b, Note, nullptr, nullptr));
+    put(b, 68, 0x33);
+    g_toldCount = 0;
+    CHECK(lb.Look() == 1);  // told over this link, still on its way when the server tells its own
+    lb.Retell();
+    CHECK(has(b, 0x22) && has(b, 0x33));
+    g_toldCount = 0;
+    la.TellAll(Note, nullptr);
+    const int n = g_toldCount;
+    for (int i = 0; i < n; ++i) lb.Take(g_told[i]);
+    CHECK(has(b, 0x22));
+    g_toldCount = 0;
+    CHECK(lb.Retold() == 1 && g_toldCount == 0 && !has(b, 0x22) && has(b, 0x33) && has(b, 0x11) && b[4] == 9);
+    CHECK(lb.Retold() == 0 && has(b, 0x33));  // (once)
+    lb.Unsent();  // the link broke: the server may never have had it
+    lb.Retell();
+    for (int i = 0; i < n; ++i) lb.Take(g_told[i]);
+    g_toldCount = 0;
+    la.TellAll(Note, nullptr);
+    for (int i = 0; i < g_toldCount; ++i) lb.Take(g_told[i]);
+    CHECK(lb.Retold() == 1 && !has(b, 0x33) && has(b, 0x11) && !memcmp(a, b, 48));
+}
+
 // The things of a place: a's changes reach b, a push is told once it is over, nothing goes to and fro.
 static void ObjectTests() {
     constexpr int kSize = StoryObjects::kCount * 40;
@@ -413,6 +447,7 @@ static void ObjectTests() {
 
 int main() {
     KindTests();
+    RetellTests();
     ObjectTests();
     LinkTests();
     StateTests();

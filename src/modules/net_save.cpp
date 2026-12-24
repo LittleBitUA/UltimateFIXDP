@@ -59,7 +59,7 @@ void NetSaveRefused() {
 }
 // dp.sav is opened for reading. At the title that is a load, and the story is its own again; the save screen reads the file too.
 void NetSaveRead() {
-    if (!g_moved || NetMode() != kNetOff || WorldActive() || *(volatile u8*)(uintptr_t)kSaveScreenVa) return;
+    if (!g_moved || (NetMode() != kNetOff && !(NetMode() == kNetHost && NetStoryOn())) || WorldActive() || *(volatile u8*)(uintptr_t)kSaveScreenVa) return;
     g_moved = false;
     Log("multiplayer: a save is loaded, saving is allowed again");
 }

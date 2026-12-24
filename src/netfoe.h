@@ -39,7 +39,8 @@ struct WireFoes {
     uint8_t count, who;
     uint32_t key;
     uint32_t seq;
-    uint8_t area, variant, spare[2];
+    uint8_t area, variant;
+    uint16_t run;  // the story's game: what is told of the one before a load is not taken
     FoeWire foe[kFoesPerPacket];
 };
 static_assert(sizeof(WireFoes) == 20 + 28 * kFoesPerPacket, "the wire format of the enemies");

@@ -29,6 +29,7 @@ constexpr int kNear = 64;
 
 struct Known {
     u8* npc;
+    u32 handle;       // (an object made later may lie at the same address)
     u16 key;
     bool used, dead;
     int health;
@@ -43,6 +44,7 @@ struct MadeFoe {
     u8 subtype, group, model, weapon, bits;
     u16 place;
     DWORD at;         // when he came to be known, or went
+    DWORD told;       // (told again now and then: who was between two places did not take it)
     bool used;
 } g_made[32];
 u32 g_madeSerial = 0;
@@ -88,13 +90,14 @@ u16 KeyOf(u8* npc) {
 Known* Find(u8* npc, u16 key, DWORD now) {
     Known* spare = nullptr;
     for (Known& k : g_known) {
-        if (k.used && k.npc == npc && k.key == key) return &k;
+        if (k.used && k.npc == npc && k.key == key && k.handle == *(volatile u32*)(npc + 0x3C)) return &k;
         if (!k.used || now - k.seen > 3000) spare = &k;
     }
     if (!spare) return nullptr;
     *spare = {};
     spare->used = true;
     spare->npc = npc;
+    spare->handle = *(volatile u32*)(npc + 0x3C);
     spare->key = key;
     spare->health = -1;
     spare->first = now;
@@ -108,6 +111,7 @@ void Tell(u8 kind, u16 key, u32 flags, u32 c) {
     m.a = key;
     m.b = (u32)Area() | (u32)Variant() << 8 | flags << 16;
     m.c = c;
+    m.d = (u32)NetStoryRun() << 16;
     if (NetMode() == kNetHost)
         for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
     else NetStoryTell(0, m);
@@ -132,7 +136,7 @@ void TellMade(const MadeFoe& f) {
     m.a = f.key;
     m.b = (u32)Area() | (u32)Variant() << 8 | (u32)f.subtype << 16 | (u32)f.group << 24;
     m.c = (u32)f.model | (u32)f.weapon << 8 | (u32)f.bits << 16;
-    m.d = f.place;
+    m.d = (u32)f.place | (u32)NetStoryRun() << 16;
     if (NetMode() == kNetHost)
         for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
     else NetStoryTell(0, m);
@@ -183,7 +187,10 @@ void MadeStep(u8 before, DWORD now) {
             m.at = now;
         }
         if (m.npc) {
-            if ((g_others & ~before) && f && f->leader == g_book.Me() && !f->dead) TellMade(m);  // somebody came
+            if (g_others && f && f->leader == g_book.Me() && !f->dead && ((g_others & ~before) || now - m.told > 4000)) {
+                m.told = (now ? now : 1u);
+                TellMade(m);
+            }
             continue;
         }
         if ((f && f->dead) || now - m.at > 12000 || (f && f->heard && now - f->heardAt > 10000)) {
@@ -199,6 +206,15 @@ void MadeStep(u8 before, DWORD now) {
 
 bool Reels(int state) { return state >= 0xF && state <= 0x13; }
 bool Grips(int state) { return state == 0xC || state == 0xD; }
+
+// Another place, or this game's first: everything known of the last one is let go, whoever notices it first.
+void EnterPlace() {
+    if (!g_book.Enter(Area(), Variant())) return;
+    for (Known& k : g_known) k = {};
+    for (MadeFoe& f : g_made) f = {};
+    g_ledCount = 0;
+    g_boss = nullptr;
+}
 
 void Follow(u8* npc, u16 key, DWORD now) {
     const FoeBook::Foe* f = g_book.At(key);
@@ -272,7 +288,7 @@ u8* THISCALL MakeHook(void* main, u8* rec, int parent) {
     MadeFoe* m = MadeSlot(key);
     if (!m) return npc;
     const u32 flags = *(u32*)(rec + 0x28);
-    *m = {npc, *(volatile u32*)(npc + 0x3C), key, rec[0x31], rec[0x34], rec[0x32], rec[0x33], (u8)((flags & 0x80 ? 1 : 0) | (flags & 0x100 ? 2 : 0)), *(u16*)(rec + 0x3C), GetTickCount(), true};
+    *m = {npc, *(volatile u32*)(npc + 0x3C), key, rec[0x31], rec[0x34], rec[0x32], rec[0x33], (u8)((flags & 0x80 ? 1 : 0) | (flags & 0x100 ? 2 : 0)), *(u16*)(rec + 0x3C), GetTickCount(), StampNow(), true};
     if (g_others) TellMade(*m);
     return npc;
 }
@@ -287,14 +303,16 @@ void THISCALL StepHook(u8* npc) {
     if (key == 0xFFFF && kind == 3) key = KeyOfMade(npc);
     if (key == 0xFFFF) return original(npc);
     const DWORD now = GetTickCount();
-    g_book.Enter(Area(), Variant());
+    EnterPlace();
     Known* k = Find(npc, key, now);
     if (!k) return original(npc);
     const bool fresh = k->health < 0;
     k->seen = now;
     volatile short* health = (volatile short*)(npc + 0x66E);
 
-    if (g_book.Dead(key) && *health > 0 && !k->dead) {
+    const int state = *(volatile signed char*)(npc + 0x618);
+    // (one that holds York falls when the grip is over: only the grip's own end lets York and the game's lock go, 498587)
+    if (g_book.Dead(key) && *health > 0 && !k->dead && !Grips(state)) {
         k->dead = true;
         if (now - k->first < 4000) {  // he fell before this York came: he is not here at all (the game's own way, 49FAC0)
             if (Say()) Log("enemies: number %u is dead in the shared story, he does not come", key);
@@ -308,14 +326,19 @@ void THISCALL StepHook(u8* npc) {
     }
 
     const bool held = (*(volatile u32*)(npc + 0x1C) & 6) != 0;  // a script has him
-    const int state = *(volatile signed char*)(npc + 0x618);
     const FoeBook::Role role = g_book.Ask(key, g_others, now);
-    if (held || role != FoeBook::kFollow || *health <= 0 || Reels(state) || Grips(state)) {
+    // +698h bit 10000h: he cannot be hit now (rising out of the ground, 4A0A68). Only his own states take it away again.
+    const bool busy = (*(volatile u32*)(npc + 0x698) & 0x10000u) != 0;
+    if (held || role != FoeBook::kFollow || *health <= 0 || Reels(state) || Grips(state) || busy) {
         original(npc);
     } else {
+        volatile u32* bits = (volatile u32*)(npc + 0x69C);
+        const u32 thinks = *bits & 0x40u;  // (he would think in spite of the pause, 483081)
+        *bits &= ~0x40u;
         *(volatile u32*)(npc + 0x1C) |= 4u;
         original(npc);
         *(volatile u32*)(npc + 0x1C) &= ~4u;
+        *bits |= thinks;
         Follow(npc, key, now);
         const int common = g_book.Health(key, *health, now);
         if (common != *health && common > 0) {
@@ -374,14 +397,14 @@ void Bosses() {
 // From the story's channel (net_story.cpp), on the game's thread between two updates. False: not a record of this module.
 bool NetFoeTake(const StoryMsg& m) {
     if (m.kind < kStFoeHit || m.kind > kStFoeMade) return false;
-    if (!Active() || (m.b & 0xFFFF) != ((u32)Area() | (u32)Variant() << 8)) return true;
+    if (!Active() || (m.b & 0xFFFF) != ((u32)Area() | (u32)Variant() << 8) || m.d >> 16 != NetStoryRun()) return true;
     const DWORD now = GetTickCount();
-    g_book.Enter(Area(), Variant());
+    EnterPlace();
     if (m.kind == kStFoeMade) {
         const u8 subtype = (u8)(m.b >> 16), model = (u8)m.c, weapon = (u8)(m.c >> 8), bits = (u8)(m.c >> 16);
         // only what the game's own maker (4B3570) can put together
-        if (!net::Made(m.a) || (m.a >> 12 & 3) == (u32)g_book.Me() || subtype > 5 || model < 1 || model > 6 || weapon < 2 || weapon > 8 || bits > 2 || m.d > 0xFFFF || NodeOf((u16)m.d) < 0) return true;
-        if (MadeFoe* f = MadeSlot(m.a)) *f = {nullptr, 0xFFFFFFFFu, m.a, subtype, (u8)(m.b >> 24), model, weapon, bits, (u16)m.d, now, true};
+        if (!net::Made(m.a) || (m.a >> 12 & 3) == (u32)g_book.Me() || subtype > 5 || model < 1 || model > 6 || weapon < 2 || weapon > 8 || bits > 2 || NodeOf((u16)m.d) < 0) return true;
+        if (MadeFoe* f = MadeSlot(m.a)) *f = {nullptr, 0xFFFFFFFFu, m.a, subtype, (u8)(m.b >> 24), model, weapon, bits, (u16)m.d, now, 0, true};
         return true;
     }
     if (m.kind == kStFoeDead) {
@@ -405,11 +428,15 @@ bool NetFoeTake(const StoryMsg& m) {
     if (!loss) return true;
     g_book.Loss(m.a, now);
     for (Known& k : g_known) {
-        if (!k.used || k.key != m.a || now - k.seen > 500 || k.health <= 0) continue;
+        if (!k.used || k.key != m.a || now - k.seen > 500 || k.health <= 0 || Object(k.handle) != k.npc) continue;
         volatile short* health = (volatile short*)(k.npc + 0x66E);
         const int left = *health - loss;
         const int state = *(volatile signed char*)(k.npc + 0x618);
-        if (left <= 0) {
+        if (left <= 0 && Grips(state)) {
+            *health = 1;
+            k.health = 1;
+            g_book.Died(m.a, now);  // (StepHook sees to him when the grip is over)
+        } else if (left <= 0) {
             k.health = 0;
             k.dead = true;
             g_book.Died(m.a, now);
@@ -429,12 +456,7 @@ void NetFoeStep() {
     if (!g_ready || !Active()) return;
     const DWORD now = GetTickCount();
     if (NetMyNumber() >= 0) g_book.SetMe(NetMyNumber());
-    if (g_book.Enter(Area(), Variant())) {
-        for (Known& k : g_known) k = {};
-        for (MadeFoe& f : g_made) f = {};
-        g_ledCount = 0;
-        g_boss = nullptr;
-    }
+    EnterPlace();
     const u8 before = g_others;
     g_others = 0;
     for (int n = 0; n < net::kMaxPlayers; ++n) {
@@ -444,7 +466,8 @@ void NetFoeStep() {
         for (int i = 0; i < 3; ++i) g_place[n][i] = s.inCar ? s.carPos[i] : s.pos[i];
     }
     net::WireFoes p;
-    while (NetFoesNext(&p)) g_book.Take(p, now);
+    while (NetFoesNext(&p))
+        if (p.run == NetStoryRun()) g_book.Take(p, now);
     MadeStep(before, now);
     Bosses();
     for (int i = 0; i < g_ledCount;) {  // the ones that are gone, or led by somebody else now
@@ -456,6 +479,7 @@ void NetFoeStep() {
     p = {};
     p.area = Area();
     p.variant = Variant();
+    p.run = NetStoryRun();
     p.seq = ++g_seq;
     const int first = g_book.First(g_ledCount);
     for (int i = 0; i < g_ledCount && p.count < net::kFoesPerPacket - 2; ++i) {
