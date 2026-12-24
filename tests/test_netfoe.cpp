@@ -198,6 +198,27 @@ int main() {
         q = p; q.count = 200; CHECK(!FoesOk(q, FoesSize(200)));
         q = p; q.who = 7; CHECK(!FoesOk(q, FoesSize(1)));
     }
+    {   // two say they lead him: the higher epoch, then the lower number; the epoch goes round past 255
+        std::unique_ptr<FoeBook> b(new FoeBook());
+        b->Clear();
+        b->SetMe(1);
+        b->Enter(5, 1);
+        uint32_t seq = 0;
+        auto say = [&](int who, int epoch) {
+            WireFoes p;
+            std::memset(&p, 0, sizeof p);
+            p.who = (uint8_t)who; p.area = 5; p.variant = 1; p.count = 1; p.seq = ++seq;
+            p.foe[0].key = 9; p.foe[0].to = 0xFF; p.foe[0].health = 50; p.foe[0].epoch = (uint8_t)epoch;
+            b->Take(p, 1000 + seq * 10);
+            return (int)b->At(9)->leader;
+        };
+        CHECK(say(2, 254) == 2);
+        CHECK(say(3, 253) == 2);  // an older word
+        CHECK(say(3, 254) == 2);  // as new, a higher number
+        CHECK(say(0, 254) == 0);  // as new, a lower number
+        CHECK(say(3, 1) == 3);    // newer, past the seam
+        CHECK(say(0, 255) == 3);
+    }
     {   // more enemies than the book holds: no write past its end, the rest stay each game's own
         std::unique_ptr<FoeBook> b(new FoeBook());
         b->Clear();

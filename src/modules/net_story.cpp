@@ -676,7 +676,7 @@ void Receive() {
                     Log("story: a beginning that cannot be: %08X %08X", m.b, m.c);
                     break;
                 }
-                if (g_run != m.a) {
+                if (g_run != m.a || (!g_live && g_myRun != m.a)) {  // (a new game he was told of and did not get into in time)
                     g_live = false;
                     if (!g_block) g_block = (u8*)VirtualAlloc(nullptr, kBlockEnd, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
                     if (!g_block) break;

@@ -37,9 +37,13 @@ src/launcher_stub.h: $(OUT)/ufx_play.exe
 	  echo "static const unsigned char kLauncherStub[] = {"; xxd -i < $< ; echo "};" ) > $@
 
 # Every header the sources include (src/ui, src/d3d, src/modules too) and the Makefile itself (a flag change rebuilds).
-$(OUT)/X3DAudio1_7.dll: $(SRC) src/proxy.def src/launcher_stub.h $(wildcard src/*.h src/ui/*.h src/d3d/*.h src/modules/*.h) $(OUT)/gog.o Makefile
-	@mkdir -p $(OUT)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(SRC) $(OUT)/gog.o src/proxy.def $(LIBS)
+# The two copies compile side by side under `make -j`.
+$(OUT)/obj/done: $(SRC) src/launcher_stub.h $(wildcard src/*.h src/ui/*.h src/d3d/*.h src/modules/*.h) Makefile
+	@mkdir -p $(OUT)/obj
+	printf '%s\n' $(SRC) | xargs -P 6 -n 1 sh -c '$(CXX) $(CXXFLAGS) -c -o $(OUT)/obj/$$(basename $$0 .cpp).o $$0'
+	@touch $@
+$(OUT)/X3DAudio1_7.dll: $(OUT)/obj/done $(OUT)/gog.o src/proxy.def Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(patsubst %.cpp,$(OUT)/obj/%.o,$(notdir $(SRC))) $(OUT)/gog.o src/proxy.def $(LIBS)
 
 # The GOG copy of the mod, linked into the same DLL (main.cpp picks one at start): the sources with the GOG addresses
 # (tools/gog_apply.py), compiled into the namespace ufxgog; what is left global (extern "C" names) gets the prefix gog_.
@@ -158,7 +162,7 @@ $(OUT)/test_netproto: tests/test_netproto.cpp tools/nettrail.h src/netproto.h sr
 
 # netbot: a stand-in for the second player (tools/netbot.cpp), for trying the multiplayer with one running game.
 netbot: $(OUT)/netbot.exe
-$(OUT)/netbot.exe: tools/netbot.cpp tools/nettrail.h src/netproto.h src/netrace.h src/netplace.h src/netstory.h src/netfoe.h
+$(OUT)/netbot.exe: tools/netbot.cpp tools/nettrail.h src/netplay.h src/netproto.h src/netrace.h src/netplace.h src/netstory.h src/netfoe.h
 	@mkdir -p $(OUT)
 	$(CROSS)g++ -std=c++17 -O2 -Wall -Wextra -static -s -o $@ tools/netbot.cpp -lws2_32
 

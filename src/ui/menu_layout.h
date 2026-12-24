@@ -144,6 +144,8 @@ const Place kPlaces[] = {
     {L"Повна деталізація зовнішніх клітинок", kWorldDistance, 1, {L"Зовнішнє кільце світу з усіма ресурсами", L"The outer ring with all its data"}},
     {L"Видимість в інтер'єрах", kWorldDistance, 1, {L"Якщо зникають речі біля стін", L"If things by walls disappear"}},
     // ---- world: experimental (found against the Xbox 360 code, not yet checked in the game)
+    {L"Кооператив: пройти гру разом", kWorldExperimental, 0, {L"Спільні заставки, завдання, предмети, вороги", L"Shared cutscenes, quests, items, enemies"}},
+    {L"Кооператив: спільні вороги", kWorldExperimental, 0, {L"Ворога добивають разом", L"An enemy is beaten together"}},
     {L"Час підказки на екрані, %", kWorldExperimental, 0, {L"Довгі підказки можна дочитати", L"Time to read long tips"}},
     {L"Дальність світла сонця", kWorldExperimental, 0, {L"Далекі схили не темніють", L"Far hills do not go dark"}},
     {L"Дальність тіней сонця", kWorldExperimental, 0, {L"Далекі об'єкти не міняють яскравість", L"Far objects keep their brightness"}},

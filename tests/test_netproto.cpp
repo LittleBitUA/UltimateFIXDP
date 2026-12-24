@@ -2184,6 +2184,14 @@ static void StoryTests() {
     CHECK(g_n[1].S().TellStory(0, m));  // told early: it waits until the server opens the channel
     Rounds(20);
     CHECK(CountSent(0, kStoryMark) == 0);
+    {   // enemies told to a server that plays no story: neither taken nor passed on, though the key is right
+        WireState w;
+        memcpy(&w, LastSent(1, 0, kStateMark).data, sizeof w);
+        WireFoes p = WireFoes(), q;
+        p.mark = kFoesMark; p.version = kVersion; p.key = w.key; p.count = 1; p.area = 5; p.foe[0].key = 11; p.foe[0].to = 0xFF;
+        Inject(host, &p, FoesSize(1), g_n[1].ip, g_n[1].port);
+        CHECK(!host.S().NextFoes(&q) && CountSent(0, kFoesMark) == 0);
+    }
     host.S().SetStory(true, g_now);
     Rounds(60);
     for (int c = 1; c <= 3; ++c) CHECK(host.S().StoryWith(c) && g_n[c].S().StoryWith(0));

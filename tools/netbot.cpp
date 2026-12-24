@@ -23,6 +23,11 @@
 // A bot with a car (--car) takes part in the races (/race 1, 2, 3): it drives from point to point in straight lines, --speed N
 // units a second (150 = 54 km/h). A --host bot calls one itself with --race N, five seconds after it has a caller.
 //
+// The co-op story: a joining bot is a player whose game is always ready. It takes everything a server's game tells, says of every
+// event that it has come, and prints what it was told. With --host --story it is the server of a story: a game that joins it from
+// its main menu begins a new game by itself, and the bot takes and passes on what that game tells (the first event of the game,
+// a flag, an item).
+//
 // --loss N: N per cent of datagrams are dropped both ways.
 // It prints what it hears every five seconds: every other player's place, the ping and the loss, and the chat lines.
 #ifdef _WIN32
@@ -45,6 +50,7 @@ static unsigned NowMs() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return
 #include <stdlib.h>
 #include <string.h>
 #include "../src/netproto.h"
+#include "../src/netplay.h"
 #include "nettrail.h"
 
 using namespace ufx;
@@ -136,6 +142,65 @@ struct Bot {
     unsigned shootWhen = 0, safeUntil = 0, ownShot = 0;
     int raceId = 0, raceNext = 0;    // the race it drives, and the point it drives to
     float raceAt[3] = {0.f, 0.f, 0.f}, raceYaw = 0.f, raceSpeed = 150.f;
+
+    // ---- the co-op story
+    bool story = false, toldMode[kMaxPlayers] = {false};
+    int records = 0, foesTold = 0;
+    unsigned storyPrint = 0;
+    StoryMsg Rec(uint8_t kind, uint16_t a, uint32_t b = 0, uint32_t c = 0, uint32_t d = 0) {
+        StoryMsg m = {};
+        m.kind = kind;
+        m.who = (uint8_t)(session.me() < 0 ? 0 : session.me());
+        m.a = a;
+        m.b = b;
+        m.c = c;
+        m.d = d;
+        return m;
+    }
+    void Story(unsigned now) {
+        enum { kMode = 32, kBegin = 33, kNew = 36, kChapter = 37, kReady = 40, kRun = 41, kFoeHit = 48, kFoeDead = 49 };
+        if (host && story)
+            for (int n = 1; n < kMaxPlayers; ++n) {
+                if (!session.StoryWith(n)) toldMode[n] = false;
+                else if (!toldMode[n]) toldMode[n] = session.TellStory(n, Rec(kMode, 0, 1));
+            }
+        StoryMsg m;
+        int from = 0;
+        while (session.NextStory(&from, &m)) {
+            ++records;
+            if (host) {
+                if (m.kind == kRun) {
+                    printf("%s: player %d is in run %u of the story\n", tag, from, m.a);
+                    if (m.a != 1) session.TellStory(from, Rec(kNew, 1));
+                } else {
+                    for (int n = 1; n < kMaxPlayers; ++n)
+                        if (n != from || m.kind < kStFirstOther) session.TellStory(n, m);  // (a state goes back to him too: that settles it)
+                }
+            } else if (m.kind == kMode) {
+                printf("%s: the server plays a co-op story\n", tag);
+                session.TellStory(0, Rec(kRun, 0));
+            } else if (m.kind == kBegin) {
+                printf("%s: the beginning of run %u: place %u %u %u, chapter %u\n", tag, m.a, m.b & 255, m.b >> 8 & 255, m.b >> 16 & 255, m.c >> 16 & 255);
+            } else if (m.kind == kNew || m.kind == kReady) {
+                printf("%s: run %u: %s\n", tag, m.a, m.kind == kNew ? "a new game" : "everything has come");
+                session.TellStory(0, Rec(kRun, m.a));
+            }
+            if (m.kind == kStEvent) printf("%s: player %d starts event %u of script %u\n", tag, m.who, m.b >> 16, m.b & 0xFFFF);
+            else if (m.kind == kStEventAt) session.TellStory(from, Rec(kStEventHere, m.a, m.who, 1));
+            else if (m.kind == kStEventEnd) printf("%s: event %u of player %d is over\n", tag, m.a, m.who);
+            else if (m.kind == kStSet || m.kind == kStAdd) printf("%s: player %d, state %u %s %d\n", tag, m.who, m.a, m.kind == kStAdd ? "+" : "=", (int)m.b);
+            else if (m.kind == kChapter) printf("%s: chapter %u, step %u\n", tag, m.b & 255, m.b >> 8 & 255);
+            else if (m.kind == kFoeHit) printf("%s: player %d takes %u from enemy %u\n", tag, m.who, m.c, m.a);
+            else if (m.kind == kFoeDead) printf("%s: enemy %u is dead (player %d)\n", tag, m.a, m.who);
+        }
+        WireFoes p;
+        while (session.NextFoes(&p)) foesTold += p.count;
+        if (now - storyPrint >= 5000u) {
+            storyPrint = now;
+            if (records || foesTold) printf("%s: %d records of the story, %d places of enemies in 5 s\n", tag, records, foesTold);
+            records = foesTold = 0;
+        }
+    }
 
     bool Heard(int n) const { return session.Heard(n); }
     // The York it copies and circles: the server's for one that joined, the first caller heard for a server.
@@ -524,7 +589,7 @@ int main(int argc, char** argv) {
     if (const HMODULE m = LoadLibraryA("winmm.dll"))
         if (const BeginPeriod begin = (BeginPeriod)(void*)GetProcAddress(m, "timeBeginPeriod")) begin(1);
 #endif
-    bool host = false, fire = false;
+    bool host = false, fire = false, story = false;
     Kind first = kDouble;
     int seconds = 0, port = 47900, players = 1, race = 0, gather = 0;
     float speed = 150.f;
@@ -533,6 +598,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--host")) { host = true; if (i + 1 < argc && argv[i + 1][0] != '-') port = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--car")) first = kCar;
         else if (!strcmp(argv[i], "--ff")) fire = true;
+        else if (!strcmp(argv[i], "--story")) story = true;
         else if (!strcmp(argv[i], "--race") && i + 1 < argc) race = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--gather") && i + 1 < argc) gather = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = (float)atof(argv[++i]);
@@ -545,7 +611,7 @@ int main(int argc, char** argv) {
         else address = argv[i];
     }
     if (!host && !address) {
-        printf("netbot <address[:port]> [--circle] [--car] [--players N] [--loss N] [--seconds N]\nnetbot --host [port] [--clock HH:MM] [--weather N] [--ff] [--seconds N]\n");
+        printf("netbot <address[:port]> [--circle] [--car] [--players N] [--loss N] [--seconds N]\nnetbot --host [port] [--clock HH:MM] [--weather N] [--ff] [--story] [--seconds N]\n");
         return 2;
     }
     if (host || players < 1) players = 1;
@@ -580,6 +646,8 @@ int main(int argc, char** argv) {
             Text16(name, bot.nick, 16);
             bot.session.SetNames(server, name);
             bot.session.Host(start);
+            bot.story = story;
+            bot.session.SetStory(story, start);
             if (fire) bot.session.Act(kActFireOn, 0, start);
             me.sin_port = htons((unsigned short)port);
             if (bind(bot.s, (sockaddr*)&me, sizeof me) != 0) { printf("port %d is taken\n", port); return 1; }
@@ -617,6 +685,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             bot.Send(now);
+            bot.Story(now);
             bot.Chat(now);
             bot.Fight(now);
             if (host && race && bot.Follow() >= 0 && now - start > 5000u) {

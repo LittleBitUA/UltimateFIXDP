@@ -11,7 +11,7 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop, kPlace, kPlaceAll, kPlaceDoor };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop, kPlace, kPlaceAll, kPlaceDoor, kHostStory, kBotStory };
 struct Hit { float x, y, w, h; int action, row; };
 Hit g_hits[64];
 int g_hitCount = 0;
@@ -74,7 +74,7 @@ void StopBot() {
 
 // The bot as a SERVER with a day of its own (22:00, weather profile 5): this game joins it, and its clock and weather should
 // follow the bot's. The way to try the shared day with one game.
-void StartBotHost() {
+void StartBotHost(bool story = false) {
     wchar_t exe[MAX_PATH + 32], cmd[MAX_PATH + 96], address[32];
     wsprintfW(exe, L"%stools\\netbot.exe", g_paths.dataDir);
     if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
@@ -87,7 +87,7 @@ void StartBotHost() {
     }
     StopBot();
     const int port = (g_cfg.netPort >= 1024 && g_cfg.netPort <= 65000 ? g_cfg.netPort : 47900) + 1;
-    wsprintfW(cmd, L"\"%s\" --host %d --clock 22:00 --weather 5", exe, port);
+    wsprintfW(cmd, story ? L"\"%s\" --host %d --story" : L"\"%s\" --host %d --clock 22:00 --weather 5", exe, port);
     STARTUPINFOW si = {};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESHOWWINDOW;
@@ -100,7 +100,7 @@ void StartBotHost() {
     CloseHandle(pi.hThread);
     g_botProcess = pi.hProcess;
     wsprintfW(address, L"127.0.0.1:%d", port);
-    Log("multiplayer: the stand-in server was started on port %d (clock 22:00, weather profile 5); joining it", port);
+    Log("multiplayer: the stand-in server was started on port %d (%s); joining it", port, story ? "a co-op story" : "clock 22:00, weather profile 5");
     Focus(-1);
     NetJoin(address, false);  // not one of the addresses to remember
 }
@@ -122,7 +122,7 @@ void StartBot(bool car, bool two = false) {
     }
     StopBot();
     const int port = g_cfg.netPort >= 1024 && g_cfg.netPort <= 65535 ? g_cfg.netPort : 47900;
-    wsprintfW(cmd, L"\"%s\" 127.0.0.1:%d%s", exe, port, two ? L" --players 2" : car ? L" --car" : L"");
+    wsprintfW(cmd, L"\"%s\" 127.0.0.1:%d%s%s", exe, port, two ? L" --players 2" : car ? L" --car" : L"", NetStoryWanted() ? L" --story" : L"");
     STARTUPINFOW si = {};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESHOWWINDOW;
@@ -147,6 +147,11 @@ void Do(int action, int row) {
             Focus(-1);
             if (!NetHostStart()) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
             break;
+        case kHostStory:
+            Focus(-1);
+            if (!NetHostStart(true)) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
+            break;
+        case kBotStory: Focus(-1); StartBotHost(true); break;
         case kJoinAddress: Join(g_address); break;
         case kLeave: Focus(-1); NetLeave(); StopBot(); break;
         case kRace1:
@@ -292,6 +297,7 @@ void NetPage(float left, float top, float right, float bottom) {
     BuildRows();
 
     const float w = right - left;
+    const bool story = mode >= kNetHost && (NetStoryOn() || (mode == kNetHost && NetStoryWanted()));  // the co-op story: no places, races or fire
     float y = top;
     // ---- the state of the session
     {
@@ -351,8 +357,13 @@ void NetPage(float left, float top, float right, float bottom) {
     if (mode == kNetOff) {  // ---- by address
         Field(T(L"Адреса сервера", L"Server address"), g_address, L"10.0.0.2", left, y, col * 2 + gap, 2, kFocusAddress);
         Button(T(L"Підключитись", L"Join"), left + (col + gap) * 2, y + 20, kJoinAddress);
-        y += 20 + kFieldH + 8;
-    } else if (NetAmAdmin()) {  // ---- what the server's player and the administrators set for everybody
+        y += 20 + kFieldH + 12;
+        if (NetStoryHooks()) {
+            const float bw = Button(T(L"Сервер: пройти гру разом", L"Server: play the story together"), left, y, kHostStory);
+            DrawFitted(T(L"Експеримент. Те саме є в головному меню гри: «КООПЕРАТИВ».", L"Experimental. The game's main menu has the same: MULTIPLAYER."), left + bw + 14, y + 7, kFaint, 13, w - bw - 14);
+            y += kButtonH + 8;
+        }
+    } else if (!story && NetAmAdmin()) {  // ---- what the server's player and the administrators set for everybody
         const bool fire = NetFire();
         DrawText(fire ? T(L"Вогонь по своїх: увімкнено", L"Friendly fire: on") : T(L"Вогонь по своїх: вимкнено", L"Friendly fire: off"), left, y, fire ? kText : kMuted, 13);
         Button(fire ? T(L"Вимкнути", L"Turn off") : T(L"Увімкнути", L"Turn on"), left, y + 20, kFire);
@@ -375,9 +386,22 @@ void NetPage(float left, float top, float right, float bottom) {
     y += 24;
     // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
     const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
-    const bool places = mode == kNetHost || (mode == kNetClient && NetPeerHeard());
+    const bool places = mode == kNetHost || (mode == kNetClient && (NetPeerHeard() || story));  // (no list of servers in a session)
     const float noteH = places ? (bot ? 66 : 28) : bot ? 82 : 58;
-    if (places) {  // ---- in a session: where to go
+    if (story) {  // ---- the co-op story: how it stands and what the players have to know
+        DrawText(T(L"Спільна історія (експеримент)", L"The shared story (experimental)"), left, y, kText, 18, kSemibold);
+        y += 32;
+        const bool live = NetStoryLive();
+        const wchar_t* how = live ? T(L"Триває: ви в спільній грі.", L"Under way: you are in the shared game.")
+                             : NetStoryAway() ? T(L"Ви вийшли зі спільної гри. Повернутися можна з головного меню.", L"You left the shared game. The main menu takes you back.")
+                             : mode == kNetHost ? T(L"Почніть нову гру або завантажте збереження: усі підуть за вами.", L"Start a new game or load a save: everybody comes with you.")
+                                                : T(L"Чекаємо, поки гравець сервера почне гру.", L"Waiting for the server's player to start.");
+        DrawFitted(how, left, y, live ? 0xFF3CC46A : 0xFFE0B040, 15, w);
+        y += 30;
+        DrawLines(T(L"Предмети, завдання, час, погода й вороги спільні; костюм у кожного свій. Сцену чи розмову починає будь-хто, інші бачать її разом із ним. Зберігає гру лише гравець сервера. Своїм гравцям шкоди немає. Загубилися: /come у чаті переносить вас до іншого гравця.",
+                    L"Items, quests, time, weather and enemies are shared; each player has a suit of their own. Anybody can start a scene or a talk, the others see it too. Only the server's player saves. Players cannot hurt each other. Lost? /come in the chat takes you to another player."),
+                  left, y, kMuted, 14, 20, w, 5, true);
+    } else if (places) {  // ---- in a session: where to go
         DrawText(T(L"Локації", L"Places"), left, y, kText, 18, kSemibold);
         float x = right;
         const bool admin = NetAmAdmin();
@@ -450,11 +474,12 @@ void NetPage(float left, float top, float right, float bottom) {
         return;
     }
     // a row of its own: beside the note the buttons left no room for it
-    struct { const wchar_t* label; int action; bool show; } const row[5] = {
+    struct { const wchar_t* label; int action; bool show; } const row[6] = {
         {T(L"Бот-двійник", L"Bot: your double"), kBotWalk, true},
         {T(L"Бот у машині", L"Bot in a car"), kBotCar, true},
         {T(L"Два боти", L"Two bots"), kBotTwo, true},  // two players from one program: the server then has three
         {T(L"Бот-сервер (22:00)", L"Bot server (22:00)"), kBotHost, mode == kNetOff},
+        {T(L"Бот-сервер історії", L"Bot server: story"), kBotStory, mode == kNetOff && NetStoryHooks()},
         {T(L"Тест наодинці", L"Test for one"), kMirror, mode == kNetOff && g_cfg.netTest},  // only for whoever asked for it in the ini: [Coop] NetTest=1
     };
     float x = left;
