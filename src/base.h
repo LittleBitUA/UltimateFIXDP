@@ -723,7 +723,7 @@ void NetFoeStep();
 void NetFoeForget();
 void NetFoesSend(net::WireFoes& p);              // net_coop.cpp
 bool NetFoesNext(net::WireFoes* p);
-void InstallNetTitle();                          // net_title.cpp: the MULTIPLAYER entry of the main menu
+void InstallNetTitle();                          // net_title.cpp: the Online entry of the main menu
 // net_coop.cpp: the story's channel. n = a player, -1 = everybody it reaches
 void NetStoryOpen(bool on);
 bool NetStoryWith(int n);

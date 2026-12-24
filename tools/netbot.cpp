@@ -183,7 +183,9 @@ struct Bot {
                 printf("%s: the beginning of run %u: place %u %u %u, chapter %u\n", tag, m.a, m.b & 255, m.b >> 8 & 255, m.b >> 16 & 255, m.c >> 16 & 255);
             } else if (m.kind == kNew || m.kind == kReady) {
                 printf("%s: run %u: %s\n", tag, m.a, m.kind == kNew ? "a new game" : "everything has come");
-                session.TellStory(0, Rec(kRun, m.a, 1));  // (its game is always ready: it plays in the run at once)
+                // Its game is always ready: it plays in the run at once. When everything has come it lacks nothing (bit 2); asking again
+                // each time made the server tell the whole state once a second (seen in the log of 2026-12-24).
+                session.TellStory(0, Rec(kRun, m.a, m.kind == kReady ? 5 : 1));
             }
             if (m.kind == kStEvent) printf("%s: player %d starts event %u of script %u\n", tag, m.who, m.b >> 16, m.b & 0xFFFF);
             else if (m.kind == kStEventAt) session.TellStory(from, Rec(kStEventHere, m.a, m.who, 1));
