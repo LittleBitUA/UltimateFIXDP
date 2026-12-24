@@ -7,6 +7,8 @@
 //   the leader   his game runs the enemy as ever: he sees, chases, grips and hurts that game's York only.
 //   the others   call the game's step with the enemy paused (+1Ch bit 4, the way its scripts hold one still: the ground, the shadow
 //                and the fade go on, the thinking does not), then put him where the leader's stands, in his motion.
+//   in wait      many lie hidden until a York walks into their zone (the zone's message 277Eh, 49F090). Each game asks its own York
+//                alone, so whoever's comes first tells the others (kStFoeUp), and theirs come out too, the way the message does it.
 //   a hit        works at once in the game of who shot; the health it took is told as a number and taken off everywhere. A reeling
 //                or dying enemy plays that out by the game's own states, in every game.
 //   a boss       is fought by every game for itself; only the health is common, and it ends in the game of whoever ends it: the
@@ -23,7 +25,7 @@ using net::FoeBook;
 using net::FoeWire;
 using net::StoryMsg;
 
-enum : u8 { kStFoeHit = 48, kStFoeDead = 49, kStBossHit = 50, kStFoeMade = 51 };
+enum : u8 { kStFoeHit = 48, kStFoeDead = 49, kStBossHit = 50, kStFoeMade = 51, kStFoeUp = 54 };
 constexpr u32 kAreaOff = 0x834FE0;
 constexpr int kNear = 64;
 
@@ -31,10 +33,10 @@ struct Known {
     u8* npc;
     u32 handle;       // (an object made later may lie at the same address)
     u16 key;
-    bool used, dead;
+    bool used, dead, waits;
     int health;
     int state;
-    DWORD first, seen;
+    DWORD first, seen, upTold;
 } g_known[kNear];
 FoeBook g_book;
 struct MadeFoe {
@@ -77,6 +79,19 @@ void Kill(u8* npc) {
     *(volatile short*)(npc + 0x66E) = 0;
     if (*(volatile u8*)(npc + 0x621) == 5) SetState(npc, 0xF, 0x32);  // (the one on the walls falls first)
     else SetState(npc, 0x13, 0);
+}
+
+// Two ways to lie in wait: +6A4h says how he comes out (80h, 100h, 200h) while +6A0h bit 40000000h stands, or +698h bit 4000h.
+bool Rises(const u8* npc) { return (*(volatile const u32*)(npc + 0x6A4) & 0x380u) && (*(volatile const u32*)(npc + 0x6A0) & 0x40000000u); }
+bool Waits(const u8* npc) { return Rises(npc) || (*(volatile const u32*)(npc + 0x698) & 0x4000u); }
+void ComeOut(u8* npc) {  // as the zone's message does it (49F090)
+    if (Rises(npc)) {
+        const u32 how = *(volatile u32*)(npc + 0x6A4);
+        *(volatile u32*)(npc + 0x6A0) |= 0x10000000u;
+        SetState(npc, 0x15, how & 0x80u ? 0x14 : how & 0x100u ? 0x1E : 0x28);
+        return;
+    }
+    ((void(THISCALL*)(void*))(uintptr_t)0x47C320)(npc);
 }
 
 // The number of an enemy in the files of his place, FFFFh = he has none.
@@ -277,6 +292,7 @@ void Lead(u8* npc, u16 key, DWORD now) {
     const int health = *(volatile short*)(npc + 0x66E);
     w.health = (short)(health < 0 ? 0 : health > 29999 ? 29999 : health);
     w.state = (u8)(*(volatile u8*)(npc + 0x618) & 0x3F);
+    w.flags = Kind(npc) == 3 && Waits(npc) ? net::kFoeWaits : 0;
 }
 
 bool Active() { return g_cfg.netFoes && NetStoryLive() && Game() && *(volatile int*)(uintptr_t)kGameplayModeVa == 3; }
@@ -327,9 +343,22 @@ void THISCALL StepHook(u8* npc) {
 
     const bool held = (*(volatile u32*)(npc + 0x1C) & 6) != 0;  // a script has him
     const FoeBook::Role role = g_book.Ask(key, g_others, now);
+    bool waits = kind == 3 && *health > 0 && Waits(npc);
+    if (waits && !held && g_book.IsUp(key)) {
+        float at[4], yaw;
+        if (role == FoeBook::kFollow && g_book.Where(key, now, at, &yaw)) {
+            at[3] = 1.f;
+            ((void(THISCALL*)(void*, const float*))(uintptr_t)0x480210)(npc, at);
+        }
+        ComeOut(npc);
+        waits = Waits(npc);
+        if (!waits && Say()) Log("enemies: number %u has come out in another game, here too", key);
+    }
+    const FoeBook::Foe* told = g_book.At(key);
+    const bool theirWaits = !waits && told && told->heard && (told->last.flags & net::kFoeWaits);  // (he does not know yet that this one is out)
     // +698h bit 10000h: he cannot be hit now (rising out of the ground, 4A0A68). Only his own states take it away again.
     const bool busy = (*(volatile u32*)(npc + 0x698) & 0x10000u) != 0;
-    if (held || role != FoeBook::kFollow || *health <= 0 || Reels(state) || Grips(state) || busy) {
+    if (held || role != FoeBook::kFollow || *health <= 0 || Reels(state) || Grips(state) || busy || waits || theirWaits) {
         original(npc);
     } else {
         volatile u32* bits = (volatile u32*)(npc + 0x69C);
@@ -349,6 +378,15 @@ void THISCALL StepHook(u8* npc) {
     // what he lost since the last look, by whatever hand of this game
     const int has = *health < 0 ? 0 : *health;
     const int after = *(volatile signed char*)(npc + 0x618);
+    const bool waitsNow = kind == 3 && Waits(npc);
+    const bool out = !fresh && k->waits && !waitsNow && !g_book.IsUp(key);
+    if (has > 0 && (out || (theirWaits && now - k->upTold > 2000))) {
+        k->upTold = now;
+        Tell(kStFoeUp, key, 0, 0);
+        if (out && Say()) Log("enemies: number %u comes out here, the others are told", key);
+    }
+    if (kind == 3 && !waitsNow) g_book.Up(key, now);
+    k->waits = waitsNow;
     if (!fresh && has < k->health) {
         g_book.Loss(key, now);
         Tell(kStFoeHit, key, Reels(after) && !Reels(k->state) ? 1u : 0u, (u32)(k->health - has));
@@ -392,11 +430,32 @@ void Bosses() {
     g_bossHealth = has;
 }
 
+// For the log alone: an enemy another game tells of who should be beside this York and is not here at all.
+void AbsentStep(DWORD now) {
+    static DWORD last = 0;
+    static u16 said[16];
+    static int at = 0;
+    const u8* york = York();
+    if (!york || now - last < 2000) return;
+    last = now;
+    for (int i = 0; i < net::kFoesMax; ++i) {
+        const FoeBook::Foe& f = g_book.Nth(i);
+        if (!f.used || !f.heard || f.dead || net::Made(f.key) || f.leader == g_book.Me() || now - f.heardAt > 500 || now - f.since < 3000) continue;
+        const float x = f.at[0] - *(const volatile float*)(york + 0x58), z = f.at[2] - *(const volatile float*)(york + 0x60);
+        bool known = x * x + z * z > 100.f * 100.f;
+        for (const Known& k : g_known) known = known || (k.used && k.key == f.key && now - k.seen < 1000);
+        for (u16 s : said) known = known || s == f.key;
+        if (known) continue;
+        said[at++ % 16] = f.key;
+        if (Say()) Log("enemies: number %u of player %u's game stands near, and this game has none such", f.key, f.leader);
+    }
+}
+
 }  // namespace
 
 // From the story's channel (net_story.cpp), on the game's thread between two updates. False: not a record of this module.
 bool NetFoeTake(const StoryMsg& m) {
-    if (m.kind < kStFoeHit || m.kind > kStFoeMade) return false;
+    if ((m.kind < kStFoeHit || m.kind > kStFoeMade) && m.kind != kStFoeUp) return false;
     if (!Active() || (m.b & 0xFFFF) != ((u32)Area() | (u32)Variant() << 8) || m.d >> 16 != NetStoryRun()) return true;
     const DWORD now = GetTickCount();
     EnterPlace();
@@ -409,6 +468,10 @@ bool NetFoeTake(const StoryMsg& m) {
     }
     if (m.kind == kStFoeDead) {
         g_book.Died(m.a, now);
+        return true;
+    }
+    if (m.kind == kStFoeUp) {
+        g_book.Up(m.a, now);
         return true;
     }
     if (m.kind == kStBossHit) {
@@ -469,6 +532,7 @@ void NetFoeStep() {
     while (NetFoesNext(&p))
         if (p.run == NetStoryRun()) g_book.Take(p, now);
     MadeStep(before, now);
+    AbsentStep(now);
     Bosses();
     for (int i = 0; i < g_ledCount;) {  // the ones that are gone, or led by somebody else now
         if (now - g_led[i].at > 200) g_led[i] = g_led[--g_ledCount];
@@ -505,7 +569,7 @@ void InstallNetFoe() {
     NetFoeForget();
     static const struct { u32 va; u8 bytes[8]; } calls[] = {
         {0x480210, {0x80, 0xB9, 0x27, 0x06, 0x00, 0x00, 0x01, 0x75}}, {0x47A160, {0xD9, 0x44, 0x24, 0x04, 0x56, 0x51, 0xD9, 0x1C}}, {0x4A0740, {0x56, 0x8B, 0xF1, 0x66, 0x83, 0xBE, 0x6E, 0x06}},
-        {0x4AB200, {0x51, 0x8B, 0x4C, 0x24, 0x08, 0x0F, 0xBE, 0x41}}};
+        {0x4AB200, {0x51, 0x8B, 0x4C, 0x24, 0x08, 0x0F, 0xBE, 0x41}}, {0x47C320, {0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x38, 0x00, 0x75}}};
     bool ok = BytesMatch(kSiteFoeStep.va, kSiteFoeStep.bytes, kSiteFoeStep.len) && BytesMatch(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len);
     for (const auto& c : calls) ok = ok && BytesMatch(c.va, c.bytes, 8);
     u8* stub = ok ? AllocStub(16) : nullptr;

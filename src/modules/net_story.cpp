@@ -43,7 +43,7 @@ enum : u8 {
     kStSkipAsk = 53,    // a = serial, b = which scene or film (kWholeEvent: the event itself), c = its leader: a player who does not lead wants it skipped
     kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
-constexpr u32 kChannelVersion = 1;
+constexpr u32 kChannelVersion = 2;
 constexpr u32 kWholeEvent = 0xFFFFFFFFu;
 
 constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
@@ -136,6 +136,7 @@ int g_inScripts = 0;         // depth: the scripts' step runs
 int g_nowProcess = -1;       // whose command runs
 struct Child { int id, root; } g_child[16];
 int g_childAt = 0;
+int g_partWas[StoryPlay::kRuns];  // the parts of the runs as this update began
 DWORD g_lastLook = 0, g_lastAudit = 0, g_liveAt = 0, g_wantLaunchAt = 0;
 bool g_mirrorStart = false;
 bool g_going = false;  // the title launches the server's game: from here there is no way back to a save of his own
@@ -300,16 +301,19 @@ int RootOf(int id) {
         if (c.id == id && id > 0) return c.root;
     return id;
 }
-// Has the game itself passed over this run (70F640)? The mark is on the process the event shows, which may be a child of the run's.
-bool PassedOver(int root) {
+// Does the game pass over this run now (70F640: the process's state +10h is 1)? A skip goes to the next command 11h with 1, "all is
+// done", which marks the process with bit 1, and ends in the update after it (722B70). What follows is a new part of the event: it
+// is shown again and may be skipped again. `moved` = such a command has come in this very update. The state is on the process the
+// event shows, which may be a child of the run's.
+bool Passes(const u8* p, bool moved) { return p && *(volatile const int*)(p + 0x10) == 1 && (moved || !(*(volatile const u32*)(p + 4) & 1u)); }
+bool PassedOver(int root, bool moved) {
     const u8* p = Process(root);
-    if (p && (*(volatile const u32*)(p + 4) & 0x20u)) return true;
+    if (Passes(p, moved)) return true;
     const u8* ev = Ev();
     if (!ev) return false;
     const int id = *(volatile const int*)(ev + (*(volatile const u32*)(ev + 4) & 0x40000000u ? 0x88 : 0x84));
     if (id <= 0 || id == root || RootOf(id) != root) return false;
-    p = Process(id);
-    return p && (*(volatile const u32*)(p + 4) & 0x20u);
+    return Passes(Process(id), moved);
 }
 int MirrorScene() {  // the run of another player's scene that is on this screen, -1 = none
     for (int i = 0; i < StoryPlay::kRuns; ++i)
@@ -1280,12 +1284,11 @@ void After() {
     const DWORD now = GetTickCount();
     for (int i = 0; i < StoryPlay::kRuns; ++i) {  // the leader skipped his scene
         const StoryPlay::Run& r = g_play.At(i);
-        if (r.phase != StoryPlay::kOwn || r.skipped) continue;
+        if (r.phase != StoryPlay::kOwn) continue;
+        const int part = g_partWas[i] < r.part ? g_partWas[i] : r.part;
         // (a short script is over in the same update it was skipped in: its process is gone by now)
-        if (PassedOver(r.id) || (!Process(r.id) && g_skipPressed && now - g_skipPressed < 100)) {
-            g_play.Skipped(i);
-            if (Say()) Log("story: the scene %u/%u is skipped here, the others are told", r.e.dsb, r.e.ev);
-        }
+        if ((PassedOver(r.id, part < r.part) || (!Process(r.id) && g_skipPressed && now - g_skipPressed < 100)) && g_play.Skipped(i, part) && Say())
+            Log("story: the scene %u/%u, part %d, is skipped here, the others are told", r.e.dsb, r.e.ev, part);
     }
     ShiftNow();
     const bool scene = MirrorScene() >= 0 && !FreePlay();
@@ -1324,6 +1327,7 @@ void After() {
 // ---- the hooks
 void THISCALL UpdateHook(void* ev) {
     Before();
+    for (int i = 0; i < StoryPlay::kRuns; ++i) g_partWas[i] = g_play.At(i).phase == StoryPlay::kFree ? 0 : g_play.At(i).part;
     ((void(THISCALL*)(void*))(uintptr_t)0x4474F0)(ev);
     After();
 }
@@ -1584,6 +1588,8 @@ void THISCALL CommandHook(u8* thread, const u8* h) {
     const int own = g_play.Own(root), mirror = own < 0 ? g_play.Mirror(root) : -1;
     const DWORD now = GetTickCount();
     const u8* at = PlaceOf(thread);
+    const u16* arg = *(const u16* const*)(thread + 0x18);
+    const bool partEnds = h[4] == 0x11 && thread[0x66] == 0 && *(const u16*)(h + 2) >= 2 && arg[0] == 1;  // (PassedOver)
     if (own >= 0) {
         if (!g_play.Gathered(own, (u8)(OthersMask() | LoadingMask()), now, LoadingMask())) {
             static DWORD told = 0;
@@ -1605,6 +1611,7 @@ void THISCALL CommandHook(u8* thread, const u8* h) {
         const Decides what = DecidesOf(h, thread);
         const u32 mark = what == kNot ? 0 : MarkOf(thread, h);
         g_commandWas(thread, h);
+        if (partEnds) g_play.PartDone(own);
         if (mark) p = {mark, at, root};
         g_nowProcess = was;
         return;
@@ -1648,6 +1655,7 @@ void THISCALL CommandHook(u8* thread, const u8* h) {
         }
     }
     g_commandWas(thread, h);
+    if (partEnds) g_play.PartDone(mirror);
     if (writes) {
         ShiftNow();
         g_state.Swallow();
@@ -1744,9 +1752,15 @@ int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's
     }
     const StoryPlay::Run& r = g_play.At(m);
     // (a scene or a film on the screen has its own question, FilmSkip: one press is one wish)
-    if (asked && !r.ended && !r.skipped && *(volatile int*)(uintptr_t)kEventModeVa >= 0 && *(volatile int*)(uintptr_t)0x8A721C >= 0) SkipAsk(r, kWholeEvent);
-    if (r.skipped && PassedOver(r.id)) return asked && r.ended;
-    return g_play.SkipsHere(m, asked);
+    if (asked && !r.ended && r.part >= r.skipTo && *(volatile int*)(uintptr_t)kEventModeVa >= 0 && *(volatile int*)(uintptr_t)0x8A721C >= 0) SkipAsk(r, kWholeEvent);
+    const bool skips = g_play.SkipsHere(m, asked);
+    static u32 told = 0;
+    const u32 now = r.e.serial + ((u32)r.part << 16) + ((u32)r.e.who << 28) + 1u;
+    if (skips && told != now) {
+        told = now;
+        if (Say()) Log("story: the scene %u/%u, part %d, is skipped here too (the leader: up to %d%s)", r.e.dsb, r.e.ev, r.part, r.skipTo, r.ended ? ", he is done with it" : "");
+    }
+    return skips;
 }
 u32 FilmNow(bool scene) { return scene ? *(volatile u32*)(uintptr_t)0x8A6078 & 0xFFFF : 0x10000u | (*(volatile u32*)(uintptr_t)0x8A7220 & 0xFFFF); }
 int FilmSkip(int asked, bool scene) {
@@ -1757,7 +1771,7 @@ int FilmSkip(int asked, bool scene) {
         const StoryPlay::Run& r = g_play.At(m);
         for (const Page& p : g_filmSkip)
             if (p.on && p.serial == r.e.serial && p.who == r.e.who && p.id == film) return 1;
-        if (r.ended) return asked || r.skipped;  // (the leader is out of it: what he skipped is not shown here to the end)
+        if (r.ended) return asked || r.part < r.skipTo;  // (the leader is out of it: what he skipped is not shown here to the end)
         return asked && SkipAsk(r, film) ? 1 : 0;
     }
     static u32 told = 0;

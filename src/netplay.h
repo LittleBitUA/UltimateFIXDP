@@ -23,7 +23,7 @@ enum PlayKind : uint8_t {
     kStEventAt = 19,   // a = serial, b c d = where the leader stands (floats); the last of the four: the event is told
     kStEventEnd = 20,  // a = serial
     kStEventValue = 21,// a = serial, b = the command's mark, c = the script's result, d = the buttons | condition << 31
-    kStEventSkip = 22, // a = serial: the leader skipped the scene
+    kStEventSkip = 22, // a = serial, b = the part of it that the leader skipped (see Run::part)
     kStEventHere = 23, // a = serial, b = its leader, c = 0 on the way to it, 1 = it runs here now (or will not run here at all)
 };
 enum PlayClass : uint8_t {
@@ -50,7 +50,7 @@ public:
     static constexpr int kRuns = 12, kValues = 96;
     static constexpr uint32_t kGatherMs = 2500, kComeMs = 25000;  // how long a leader waits at the beginning for the others
     static constexpr uint32_t kAgainMs = 4000, kStartMs = 45000, kLongMs = 60000, kTailMs = 30000;
-    static constexpr uint32_t kCopyMs = 1000;
+    static constexpr uint32_t kCopyMs = 1000, kPartsMost = 1000;
     struct Game {
         void* ctx;
         void (*tell)(void* ctx, const StoryMsg& m);
@@ -67,7 +67,9 @@ public:
         Phase phase;
         bool ended;      // the leader's run is over
         bool shown;      // it ran on this screen
-        bool skipped, held;  // held = the shared state waits for this run
+        bool held;       // the shared state waits for this run
+        int part;        // the parts of the event done here: a skip goes to the end of one, and the next may be skipped again or not
+        int skipTo;      // the leader has skipped the parts below this one
         bool gathered;
         uint8_t here, coming;  // (a leader's) the players whose games show it, and who are on their way
         int id;
@@ -233,7 +235,7 @@ public:
             if (!r->ended) r->endedAt = now;
             r->ended = true;
         } else if (m.kind == kStEventSkip) {
-            r->skipped = true;
+            if (m.b < kPartsMost && (int)m.b >= r->skipTo) r->skipTo = (int)m.b + 1;
         } else if (r->known > 0) {
             --r->known;
         } else {
@@ -259,9 +261,10 @@ public:
                 m.d = (r.value[i].buttons & 0x7FFFFFFFu) | (r.value[i].condition ? 0x80000000u : 0u);
                 tell(ctx, m);
             }
-            if (!r.skipped) continue;
+            if (!r.skipTo) continue;
             m.kind = kStEventSkip;
-            m.b = m.c = m.d = 0;
+            m.b = (uint32_t)r.skipTo - 1;
+            m.c = m.d = 0;
             tell(ctx, m);
         }
     }
@@ -321,7 +324,7 @@ public:
                     Remember(r.e, now);
                     continue;
                 }
-                if (r.skipped) g_.skip(g_.ctx, r.id);
+                if (r.part < r.skipTo) g_.skip(g_.ctx, r.id);
                 // A script that goes on for minutes without holding the player, or long after its leader's, holds no state back.
                 if (r.held && ((!(r.e.cls & kPlayScene) && now - r.since > kLongMs) || (r.ended && now - r.endedAt > kTailMs && !(r.e.cls & kPlayScene)) ||
                                (r.ended && now - r.endedAt > 6 * kTailMs)))
@@ -372,16 +375,22 @@ public:
         g_.tell(g_.ctx, m);
         Keep(&run_[run], v);  // (for those who come later)
     }
-    void Skipped(int run) {
-        if (run < 0 || run_[run].phase != kOwn || run_[run].skipped) return;
-        run_[run].skipped = true;
-        Tell(kStEventSkip, run_[run].e.serial);
+    // The leader skipped part `part` of his event. False: that was told already.
+    bool Skipped(int run, int part) {
+        if (run < 0 || run_[run].phase != kOwn || part < run_[run].skipTo || part >= (int)kPartsMost) return false;
+        run_[run].skipTo = part + 1;
+        Tell(kStEventSkip, run_[run].e.serial, (uint32_t)part);
+        return true;
+    }
+    // The script of this run came to the end of a part (the leader's and the mirror's alike).
+    void PartDone(int run) {
+        if (run >= 0 && run_[run].part < (int)kPartsMost) ++run_[run].part;
     }
     // A mirror's scene: is it passed over now? The word of the skip counts after the end too: both come together when the leader's
     // script has nothing left to do. `asked` = this player's own button, which is good once the leader is out of it.
     bool SkipsHere(int run, bool asked) const {
         if (run < 0 || run_[run].phase != kRunning) return asked;
-        return run_[run].skipped || (run_[run].ended && asked);
+        return run_[run].part < run_[run].skipTo || (run_[run].ended && asked);
     }
     enum Answer { kValue, kWait, kNever };
     // What the leader decided at the command with this mark. kNever: he is past the end of the event and said nothing of it.
@@ -394,7 +403,7 @@ public:
                 *out = r.value[i];
                 return kValue;
             }
-        return r.ended || r.skipped ? kNever : kWait;
+        return r.ended || r.part < r.skipTo ? kNever : kWait;
     }
     uint32_t Missed() const { return missed_; }
 
@@ -436,9 +445,10 @@ private:
             if (r.phase == kOwn && Same(r.e, e)) {
                 if (me_ < e.who) return false;
                 // both started it, and the other leads: this game's run becomes the mirror
-                const int id = r.id;
+                const int id = r.id, part = r.part;
                 Fresh(&r, e, kRunning, now);
                 r.id = id;
+                r.part = part;
                 TellHere(e, 1);
                 Mirrored();
                 return true;
@@ -458,7 +468,8 @@ private:
     void Fresh(Run* r, const PlayEvent& e, Phase phase, uint32_t now) {
         r->e = e;
         r->phase = phase;
-        r->ended = r->skipped = false;
+        r->ended = false;
+        r->part = r->skipTo = 0;
         r->shown = phase == kOwn || phase == kRunning;
         r->held = phase != kOwn;
         r->gathered = false;
@@ -486,8 +497,9 @@ private:
         }
         *p = {e.dsb, e.ev, (now ? now : 1u), e.who, e.serial};
     }
-    void Tell(uint8_t kind, uint16_t serial) {
+    void Tell(uint8_t kind, uint16_t serial, uint32_t b = 0) {
         StoryMsg m = {};
+        m.b = b;
         m.kind = kind;
         m.who = (uint8_t)me_;
         m.a = serial;

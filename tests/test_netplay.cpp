@@ -317,6 +317,50 @@ int main() {
         g_sim[1].play.Take(m, g_now, &pass);
         CHECK(g_sim[1].play.SkipsHere(mirror, false));
     }
+    // an event of several parts: each is skipped by itself, a mirror that is behind catches up, and the parts after it are shown
+    Begin();
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    Step(20);
+    {
+        int own = -1, mirror = -1;
+        for (int i = 0; i < StoryPlay::kRuns; ++i) {
+            if (g_sim[0].play.At(i).phase == StoryPlay::kOwn) own = i;
+            if (g_sim[1].play.At(i).phase == StoryPlay::kRunning) mirror = i;
+        }
+        CHECK(own >= 0 && mirror >= 0);
+        StoryPlay& a = g_sim[0].play;
+        StoryPlay& b = g_sim[1].play;
+        const int id = g_sim[1].play.At(mirror).id;
+        for (Proc& p : g_sim[1].procs) if (p.id == id) p.left = 1000;  // (the simulated skip would end the whole script)
+        a.PartDone(own);
+        CHECK(a.Skipped(own, 1) && !a.Skipped(own, 1) && !a.Skipped(own, 0));
+        StoryMsg m = {};
+        m.kind = kStEventSkip;
+        m.a = b.At(mirror).e.serial;
+        m.b = 1;
+        bool pass;
+        b.Take(m, g_now, &pass);
+        PlayValue v;
+        CHECK(pass && b.SkipsHere(mirror, false));                          // part 0, behind the leader
+        CHECK(b.ValueFor(mirror, 77, &v) == StoryPlay::kNever);
+        b.PartDone(mirror);
+        CHECK(b.SkipsHere(mirror, false));                                  // part 1, the skipped one
+        b.PartDone(mirror);
+        CHECK(!b.SkipsHere(mirror, false) && !b.SkipsHere(mirror, true));   // part 2 is shown, and its answers are waited for
+        CHECK(b.ValueFor(mirror, 77, &v) == StoryPlay::kWait);
+        a.PartDone(own);
+        a.PartDone(own);
+        CHECK(a.Skipped(own, 3));                                           // and a later one is skipped again
+        again.clear();
+        a.TellRuns(1, [](void*, const StoryMsg& x) { again.push_back(x); }, nullptr);
+        CHECK(!again.empty() && again.back().kind == kStEventSkip && again.back().b == 3);
+        m.b = 0xFFFFFFFFu;                                                  // no such part
+        b.Take(m, g_now, &pass);
+        CHECK(!b.SkipsHere(mirror, false));
+        m.b = 3;
+        b.Take(m, g_now, &pass);
+        CHECK(b.SkipsHere(mirror, false));
+    }
     // only his own events are told by a caller whose link broke
     Begin();
     CHECK(Trigger(g_sim[0], kScripts[1]));

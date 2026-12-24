@@ -239,6 +239,33 @@ int main() {
         }
         for (int k = 0; k < 100; ++k) CHECK(b->Dead((uint16_t)k));
     }
+    {   // one who lies in wait: whoever says that he is out, he is out, and no later word of a game that does not know it hides him
+        std::unique_ptr<FoeBook> b(new FoeBook());
+        b->Clear();
+        b->SetMe(1);
+        b->Enter(5, 1);
+        WireFoes p;
+        std::memset(&p, 0, sizeof p);
+        p.who = 0; p.area = 5; p.variant = 1; p.count = 1; p.seq = 1;
+        p.foe[0].key = 9; p.foe[0].to = 0xFF; p.foe[0].health = 50; p.foe[0].epoch = 3; p.foe[0].flags = kFoeWaits;
+        CHECK(FoeOk(p.foe[0]));
+        b->Take(p, 1000);
+        CHECK(!b->IsUp(9) && !b->Dead(9) && (b->At(9)->last.flags & kFoeWaits));
+        WireFoes q = p;
+        q.who = 2; q.foe[0].flags = 0; q.foe[0].epoch = 2;   // (not the leader's word: his place is not taken, the fact is)
+        b->Take(q, 1100);
+        CHECK(b->IsUp(9) && b->At(9)->leader == 0);
+        p.seq = 2;
+        b->Take(p, 1200);
+        CHECK(b->IsUp(9));
+        CHECK(!b->IsUp(10));
+        b->Up(10, 1300);
+        CHECK(b->IsUp(10));
+        b->Enter(6, 1);
+        CHECK(!b->IsUp(9) && !b->IsUp(10));
+        p.foe[0].flags = 3;
+        CHECK(!FoeOk(p.foe[0]));
+    }
     std::printf("netfoe: %d of %d checks failed\n", g_bad, g_all);
     return g_bad ? 1 : 0;
 }

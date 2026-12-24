@@ -20,7 +20,7 @@ constexpr uint32_t kFoeSendMs = 100, kFoeSilentMs = 1500, kFoeWaitMs = 1000, kFo
 constexpr uint32_t kFoeForgetMs = 10000;
 inline bool Made(uint16_t key) { return key >= 0x8000u && key != 0xFFFFu; }
 inline uint16_t MadeKey(int player, uint32_t serial) { const uint16_t k = (uint16_t)(0x8000u | (uint32_t)(player & 3) << 12 | (serial & 0xFFFu)); return k; }
-enum FoeFlag : uint8_t { kFoeDead = 1 };
+enum FoeFlag : uint8_t { kFoeDead = 1, kFoeWaits = 2 };  // waits = he lies in wait for a York and has not come out yet
 
 struct FoeWire {
     uint16_t key;
@@ -48,7 +48,7 @@ static_assert(sizeof(WireFoes) == 20 + 28 * kFoesPerPacket, "the wire format of 
 inline bool FoeFinite(float v) { return v > -100000.f && v < 100000.f; }  // (false for what is not a number)
 inline bool FoeOk(const FoeWire& f) {
     return f.key != 0xFFFF && (f.to == 0xFF || f.to < 4) && FoeFinite(f.pos[0]) && FoeFinite(f.pos[1]) && FoeFinite(f.pos[2]) && f.health >= 0 && f.health < 30000 && f.state < 0x40 &&
-           f.flags <= kFoeDead && f.motion < 0x5000;
+           f.flags <= kFoeWaits && f.motion < 0x5000;
 }
 // The length of a datagram of `count` enemies, and whether one that came is whole.
 inline int FoesSize(int count) { return 20 + 28 * count; }
@@ -66,6 +66,7 @@ public:
         uint16_t key;
         uint8_t leader, epoch, to;
         bool used, heard, dead, told;
+        bool up;                // he has come out somewhere: he lies in wait in no game any more
         uint32_t since, heardAt, giveAt, movedAt, lossAt, askedAt;
         FoeWire last;
         float from[3], at[3];   // the two last places told
@@ -143,7 +144,16 @@ public:
         const Foe* f = Find(key);
         return f && f->dead;
     }
+    // An enemy who lay in wait has come out, here or in another game.
+    void Up(uint16_t key, uint32_t now) {
+        if (Foe* f = Get(key, now)) f->up = true;
+    }
+    bool IsUp(uint16_t key) const {
+        const Foe* f = Find(key);
+        return f && f->up;
+    }
     const Foe* At(uint16_t key) const { return Find(key); }
+    const Foe& Nth(int i) const { return foe_[i]; }  // (0..kFoesMax-1, used or not)
     // Health was lost here or somebody told of a loss: what the leader says of it is old for a moment.
     void Loss(uint16_t key, uint32_t now) {
         if (Foe* f = Get(key, now)) f->lossAt = (now ? now : 1u);
@@ -168,6 +178,7 @@ public:
                 f->dead = true;
                 continue;
             }
+            if (!(w.flags & kFoeWaits)) f->up = true;  // (whoever says it)
             const int8_t newer = (int8_t)(w.epoch - f->epoch);
             const bool stale = f->leader != me_ && f->leader != p.who && f->leader != 0xFF && now - f->heardAt > kFoeSilentMs;
             const bool theirs = f->leader == p.who ? newer >= 0 : f->leader == 0xFF || newer > 0 || (newer == 0 && p.who < f->leader) || stale;
