@@ -1354,7 +1354,7 @@ bool EnterScene(u8* thread, const u8* h) {
     const u16* a = *(const u16* const*)(thread + 0x18);
     const bool yes = *(volatile const u32*)(thread + 0x70) != 0;
     if ((a[0] == 1 && !yes) || (a[0] == 2 && yes)) return false;  // the call has a condition (7239A0): the scene does not run now
-    if (a[1]) return false;
+    if (a[1] || NobodyElses(a[2], a[3], 0)) return false;  // (333/1 was shared in the log of 2026-12-24)
     const u8 cls = ClassOf(0, a[2], a[3]);
     if (!(cls & net::kPlayScene)) return false;
     const DWORD now = GetTickCount();
