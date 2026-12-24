@@ -357,6 +357,7 @@ The player's handle is referenced 8390 times, the simulation is not deterministi
 
 - **"The player moves faster after the QTE."** The QTE handler is one player state and only reads the frame time; a log showed about 60 physics steps a second. Not a cause; the tester later said it was fine.
 - **A title-screen shader thought to need porting** turned out to be the game's plain copy shader.
+- **A threaded physics loader.** Replacement `PhysXLoader.dll` files exist that run the library's fluids on several threads. On the version this game loads they do so for fluid collision only; rigid bodies, wheels and character controllers stay as they are, and nothing read so far shows the game using the library's fluids. So there is nothing to gain. What share of a frame the physics step takes was never measured.
 - **The game's own Xbox pad icons as the default set.** Built, then reverted at the owner's request to the mod's own drawing; the game's atlas is only a fallback.
 
 ---

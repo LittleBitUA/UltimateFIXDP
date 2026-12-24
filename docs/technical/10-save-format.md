@@ -18,7 +18,7 @@
 | `0x120` | `0x45CC0` | record 0: the game in progress |
 | `0x120 + (1 + n) * 0x45CC0` | `0x45CC0` | record 1 + n: the snapshot taken at the start of chapter n |
 
-**Records 1..27 are not free save slots.** Script opcode C2 (`FUN_00430660`) calls `FUN_00452720(slot)` with slot 0 while the episode is 0 and chapter + 1 afterwards: each record is the state at the start of one chapter, which the chapter replay menu loads. When such a record is loaded (`FUN_004548F0`), `FUN_0044FE00` copies the lasting things back from the game in progress: money, health and gauges, the item lists, clip rounds, play time, the bit set at `+0x42818` and the counters.
+**Records 1..27 are not free save slots.** Script opcode CD (`FUN_00430660`; an earlier version of this page said C2, which is the command that opens the save screen, `FUN_00439160`) calls `FUN_00452720(slot)` with slot 0 while the episode is 0 and chapter + 1 afterwards: each record is the state at the start of one chapter, which the chapter replay menu loads. When such a record is loaded (`FUN_004548F0`), `FUN_0044FE00` copies the lasting things back from the game in progress: money, health and gauges, the item lists, clip rounds, play time, the bit set at `+0x42818` and the counters.
 
 The file image is built by `FUN_006ACAB0` and read by `FUN_00465170` and `FUN_00464590`; the file itself is written by `FUN_00408BD0` and read by `FUN_00408C80` (see document 03, section 9, for what the mod does around them).
 
@@ -134,7 +134,7 @@ Offsets are from the start of a record; add `0x8C568` for the offset in `CGame`.
 | `+0x41818` | u32[28] | 28 | event core snapshot (core +8..+0x24 and +0xA0..+0xEC), written at each save | confirmed |
 | `+0x41888` | u16[2][128] | 128 | once-only list kind 0: pairs (script number, event id) | confirmed |
 | `+0x41A88` | u16[2][128] | 128 | once-only list kind 1 | confirmed |
-| `+0x41C88` | u16[2][128] | 128 | once-only list kind 2: resume points already saved (opcode C2) | confirmed |
+| `+0x41C88` | u16[2][128] | 128 | once-only list kind 2: resume points already saved (opcode CD) | confirmed |
 | `+0x41E88` | u16[2][128] | 128 | once-only list kind 3 | likely |
 | `+0x42088` | i16 | 1 | current music track number (sound manager) | likely |
 | `+0x42090` | u16[2][128] | 128 | pair list (add 0044f720, test 0044f760) | confirmed |

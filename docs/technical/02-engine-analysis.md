@@ -125,6 +125,8 @@ A leftover PS3 layer, `CAudio` and `CAudio_Data`, still runs because XACT takes 
 
 Car sounds are 3D voices started when the player gets in and stopped only on getting out; between those moments only their volume changes. There is no radio: music in the car is the current background track (confirmed).
 
+The table volume of a sound effect is the second 16-bit value of its 12-byte record in `SND_SE.PRM` (resource 0x3A0B), in hundredths. `FUN_00720050(handle, gain)` sets a multiplier on a playing voice. The darts game (`FUN_00603F80`) plays its calls as effects 0x100..0x105 through `FUN_006039F0`, without a place in the world, all with table volume 80 (read in code and data).
+
 Surround quirk: the mix uses the real channel count of the output device, but every per-frame update sends a 2×2 volume matrix. On 5.1 or 7.1 XACT most likely rejects it (guess), and the game ignores the error (confirmed), so volumes freeze at their starting values and the tyre squeal never falls silent.
 
 ## 2. Main loop, time and frame pacing
@@ -447,6 +449,10 @@ Lights are collected without a count limit; the sun is added first. `FUN_006DC93
 
 The sun has three 1024x1024 cascades. `FUN_007334C0` holds the split distances: 1-50, 50-200, 200-1000 when scene `+0x6708` is 0, otherwise 1-100, 100-300, 300-1000. Depth bias comes from the table at `0xA00148`. Objects cast into the sun cascades when `obj+0x1BB` has bit 1. Object shadows (512x512, bits 8, 0x10, 0x20) fade with distance and are drawn only while the fade value is below 1.0. Spot shadows exist only for lights that own a target at `light+0x18C` (bit 4 marks casters).
 
+The shadow samplers (s4 to s6) use the BORDER address mode, and no border colour is set. The lists of model parts are arrays on the stack: 1536 entries for casters and for receivers, 2048 for the depth and normal pass; when one is full, later objects get an empty list (read in code; whether it happens in play is not known).
+
+**How far the sun reaches.** The frustum `FUN_006D32E0` builds with a far plane of 1000 (`0x6D3440`; 3000 at `0x6D344E` by the zone flag) is also the test (`0x6D59C2`, skip at `0x6D5CAF`) for the depth and normal pass, the sun casters and the receivers. The opaque shaders take all sun light from that pass, so an object beyond the plane gets ambient light only. A receiver pixel beyond the shadow's reach counts as lit: its mask is set to 1 first (by reading).
+
 ### Far planes, culling, LOD
 
 The D3D projection has a far plane of 200000 and a near plane taken from the camera. Separately, the camera (`FUN_006B62E0`) builds six CPU frusta, one per visibility class; `FUN_006BB4F0` picks the class from bits at `obj+0x138`. All confirmed.
@@ -462,7 +468,9 @@ The D3D projection has a far plane of 200000 and a near plane taken from the cam
 
 Inside the scene pass two more plane sets use near 1.0 and far 5000, and far 1000 or 3000 by the zone flag. Occluders are hand-placed oriented boxes, 68 in total and only for area 0 (`FUN_006D1440`); a model whose box lies wholly inside an occluder volume is dropped (`FUN_006DBE40`).
 
-LOD: `obj+0x20 = distance / (model[+0x54] * 25.0)`; the integer part, capped at 1, 2 or 3 by part flags, selects the level. The exact meaning of `model[+0x54]` is a guess.
+LOD: `obj+0x20 = distance / (model[+0x54] * 25.0)`; the integer part, capped at 1, 2 or 3 by part flags, selects the level. The exact meaning of `model[+0x54]` is a guess. The console uses other thresholds: `S*r*7.5 + 100` and `S*r*15 + 100`, or fixed distances of 80, 130 and 180 for models with flag 0x2000 (by reading). The 25.0 is the double at `0x772A50`, which 35 places share, so patch the operand (`0x6DD42F`) and not the number.
+
+Culling of a model part is chosen in `FUN_006E7F00`: part flag 0x20000000 draws both sides (`0x478540`), mirrored passes cull the other way round (`0x5B4A30`), and everything else goes through the call at `0x6E7F2B` to `0x5B49E0` (clockwise). The console has the same rule (confirmed in the code).
 
 ### Object flags and special materials
 
@@ -475,6 +483,8 @@ At `obj+0x30` (use confirmed, names guessed): `0x1000` not drawn, `0x2000` parts
 The planar reflection uses a mirrored camera and a user clip plane (`FUN_006D93D0`). The byte at `0x148BC48` selects half or quarter size per frame. Sky and clouds are ordinary models; no dedicated sky pass was found (guess). Terrain has no renderer of its own either. Water uses the scroll register c243, ripple constants in the pixel shader and the reflection in samplers 5 and 6. The game keeps 16 water records; the river's draws arrive with the defaults of an object without a record, so its reflection and lit waves do not show. Skinning is done on the GPU with the palette c23..c94.
 
 Particles are instanced. The smoke in the opening scene is a skinned model of sheets drawn from `0x6D7B53` with the lit particle shader (bytecode `0xABD8D0` forward, `0xAD75D0` deferred).
+
+`FUN_006D88C0` takes the blend mode of an emitter from its field +0xFC (`0x6D8AC6`..`0x6D8B27`): 0 alpha, 1 additive, 2 subtractive (REVSUBTRACT, one and one, set by `FUN_00547BE0`). The particles go into the float scene, which can fall below zero. The PC's particle shaders also multiply by a fog factor, which the console's do not. One slip of the port: at `0x678E92` it has `and byte [ebp+39h], 2` where the console clears the bit (`& 0xFD`), so the thinning of particle emission with distance never switches as meant (read in code, effect not looked at).
 
 ### 2D renderer and quality flags
 
@@ -490,7 +500,7 @@ Per-frame flags: the byte at `0x9D9F04` enables G-buffer normals and the light b
 - The Xbox renders an animated 128x128 water texture per water object; the port cut it. The Xbox pixel-shader formula is unknown.
 - The Xbox multiplies the smoke sheet's alpha by a mask read at a second UV in one draw; the port draws sheet and mask as separate draws, and a grey sheet used by the Xbox is absent from the PC data.
 - The wet-surface branch and the target rebuild `FUN_006D2290` are dead code in the port (confirmed).
-- The sun shadow ends 1000 units from the camera (the z of the cascade vector; seven loads of that constant, among them `0x6D9A4A`, `0x6D3440` and `0x733616`); receivers beyond it count as shadowed (confirmed in the code, not looked at in the game).
+- The sun shadow ends 1000 units from the camera (the z of the cascade vector; seven loads of that constant, among them `0x6D9A4A`, `0x6D3440` and `0x733616`); receivers beyond it count as lit, and objects beyond the same plane get no sun light at all (see "Lights and shadows"; read in code, not looked at in the game).
 - The lamp fade and the depth format differences are listed in section 1 and in document 09.
 
 ## 6. The player
@@ -653,11 +663,56 @@ A third caller of the move, `FUN_00481C60`, sweeps another object's controller (
 
 ### Animation
 
-An actor keeps its animators inside itself (confirmed). The main animator plays the body motion; `vtbl+0x54` (`FUN_004174C0`) starts a motion, `FUN_006B2BE0(resources, id, 1)` gives a resident motion by resource id (0 if not loaded), and `FUN_006C0480` plays a motion given by pointer. Aiming, firing and reloading play on layer 0 over the upper body: `vtbl+0x58(layer, motion, 0, 0, 1)`, then `vtbl+0x5C(layer, "N_BODY1", blend)`; a negative blend removes the layer. Aim pitch is a quaternion written into the `PM_WAIST` node record. The face is 50 weights per frame, passed to virtual slot +0x68 (`FUN_00410210`) before the blink and eye movement are added. The idle state replaces a held motion every frame (confirmed).
+An actor keeps its animators inside itself (confirmed). The main animator plays the body motion; `vtbl+0x54` (`FUN_004174C0`) starts a motion, `FUN_006B2BE0(resources, id, 1)` gives a resident motion by resource id (0 if not loaded), and `FUN_006C0480` plays a motion given by pointer. Aiming, firing and reloading play on layer 0 over the upper body: `vtbl+0x58(layer, motion, 0, 0, 1)`, then `vtbl+0x5C(layer, "N_BODY1", blend)`; a negative blend removes the layer. Aim pitch is a quaternion written into the `PM_WAIST` node record. The face is 50 weights per frame, passed to virtual slot +0x68 (`FUN_00410210`) before the blink and eye movement are added. The idle state replaces a held motion every frame (confirmed); the photo mode therefore wraps the two play slots of the player's own table, `0x77684C` (by number) and `0x776850` (by pointer), while it holds one.
+
+**How a motion plays** (read in code). Walking and running are one looping motion with optional layers over it; there is no blend tree. The walk handler `FUN_00522D50` leaves the wanted motion in +0x628, and `FUN_004FEF40` starts it with `Play(obj, motion, startFrame, blendFrames, keepIfSame, mode)`, `ret 14h`. With `keepIfSame` set, the same motion again does nothing. A motion with another number of tracks (the word at motion+8) is refused unless bit 0x40 of obj+0x24 is set; with that bit `FUN_006C0480` builds the map of tracks to nodes again, by node name (`FUN_006BEF30`).
+
+The mode decides what happens during the fade. Mode 0 holds the motion at its start frame until the fade is over. Any other mode (the player uses 0x800) runs the motion from the start frame during the fade.
+
+| Field | Meaning |
+|---|---|
+| obj+0x18C / +0x194 | motion / frame (float) |
+| obj+0x19C / +0x1A4 | start frame / length of the fade; in state 1 the field of the frame counts the fade |
+| obj+0x1A8 | state: 0 plays, 1 fades on a held start frame, 2 plays while fading |
+| obj+0x1AC / +0x1B0 | play mode / advance on |
+| obj+0x1F8 / +0x1FC | rate / flags of the last tick (0x20: stopped at the end) |
+| motion+0xA / motion+0xC | length in frames / bit 0x8000: the motion loops |
+
+`FUN_006BF550(obj, dt)` moves the frame on by `dt * rate`, for type 0x13 as for the player. The player's rate is written again every update from the movement table at +0x694. With bit 1 of obj+0xDC the root track moves the object and is zeroed in the pose. Far objects work out the full pose only every 2nd to 11th tick.
+
+The player's motion numbers (kind 0, in the order of the three stances; the first ones of standing, walking and running were also seen in logs):
+
+| | Motions |
+|---|---|
+| standing | 0x2413, small movements 0x2417..0x241C |
+| walking | 0x241E, 0x241F, 0x2420 |
+| running | 0x2421, 0x241F, 0x2423 |
+| sidestep left / right | from 0x2429 / from 0x2426 |
+| aiming, standing / walking | 0x251B, 0x251C / 0x251F, 0x2521 |
+| at the wheel, steering | 0x2590; 0x2591, 0x2592 |
+| getting into a car / out | 0x258B, 0x258D / 0x258C, 0x258E (the car's door: 0x29D3, 0x29D4) |
+| kind 1: walk, run | 0x25BD, 0x25BE |
+| kind 3: walk, run | 0x2862, 0x2864 |
+
+0x2A65 is the residents' sitting loop.
 
 ### The second character object ("doll", type 0x13)
 
 Type 0x13 is a bare `CCharacter` with no callback and no AI; the game uses it for extra character figures in story scenes (confirmed). It is made by `FUN_005E7620(0x13, 0)`, given a model by `FUN_006BE6E0(obj, model, textures, nodes, 0)` and deleted by `FUN_006C5DA0(manager, obj)`. Resident models are listed at `*(CNpcMain + 0xD84)`, 0xC0 bytes per id, and loaded by `FUN_0040B330(CGame, id, 0xB, 1)`. Type 0x13 objects are deleted at the end of a scene and at a full reload, but not at a level change (`FUN_005E0F50`). The object is only 0x618 bytes, so code that reads player fields such as +0x654 must never be given a doll (confirmed).
+
+There is no pool and no limit of its own on such objects: the model is shared, the skeleton belongs to the object, and the only bound is the handle table. What the common character code does for type 0x13 (read in code; what the mod uses of it is in [06](06-multiplayer-and-quest-editor.md)):
+
+| Part | How it works |
+|---|---|
+| Sounds | the common update leaves out events, voices and footsteps for type 0x13 (`0x4761B8`). Bit 0x10000000 of +0x5D0 brings the motion's sounds, voices and effects back (the game's own clone in the smoking scene sets it), but not the footsteps; `FUN_004608C0(obj, sound, 9)` plays one by hand |
+| Mouth | `FUN_00411560` runs for 0x13 too: the opening is the float at `*(obj+0x27C) + 8`; while no voice plays it falls from the value at +0x5B4 |
+| Expressions | +0x504 / +0x508 and +0x510 / +0x514, with bit 0x20 of +0x5D0 |
+| Things in the hands | five slots of 8 bytes from +0x460, at the nodes `PN_HANDL`, `PN_HANDR`, `PN_CIGAR`, `N_HEAD`, `M_ROOT`; `FUN_00414E50(obj, -1, slot, item, -1, flags)` attaches, `FUN_00412040(obj, slot, 0, -1, 0)` takes off |
+| Shadow | the byte +0x2E3; the player rewrites his own every update, a plain character keeps the constructor's |
+| Collision | no character controller. With bit 0x100000 of +0xDC `FUN_006BCF10` builds bodies tied to its bones at +0x264 (hair, clothes); `FUN_00718F00` frees them |
+| Shots | the ray stops on it unless bit 0x10 of +0xDC is set |
+
+**Animals.** The models of animals are resources 0xD79..0xDB2 (`UPDATA/CHARA/07_AN`); only the three dogs (`CAN011`, `CAN071`, `CAN081`) have a node file. Their motions are in `UPDATA/MOTION/07_ANI`, in sets with their own number of tracks: AB 33, AD 47 (the dogs, 0x2A3E..0x2A75), AF 16, AH 33, AS 40. A person's motion has 71 tracks, so the residents' standing motion 0x25AA bends an animal into a person's pose. The game's dog stands in 0x2A3E (`0x4C4642`, through `FUN_00478880(obj, id, blend, keep)`, virtual slot +0x50, which plays by number); the enemy dog (type 6, constructor `0x48A140`, model `CEA011`) uses 0x2A47 and others of that set. The two counts in a node file (40 and 48 for a dog) are not the motion's number of tracks (confirmed in the files).
 
 ### Camera
 
@@ -679,7 +734,7 @@ The aiming handler compares a 32-bit float from memory with an unrounded x87 val
 
 **Stage camera areas.** The player object keeps the areas it stands in: a count at +0x3DC and their ids from +0x3F4. `FUN_005026B0` walks them; for the kind of area that is a fixed camera on the console (record byte 0 equal to 1, byte 1 not 5) its case at `0x5036F4`..`0x50374E` sets a player flag and nothing else, and `FUN_00534C60` (`0x534DEE`) tests the flag and discards the result. The camera part of the console's code is absent (confirmed in the code). The areas are nodes of the stage's map object (a static array from `0x1437A20`, 0x232C bytes per map, index at player+0x18): a node is 0x3C bytes in the table at map+0x18, with its position at +4, its child list index at +0x30 and its record in a pool at map+0x20; an area's eye point, focus point and field of view are child nodes. The full layout, as the mod reads it, is in [09, section 4](09-xbox-360-comparison.md#the-stage-node-data-as-the-mod-reads-it). That the PC data still holds an eye point was seen in the running game for one area; rails and the other areas were not looked at.
 
-**The storeroom job's top view** is set by the job's own script (`EVENT/SUBEVENT/0_0086.DSB`, event 32, camera opcodes 2Ah eye, 2Bh target, 2Ch angle) and shown by the port only during one choice; the puzzle's manager object is pointed to by `0x01472254` while the job's room is set up (confirmed in the code).
+**The storeroom job's top view** is set by the job's own script (`EVENT/SUBEVENT/0_0086.DSB`, event 32, camera opcodes 2Ah eye, 2Bh target, 2Ch angle) and shown by the port only during one choice; the puzzle's manager object is pointed to by `0x01472254` while the job's room is set up (confirmed in the code). The manager is `CSoukobanMng_Mlk` (vtable `0x78110C`, update `FUN_006372F0`, pushing at `0x6356A0`), made by script command 8Fh with 0x192; the callback `0x637460` zeroes the pointer. In the script, events 24 to 26 start a level, 35 sets the player flag 0x20000000 (command 8Fh with 0x25F), 11 is the "stop or reset" question and 34 ends the job (by reading).
 
 ### Input
 
@@ -802,7 +857,28 @@ AI: the kind (`vtbl+0xA4`) is 1 resident, 2 crowd, 3 enemy, 4 dog, 5 bird, 6 ani
 
 `CTimer` (pointer at `0xBE1EA0`, 0x24 bytes): `+4` flags (0xF = running, 0x10 = fast-forward to a target), `+8` day, `+0xC`/`+0x10`/`+0x14` hour, minute, second, `+0x18` accumulator, `+0x1C` rate. Each field frame `FUN_00470C20` adds `frameDelta * 0.5 * 6.0 * rate` and carries at 60: three game seconds per real second, a game day in eight real hours. The clock stands in interiors, in story scenes, when the player is dead and in a list of player states. `SetTimeOfDay` (`FUN_00470950(h, m, flag)`) sets the time, applies the weather at once, refreshes the NPCs and wipes `CGame+0x8C610`. Sleeping (`FUN_004F2D40`) adds `hours * 3600` with `FUN_00470B80`, cut short by a story appointment, then calls `SetTimeOfDay(-1, -1, 1)`; flag 1 also runs the day/night events 0x3F and 0x40 in the open field. The sun angle is the second of the day over 86400.
 
+Inside `FUN_00470C20` (read in code) the accumulator is spent second by second, and every step runs its handlers in order:
+
+| When | Called |
+|---|---|
+| new minute | `FUN_0043B220` (timed story events), `FUN_004B09C0` (residents, shops), the end of a fast-forward (+0x20 / +0x21 hold its hour and minute) |
+| new hour | `FUN_004734B0` (weather), `FUN_0046C8E0`, `FUN_004B0940` |
+| new day | `FUN_004709F0` (weather profile, residents) |
+
+`FUN_00470B10` is the test whether the clock may run; it only reads. The rate must never be 0: `FUN_004703F0` divides by it. Timed events are records of 0x1C bytes from `CEvent` (`[0xBD9E58]`) + 0x10A4, hour at +0x18 and minute at +0x19, their count at +0x1424; they fire only on their exact minute, so a jump over it loses the event for that day. `FUN_00470B80(seconds)` carries into the day and runs the new-day function once, but no minute or hour handlers. `SetTimeOfDay` with an hour earlier than the present one adds a day without the new-day function.
+
+So the safe way to move the clock by a little is to add to the accumulator and let the game's own steps follow, and by a lot `FUN_00470B80` and then `SetTimeOfDay(-1, -1, 1)`, as sleeping does. The mod's multiplayer uses the first ([06, section 25](06-multiplayer-and-quest-editor.md#25-the-multiplayer-since-0838)).
+
 `CWeather` (pointer at `0xBDA0F4`) has three types: 0 clear, 1 cloudy, 2 rain (`+0x1272`; rain flag `+0x1270`). On each new day `FUN_00472C70` picks a profile at random from the chapter's 16 candidates in `WEATHER_RATE.PRM`; `WEATHER_TABLE.PRM` gives the profile's type for the four parts of the day (hours 4..8, 9..14, 15..21, the rest). `FUN_00472D00` applies it with a 4-second transition; the override at `CGame+0xCFF3C` replaces the value while its day and part match.
+
+| `CWeather` | Meaning |
+|---|---|
+| +4 | flags: 1 a transition runs, 2 the weather is forced by a script, 0x20000000 forced until the next day (`FUN_004709F0` then clears both) |
+| +0x1271 | profile of the day, 0..15 |
+| +0x1275 | row of the look, 1..4 |
+| +0x1310 | table of the profiles, 8 bytes each; bytes 0..3 are the types of the four parts of the day |
+
+`FUN_00472D00(part, instant)` is a thiscall with `ret 8`; part -1 means "by the hour". Rain changes the timetables and who is about, so weather is not only a picture. A new day and a change of chapter pick the profile again (read in code).
 
 ### Frame rate
 
@@ -906,7 +982,8 @@ The game dispatcher `FUN_00447B50` (opcodes 0x02..0xCD, byte index `0x448120`, a
 | 18, 19 | 20 / 2 bytes | start / stop through `CEvTimer` (sound) | guess |
 | 1A | 10 bytes | start or stop another event | calls confirmed |
 | 1C, 41 | u16 actor, 2 bytes | Fork: the embedded block becomes an actor's thread (two variants) | confirmed |
-| 1D..21 | 16..25 bytes | actor position and rotation | details a guess |
+| 1D | 16..25 bytes | puts an actor somewhere; for a car see [Creation and placement](#creation-and-placement) (`FUN_0042E280`) | confirmed for cars |
+| 1E..21 | 17..25 bytes | actor position and rotation | details a guess |
 | 22, 23, 24 | 11 / 26 / 13 bytes | actor motion (animation) and actions | guess |
 | 25 | 4 bytes | send object event 0x16 to the actor | confirmed |
 | 27 | 2 bytes | Fork of a plain block | confirmed |
@@ -935,8 +1012,9 @@ The game dispatcher `FUN_00447B50` (opcodes 0x02..0xCD, byte index `0x448120`, a
 | AE, B0 | 8 / 4 bytes | weather; time of day | confirmed |
 | B1 | i8 chapter, i8 sub-step, 1 byte | SetChapter (G `0x42F3C0`) | confirmed |
 | B3, B5, BC, BE | | NPC routes and schedules | guess |
-| C2 | 2 bytes | resume point: current event to `CGame+0xCED54/+0xCED56` | writes confirmed; purpose a guess |
-| C4, CD | 36 / 2 bytes | voice `omvo%03d`; condition on chapter or episode | guess |
+| C2 | u16 mode | opens the save screen and notes the resume point: current event to `CGame+0xCED54/+0xCED56` (G `0x439160`); passed over in a chapter's replay; mode 0 works once per event | writes confirmed |
+| C4 | 36 bytes | voice `omvo%03d` | guess |
+| CD | 2 bytes | once per event: resume point and the snapshot of the chapter's start ([10](10-save-format.md); G `0x430660`), without the save screen; passed over in a replay | confirmed |
 | 86 | | does nothing | confirmed |
 | others in 0x89..0xCC | | have handlers, not analysed | not stated |
 
@@ -984,7 +1062,7 @@ All three kinds are skipped with raw button bit 0x10 (Start on a gamepad, Esc in
 
 ### Text: the CMessage singleton
 
-Almost all visible text comes from one file, `MES_ALL.MES`, drawn by one function. The owner is the lazily created `CMessage` singleton (pointer at `0xBDA000`, size 0x124D0, constructor `FUN_0040A270`). `FUN_0045F610` binds its resources once: `+0x34` the font atlas `FONTWIDE.XPC`, `+0x38` the button icons `BTNWIDE.XPC`, `+0x3C`/`+0x40` window backgrounds, `+0x44` the MES data; all 18 reads of MES data go through that pointer. Other fields: `+0x60` glyph size (32.0), `+0x70` the quad batch and `+0x12070` its count, `+0x120A8` the id of the open message (-1 = none), `+0x120AC` the first line of the current page (confirmed).
+Almost all visible text comes from one file, `MES_ALL.MES`, drawn by one function. The owner is the lazily created `CMessage` singleton (pointer at `0xBDA000`, size 0x124D0, constructor `FUN_0040A270`). `FUN_0045F610` binds its resources once: `+0x34` the font atlas `FONTWIDE.XPC`, `+0x38` the button icons `BTNWIDE.XPC`, `+0x3C`/`+0x40` window backgrounds, `+0x44` the MES data; all 18 reads of MES data go through that pointer. Other fields: `+0x60` glyph size (32.0), `+0x70` the quad batch and `+0x12070` its count, `+0x120A8` the id of the open message (-1 = none), `+0x120AC` the first line of the current page (confirmed). The voice's handle is at `+0x120C0`; the voice of a line is the cue `VO_<text id>`.
 
 `CMessage` knows nothing about languages: it asks for base resource ids (0x2400 MES, 0x23FA font) and the resource loader redirects them. The language is the global at `0xBE58E4` (2 FR, 3 GE, 4 IT, 5 SP, 6 US, the default), set only from `config.cnf` by `FUN_006B1D80` (confirmed).
 
@@ -1099,7 +1177,7 @@ The game's own data stays below these limits. Anything that appends points to th
 
 ### Objectives
 
-An objective is a `CObjectTarget` scene object (model `0x4A7`, vtable `0x77D854`, confirmed). It is active while a script flag is set: bank `0x48` in area 0, banks `0x54..0x5F` and `0x64` elsewhere, bit = the target id at `+0x494`. A target may have a time window of four bytes (start and end hour and minute) kept in the save block at `G+0xCD368 + id*4`. When its state changes it asks for a list rebuild.
+An objective is a `CObjectTarget` scene object (model `0x4A7`, vtable `0x77D854`, confirmed). It is active while a script flag is set: bank `0x48` in area 0, banks `0x54..0x5F` and `0x64` elsewhere, bit = the target id at `+0x494`. A target may have a time window of four bytes (start and end hour and minute) kept in the save block at `G+0xCD368 + id*4`. When its state changes it asks for a list rebuild. Whether it shows itself is answered by `FUN_005B1BD0`, which ends in a tail jump at `0x5B1CA3` to the flag test `FUN_005B1A00`; the mod's races borrow one through that jump to light the next marker.
 
 Each target embeds a `CObjectTargetIcon` at `+0x458`, the beacon seen in the world. `FUN_005B1120` draws it: it projects the position, skips points behind the near plane, and draws 1 to 4 arrows from the texture `GOAL.XPC` (resource `0x32`) with the same distance thresholds, plus "%d Yards" for icon type 0. It dereferences the player without a null check (confirmed).
 
@@ -1155,15 +1233,23 @@ The player's cars and all physics-driven cars are `CObjectCar` (vtable `0x773F74
 
 Flag bits in `+0x434` (writes confirmed, some names are guesses): `0x8000` the player drives, `0x10000` and `0x20000` two other control modes, `0x200000` out of fuel, `0x400000` a hit is waiting to be turned into damage, `0x1000000` wrecked, `0x20000000` a pending internal transition.
 
+The low bits are the lamps and small sounds (read in code): `1` wipers (phase at +0x13E0), `2` and `4` winkers, `0x10` headlights, `0x20` a one-shot sound (the horn: guess), `0x40` reversing lamp and sound, `0x80` brake lamp, `0x100` ticking, `0x800` hand brake, `0x40000` siren (needs the nodes `PM_PLAMP`; the driving code clears it every frame), `0x2000000` a window.
+
+**The parts of a car nobody simulates.** For a car without a physics actor, message 3 of `FUN_00544AB0` turns the parts itself (`0x5461D6`..`0x5462C0`): the wheels' angle +0x13E8 grows by `speed(+0x13E4) * 0.02 / [+0x13EC] * dt`, the wheel nodes are listed at +0x146C..+0x146F, and the front wheels and `N_STEERING` turn by +0x4E0. It is left out in an event, with +0x18C not zero or with +0x1FD4 not zero. Engine voices: `FUN_0054E480` starts them when the voice handle at +0x145C is 0 (it has no test for a full voice table), `FUN_0054BFC0(car, 0)` sets gear, revs and pitch from the speed, `FUN_00541990` stops them.
+
 ### Creation and placement
 
 The player's cars are numbered objects of the open world. `FUN_005F1840` (thiscall on `M`: number, place node or -1, reveal) loads and shows car N, as scripts do for reward cars (confirmed). `FUN_00541760` (thiscall on the car: position, rotation) writes the position and the three angles and rebuilds the model pose. It touches no physics and sets flag `0x20000000`, which the car's own update answers by tearing its actors down (confirmed).
+
+Script opcode 1Dh (`FUN_0042E280`) puts an actor somewhere; for a car it also clears bits 0x38 of +0x20, raises `0x20000400` of +0x434 and sets the byte +0x12F0 to 0. The car's update `FUN_005502C0` then frees its physics, lays it level on the ground (`0x5443B0`) and leaves it idle: it answers no key. Bit `0x8000000`, raised when the player sits down at the wheel (`FUN_004DCED0`), runs `FUN_005501F0`, which sets +0x12F0 to 1 and lets `FUN_00554900` build the physics again (read in code).
+
+**Which model a car has.** `FUN_0054DDB0` answers with the resource number of the car's model, from a table of 53 at `0x8A9CA0` that ends with -1. The numbered cars of the open world are 32 handles at `M+0x2834C`. Making a car from a bare model number through the factory was worked out on paper only and never tried.
 
 Fuel and durability are loaded from resource `0x39B3` when the player gets in, and mirrored in the save block at `G+0xCEB70` and `G+0xCFE14`; -100 there means empty or wrecked.
 
 ### Physics and the parked state
 
-A driven car is a real PhysX 2.8 vehicle: one actor and four raycast wheel shapes (confirmed calls; the PhysX method names are guesses from vtable slots). Wheel order is rear right, rear left, front right, front left. Only wheels 2 and 3 receive motor torque and steering, so the car is front-wheel drive.
+A driven car is a real PhysX 2.8 vehicle: one actor and four raycast wheel shapes (confirmed; the method names come from the library itself, see below). Wheel order is rear right, rear left, front right, front left. Only wheels 2 and 3 receive motor torque and steering, so the car is front-wheel drive.
 
 Per frame the car is updated in this order (confirmed): message 1, `FUN_00558820`, input, effects and engine sound; message 5, `FUN_00555B50`, wheel torques, fuel and damage; the PhysX step; message 6, `FUN_005577D0`, which copies the pose back from the actor and computes speed and the car camera.
 
@@ -1171,13 +1257,46 @@ With the engine off, every wheel gets zero motor torque and a brake torque of `d
 
 A parked car has no moving collision. When the player comes within 100 units, `FUN_0054F000` builds a set of static boxes once and never moves them. The creation flag byte at `0x54F2A8` is `0x44` for static; `0x42` makes the boxes kinematic, and `FUN_00719990(car, -1, 1)` ties them to the car's bones. `FUN_00718F00` frees them (confirmed).
 
+**The library's method slots.** The library is `PhysXCore.dll` 2.8.1 from the system's PhysX folder, picked by the version number `0x02080100` the game passes to `PhysXLoader.dll`. Every checked setter carries its own name as text, so a table of slots can be read out. Builds differ from machine to machine: rely on the slots, never on an address inside the library.
+
+| Slot | Actor (`NxActor`, at `*[car+0x26C]`) | Slot | Wheel (`NxWheelShape`) |
+|---|---|---|---|
+| +0x14, +0x1C | set global pose / orientation | +0xA0, +0xA4 | set radius / suspension travel |
+| +0x28, +0x30 | get global position / quaternion (x, y, z, w) | +0xA8, +0xAC | get radius / suspension travel |
+| +0x34..+0x40 | move global pose and its parts (kinematic bodies) | +0xB0, +0xC4 | set / get suspension (spring, damper, target) |
+| +0x4C, +0x50 | number of shapes / shapes | +0xB4, +0xB8 | set lengthwise / sideways tyre function |
+| +0x7C, +0xA0 | set / get the mass centre in the body | +0xBC, +0xD0 | set / get inverse wheel mass |
+| +0xB4, +0xB8, +0xC0 | set mass / get mass / get inertia | +0xC0, +0xD4 | set / get wheel flags |
+| +0xD0, +0xD4, +0xD8, +0xDC | set, get linear damping; set, get angular damping | +0xC8, +0xCC | get the two tyre functions |
+| +0xE0, +0xE4 | set linear / angular velocity | +0xD8, +0xDC, +0xE0 | set motor torque / brake torque / steering angle |
+| +0xE8, +0xEC | get linear / angular velocity | +0xE4, +0xE8, +0xEC | get the same three |
+| +0xF0, +0xF4 | set / get the largest angular velocity | +0xF0, +0xF4 | set / get axle speed |
+| +0x110..+0x11C | the four "force at a place" calls | +0xF8 | get contact: fills the record, returns the shape or 0 |
+| +0x120, +0x124, +0x128 | add force / local force / torque | | |
+| +0x140, +0x15C, +0x160 | is sleeping / wake up / put to sleep | | |
+| +0x164, +0x168, +0x174, +0x178 | raise, clear body flag; set, get solver iterations | | |
+
+Getters that return a vector take the address of the result as their one argument. A shape is a wheel when its slot +0x5C answers 4. The unnamed getters were placed by the order of the library's header; those the mod calls were read or seen to give sane numbers in a player's log.
+
+The contact record of a wheel is 0x4C bytes: +0 point, +0xC normal, +0x18 lengthwise and +0x24 sideways direction, +0x30 load, +0x34 and +0x38 lengthwise and sideways slip, +0x3C and +0x40 the two impulses, +0x44 material (u16), +0x48 position of the suspension. What the numbers mean, and the law of the car's vertical motion, are in [09, section 13.11](09-xbox-360-comparison.md#1311-a-stability-aid-for-the-car-issue-38).
+
 ### Seats and the driver
 
 The driver is attached to the car as a child object: bit 4 of `player+0xDC` is set and the car's handle is at `player+0x21C` (confirmed). `FUN_006C2880` attaches a character to a named node of the car model; the driver's node is `PM_SEAT_ML`, and the other seat nodes are `PM_SEAT_FL`, `MR`, `FR`, `MB`, `FB`. `FUN_006C2B70` updates the attachment. The player state is `0x87` at the wheel and `0x88` while getting out. The seat is 3.3 units below the car's own height.
 
+`FUN_00410780(character, car, seat)` gives the seat's node: 0 driver, 1 beside him, 2 and 3 behind. The letter M or F in the node's name goes by the body of the character, and both 2 and 3 answer with the same rear node (confirmed). An attached object is deleted with its parent unless bit 0x8000 of its +0x24 is set.
+
+**The player is never a passenger** in the game, only residents are, and there is no neutral state to put him in. What state `0x87` depends on (read in code):
+
+- its handler takes the car from `FUN_00433B10(CEvent)`: the handle at `CEvent+0xC`, else the car numbered `CGame+0x9906C`, and nothing outside areas 0, 0x42, 0x43, 0x44, 0x4F, 0x55 and 0x5C. It does not test the answer: without a car it crashes at `0x4DD1A7`;
+- bit 0x10000000 of `CGame+0x8C5D0` makes it return early (no steering, no fuel, no getting out), but only in free play, because `FUN_004FEE60` turns the mask round during an event;
+- the state dispatcher (`0x52F4D7`) calls the handler table without a null test, so an unused state number is a crash;
+- the game's get-out `FUN_004DE1D0` frees the car's physics. The places to stand beside a car come from `FUN_00540EA0(car, out, n)`;
+- the car camera `FUN_00537F10` is called by the driven car's own code only, and reads the node `PM_SEAT_ML` without a check.
+
 ### Input
 
-Three car functions (`FUN_0054BFC0`, `FUN_00555B50`, `FUN_00558820`) read throttle and brake. With a controller the PC port reduces the two shoulder inputs to 0 or 1; with the keyboard it tests the sign of the left-stick Y axis (confirmed). The drive torque is then `car+0x4A4 * throttle`, so the code downstream would accept an analog value. Steering is written to `+0x4E0` by player state `0x87`, in steps of `dt * 0.045378558` (confirmed).
+Three car functions (`FUN_0054BFC0`, `FUN_00555B50`, `FUN_00558820`) read throttle and brake. With a controller the PC port reduces the two shoulder inputs to 0 or 1; with the keyboard it tests the sign of the left-stick Y axis (confirmed). The drive torque is then `car+0x4A4 * throttle`, so the code downstream would accept an analog value. Steering is written to `+0x4E0` by player state `0x87`, in steps of `dt * 0.045378558` (`0x4DDBF1`, the double at `0x775A80`; 156 degrees a second, so full lock takes about 0.2 s) towards the cube of the stick's value times the largest angle (confirmed). The other writers of the field are drivers that are not the player (`0x47A4E0`, `FUN_00550F00`, `FUN_00551570`, `FUN_0055AC30`), and `FUN_0054F000` pulls it 10 degrees towards zero.
 
 ### Frame-rate dependence
 
@@ -1263,12 +1382,18 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x40B850` | function | Calls NxScene::simulate(min(delta, 1/15)) for queued scenes | confirmed |
 | `0x40C630` | function | RouteThread body: NPC route search | confirmed |
 | `0x40D2A0` | function | SetThread worker: cell queue and object queue, 1 ms per frame | confirmed |
+| `0x410780` | function | Seat number to the seat node of a car model | confirmed |
+| `0x411560` | function | Mouth of a character from its voice | confirmed |
+| `0x414E50` | function | Puts a thing into one of a character's five slots | confirmed |
 | `0x41A2E0` | function | Attack ray; fills the hit record and sends event 0x1C to the target | confirmed |
 | `0x428870` | function | CDemoMovie::Play(id, ...), ret 0x14; redirects most ids to real-time scenes (table 0x428968) | confirmed |
 | `0x42A4A0` | singleton | CAddon accessor: 128 override entries {root, id, path[0x80]} | confirmed |
 | `0x42D010` | function | "No event is running" test: CEvent+0x44 & 0x40000, CEvent+0x34, bit 31 of 0x8A6074 | confirmed |
+| `0x42E280` | function | Opcode 1Dh: puts an actor or a car somewhere | confirmed |
 | `0x4323F0` | function | CEvent::RequestEvent: existence check and the "may an event start now" test | confirmed |
 | `0x4332C0` | function | CEvent::CanSkip: all conditions for skipping a scripted scene | confirmed |
+| `0x433B10` | function | The car of the event object, or the numbered one; may answer 0 | confirmed |
+| `0x43B220` | function | Timed story events of the present minute | confirmed |
 | `0x43C140` | function | CEvent::RunEvent(grp, dsbNo, eventId, a, b, flags), thiscall, ret 0x18; 95 call sites | confirmed |
 | `0x43D270` | function | Reaction to a flag set by a script: side mission taken or done, game completed | confirmed |
 | `0x4406A0` | function | Runs an area's setup / enter / exit event (ids 30000..30002) | confirmed |
@@ -1286,8 +1411,13 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x45B820` | function | Byte-string drawer behind the printf-style wrappers (cell = byte - 0x20) | confirmed |
 | `0x45C9F0` | function | Mes_Draw: draws all 16-bit MES text, thiscall with 10 arguments, ret 0x28; 357 call sites | confirmed |
 | `0x45F610` | function | Binds the text resources once (font atlas, icons, backgrounds, MES_ALL.MES) | confirmed |
+| `0x4608C0` | function | Plays a sound at an object (sound, flags), ret 8 | confirmed |
 | `0x46F360` | function | CSound per-frame update: fades, XACT DoWork, voices, listener | confirmed |
+| `0x4703F0` | function | Game time to frames; divides by the clock's rate | confirmed |
 | `0x470950` | function | SetTimeOfDay(h, m, flag): sets time, instant weather, NPC refresh, wipes CGame+0x8C610 | confirmed |
+| `0x4709F0` | function | New day: weather profile, residents | confirmed |
+| `0x470B10` | function | May the clock run now (reads only) | confirmed |
+| `0x470B80` | function | Adds seconds to the clock; new day at most once | confirmed |
 | `0x470C20` | function | Advances the clock once per field frame: accumulator += frameDelta * 3 * rate | confirmed |
 | `0x472D00` | function | Applies the weather of a part of the day (slot 0..3, instant) with the override | confirmed |
 | `0x47FDA0` | function | AI state dispatcher: state at npc+0x618 through vtbl[0x13C + 4*state] | confirmed |
@@ -1306,14 +1436,17 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x541760` | function | Places a car: position and angles, no physics | confirmed |
 | `0x544AB0` | function | CObjectCar message handler (5 = control, 6 = after physics) | confirmed |
 | `0x54BFC0` | function | Car engine and tyre sound model | confirmed |
+| `0x54DDB0` | function | Model number of a car (table 0x8A9CA0) | confirmed |
 | `0x54E2E0` | function | Loads car parameters, fuel and durability from resource 0x39B3 | confirmed |
 | `0x54F000` | function | Builds the collision boxes of a parked car | confirmed |
+| `0x554900` | function | Builds the physics of the car the player takes | confirmed |
 | `0x555B50` | function | Player car control: wheel torques times dt, fuel, damage | confirmed |
 | `0x5577D0` | function | Car after the physics step: pose from the actor, speed +0x13E4, camera | confirmed |
 | `0x558820` | function | Player car per-frame update: input, effects, engine sound, counters | confirmed |
 | `0x58CB0D` | code | The only division by the frame delta (speed of wheeled items) | confirmed |
 | `0x5B1120` | function | Draws an objective beacon (arrows from GOAL.XPC, "%d Yards") | confirmed |
 | `0x5B1A00` | function | CObjectTarget: is the target's script flag set | confirmed |
+| `0x5CA820` | function | List of collision hits of the calling thread (records of 0x28 bytes, polygon at +0, model at +0x24) | confirmed |
 | `0x5CB640` | function | Reader of HOUSE_LIST.NOD (81 records of 0x50 bytes) for a building | confirmed |
 | `0x5D26B0` | function | Field task of game mode 7: level change substates, per-frame clock, weather, NPC and streaming calls | confirmed |
 | `0x5D4DE0` | function | 25-step level preparation run under the loading screen | confirmed |
@@ -1351,6 +1484,7 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x6B5DE0` | function | Binds a target or depth texture, sets viewport and logical rectangle to its size | confirmed |
 | `0x6B62E0` | function | Camera: D3D projection and six CPU far-plane frusta by visibility class | confirmed |
 | `0x6BE6E0` | function | Sets an object's model (model, textures, nodes, 0) | confirmed |
+| `0x6BF550` | function | Advances an animator by the frame delta times its rate | confirmed |
 | `0x6C0480` | function | Plays a motion given by pointer | confirmed |
 | `0x6C2880` | function | Attaches a character to a model node (driver seat PM_SEAT_ML) | confirmed |
 | `0x6C5AE0` | function | Registers an object in a list group and gives it a handle | confirmed |
@@ -1376,6 +1510,7 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x6DD3C0` | function | LOD metric: distance / (model[+0x54] * 25.0) | confirmed |
 | `0x6E20A0` | function | Shader blob loader {type, count, offsets[], bytecode} | confirmed |
 | `0x6E3360` | function | CRdPrim quad draw in logical 1280x720 pixels | confirmed |
+| `0x6E7F00` | function | Cull mode of a model part | confirmed |
 | `0x6E8930` | function | Creates post-processing targets and loads post shader blobs | confirmed |
 | `0x6E9460` | function | Post-processing pass order: downsample, luminance, bloom, depth of field, composite | confirmed |
 | `0x6E9F60` | function | Final composite and tone-map quad | confirmed |
@@ -1394,6 +1529,7 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x70D9D0` | function | CEvCore::Update: timer, render overlay, all threads, process ages | confirmed |
 | `0x70E0B0` | function | CEvCore test of a group flag (group, local number); set is 0x70E0E0, clear 0x70E110 | confirmed |
 | `0x712A20` | function | CThread wrapper: the only CreateThread in the executable | confirmed |
+| `0x720050` | function | Volume multiplier of a voice (handle, gain) | confirmed |
 | `0x722B70` | function | Thread run loop: fetch a command header, execute, stop when the wait mask is set | confirmed |
 | `0x722C60` | function | Base opcode dispatcher (opcodes 1..0x42, table 0x722F50) | confirmed |
 | `0x72BA00` | function | CSdCore constructor: XACT3 engine, banks, X3DAudio set-up | confirmed |
@@ -1447,9 +1583,11 @@ The table collects the singletons, functions, globals, tables and code places th
 | `0x1476978` | singleton | Pause menu object; map centre +0x8ED0/+0x8ED8, zoom +0x8EE0 | confirmed |
 | `0x1480974` | global | Logical width (float, 1280); logical height is at 0x01480970 | confirmed |
 | `0x1480984` | global | IDirect3DDevice9 pointer of the game | confirmed |
+| `0x14811B8` | global | Renderer's camera block: view, +0x40 projection, +0x80 product, +0x100 eye, +0x110 direction | confirmed |
 | `0x1481358` | table | Object handle table (CRdHandleUtil), 0xA00 slots, handle = generation << 16 or index | confirmed |
 | `0x148BB70` | global | D3DPRESENT_PARAMETERS block (14 dwords) passed to Reset | confirmed |
 | `0x148CA34` | singleton | CInput_Actuator pointer: vibration motor values that nothing reads | confirmed |
+| `0x1493FA8` | global | The library object NxPhysicsSDK | confirmed |
 | `0x14AFFE0` | global | Frame delta, float in units of 1/60 s, clamped to 8.0 | confirmed |
 
 ## 13. Open questions

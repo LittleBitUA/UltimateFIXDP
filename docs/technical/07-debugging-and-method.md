@@ -18,7 +18,8 @@ The author of UltimateFIXDP cannot run the game: development happens on macOS, a
 12. [Mapping a crash address in the stripped DLL to a function](#12-mapping-a-crash-address-in-the-stripped-dll-to-a-function)
 13. [Case studies](#13-case-studies)
 14. [What the cases have in common](#14-what-the-cases-have-in-common)
-15. [Sources in the code](#sources-in-the-code)
+15. [Lessons since these cases](#15-lessons-since-these-cases)
+16. [Sources in the code](#sources-in-the-code)
 
 All files named below are written to the `UltimateFix\` folder next to `DP.exe`. All switches are keys of `UltimateFix.ini`; diagnostic ones are in the `[Debug]` section and are off by default unless stated.
 
@@ -363,6 +364,58 @@ The evidence that settled it was a player's hang dump. The game has a thread, Se
 - **Two of six were the mod's own doing** (b and f), a third was a leftover of the mod's (c), and a fourth a crash in the mod's code (a). "Suspect the mod first" is a statistical observation here.
 - **Every fix left a diagnostic behind.** The reset counter, the queue line, the load summary, the validated pointer, the "left out here" line. The next report of the same kind should be answerable from the log alone.
 - **Confirmation is stated, not assumed.** Four of the six fixes were confirmed in the game by the author's tester. Case d was not. Case e was, with two later points that were not.
+
+## 15. Lessons since these cases
+
+The six cases end with 0.7.19. What later work taught, mostly by getting it wrong first; the details are in the documents named.
+
+### Finding the cause
+
+- **Lay all logs of an issue side by side before any theory.** Look for the line that is in every affected session and in no clean one. Issue #33 took four releases on guesses from screenshots, and that comparison then found the cause (the saved state block, [05, section 1](05-fixes-graphics.md)). For a drawing fault the first log does not explain, ask for a frame capture at once.
+- **Ask for the off-switch test with the fix, not after it.** `Feature=0` costs the reporter a minute and decides whether the mod is involved. When something breaks only with the mod, halve the options before reading code: the black videos were found that way in minutes.
+- **A branch taken for the right one must be shown to run.** The first steady shadows hooked one of two calls and it was the wrong one ([05, section 8.6](05-fixes-graphics.md)). Hook every branch, or log which one runs.
+- **A refusal must say why.** The next version of the same option turned every real call down because the game's projection is mirrored. A guard should log a reason and the raw numbers, so that "never called", "always refused" and "ran" can be told apart in one log. Before believing a "no change", look for the option's own line.
+- **Compare the files before explaining.** When both versions' data exist, a byte comparison comes first. The list of readings that were refuted that way is in [09, section 14.8](09-xbox-360-comparison.md#148-readings-that-were-wrong-on-the-way).
+- **After two single guesses miss, record everything.** Six rounds of one option and one more log field could not say which side of the car lifts; one full trace could ([09, section 13.11](09-xbox-360-comparison.md#1311-a-stability-aid-for-the-car-issue-38)).
+- **Look for the game's own lever first.** The game itself sets the car's mass centre in every call; that was found after four releases of rules built from outside.
+
+### Numbers
+
+- **A number per step is a rate only when the step's length is known.** Check it against the distance covered.
+- **A balance that is off by a round factor.** Fit it with a free slope and a free constant, separately for each state of contact, before assuming other units. That gave the law of the car's vertical motion at once.
+- **Cross-check what a library reports with the motion.** The wheel record's load is a true force; its "impulse" is not what the body received.
+- **Count how often a rule's condition holds in ordinary play** before advising how strong to set it. The two-wheel grip rule was active in a third of all steps.
+- **Compute every published number with a script**, also those that seem plain from a table.
+- **Before a signed change, name the quantity its sign depends on**, and before a new rule, hold it against every negative result already measured. A small model that reproduces the old tests is worth writing first.
+- **Anything that writes into the simulation must be bounded by construction**, with a test on random input. A test on a model shows that a rule agrees with itself, not that it fits the game.
+
+### Traps of this program
+
+- **Floating point has 24 bits inside the game.** Direct3D 9 lowers the precision of the x87 unit. An absolute time worked out as a `double` moves in steps of 64 or 128 ms after one or two weeks of uptime. Subtract whole numbers first and convert afterwards. A program outside the game does not show it.
+- **Reading a byte of the game as four bytes gives a wrong value silently.**
+- **Check that the mod does not patch the function whose bytes it checks.** Such a check always fails; one cost five test builds. A line that says "functions differ" must name the function.
+- **An argument of a hook may be a copy on the caller's stack.** The script interpreter copies every command header to one spot, so its address says nothing about which command it is. Read the caller.
+- **A hook over a call must take exactly what the callee removes from the stack** (`ret N`). `tools/check_calls.py` compares both; function pointers behind a `typedef` have to be checked by hand.
+- **No constructor of a global object runs in the DLL.** A global class must be valid as zero bytes or be reset before use.
+- **A time mark where 0 means "never"** must not be made by setting the lowest bit of the present time: that can lie a millisecond ahead, and "how long ago" underflows.
+- **A state block does not restore the upper shader constants**, and everything created on the device has to go before `Reset`, queries included.
+- **A value recognised by its form** (`{x, y, 0, 0}`) needs a check of its range too, or another pass that shares the form is hit.
+- **A texture hash that looks unique may be a plain texture used all over the game.** See where else it loads.
+- **When the mod blanks an input, list everything still bound to it.** And a fix for a fault that players already cure outside the game needs its own switch, because the two corrections add up.
+- **A joystick that answers is not always a gamepad.** `joyGetPosEx(0)` can succeed for a device with no axes; ask `joyGetDevCaps`.
+- **Crash addresses of the GOG build are its own.** Translate them with `tools/gog_map.json` before opening the Steam listing.
+
+### Working without the game
+
+- **Arithmetic functions of the game can be run outside it.** A processor emulator (the `unicorn` package) with the sections of `DP.exe` mapped, a page at address 0 and the few imported calls done by the script settled in minutes what thousands of bytes of x87 code would not.
+- **Ask for a third-party library's file at once.** Method slots of the physics library deduced from memory were off by three; the file names its own functions. Claim only what was read: "the number is multiplied by 15" is not "15 times the force".
+- **Method slots are called through a register**: search for the load of the slot followed by `call reg`, not for `call [reg+slot]`, and read the context, since other classes use the same offsets.
+- **Check the key address of any analysis yourself**, whoever or whatever made it, and rerun its numbers.
+- **Weaken a guard once to see its test fail.** The first full set of hostile network tests passed with 13 of 54 guards switched off. Tests prove the rules, not the wiring to the game: for that, walk whole scenarios with the values of the state variables.
+- **A stand-in has faults of its own.** The stand-in player's timing errors looked like a shaking figure. Check what the tool does to time before judging the game by it.
+- **A build script must hand on the compiler's exit code**, or the tests run beside a stale DLL. And compilers write build paths into their output, so a finished archive has to be searched as a whole.
+
+---
 
 ## Sources in the code
 
