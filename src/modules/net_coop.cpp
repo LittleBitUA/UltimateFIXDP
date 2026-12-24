@@ -585,12 +585,7 @@ void NetPumpFrame() {
     if (g_mode >= kNetHost && g_s.HaveTarget() && (!g_haveMine || (int)(now - g_lastGameSend) > 500) && (int)(NetClock() - g_lastSend) >= 250) {
         NetPeerState held = g_mineLast;
         if (!g_haveMine) {
-            held = NetPeerState();
-            held.motion = held.layerMotion = -1;
-            held.clock = 0xFFFFFFFFu;
-            held.weather = 0xFF;
-            held.motionFrame = -1.f;
-            held.motionRate = 1.f;
+            net::NowhereYet(&held);
         }
         held.paused = true;
         held.kind = held.inCar ? 3 : 0;

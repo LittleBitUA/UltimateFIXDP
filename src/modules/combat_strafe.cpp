@@ -895,6 +895,8 @@ struct NetFig {
     // How often another player's game may make this one work: a figure in another suit once in five seconds, another car once
     // in two, the flash and bang of a shot twenty-five times a second.
     DWORD suitAt = 0, numberAt = 0, flashAt = 0;
+    void* motionSaid = nullptr;  // the motion and the case the log named last
+    int wantSaid = -1;
 };
 NetFig g_nf;
 // A motion of another player's figure, by the number his game sent: only one made for York's skeleton. Every one of York's own
@@ -1851,12 +1853,11 @@ void FigureApply(u8* doll, int want, bool net) {
         if (res) m = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, want == 3 ? 0x2590u : 0x2471u, 1);
     }
     if (net) {  // what was asked for and what the figure got, each time it changes (a player's log is the only witness)
-        static void* lastM = nullptr;
-        static int lastWant = -1, said = 0;
-        if ((m != lastM || want != lastWant) && said < 60) {
+        static int said = 0;
+        if ((m != g_nf.motionSaid || want != g_nf.wantSaid) && said < 60) {
             ++said;
-            lastM = m;
-            lastWant = want;
+            g_nf.motionSaid = m;
+            g_nf.wantSaid = want;
             const u8* cur = *(u8* volatile*)(doll + 0x18C);
             Log("net partner: figure motion (player %d): case %d, %s, motion %08X (bones %d), the figure plays %08X (bones %d)", g_nf.who, want,
                 g_netMotion ? "the friend's own by its number" : "a stand-in", (u32)(uintptr_t)m, m ? (int)*(const u16*)((const u8*)m + 8) : -1,
@@ -1887,7 +1888,10 @@ void FigureApply(u8* doll, int want, bool net) {
             // figure's frame 1 of a thirty-frame walk read as 28 apart, and the figure's cycle was set back once a cycle
             const bool loops = (*(const u16*)((const u8*)m + 0xC) & 0x8000) != 0;
             const float d = net::FrameAhead(g_netFrame, *(volatile float*)(doll + 0x194), length, loops);
-            if (d > 4.f || d < -4.f) {
+            float pace = 1.f;
+            const bool jump = net::CycleJump(d, &pace);
+            if (!jump) *(volatile float*)(doll + 0x1F8) = g_netRate * pace;
+            else {
                 *(volatile float*)(doll + 0x194) = g_netFrame;
                 static int said = 0;
                 if (said < 12) {
@@ -1934,11 +1938,12 @@ void NetMoreStep(u8* player, int who, const NetMine& mine, const float yp[3], fl
     if (!doll) {
         const bool free = *(volatile u32*)(uintptr_t)kGameplayModeVa == 3 && !(*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u);
         const DWORD now = GetTickCount();
+        NetPeerState s;  // in the suit he wears, so that the figure is not made twice; and not before he is in this place
+        if (!NetCoopPlayer(who, &s) || s.zone[0] != mine.zone[0] || s.zone[1] != mine.zone[1] || s.zone[2] != mine.zone[2]) return;
         if (*madeOne || !free || *(volatile u32*)player != kPlayerVtable || (g_nf.spawnAsked && now - g_nf.spawnAsked < 3000)) return;
         g_nf.spawnAsked = now ? now : 1;
         *madeOne = true;
-        NetPeerState s;  // in the suit he wears, so that the figure is not made twice
-        if (NetCoopPlayer(who, &s) && s.suit != g_netSuitFailed && s.suit >= 0 && s.suit < 41) g_netSuitRow = s.suit;
+        if (s.suit != g_netSuitFailed && s.suit >= 0 && s.suit < 41) g_netSuitRow = s.suit;
         g_partnerState = -1;
         Log("multiplayer: a figure for player %d (%S), suit row %d", who, NetNickOf(who), g_netSuitRow);
         DollSpawn(player);
@@ -2050,7 +2055,7 @@ void PartnerTick(u8* player, u8* doll) {
             if (candDrive != m) { candDrive = m; heldDrive = 0.f; }
             else if ((heldDrive += dt) >= 1.f) { g_partnerMotion[3] = m; Log("partner: learnt York's motion at the wheel (%08X)", (u32)(uintptr_t)m); }
         }
-        if (kind >= 0 && m && state != 0x87 && state != 0x88 && !g_partnerMotion[kind]) {
+        if (kind >= 0 && m && state != 0x38 && state != 0x87 && state != 0x88 && !g_partnerMotion[kind]) {  // (38h: getting into a car)
             if (cand[kind] != m) {
                 cand[kind] = m;
                 held[kind] = 0.f;

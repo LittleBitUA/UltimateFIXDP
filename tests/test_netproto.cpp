@@ -1642,6 +1642,74 @@ int main() {
     CHECK(Near(FrameAhead(29.f, 1.f, 30, true), -2.f) && Near(FrameAhead(1.f, 29.f, 30, true), 2.f));
     CHECK(Near(FrameAhead(10.f, 4.f, 30, true), 6.f) && Near(FrameAhead(4.f, 10.f, 30, true), -6.f));
     CHECK(Near(FrameAhead(29.f, 1.f, 30, false), 28.f));  // played once: plain numbers
+    {   // the frame of a motion between two states: a walk of 160 frames seen by a game, and by a game that hears of it from the
+        // double, which shows it a second and a half later (two buffers, one behind the other)
+        static SnapBuffer one, two;
+        one.Reset();
+        two.Reset();
+        const auto frame = [](uint32_t t) { return (float)fmod((double)t * 0.06, 160.0); };
+        float worst1 = 0.f, worst2 = 0.f, copy = 0.f;
+        int jumps = 0, seen = 0;
+        uint32_t sent1 = 0, sent2 = 0;
+        for (uint32_t now = 10000; now < 40000; now += 9) {
+            if (now - sent1 >= 45) {
+                sent1 = now;
+                NetPeerState s = At(1.f, 1.f);
+                s.motion = 0x2413;
+                s.motionFrame = frame(now);
+                s.motionRate = 1.f;
+                one.Push(now, now + 3 + Rnd() % 6, s);
+            }
+            NetPeerState a = {}, b = {};
+            if (now > 12000 && now - sent2 >= 47) {
+                sent2 = now;
+                CHECK(one.Sample(now, 1500, &a));
+                two.Push(now, now + 3 + Rnd() % 6, a);
+            }
+            if (now < 14000) continue;
+            CHECK(one.Sample(now, 100, &a) && two.Sample(now, 100, &b));
+            const float d1 = fabsf(FrameAhead(a.motionFrame, frame(now - 103), 160, true));
+            const float d2 = fabsf(FrameAhead(b.motionFrame, frame(now - 1606), 160, true));
+            if (d1 > worst1) worst1 = d1;
+            if (d2 > worst2) worst2 = d2;
+            // the figure's own copy, starting anywhere: it falls into step and is not jumped about after that
+            float pace = 1.f;
+            const float ahead = FrameAhead(b.motionFrame, copy, 160, true);
+            if (CycleJump(ahead, &pace)) {
+                copy = b.motionFrame;
+                ++jumps;
+            }
+            copy += 9.f * 0.06f * pace;
+            if (copy >= 160.f) copy -= 160.f;
+            if (++seen > 300) CHECK(fabsf(ahead) < 2.5f);
+        }
+        CHECK(worst1 < 1.f && worst2 < 1.5f && jumps <= 1 && seen > 2000);
+        // a game that stands sends the same frame: it is not carried on
+        NetPeerState still = At(1.f, 1.f), out = {};
+        still.motionFrame = 40.f;
+        still.motionRate = 1.f;
+        still.paused = true;
+        one.Reset();
+        one.Push(1000, 1000, still);
+        CHECK(one.Sample(1200, 100, &out) && out.motionFrame == 40.f);
+        float pace = 0.f;
+        CHECK(!CycleJump(0.5f, &pace) && pace == 1.f && !CycleJump(10.f, &pace) && Near(pace, 1.2f) && !CycleJump(-12.f, &pace) && Near(pace, 0.8f) && CycleJump(12.5f, &pace) && CycleJump(-13.f, &pace));
+        // a walk goes round and is learnt; getting into a car, played once and then held at its end, is not
+        CycleWatch watch;
+        int again = 0;
+        for (int i = 0; i < 100; ++i) again += watch.Step(0x241E, 1, (float)fmod(i * 3.0, 70.0));
+        CHECK(again == 4);
+        again = 0;
+        for (int i = 0; i < 100; ++i) again += watch.Step(0x2500, 0, i * 3.f < 110.f ? i * 3.f : 110.f);
+        for (int i = 0; i < 20; ++i) again += watch.Step(0x2501 + i, 0, 0.f);
+        again += watch.Step(0x2413, 0, 150.f) + watch.Step(0x2413, 1, 3.f) + watch.Step(0x2413, 1, -1.f) + watch.Step(0x2413, 1, 2.f);
+        CHECK(again == 0);
+        // nowhere is no place of the game, and passes the checks of a state
+        NetPeerState none = {};
+        NowhereYet(&none);
+        const WireState w = Sent(none, 1, 1000);
+        CHECK(ValidState(w) && w.zone[0] == kNowhere && none.paused);
+    }
     CHECK(FrameAhead(NAN, 1.f, 30, true) == 0.f && FrameAhead(5000.f, 1.f, 30, true) == 0.f);
 
     // ---- the wheels' speed, the steering and the waist's turn are taken between two states as well

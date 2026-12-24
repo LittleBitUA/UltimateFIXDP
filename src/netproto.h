@@ -490,6 +490,49 @@ inline float FrameAhead(float his, float ours, int length, bool loops) {
     return d;
 }
 
+// How a figure's copy of a motion is kept in step with the original, `ahead` = how many frames the original is ahead
+// (FrameAhead). A small difference is made good by playing a little faster or slower, a fifth at most, which nobody sees; only
+// one past twelve frames (a fifth of a second) is jumped over. True = jump; otherwise *rate is what the rate is multiplied by.
+// (Every difference past four frames was jumped over before: a figure that stood still twitched ten times a second.)
+inline bool CycleJump(float ahead, float* rate) {
+    *rate = 1.f;
+    if (ahead > 12.f || ahead < -12.f) return true;
+    if (ahead > 1.f || ahead < -1.f) {
+        const float r = ahead * 0.02f;
+        *rate = 1.f + (r > 0.2f ? 0.2f : r < -0.2f ? -0.2f : r);
+    }
+    return false;
+}
+
+// Tells a motion that goes round (standing, a walk, a run) from one played once (getting into a car, a door): true at the
+// state where the same motion, in the same case, has begun again. For whoever learns another York's motions from his states.
+struct CycleWatch {
+    int motion = -1, kind = -1;
+    float frame = -1.f;
+    bool Step(int m, int k, float f) {
+        const bool again = m > 0 && m == motion && k == kind && f >= 0.f && frame >= 0.f && f < frame - 5.f;
+        motion = m;
+        kind = k;
+        frame = f;
+        return again;
+    }
+};
+
+// The place of a game that has no York to show yet (it joined from the menu, or a bot has not heard anybody): no game is ever
+// there, so nobody makes a figure for him. (Zeros, sent before, are the open town.)
+constexpr uint32_t kNowhere = 0xFFFFFFFFu;
+inline void NowhereYet(NetPeerState* s) {
+    *s = NetPeerState();
+    for (uint32_t& z : s->zone) z = kNowhere;
+    s->motion = s->layerMotion = -1;
+    s->rideWith = -1;
+    s->clock = 0xFFFFFFFFu;
+    s->weather = 0xFF;
+    s->motionFrame = -1.f;
+    s->motionRate = 1.f;
+    s->paused = true;
+}
+
 // The states that came in, kept with the sender's clock, and read back a little in the past: between two of them the figure
 // moves evenly, whatever the gaps between the datagrams were. When nothing newer has come, the last movement is carried on for
 // a quarter of a second and then the figure stands.
@@ -505,6 +548,7 @@ public:
     static constexpr uint32_t kCarryMs = 250;   // how long the last movement is carried on
     static constexpr float kJump = 40.f;        // farther than this between two states is a jump, not a walk (on foot)
     static constexpr float kCarJump = 120.f;    // the same for a car
+    static constexpr float kFramesPerMs = 0.06f;  // a motion at rate 1 plays sixty frames a second (measured in the game's log)
 
     void Reset() {
         count_ = 0;
@@ -579,12 +623,38 @@ public:
     bool Sample(uint32_t now, uint32_t delay, NetPeerState* out) const {
         if (!count_) return false;
         const uint32_t t = now - (uint32_t)delta_ - delay;  // in the sender's clock
-        int a = -1;
+        if (!Place(t, out)) return true;
+        // His motion went on since the state it is read from: twenty states a second are three frames apart, and the figure's
+        // copy is compared with this. (Past the end of a cycle it is a frame of the next one: FrameAhead takes it round.)
+        const Snap& from = At(Before(t));
+        if (from.s.motionFrame >= 0.f && !from.s.paused) {
+            uint32_t since = t - from.t;
+            if (since > kCarryMs) since = kCarryMs;
+            out->motionFrame = from.s.motionFrame + (float)since * kFramesPerMs * from.s.motionRate;
+        }
+        return true;
+    }
+
+    // Milliseconds since the newest state was sent, by our reading of his clock.
+    uint32_t Age(uint32_t now) const { return count_ ? now - (uint32_t)delta_ - At(count_ - 1).t : 0xFFFFFFFFu; }
+
+private:
+    struct Snap {
+        uint32_t t;
+        NetPeerState s;
+    };
+    // The newest state that is not later than `t` (his clock), -1 = all are later.
+    int Before(uint32_t t) const {
         for (int i = count_ - 1; i >= 0; --i)
-            if ((int32_t)(t - At(i).t) >= 0) { a = i; break; }
-        if (a < 0) {  // before everything kept: the oldest
+            if ((int32_t)(t - At(i).t) >= 0) return i;
+        return -1;
+    }
+    // His place at `t`. False: `t` is before everything kept, and `out` is the oldest state as it is.
+    bool Place(uint32_t t, NetPeerState* out) const {
+        const int a = Before(t);
+        if (a < 0) {
             *out = At(0).s;
-            return true;
+            return false;
         }
         const Snap& A = At(a);
         *out = A.s;
@@ -605,14 +675,6 @@ public:
         return true;
     }
 
-    // Milliseconds since the newest state was sent, by our reading of his clock.
-    uint32_t Age(uint32_t now) const { return count_ ? now - (uint32_t)delta_ - At(count_ - 1).t : 0xFFFFFFFFu; }
-
-private:
-    struct Snap {
-        uint32_t t;
-        NetPeerState s;
-    };
     const Snap& At(int i) const { return snaps_[(head_ + i) % kCount]; }
     static bool Jump(const NetPeerState& a, const NetPeerState& b) {
         if (a.inCar != b.inCar || a.zone[0] != b.zone[0] || a.zone[1] != b.zone[1] || a.zone[2] != b.zone[2]) return true;

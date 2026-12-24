@@ -16,11 +16,10 @@
 //       0..15: the games that joined should follow both.
 //
 // --loss N: N per cent of datagrams are dropped both ways.
-// It prints what it hears once a second: every other player's place, the ping and the loss, and the chat lines.
+// It prints what it hears every five seconds: every other player's place, the ping and the loss, and the chat lines.
 #ifdef _WIN32
 #include <winsock2.h>
 typedef int socklen_t;
-static void SleepMs(int ms) { Sleep(ms); }
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -32,7 +31,6 @@ typedef int SOCKET;
 #define INVALID_SOCKET (-1)
 #define closesocket close
 static unsigned NowMs() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned)(t.tv_sec * 1000u + t.tv_nsec / 1000000u) + 100000u; }
-static void SleepMs(int ms) { usleep(ms * 1000); }
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -71,6 +69,7 @@ static bool Drop() {
 }
 
 enum Kind { kDouble, kCircle, kCar };
+constexpr int kPrintSeconds = 5;
 
 // Random bytes from the system, for the session's keys.
 static void Seed(Session* s) {
@@ -101,17 +100,18 @@ struct Bot {
     char nick[16] = "Bot";
     char tag[24] = "netbot";
     Session session;
-    int taken = 0, dropped = 0;
+    int taken[kMaxPlayers] = {0}, dropped = 0;
     unsigned start = 0, lastSend = 0, lastChat = 0, lastStep = 0, lastAny = 0;
     uint32_t lastSeq[kMaxPlayers] = {0};
     bool done = false;
     // What the bot wears and how it moves is copied from the York it follows: his suit, and the motions he plays while he
     // stands, walks, runs and sits at the wheel (York's own by number until learnt).
     int motionFor[4] = {0x2413, 0x241E, 0x2421, 0x2590};
+    CycleWatch watch;
     struct Past { unsigned at; NetPeerState s; };
     Past ring[64] = {};
     int ringAt = 0;
-    float angle = 0.f, aside = 30.f, centre[3] = {0, 0, 0};
+    float angle = 0.f, aside = 30.f, radius = 12.f, centre[3] = {0, 0, 0};
     bool haveCentre = false;
 
     bool Heard(int n) const { return session.Heard(n); }
@@ -178,11 +178,13 @@ struct Bot {
                 if (!Heard(n) || session.View(n).seq == lastSeq[n]) continue;
                 lastSeq[n] = session.View(n).seq;
                 lastAny = now;
-                ++taken;
+                ++taken[n];
                 if (n != Follow()) continue;
                 const NetPeerState& last = session.View(n).last;
                 ring[ringAt++ % 64] = {now, last};
-                if (!last.paused && last.motion > 0 && last.kind >= 0 && last.kind <= 3) motionFor[last.kind] = last.motion;
+                // Only a motion that goes round. (Whatever he played at that speed was taken before: York got into his car, that
+                // became the bot's "standing", and it slid round him sitting on nothing.)
+                if (!last.paused && !last.passenger && last.kind >= 0 && last.kind <= 3 && watch.Step(last.motion, last.kind, last.motionFrame)) motionFor[last.kind] = last.motion;
             }
         }
         session.Tick(now);
@@ -205,7 +207,10 @@ struct Bot {
         // On foot the circle goes round the other York wherever he walks. In a car it stays where he stood when the bot first
         // heard him (moved only when he has gone far away), or he could never walk up to the car; and the car waits while he
         // stands near it and is not yet inside, so he can get in.
-        if (heard && (!car || !haveCentre || fabsf(last.pos[0] - centre[0]) > 400.f || fabsf(last.pos[2] - centre[2]) > 400.f)) {
+        // A walker does the same while he sits in a car, on a wider circle: the bot knows no walls, and the narrow one led
+        // through the car's body.
+        const bool sits = heard && (last.inCar || last.passenger);
+        if (heard && ((!car && !sits) || !haveCentre || fabsf(last.pos[0] - centre[0]) > 400.f || fabsf(last.pos[2] - centre[2]) > 400.f)) {
             for (int i = 0; i < 3; ++i) centre[i] = last.pos[i];
             haveCentre = true;
         }
@@ -213,7 +218,9 @@ struct Bot {
         // on foot: 8 s walking, 8 s running, 4 s standing, and again; in a car: always driving
         const unsigned phase = ((now - start) / 1000u) % 20u;
         const int moves = car ? 3 : phase < 8 ? 1 : phase < 16 ? 2 : 0;
-        const float r = car ? 45.f : 12.f;
+        const float wide = sits ? 32.f : 12.f, most = 6.f * (dt < 0.2f ? dt : 0.2f);  // (eased, or the figure would jump)
+        radius += wide - radius > most ? most : wide - radius < -most ? -most : wide - radius;
+        const float r = car ? 45.f : radius;
         bool waits = false;
         if (car && heard && !last.passenger) {
             const float wx = cx + r * cosf(angle) - last.pos[0], wz = cz + r * sinf(angle) - last.pos[2];
@@ -246,14 +253,7 @@ struct Bot {
             if (!best || !heard) {
                 // Nothing of his is old enough yet, and a server sends nothing until it has heard its caller: a first state
                 // that only says "here I am" (no place of the game, marked paused) opens the session.
-                mine = NetPeerState();
-                mine.motion = mine.layerMotion = -1;
-                mine.rideWith = -1;
-                mine.clock = 0xFFFFFFFFu;
-                mine.weather = 0xFF;
-                mine.motionFrame = -1.f;
-                mine.motionRate = 1.f;
-                mine.paused = true;
+                NowhereYet(&mine);
             } else {
                 // Where he was exactly a second and a half ago, between two of his states (the buffer that smooths him here).
                 // The newest state old enough, sent as it was with the bot's own stamp, was up to 50 ms off in time: the double
@@ -269,6 +269,7 @@ struct Bot {
                 mine.carPos[0] += aside;
             }
         }
+        if (!heard && !host) NowhereYet(&mine);  // (a walker has no circle to walk before it has heard the York it circles)
         uint16_t name[16];
         Text16(name, nick, 16);
         session.SendState(mine, name, now, now);
@@ -289,12 +290,12 @@ struct Bot {
         for (int n = 0; n < kMaxPlayers; ++n) {
             NetPeerState shown = {};
             if (!Heard(n) || !session.View(n).snaps.Sample(now, 100, &shown)) continue;
-            printf("%s: player %d %s at %.1f %.1f %.1f%s, motion %d, suit %d, weapon %d, ping %d ms, loss %d %%\n", tag, n, shown.inCar ? "in a car" : "on foot",
+            printf("%s: player %d %s at %.1f %.1f %.1f%s, motion %d, suit %d, weapon %d, ping %d ms, loss %d %%, %d states a second\n", tag, n, shown.inCar ? "in a car" : "on foot",
                    shown.inCar ? shown.carPos[0] : shown.pos[0], shown.pos[1], shown.inCar ? shown.carPos[2] : shown.pos[2], shown.paused ? " (paused)" : "",
-                   shown.motion, shown.suit, shown.weapon, session.View(n).ping, session.View(n).loss.Percent());
+                   shown.motion, shown.suit, shown.weapon, session.View(n).ping, session.View(n).loss.Percent(), taken[n] / kPrintSeconds);
+            taken[n] = 0;
         }
-        printf("%s: %d states taken in the last second, %d datagrams dropped for their number\n", tag, taken, dropped);
-        taken = 0;
+        if (dropped) printf("%s: %d datagrams dropped for their number so far\n", tag, dropped);
     }
 };
 
@@ -302,6 +303,9 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
+    typedef UINT(WINAPI* BeginPeriod)(UINT);
+    if (const HMODULE m = LoadLibraryA("winmm.dll"))
+        if (const BeginPeriod begin = (BeginPeriod)(void*)GetProcAddress(m, "timeBeginPeriod")) begin(1);
 #endif
     bool host = false;
     Kind first = kDouble;
@@ -390,13 +394,24 @@ int main(int argc, char** argv) {
             anyLeft = true;
         }
         if (!anyLeft) break;
-        if (now - lastPrint >= 1000) {
+        if (now - lastPrint >= kPrintSeconds * 1000u) {
             lastPrint = now;
             for (int b = 0; b < players; ++b)
                 if (!bots[b].done) bots[b].Print(now);
             fflush(stdout);
         }
-        SleepMs(5);
+        // Until something comes, five milliseconds at most. (A plain Sleep(5) took a whole step of Windows' clock, 15.6 ms: the
+        // ping of a bot on the same computer read 15 ms, and it sent fewer states than a game does.)
+        fd_set wait;
+        FD_ZERO(&wait);
+        SOCKET top = 0;
+        for (int b = 0; b < players; ++b)
+            if (!bots[b].done) {
+                FD_SET(bots[b].s, &wait);
+                if (bots[b].s > top) top = bots[b].s;
+            }
+        timeval most = {0, 5000};
+        select((int)top + 1, &wait, nullptr, nullptr, &most);
     }
     for (int b = 0; b < players; ++b) {
         Bot& bot = bots[b];
