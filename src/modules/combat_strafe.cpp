@@ -872,6 +872,7 @@ typedef void(__attribute__((thiscall)) * AttachUpdateFn)(void* obj, int);
 typedef int(__attribute__((thiscall)) * ResIdOfFn)(void* res, void* ptr);
 bool g_netSeated = false;   // the figure is attached to the driver's seat of the friend's car
 void* g_netMotion = nullptr;  // the friend's motion, found here by its number; nullptr = by the three learnt ones
+float g_netFade = 0.f;  // above 0: his game holds the motion at that frame and fades into it for so many frames more
 float g_netFrame = -1.f, g_netRate = 1.f;  // where his motion stands and how fast it plays (frame below 0 = not known)
 // What the code keeps about ONE figure between updates (function statics while the game had one figure for all the others).
 // Every other player has a figure now: the first one lives in the plain globals above and below, as it always did, and the
@@ -1514,6 +1515,7 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
 // ---- One update of the multiplayer's figures ---------------------------------------------------------------------------------
 // This York's state goes out once (NetMineStep); then every other player's state comes in and is shown on his own figure
 // (NetShowStep, once for each figure); then the ride, which is about one car at most (NetFiguresStep).
+net::PaceWatch g_yorkPace;  // stands, walks or runs (all zero bytes to begin with)
 struct NetMine {        // what the figures' steps need to know about this York in this update
     u32 st;             // his state (player+654h)
     u8* myCar;          // the car he drives, null on foot and as a passenger
@@ -1572,15 +1574,11 @@ void FigSwap(FigKeep& k) {
 
 // This York's state for the other players, and what the figures' steps need of it. `doll` is the first figure (only asked
 // whether the game's weapon functions are as expected).
-void NetMineStep(u8* player, u8* doll, const float yp[3], const float yorkWas[3], float dt, NetMine* mine) {
+void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
     u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
     void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
     const u32 st = *(volatile u32*)(player + 0x654);
-    static int mineKind = 0;
-    if (dt > 0.f) {
-        const float vx = (yp[0] - yorkWas[0]) / dt, vz = (yp[2] - yorkWas[2]) / dt, v = Sqrtf(vx * vx + vz * vz);
-        if (v < 60.f) mineKind = v < 0.5f ? 0 : v < 9.f ? 1 : 2;
-    }
+    const int mineKind = g_yorkPace.kind;  // (kept by PartnerTick)
     NetPeerState me = {};
     for (int i = 0; i < 3; ++i) {
         me.pos[i] = me.carPos[i] = yp[i];
@@ -1605,6 +1603,16 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], const float yorkWas[3]
     me.motionRate = *(volatile float*)(player + 0x1F8);
     if (!(me.motionFrame >= 0.f && me.motionFrame < 1.0e6f)) me.motionFrame = -1.f;
     if (!(me.motionRate > 0.f && me.motionRate < 100.f)) me.motionRate = 1.f;
+    // While the animator is in state 1 of play mode 0 it holds the motion at its start frame (+19Ch) and +194h counts the fade
+    // instead (up to +1A4h; the game's own step, 006B8A34): York stopping after a run. The figure ran ahead by the length of
+    // the fade and was set back by twenty frames each time.
+    if (*(volatile u16*)(player + 0x1A8) == 1 && *(volatile u32*)(player + 0x1AC) == 0) {
+        const float left = *(volatile float*)(player + 0x1A4) - *(volatile float*)(player + 0x194), start = *(volatile float*)(player + 0x19C);
+        if (left > 0.01f && start >= 0.f && start < 1.0e6f) {
+            me.motionFrame = start;
+            me.motionRate = left < 99.f ? -left : -99.f;
+        }
+    }
     // the suit: the row the game itself takes for York's costume (FUN_005FB4D0)
     if (gm) {
         int row = *(volatile int*)(gm + 0xCED48);
@@ -1706,7 +1714,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     NetCarUse(who);  // his car is the one the car calls below are about
     NetPeerState peer = {};
     const bool heardPeer = who >= 0 && NetCoopPlayer(who, &peer);
-    const bool see = heardPeer && !turned && peer.zone[0] == mine.zone[0] && peer.zone[1] == mine.zone[1] && peer.zone[2] == mine.zone[2];
+    const bool see = heardPeer && !turned && net::SamePlace(peer.zone, mine.zone);
     const bool ridingThis = g_ride.on && g_ride.who == who;  // York sits in this player's car
     const int suitWanted = see ? (peer.suit == g_netSuitFailed ? 0 : peer.suit) : g_netSuitRow;
     if (suitWanted != g_netSuitRow && (!f.suitAt || GetTickCount() - f.suitAt > 5000)) {  // another suit: the figure is made again in it
@@ -1725,6 +1733,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     if (see) g_netMotion = NetMotionById(res, peer.motion);
     g_netFrame = see ? peer.motionFrame : -1.f;
     g_netRate = see && peer.motionRate > 0.05f && peer.motionRate < 5.f ? peer.motionRate : 1.f;
+    g_netFade = see && peer.motionRate < 0.f && !peer.paused ? -peer.motionRate : 0.f;
     bool onFoot = false;
     float labelAt[3] = {g_dollBase[0], g_dollBase[1], g_dollBase[2]};
     if (see && peer.inCar) {
@@ -1873,7 +1882,8 @@ void FigureApply(u8* doll, int want, bool net) {
             // blends towards the first frame for the blend time and the motion starts after it.
             // (his frame only when the motion is that long)
             const bool inside = g_netMotion && g_netFrame >= 0.f && g_netFrame < (float)*(const u16*)((const u8*)m + 0xA) - 1.f;
-            if (net) ((PlayMotionFn)(uintptr_t)play)(doll, m, inside ? g_netFrame : 0.f, 10.f, 1, 0x800);
+            if (net && inside && g_netFade > 0.f) ((PlayMotionFn)(uintptr_t)play)(doll, m, g_netFrame, g_netFade, 1, 0);  // held as long as his
+            else if (net) ((PlayMotionFn)(uintptr_t)play)(doll, m, inside ? g_netFrame : 0.f, 10.f, 1, 0x800);
             else ((PlayMotionFn)(uintptr_t)play)(doll, m, 0.f, 6.f, 1, 0);
             *(volatile float*)(doll + 0x1F8) = 1.f;
         }
@@ -1883,7 +1893,7 @@ void FigureApply(u8* doll, int want, bool net) {
         // every update, as the game does for York: the rate; and the frame, when the figure's copy of the cycle has drifted
         *(volatile float*)(doll + 0x1F8) = g_netMotion ? g_netRate : 1.f;
         const int length = (int)*(const u16*)((const u8*)m + 0xA);
-        if (g_netMotion && g_netFrame >= 0.f && *(volatile u16*)(doll + 0x1A8) == 0 && length > 2 && g_netFrame < (float)(length - 1)) {
+        if (g_netMotion && g_netFrame >= 0.f && g_netFade <= 0.f && *(volatile u16*)(doll + 0x1A8) == 0 && length > 2 && g_netFrame < (float)(length - 1)) {
             // the difference the short way round the cycle (net::FrameAhead): compared as plain numbers, his frame 29 against the
             // figure's frame 1 of a thirty-frame walk read as 28 apart, and the figure's cycle was set back once a cycle
             const bool loops = (*(const u16*)((const u8*)m + 0xC) & 0x8000) != 0;
@@ -1939,7 +1949,7 @@ void NetMoreStep(u8* player, int who, const NetMine& mine, const float yp[3], fl
         const bool free = *(volatile u32*)(uintptr_t)kGameplayModeVa == 3 && !(*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u);
         const DWORD now = GetTickCount();
         NetPeerState s;  // in the suit he wears, so that the figure is not made twice; and not before he is in this place
-        if (!NetCoopPlayer(who, &s) || s.zone[0] != mine.zone[0] || s.zone[1] != mine.zone[1] || s.zone[2] != mine.zone[2]) return;
+        if (!NetCoopPlayer(who, &s) || !net::SamePlace(s.zone, mine.zone)) return;
         if (*madeOne || !free || *(volatile u32*)player != kPlayerVtable || (g_nf.spawnAsked && now - g_nf.spawnAsked < 3000)) return;
         g_nf.spawnAsked = now ? now : 1;
         *madeOne = true;
@@ -2039,10 +2049,11 @@ void PartnerTick(u8* player, u8* doll) {
     // learn from York: his speed over the ground this update tells which of the three his motion is
     float yp[3];
     for (int i = 0; i < 3; ++i) yp[i] = *(volatile float*)(player + 0x58 + 4 * i);
+    g_yorkPace.Step(yp[0] - g_yorkLast[0], yp[2] - g_yorkLast[2], dt);
     if (dt > 0.f && !g_photoMotion) {
-        const float vx = (yp[0] - g_yorkLast[0]) / dt, vz = (yp[2] - g_yorkLast[2]) / dt, v = Sqrtf(vx * vx + vz * vz);
+        const float v = Sqrtf(g_yorkPace.speedSq);
         void* m = *(void* volatile*)(player + 0x18C);
-        const int kind = v < 0.5f ? 0 : v < 9.f ? 1 : v < 40.f ? 2 : -1;  // faster than a run is a teleport
+        const int kind = v < 40.f ? g_yorkPace.kind : -1;  // faster than a run is a teleport
         const u32 state = *(volatile u32*)(player + 0x654);
         // Each of the three is learnt once, from a motion York kept for half a second at that speed. (0.7.12 took whatever
         // York had every update: his turns, aiming and door motions at rest became the partner's "standing", so the
@@ -2070,7 +2081,7 @@ void PartnerTick(u8* player, u8* doll) {
     for (int i = 0; i < 3; ++i) g_yorkLast[i] = yp[i];
     if (NetCoopOn()) {
         NetMine mine;
-        NetMineStep(player, doll, yp, yorkWas, dt, &mine);
+        NetMineStep(player, doll, yp, &mine);
         NetFiguresStep(player, doll, mine, yp, dt);
         return;
     }

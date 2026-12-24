@@ -632,8 +632,14 @@ const wchar_t* NetRecent(int i) {
 
 // This York's state goes out (20 times a second at most) and what came in is read. Game thread, never waits.
 void NetCoopExchange(const NetPeerState& mine) {
+    const bool moved = g_mineZone[0] != mine.zone[0] || g_mineZone[1] != mine.zone[1] || g_mineZone[2] != mine.zone[2];
     for (int i = 0; i < 3; ++i) g_mineZone[i] = mine.zone[i];
     if (g_mode == kNetOff) return;
+    static int placesSaid = 0;
+    if (moved && placesSaid < 30) {
+        ++placesSaid;
+        Log("multiplayer: York's place is %u %u %u now, at %d %d %d", mine.zone[0], mine.zone[1], mine.zone[2], (int)mine.pos[0], (int)mine.pos[1], (int)mine.pos[2]);
+    }
     Lock lock;
     const DWORD now = GetTickCount();  // read under the lock: a time taken before it could be older than what the other thread stored
     const u32 clock = NetClock();
@@ -735,7 +741,7 @@ int NetOthers(NetOther* out, int max) {
         if (n == g_figure || !Fresh(n, now)) continue;
         NetPeerState s;
         if (!g_s.View(n).snaps.Sample(NetClock(), g_s.View(n).snaps.Delay(), &s)) continue;
-        if (s.zone[0] != g_mineZone[0] || s.zone[1] != g_mineZone[1] || s.zone[2] != g_mineZone[2]) continue;
+        if (!net::SamePlace(s.zone, g_mineZone)) continue;
         NetOther& o = out[count++];
         o.number = n;
         o.inCar = s.inCar;

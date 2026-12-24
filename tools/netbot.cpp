@@ -184,7 +184,10 @@ struct Bot {
                 ring[ringAt++ % 64] = {now, last};
                 // Only a motion that goes round. (Whatever he played at that speed was taken before: York got into his car, that
                 // became the bot's "standing", and it slid round him sitting on nothing.)
-                if (!last.paused && !last.passenger && last.kind >= 0 && last.kind <= 3 && watch.Step(last.motion, last.kind, last.motionFrame)) motionFor[last.kind] = last.motion;
+                // (And on foot only one of the player's own, 2413h..2554h: he already sits, in a cycle of its own from the
+                // residents' motions, while he is still getting in.)
+                const bool own = last.kind == 3 || (last.motion >= 0x2413 && last.motion <= 0x2554);
+                if (own && !last.paused && !last.passenger && last.kind >= 0 && last.kind <= 3 && watch.Step(last.motion, last.kind, last.motionFrame)) motionFor[last.kind] = last.motion;
             }
         }
         session.Tick(now);

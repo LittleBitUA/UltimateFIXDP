@@ -457,17 +457,60 @@ inline float AngleStep(float a, float b) {
 // A counter that runs `perSecond` times a second, as milliseconds that wrap like the system's own clock. The game uses it with
 // the computer's performance counter: the system's millisecond clock steps by 15.6 ms, so a state read from the game every
 // 16.7 ms was stamped up to 15.6 ms wrong, and at a car's speed that is half a metre of shaking on the other screen.
-inline uint32_t ClockMs(int64_t count, int64_t perSecond) {
-    if (perSecond <= 0 || count < 0) return 0;
-    const double ms = (double)count * 1000.0 / (double)perSecond;
-    const double wraps = ms / 4294967296.0;
-    if (!(wraps < 2.0e9)) return 0;
-    const int32_t hi = (int32_t)wraps;
-    const double low = ms - (double)hi * 4294967296.0 - 2147483648.0;  // -2^31 .. 2^31
-    int32_t i = (int32_t)low;
-    if ((double)i > low) --i;  // rounded down, also below zero
-    return (uint32_t)i + 0x80000000u;
+//
+// Whole numbers only. Direct3D 9 sets the processor's floating point to 24 bits, "double" included, and the counter runs since
+// the computer was switched on: worked out in doubles, the clock moved in steps of 64 ms after six days and of 128 ms after
+// twelve. A player's computer was in that state: his game sent eight states a second instead of twenty.
+inline uint64_t DivideU64(uint64_t a, uint64_t b, uint64_t* rest) {  // (the DLL has no library function for it)
+    uint64_t q = 0, r = 0;
+    for (int i = 63; i >= 0; --i) {
+        r = (r << 1) | ((a >> i) & 1u);
+        q <<= 1;
+        if (r >= b) {
+            r -= b;
+            q |= 1u;
+        }
+    }
+    *rest = r;
+    return q;
 }
+inline uint32_t ClockMs(int64_t count, int64_t perSecond) {
+    if (perSecond <= 0 || count < 0 || perSecond > 0x10000000000ll) return 0;
+    uint64_t part = 0, rest = 0;
+    const uint64_t seconds = DivideU64((uint64_t)count, (uint64_t)perSecond, &part);
+    return (uint32_t)(seconds * 1000u + DivideU64(part * 1000u, (uint64_t)perSecond, &rest));
+}
+
+// The same place: the open town (area 0) is one place with one set of coordinates, and its other two numbers change while one
+// drives through it (all three were compared: a friend's car went out of sight at such a border until he had crossed it too).
+// Elsewhere the numbers are the building, the room and the door, and all three count.
+inline bool SamePlace(const uint32_t* a, const uint32_t* b) {
+    if (a[0] != b[0]) return false;
+    return a[0] == 0 || (a[1] == b[1] && a[2] == b[2]);
+}
+
+// How York moves, from his place: 0 stands, 1 walks, 2 runs. Over a tenth of a second at least: with more than sixty frames a
+// second the game moves him in some frames and not in others, and his speed from one frame to the next came out as nothing and
+// as twice the real one by turns. All zero bytes are a valid start.
+struct PaceWatch {
+    float dx, dz, time, speedSq;
+    int kind;
+    // `dt` in seconds, 0 = this step tells nothing. True: a new speed was worked out.
+    bool Step(float x, float z, float dt) {
+        if (!(dt > 0.f)) {
+            dx = dz = time = 0.f;
+            return false;
+        }
+        dx += x;
+        dz += z;
+        time += dt;
+        if (time < 0.1f) return false;
+        speedSq = (dx * dx + dz * dz) / (time * time);
+        dx = dz = time = 0.f;
+        if (speedSq < 60.f * 60.f) kind = speedSq < 0.5f * 0.5f ? 0 : speedSq < 9.f * 9.f ? 1 : 2;  // (faster is a teleport)
+        return true;
+    }
+};
 
 // His game was started again: its numbers begin anew, while the clock of his computer went on. (A datagram that only came late
 // carries an older clock value as well.) Without this a restarted game stayed unseen until five seconds of "silence" had passed.
@@ -549,6 +592,19 @@ public:
     static constexpr float kJump = 40.f;        // farther than this between two states is a jump, not a walk (on foot)
     static constexpr float kCarJump = 120.f;    // the same for a car
     static constexpr float kFramesPerMs = 0.06f;  // a motion at rate 1 plays sixty frames a second (measured in the game's log)
+    // Where a motion is `ms` milliseconds after a state. A rate below zero: the game fades into the motion and holds it at that
+    // frame meanwhile (its play mode 0), and -rate frames of the fade are left; then it runs at rate 1.
+    static void CarryMotion(float* frame, float* rate, uint32_t ms) {
+        const float went = (float)ms * kFramesPerMs;
+        if (*rate >= 0.f) {
+            *frame += went * *rate;
+        } else if (-*rate > went) {
+            *rate += went;
+        } else {
+            *frame += went + *rate;
+            *rate = 1.f;
+        }
+    }
 
     void Reset() {
         count_ = 0;
@@ -630,7 +686,9 @@ public:
         if (from.s.motionFrame >= 0.f && !from.s.paused) {
             uint32_t since = t - from.t;
             if (since > kCarryMs) since = kCarryMs;
-            out->motionFrame = from.s.motionFrame + (float)since * kFramesPerMs * from.s.motionRate;
+            out->motionFrame = from.s.motionFrame;
+            out->motionRate = from.s.motionRate;
+            CarryMotion(&out->motionFrame, &out->motionRate, since);
         }
         return true;
     }
@@ -677,7 +735,7 @@ private:
 
     const Snap& At(int i) const { return snaps_[(head_ + i) % kCount]; }
     static bool Jump(const NetPeerState& a, const NetPeerState& b) {
-        if (a.inCar != b.inCar || a.zone[0] != b.zone[0] || a.zone[1] != b.zone[1] || a.zone[2] != b.zone[2]) return true;
+        if (a.inCar != b.inCar || !SamePlace(a.zone, b.zone)) return true;
         const float* p = a.inCar ? a.carPos : a.pos;
         const float* q = b.inCar ? b.carPos : b.pos;
         // (the height counts as well: a state far above or below the last one is not a movement to draw out or to carry on)
@@ -817,7 +875,7 @@ struct PeerView {
         if (a.passenger != b.passenger) ++n;
         if (a.inCar && b.inCar && a.car != b.car) ++n;
         if (a.passenger && b.passenger && (a.rideWith != b.rideWith || a.seat != b.seat)) ++n;
-        if (a.zone[0] != b.zone[0] || a.zone[1] != b.zone[1] || a.zone[2] != b.zone[2]) {
+        if (!SamePlace(a.zone, b.zone)) {
             ++n;
         } else if (a.inCar == b.inCar) {
             const float* p = a.inCar ? a.carPos : a.pos;

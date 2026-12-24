@@ -1613,6 +1613,13 @@ int main() {
     {
         CHECK(ClockMs(0, 10000000) == 0 && ClockMs(10000000, 10000000) == 1000 && ClockMs(12345, 1000) == 12345);
         CHECK(ClockMs(1, 0) == 0 && ClockMs(-5, 1000) == 0);
+        // the very number for any time since the computer was switched on (the game computes with 24 bits: whole numbers only)
+        const int64_t rates[5] = {1000, 3579545, 10000000, 2400000000ll, 3000000001ll};
+        for (int64_t rate : rates)
+            for (int i = 0; i < 4000; ++i) {
+                const int64_t count = (int64_t)(((uint64_t)Rnd() << 32 | Rnd()) % ((uint64_t)rate * 86400u * 400u));
+                CHECK(ClockMs(count, rate) == (uint32_t)((unsigned __int128)count * 1000u / (uint64_t)rate));
+            }
         // it wraps like a 32-bit millisecond clock and never steps back or by more than the time that passed
         const int64_t perSecond = 3579545;  // an old counter's rate: not a whole number of counts a millisecond
         const int64_t day25 = (int64_t)perSecond * 86400 * 25;  // past 2^31 ms
@@ -1704,6 +1711,36 @@ int main() {
         for (int i = 0; i < 20; ++i) again += watch.Step(0x2501 + i, 0, 0.f);
         again += watch.Step(0x2413, 0, 150.f) + watch.Step(0x2413, 1, 3.f) + watch.Step(0x2413, 1, -1.f) + watch.Step(0x2413, 1, 2.f);
         CHECK(again == 0);
+        // stands, walks, runs: the same answer at any frame rate, though the game moves York sixty times a second at most
+        for (int fps : {30, 60, 93, 144, 180}) {
+            const float speeds[3] = {0.f, 5.5f, 15.f};
+            for (int want = 0; want < 3; ++want) {
+                PaceWatch pace = {};
+                int steps = 0, wrong = 0;
+                for (int i = 1; i < fps * 3; ++i) {
+                    const int now = fps > 60 ? i * 60 / fps : 0, was = fps > 60 ? (i - 1) * 60 / fps : 0;
+                    const float moved = fps > 60 ? (float)(now - was) * speeds[want] / 60.f : speeds[want] / (float)fps;
+                    if (pace.Step(moved * 0.6f, moved * 0.8f, 1.f / (float)fps)) ++steps;
+                    if (steps && pace.kind != want) ++wrong;
+                }
+                CHECK(steps >= 20 && steps <= 30 && wrong == 0);
+            }
+        }
+        PaceWatch jumped = {};
+        jumped.kind = 1;
+        CHECK(jumped.Step(500.f, 0.f, 0.2f) && jumped.kind == 1 && !jumped.Step(1.f, 1.f, 0.f) && jumped.time == 0.f);
+        // a motion the game fades into: held at its frame as long as the fade lasts, then it runs
+        NetPeerState fade = At(1.f, 1.f), at = {};
+        fade.motionFrame = 5.f;
+        fade.motionRate = -6.f;  // a tenth of a second
+        one.Reset();
+        one.Push(1000, 1000, fade);
+        CHECK(one.Sample(1150, 100, &at) && at.motionFrame == 5.f && Near(at.motionRate, -3.f));
+        CHECK(one.Sample(1300, 100, &at) && Near(at.motionFrame, 11.f) && at.motionRate == 1.f);
+        CHECK(ValidState(Sent(fade, 1, 1000)));
+        // the open town is one place, a building's rooms are not
+        const uint32_t town1[3] = {0, 0, 26}, town2[3] = {0, 1, 9}, room1[3] = {7, 1, 2}, room2[3] = {7, 2, 2}, door[3] = {7, 1, 3}, no[3] = {kNowhere, kNowhere, kNowhere};
+        CHECK(SamePlace(town1, town2) && SamePlace(room1, room1) && !SamePlace(room1, room2) && !SamePlace(room1, door) && !SamePlace(town1, room1) && !SamePlace(town1, no));
         // nowhere is no place of the game, and passes the checks of a state
         NetPeerState none = {};
         NowhereYet(&none);
