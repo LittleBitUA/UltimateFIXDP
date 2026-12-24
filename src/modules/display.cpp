@@ -216,6 +216,7 @@ void GoBorderless(HWND w) {
         Log("display: GetMonitorInfo failed, window left as it is");
         return;
     }
+    TwoPlace(&mi.rcMonitor);
     int x = mi.rcMonitor.left, y = mi.rcMonitor.top;
     int cx = mi.rcMonitor.right - x, cy = mi.rcMonitor.bottom - y;
     SetWindowLongW(w, GWL_STYLE, (LONG)(WS_POPUP | WS_VISIBLE));
@@ -426,6 +427,7 @@ HRESULT WINAPI OurPresent(void* dev, const RECT* src, const RECT* dst, HWND wnd,
     if (g_cfg.menu && windowThread && !src && !dst) ui::OnFrame(dev);  // laid out in 1280x720 units, scaled to the back buffer
     if (windowThread && !src && !dst) WorldStreamFrame();
     if (windowThread && !src && !dst) LabWatchFrame();
+    if (windowThread && !src && !dst) TwoFrame();
     if (windowThread && !src && !dst) NetChatFrame(dev);
     if (windowThread && !src && !dst) SessionFrame(dev);  // after the menu: its notice box is drawn on top
     const u64 profLimit = TickNow();
@@ -449,7 +451,7 @@ HRESULT WINAPI OurPresent(void* dev, const RECT* src, const RECT* dst, HWND wnd,
                 HMONITOR mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
                 MONITORINFO mi;
                 mi.cbSize = sizeof(mi);
-                if (GetWindowRect(w, &wr) && GetMonitorInfoW(mon, &mi) &&
+                if (GetWindowRect(w, &wr) && GetMonitorInfoW(mon, &mi) && (TwoPlace(&mi.rcMonitor), true) &&
                     (wr.left != mi.rcMonitor.left || wr.top != mi.rcMonitor.top || wr.right != mi.rcMonitor.right ||
                      wr.bottom != mi.rcMonitor.bottom || (GetWindowLongW(w, GWL_STYLE) & WS_CAPTION))) {
                     Log("display: the game changed the window to %d,%d %dx%d, putting the borderless window back", (int)wr.left,

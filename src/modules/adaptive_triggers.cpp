@@ -81,11 +81,11 @@ void AdaptiveTriggerFrame() {
         u32 state = 0;
         // Behind the wheel with the gas and the brake on the triggers (TriggerDrive): each trigger has its own effect, and it stays
         // while the F10 menu is open, so that it can be tuned on the road.
-        if (*(volatile u8*)(uintptr_t)0x014810F0 && w && GetForegroundWindow() == w && PlayerStateNow(&state) && state == 0x87 && TriggerLayoutActive()) {
+        if (*(volatile u8*)(uintptr_t)0x014810F0 && w && (GetForegroundWindow() == w || TwoInputFront()) && PlayerStateNow(&state) && state == 0x87 && TriggerLayoutActive()) {
             right = CarEffect(g_cfg.carGasEffect, g_cfg.carGasStrength, g_cfg.carGasStart);
             left = CarEffect(g_cfg.carBrakeEffect, g_cfg.carBrakeStrength, g_cfg.carBrakeStart);
         } else if (!ui::IsOpen() && *(volatile u8*)(uintptr_t)0x014810F0) {
-            if (w && GetForegroundWindow() == w && PlayerStateNow(&state)) {
+            if (w && (GetForegroundWindow() == w || TwoInputFront()) && PlayerStateNow(&state)) {
                 bool ranged = true;
                 switch (state) {
                     case 0x1A: right = EffectWeapon(4, 6, Scaled(5)); break;           // 9mm pistols, dart gun

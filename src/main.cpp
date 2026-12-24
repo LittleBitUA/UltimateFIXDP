@@ -93,14 +93,15 @@ static void Startup() {
     // renamed (some launchers do), by the build identity in its PE header.
     if (!HostIsDpExe() && !IsSupportedBuild(GetModuleHandleW(nullptr))) return;
     if (!BuildPaths()) return;
+    TwoAtStart();
 
     // The log is opened before the settings are read, so that what LoadConfig reports (SafeMode, one-time
     // migrations of old values) reaches ufx.log too.
     wchar_t logPath[MAX_PATH], prevPath[MAX_PATH];
     lstrcpyW(logPath, g_paths.dataDir);
-    lstrcatW(logPath, L"ufx.log");
+    lstrcatW(logPath, g_twoRole == 2 ? L"ufx2.log" : L"ufx.log");
     lstrcpyW(prevPath, g_paths.dataDir);
-    lstrcatW(prevPath, L"ufx-prev.log");
+    lstrcatW(prevPath, g_twoRole == 2 ? L"ufx2-prev.log" : L"ufx-prev.log");
     MoveFileExW(logPath, prevPath, MOVEFILE_REPLACE_EXISTING);
     LogInit(logPath);
     LogHeader();
@@ -116,6 +117,7 @@ static void Startup() {
 #else
     Log("DP.exe 1.01b (Steam) recognised; large address aware: %s", HasLargeAddressAware(exe) ? "yes" : "no");
 #endif
+    TwoSettings();
     EnsureLauncherStub(g_paths.gameDir);
     InstallCpuTweaks();
 

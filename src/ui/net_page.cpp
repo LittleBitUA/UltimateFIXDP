@@ -11,7 +11,7 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop, kPlace, kPlaceAll, kPlaceDoor, kHostStory, kBotStory };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop, kPlace, kPlaceAll, kPlaceDoor, kHostStory, kBotStory, kTwo };
 struct Hit { float x, y, w, h; int action, row; };
 Hit g_hits[64];
 int g_hitCount = 0;
@@ -152,6 +152,12 @@ void Do(int action, int row) {
             if (!NetHostStart(true)) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
             break;
         case kBotStory: Focus(-1); StartBotHost(true); break;
+        case kTwo:  // a second window of the game: a real second player, for tests
+            Focus(-1);
+            if (NetMode() == kNetOff && !NetHostStart(NetStoryHooks())) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
+            else if (!TwoStart()) Error(L"Друге вікно не запустилося або вже відкрите.", L"The second window did not start, or it is open already.");
+            else CloseMenu();
+            break;
         case kJoinAddress: Join(g_address); break;
         case kLeave: Focus(-1); NetLeave(); StopBot(); break;
         case kRace1:
@@ -476,7 +482,8 @@ void NetPage(float left, float top, float right, float bottom) {
         return;
     }
     // a row of its own: beside the note the buttons left no room for it
-    struct { const wchar_t* label; int action; bool show; } const row[6] = {
+    struct { const wchar_t* label; int action; bool show; } const row[7] = {
+        {T(L"Друге вікно гри", L"Second game window"), kTwo, g_twoRole == 0},  // the pad here, the keyboard there (two_windows.cpp)
         {T(L"Бот-двійник", L"Bot: your double"), kBotWalk, true},
         {T(L"Бот у машині", L"Bot in a car"), kBotCar, true},
         {T(L"Два боти", L"Two bots"), kBotTwo, true},  // two players from one program: the server then has three

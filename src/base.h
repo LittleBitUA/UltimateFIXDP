@@ -693,6 +693,15 @@ void NetPlaceStep(u8* player);                   // the player's update
 void NetLevelGoes(const char* why);              // combat_strafe.cpp: the figures and borrowed cars go before the level does
 void NetHeal();                                  // net_fight.cpp: /heal, York's health made full in his next update
 void NetHealStep(u8* player);
+// two_windows.cpp: a second window of the game on this computer, for tests
+extern int g_twoRole;                            // 0 = one window, 1 = this one has the pad, 2 = this one has the keyboard
+void TwoAtStart();
+void TwoSettings();
+bool TwoStart();
+void TwoFrame();
+bool TwoInputFront();                            // one of the two is in front (false with one window)
+bool TwoPlace(RECT* out);                        // where this window belongs (false with one window)
+bool NetTitleShown();                            // net_title.cpp: the main menu has been drawn
 bool NetNoSaving();                              // net_save.cpp: a session runs, or it moved York and no save was loaded since
 void NetSaveMoved(const char* what);             // York was moved by the session
 void NetSaveRefused();                           // saves.cpp: a write of dp.sav led nowhere

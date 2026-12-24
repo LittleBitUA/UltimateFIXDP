@@ -116,8 +116,12 @@ void AutoInputTick(unsigned id, const void* raw, unsigned result, SHORT(WINAPI* 
             Identify(0);
         }
     }
-    if (!g_cfg.autoSwitchInput) return;
     volatile u8* useJoy = (volatile u8*)(uintptr_t)kUseJoyVa;
+    if (g_twoRole == 2 || (g_twoRole == 1 && result == 0)) {  // two windows: each keeps to its own
+        *useJoy = g_twoRole == 1 ? 1 : 0;
+        return;
+    }
+    if (!g_cfg.autoSwitchInput) return;
     HWND w = GameWindowHandle();
     if (!w || GetForegroundWindow() != w) {
         g_keysKnown = false;  // do not count keys pressed elsewhere

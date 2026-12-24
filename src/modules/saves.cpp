@@ -388,7 +388,7 @@ void PrepareRead(const char* name) {
 HANDLE WINAPI H_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
                             DWORD flags, HANDLE tmpl) {
     if (IsSavePath(name)) {
-        if ((access & GENERIC_WRITE) && NetNoSaving()) {  // the multiplayer: whatever way the game came here, the file is not touched
+        if ((access & GENERIC_WRITE) && (NetNoSaving() || g_twoRole == 2)) {  // the multiplayer: whatever way the game came here, the file is not touched
             HANDLE nowhere = r_CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             NetSaveRefused();
             return nowhere;
@@ -407,6 +407,7 @@ HANDLE WINAPI H_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_A
             NetSaveRead();
         }
     }
+    if (g_twoRole && !(access & GENERIC_WRITE)) share |= FILE_SHARE_READ;  // two windows read the same files
     return r_CreateFileA(name, access, share, sa, disp, flags, tmpl);
 }
 

@@ -615,6 +615,42 @@ void BreakNow(u8* thing, u32 id, const char* who) {
     ((void(THISCALL*)(void*, u32, void*))(uintptr_t)*(volatile u32*)(uintptr_t)(table + 0xA4))(thing, 0x7B, nothing);
     if (Say()) Log("story: the thing %u (kind %08X) is broken by %s, here too", id, table, who);
 }
+// Every class of things whose message function takes a hit (1Ch); the doors are left out. A character has another function at that
+// place of its table, so these alone.
+bool TakesHit(const u8* thing) {
+    static const u32 tables[] = {0x7774EC, 0x77798C, 0x7785DC, 0x778FD4, 0x779084, 0x77AF3C, 0x77B4E4, 0x77B6F4, 0x77B7A4, 0x77B904, 0x77B9B4, 0x77BC74, 0x77C774,
+                                 0x77CAE4, 0x77CB94, 0x77CE54, 0x77CFB4, 0x77D114, 0x77DFE4, 0x77E094, 0x77E404, 0x77EC6C, 0x77EDCC, 0x77F13C, 0x77F454, 0x77F504};
+    for (u32 t : tables)
+        if (*(const volatile u32*)thing == t) return true;
+    return Breaks(thing);
+}
+struct Hit {  // 50h bytes, as the game fills them for York's own blow (511E7E..511FD0)
+    float pos[4], dir[4];
+    void* source;
+    u32 z24, z28, sourceId, z30;
+    float angle;
+    u32 part, z3C;
+    int item;
+    short damage;
+    u8 kind, z47;
+    u32 z48, z4C;
+};
+static_assert(sizeof(Hit) == 0x50, "the game's hit record");
+// The game's own hit on a thing, by the way it sends every one of them: whoever listens (148132Ch), then the thing's handler (+44h).
+void HitThing(u8* thing, Hit* h) {
+    typedef void(__cdecl* EventFn)(void*, int, void*);
+    const u32 listens = *(volatile u32*)(uintptr_t)0x148132C, handler = *(volatile u32*)(thing + 0x44);
+    if (listens) ((EventFn)(uintptr_t)listens)(thing, 0x1C, h);
+    if (handler) ((EventFn)(uintptr_t)handler)(thing, 0x1C, h);
+}
+u32 ThingId(const u8* thing) {  // its number in the place's list, FFFFFFFFh = it has none
+    const int count = *(volatile int*)(uintptr_t)0x1437A28;
+    const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
+    if (!*(volatile u8*)(uintptr_t)0x1437A24 || !nodes || count < 0 || count > 4000) return 0xFFFFFFFFu;
+    for (int i = 0; i < count; ++i)
+        if (*(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i) == thing) return *(const volatile u16*)(nodes + i * 0x3C + 0x2A);
+    return 0xFFFFFFFFu;
+}
 void ThingBroke(u16 id) {
     if (!*(volatile u8*)(uintptr_t)0x1437A24) return;
     const int count = *(volatile int*)(uintptr_t)0x1437A28;
@@ -625,43 +661,78 @@ void ThingBroke(u16 id) {
         u8* thing = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
         if (!thing) continue;  // (not made yet: it will be made broken)
         if (Breaks(thing)) BreakNow(thing, id, "another player");
+        else if (*(const volatile u32*)thing == 0x77B9B4) {  // it has no message to break at once, but one hit is enough for it (5A2780)
+            Hit h = {};  // (struck by nobody: it asks no questions then)
+            for (int k = 0; k < 3; ++k) h.pos[k] = *(volatile float*)(thing + 0x58 + 4 * k);
+            h.pos[3] = 1.f;
+            h.dir[2] = 1.f;
+            h.item = 4;
+            h.damage = 1000;
+            h.z48 = 1;
+            HitThing(thing, &h);
+            if (Say()) Log("story: the thing %u (kind %08X) is broken by another player and is hit here too", id, *(volatile u32*)thing);
+        }
         else if (Say()) Log("story: the thing %u (kind %08X) is opened or broken for another player, here on the next visit", id, *(volatile u32*)thing);
         return;
     }
 }
-// The blow of a player whose program has no fences of its own: what stands before his figure breaks at the third. Nothing of it is
-// taken from the wire but that he struck.
+// The blow of a player whose program has no fences of its own. Taken from the wire: that he struck. The rest is what this game knows
+// of him, where his figure stands and what it holds. As in the game, a blow is a ray, so it meets the thing itself and not the
+// point the thing is counted from (the middle of a long fence may be far away).
 void BlowBy(int who) {
-    static struct { DWORD at; u32 thing; int count; } last[net::kMaxPlayers];
+    static DWORD last[net::kMaxPlayers];
     NetPeerState s;
     if (who < 1 || who >= net::kMaxPlayers || !InPlay() || !NetCoopPlayer(who, &s) || s.inCar || s.zone[0] != (u32)Zone(0) || s.zone[1] != (u32)Zone(1)) return;
     const DWORD now = GetTickCount();
-    if (last[who].at && now - last[who].at < 300) return;
-    if (!*(volatile u8*)(uintptr_t)0x1437A24) return;
-    const int count = *(volatile int*)(uintptr_t)0x1437A28;
-    const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
-    if (!nodes || count < 0 || count > 4000) return;
+    if (last[who] && now - last[who] < 300) return;
+    last[who] = now ? now : 1u;
+    u8* york = Player();
+    const u8* weapons = *(const u8* volatile*)(Game() + 0x835000);
+    void* world = *(void* volatile*)(uintptr_t)0xBD7670;
+    if (!york || !weapons || !world || !net::WeaponItem(s.weapon)) return;
     float ax, az;
     __asm__("fsincos" : "=t"(az), "=u"(ax) : "0"(s.yaw));
-    float best = 20.f * 20.f;
-    int at = -1;
-    for (int i = 0; i < count; ++i) {
-        u8* thing = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
-        if (!thing || !Breaks(thing) || ((int(THISCALL*)(void*, void*, u32))(uintptr_t)0x455690)(Game(), thing, 2)) continue;
-        const float x = *(volatile float*)(thing + 0x58) - s.pos[0], y = *(volatile float*)(thing + 0x5C) - s.pos[1], z = *(volatile float*)(thing + 0x60) - s.pos[2];
-        const float d = x * x + z * z;
-        if (!(d < best) || !(y > -15.f && y < 25.f) || (d > 36.f && x * ax + z * az <= 0.f)) continue;
-        best = d;
-        at = i;
-    }
-    if (at < 0) return;
-    const u32 id = *(const volatile u16*)(nodes + at * 0x3C + 0x2A);
-    if (last[who].thing != id + 1 || now - last[who].at > 15000) last[who].count = 0;
-    last[who].thing = id + 1;
-    last[who].at = now ? now : 1u;
-    if (++last[who].count < 3) return;
-    last[who].count = 0;
-    BreakNow(*(u8* volatile*)(uintptr_t)(0x143C078 + 4 * at), id, "a bot");
+    static const float turn[5][2] = {{0.f, 1.f}, {0.342f, 0.94f}, {-0.342f, 0.94f}, {0.643f, 0.766f}, {-0.643f, 0.766f}}, height[3] = {11.f, 6.f, 15.f};
+    u8* odd = nullptr;
+    for (const float up : height)
+        for (const auto& t : turn) {
+            const float dx = ax * t[1] + az * t[0], dz = az * t[1] - ax * t[0];
+            float from[4] = {s.pos[0], s.pos[1] + up, s.pos[2], 1.f}, to[4] = {s.pos[0] + dx * 16.f, s.pos[1] + up, s.pos[2] + dz * 16.f, 1.f};
+            u32 met[0x128 / 4] = {};
+            if (!((int(THISCALL*)(void*, void*, const float*, const float*, void*, u32, u32, int, int))(uintptr_t)0x6C86C0)(world, met, from, to, york, 0xFFFFFFFFu, 0xFFFF1FFFu, 1, 0x13)) continue;
+            u8* thing = (u8*)(uintptr_t)met[0x9C / 4];
+            if (!thing || thing == york) continue;
+            if (!TakesHit(thing)) {
+                if (!odd) odd = thing;
+                continue;
+            }
+            Hit h = {};
+            for (int i = 0; i < 4; ++i) h.pos[i] = ((const float*)met)[0x50 / 4 + i];
+            h.dir[0] = dx;
+            h.dir[2] = dz;
+            h.angle = s.yaw;
+            h.source = york;  // (some classes read it: an object that is certain to exist)
+            h.sourceId = *(volatile u32*)(york + 0x3C4);
+            h.part = met[0x7C / 4];
+            h.item = s.weapon;
+            const u8* row = weapons + s.weapon * 0xDC;
+            h.damage = *(const volatile short*)(row + 0x76);
+            h.kind = *(const volatile u8*)(row + 0x71);
+            h.z47 = *(const volatile u8*)(row + 0xAE);
+            h.z48 = 1;
+            if (Say()) Log("story: player %d strikes the thing %d (kind %08X) with item %d, damage %d", who, (int)ThingId(thing), *(volatile u32*)thing, s.weapon, h.damage);
+            // One class (5A2780) breaks only for who faces its front, and for anybody but York only within ten units of its middle. So
+            // the blow is York's, and for the length of this call he faces the way the striker does.
+            volatile float* faces = (volatile float*)(york + 0x7C);
+            const float was = *faces;
+            *faces = s.yaw;
+            HitThing(thing, &h);
+            *faces = was;
+            return;
+        }
+    if (Say())
+        Log("story: player %d strikes at %d %d %d and meets %s (kind %08X, sort %d)", who, (int)s.pos[0], (int)s.pos[1], (int)s.pos[2], odd ? "a thing that takes no hit" : "nothing",
+            odd ? *(volatile u32*)odd : 0u, odd ? (int)*(volatile short*)(odd + 0x30) : -1);
 }
 void ChangesStep() {
     const int n = g_changeCount;
@@ -1872,6 +1943,7 @@ void InstallNetStory() {
         }
     static const struct { u32 va; u8 bytes[8]; } calls[] = {{0x454110, {0x51, 0x53, 0x55, 0x56, 0x57, 0x8D, 0xA9, 0x6A}}, {0x6C5DA0, {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x8B}},
                                                             {0x455690, {0x8B, 0x44, 0x24, 0x04, 0x50, 0xE8, 0x86, 0xFF}},
+                                                            {0x6C86C0, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D}},
                                                             {0x5CFE40, {0x0F, 0xB6, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x28}}};
     for (const auto& c : calls)
         if (!BytesMatch(c.va, c.bytes, 8)) {

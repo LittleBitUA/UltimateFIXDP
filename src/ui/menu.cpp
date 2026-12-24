@@ -5105,6 +5105,8 @@ bool SwallowRmb() {
 // The game asks for the keys even when another window is in front, and acted on them there (Enter, issue #23): while our
 // process does not own the foreground window it is told nothing is pressed. Looked up at most once per millisecond tick.
 bool GameInFront() {
+    if (g_twoRole == 2) return TwoInputFront();
+    if (g_twoRole == 1 && g_padSeenAt) return false;  // two windows: the keys are the other one's (without a pad they stay here)
     static DWORD at = 0;
     static bool front = true;
     const DWORD now = GetTickCount();
@@ -5143,7 +5145,8 @@ BOOL WINAPI H_GetKeyboardState(PBYTE state) {
 }
 
 BOOL WINAPI H_GetCursorPos(LPPOINT p) {
-    if (!g_open && !FreeCamBlocksInput()) return r_GetCursorPos(p);
+    const bool others = g_twoRole == 1 && g_padSeenAt;  // the mouse is the other window's
+    if (!g_open && !FreeCamBlocksInput() && !others) return r_GetCursorPos(p);
     RECT r;
     HWND w = GameWindowHandle();
     if (!w || !GetWindowRect(w, &r)) return r_GetCursorPos(p);
@@ -5176,7 +5179,7 @@ void EnsureCursorVisible(bool arrow) {
     SetCursor(arrow ? LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)) : nullptr);
 }
 
-BOOL WINAPI H_SetCursorPos(int x, int y) { return (g_open || FreeCamBlocksInput()) ? TRUE : r_SetCursorPos(x, y); }
+BOOL WINAPI H_SetCursorPos(int x, int y) { return (g_open || FreeCamBlocksInput() || (g_twoRole == 1 && g_padSeenAt)) ? TRUE : r_SetCursorPos(x, y); }
 
 // --- a missing pad, asked about on a worker thread ------------------------------------------------------------
 // With no pad Windows answers joyGetPosEx only after it has looked through the device list: 18-62 ms per call in the
@@ -5403,6 +5406,11 @@ bool PartnerPadImpl(float* x, float* y, u32* buttons) {
 
 MMRESULT WINAPI H_joyGetPosEx(UINT id, LPJOYINFOEX info) {
     if (id != 0 && g_cfg.onlyFirstPad) return JOYERR_UNPLUGGED;  // the game only ever uses slot 0
+    if (g_twoRole == 2) {  // two windows: the pad is the other one's
+        if (id == 0) PadCapture(nullptr);
+        if (!g_open) AutoInputTick(id, info, JOYERR_UNPLUGGED, r_GetAsyncKeyState);
+        return JOYERR_UNPLUGGED;
+    }
     // (with the partner on, the pad is the partner's: the game gets a pad at rest, as while the menu is open)
     if ((!g_open && !FreeCamBlocksInput() && !g_cfg.coopPartner) || id != 0 || !info) {
         MMRESULT r;
@@ -5491,6 +5499,7 @@ MMRESULT WINAPI H_joyGetPosEx(UINT id, LPJOYINFOEX info) {
 bool ReadMenuPad(MenuPadRaw* raw, DWORD* gameButtons, int* source) {
     raw->valid = false;
     *source = kPadNone;
+    if (g_twoRole == 2) return false;
     JOYINFOEX j;
     DWORD* words = (DWORD*)&j;
     for (unsigned i = 0; i < sizeof(j) / sizeof(DWORD); ++i) words[i] = 0;

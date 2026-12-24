@@ -1303,7 +1303,7 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     const HWND window = *(HWND volatile*)(uintptr_t)kGameWindowVa;
     // Getting in is the game's own prompt and button at the car's door (NetGetInHook), or G near the car. Getting out: E or G
     // (the game's own handler is idle during the ride, so its button does nothing then).
-    const bool front = window && GetForegroundWindow() == window && !NetChatBlocksInput();
+    const bool front = window && (GetForegroundWindow() == window || (g_twoRole == 2 && TwoInputFront())) && !NetChatBlocksInput();
     const bool down = front && ((GetAsyncKeyState('G') | (g_ride.on ? GetAsyncKeyState('E') : 0)) & 0x8000) != 0;
     const bool pressed = down && !wasDown;
     wasDown = down;

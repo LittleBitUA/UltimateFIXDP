@@ -137,7 +137,7 @@ void VibrationFrame() {
     if (DsOutputReady()) {  // a DualSense written over HID: no XInput pad needed
         HWND hw = GameWindowHandle();
         // The game in front, in pad mode, no menu: otherwise R2 pressed in another program would hum or kick the pad.
-        const bool front = hw && GetForegroundWindow() == hw && *(volatile u8*)(uintptr_t)kUseJoyVa && !ui::IsOpen();
+        const bool front = hw && (GetForegroundWindow() == hw || TwoInputFront()) && *(volatile u8*)(uintptr_t)kUseJoyVa && !ui::IsOpen();
         u32 actuator = U(kActuatorPtrVa, 0), rd = U(kRdInputPtrVa, 0);
         bool active = g_cfg.vibration && front && actuator && rd && U(rd, 4) != 0 && U(rd, 0xC) != 0;
         u32 strong = 0, weak = 0;
@@ -179,7 +179,7 @@ void VibrationFrame() {
     bool active = actuator && rd && U(rd, 4) != 0 && U(rd, 0xC) != 0 && *(volatile u8*)(uintptr_t)kUseJoyVa &&
                   !ui::IsOpen();
     HWND w = GameWindowHandle();
-    if (!w || GetForegroundWindow() != w) active = false;
+    if (!w || (GetForegroundWindow() != w && !TwoInputFront())) active = false;
     if (!active) {
         Send(0, 0, false);
         return;

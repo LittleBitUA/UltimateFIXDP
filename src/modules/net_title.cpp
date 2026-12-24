@@ -402,6 +402,8 @@ bool Hook(const SiteDef& s, u32(__cdecl* fn)()) {
 
 }  // namespace
 
+bool NetTitleShown() { return g_shown; }
+
 void InstallNetTitle() {
     if (!g_cfg.netStory) return;
     const struct { const SiteDef* site; u32(__cdecl* fn)(); } all[] = {
