@@ -213,9 +213,9 @@ void Run(int id, const wchar_t* arg) {
                 break;
             }
             switchedAt = GetTickCount() | 1u;
+            NetSaveMoved("the hero is changed");
             if (who) {
                 Own(L"* інший герой; ще раз /switch поверне Йорка", L"* the other hero; /switch again brings York back");
-                Own(L"* гра записує героя у збереження: перед записом поверніть Йорка", L"* the game saves who you play: bring York back before saving");
             }
             else Own(L"* знову Йорк", L"* York again");
         }

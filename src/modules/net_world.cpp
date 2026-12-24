@@ -69,6 +69,7 @@ void ChosenDay() {
 
 void NetDaySet(int minute) {
     if (minute < 0 || minute > 1439) return;
+    NetSaveMoved("the time is set");
     g_dayAsk = minute;
     g_daySetAt = GetTickCount() | 1u;
 }

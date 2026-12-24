@@ -99,6 +99,7 @@ void NetPlaceStep(u8* player) {
     const net::Place& p = net::PlaceOf((u32)value);
     const bool outside = value > (int)net::kOutside;
     const u32 to = outside ? 0u : p.area, entry = outside ? p.outside : p.inside;
+    NetSaveMoved("York goes to a place");
     Log("places: York goes from area %u to area %u, entry %u", area, to, entry);
     NetLevelGoes("York goes to another place");  // (the hook at the level change does it too; this does not depend on it)
     // From one end of the town to the other the ground has to be loaded, which the game only does for a new level.

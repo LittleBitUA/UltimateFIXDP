@@ -136,6 +136,7 @@ void NetRaceStep(u8* car) {
             Log("race: York's car is not put on the grid (not free play in the town)");
             return;
         }
+        NetSaveMoved("the car is put on the grid");
         Hold(car, r.v.course, net::RaceSlot(r.v.entrants, r.me));
     }
 }

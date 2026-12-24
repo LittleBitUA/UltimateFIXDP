@@ -643,6 +643,7 @@ bool NetHostStart() {
     g_mode = kNetHost;
     if (g_cfg.netFire) g_s.Act(net::kActFireOn, 0, GetTickCount());
     Log("multiplayer: server \"%S\" on UDP port %d, waiting for players (up to %d with this game)", g_cfg.netServerName, g_boundPort, kPlayers);
+    ChatOwn(NetSaveText());
     return true;
 }
 
@@ -660,6 +661,7 @@ bool NetJoin(const wchar_t* address, bool remember) {
         g_s.Join(ip, NetOrder(port), GetTickCount());
         g_mode = kNetClient;
         Log("multiplayer: joining %u.%u.%u.%u port %d", ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, port);
+        ChatOwn(NetSaveText());
         if (!remember) return true;
         // the addresses joined last, this one first
         ReadRecent();

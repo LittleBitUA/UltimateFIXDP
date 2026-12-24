@@ -691,6 +691,12 @@ void NetPlaceStep(u8* player);                   // the player's update
 void NetLevelGoes(const char* why);              // combat_strafe.cpp: the figures and borrowed cars go before the level does
 void NetHeal();                                  // net_fight.cpp: /heal, York's health made full in his next update
 void NetHealStep(u8* player);
+bool NetNoSaving();                              // net_save.cpp: a session runs, or it moved York and no save was loaded since
+void NetSaveMoved(const char* what);             // York was moved by the session
+void NetSaveRefused();                           // saves.cpp: a write of dp.sav led nowhere
+void NetSaveRead();                              // saves.cpp: dp.sav is opened for reading
+const wchar_t* NetSaveText();                    // the chat's line about it when a session begins
+void InstallNetSave();
 void NetPlaceText(wchar_t* to, int value);       // "the hotel", "the hotel, outside"; at least 64 characters
 void ChatTell(const wchar_t* text);              // net_coop.cpp: a line of the mod's own in this game's chat
 void NetDayRelease();                            // the session ended: the game has its weather and its clock back

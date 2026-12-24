@@ -388,6 +388,11 @@ void PrepareRead(const char* name) {
 HANDLE WINAPI H_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
                             DWORD flags, HANDLE tmpl) {
     if (IsSavePath(name)) {
+        if ((access & GENERIC_WRITE) && NetNoSaving()) {  // the multiplayer: whatever way the game came here, the file is not touched
+            HANDLE nowhere = r_CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            NetSaveRefused();
+            return nowhere;
+        }
         if ((access & GENERIC_WRITE) && disp == CREATE_ALWAYS) {
             g_writeSince = GetTickCount();
             InterlockedIncrement(&g_writes);
@@ -399,6 +404,7 @@ HANDLE WINAPI H_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_A
             return h;
         } else if ((access & GENERIC_READ) && !(access & GENERIC_WRITE)) {
             PrepareRead(name);
+            NetSaveRead();
         }
     }
     return r_CreateFileA(name, access, share, sa, disp, flags, tmpl);
