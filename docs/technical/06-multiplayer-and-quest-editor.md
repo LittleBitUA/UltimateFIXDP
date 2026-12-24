@@ -33,7 +33,7 @@
 22. [Limits and what is missing](#22-limits-and-what-is-missing)
 23. [DPQuest Studio and `.dpquest` files (0.8.0)](#23-dpquest-studio-and-dpquest-files-080)
 24. [Sources in the code](#24-sources-in-the-code)
-25. [Multiplayer work in progress on main (not released)](#25-multiplayer-work-in-progress-on-main-not-released)
+25. [The multiplayer since 0.8.38](#25-the-multiplayer-since-0838)
 
 Status wording, exactly one of:
 
@@ -350,7 +350,7 @@ Mouse and keyboard work; on a pad, up and down walk the list and A joins the cho
 | The other car's wheels and steering | Only place and three angles are sent. |
 | Cars whose number is 0 | They fall back to car 7; spawning by model is not built. |
 | Residents | Each game runs its own schedule; they agree only as far as the two clocks agree. |
-| More than two players | One figure, one peer address. |
+| More than two players | One figure, one peer address (up to 0.8.37; four players since 0.8.38, section 25). |
 | Indoor cars | The car is shown only outdoors in the town, in free play. |
 
 ---
@@ -680,9 +680,9 @@ For mods, `dpquest` is one of the allowed kinds of file and `quests` one of the 
 
 ---
 
-## 25. Multiplayer work in progress on main (not released)
+## 25. The multiplayer since 0.8.38
 
-Sections 1 to 14 describe the multiplayer of the released versions (protocol 6). Since 2026-11-29 the `main` branch carries a reworked one that speaks **protocol 7** (protocol 9 since 2026-12-24, see below) and has not been released: releases 0.8.6 to 0.8.8 were built from the 0.8.5 code with single fixes on top, so that this work does not reach players before it is confirmed. A game on a released version and one built from `main` do not see each other.
+**Released in 0.8.38 (2026-12-24, protocol 9), experimental.** Up to 0.8.37 the releases carried the multiplayer that sections 1 to 14 describe (protocol 6); this section is the history of what replaced it, written while it was not released. Since 2026-11-29 the `main` branch carries a reworked one that speaks **protocol 7** (protocol 9 since 2026-12-24, see below) and has not been released: releases 0.8.6 to 0.8.8 were built from the 0.8.5 code with single fixes on top, so that this work does not reach players before it is confirmed. A game on a released version and one built from `main` do not see each other.
 
 **What changed in the code.**
 

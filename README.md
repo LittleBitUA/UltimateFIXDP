@@ -32,8 +32,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.37.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: the console's bright spray of the shadows can be rebuilt from the game's own files, and there is a second experimental way to keep the car on four wheels — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.38.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: experimental multiplayer for up to four players, with passengers, a guarded connection and bots to try it alone — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -83,7 +83,7 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 - 🧰 **Cheats** — money, time of day, weather, ammunition, god mode, York flies (F3)
 - 👥 **Play as** another of the game's own playable characters, with its model and motions, in free play
 - 🚗 **Spawner** — any of the game's 16 cars by name in front of York; any item by number and name
-- 🌐 **Multiplayer for two** (_experimental_) — your own server or joining by address; the other player is a second York with his name, weapon, shots and car; chat on T
+- 🌐 **Multiplayer for up to four** (_experimental_) — your own server or joining by address; every other player is a York of their own with a name, weapon, shots and car; rides together, chat on T
 - 🎮 **A partner on the gamepad** (_experimental_) — a first try at local co-op: a second character walks by the gamepad while York keeps the keyboard and mouse
 
 #### Mission editor
@@ -206,14 +206,20 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.38**
+
+- **Multiplayer for up to four players** (_experimental, we ask you to test it_). One player starts a server, up to three join. Every player has a figure of their own, with their name, suit, weapon, shots and car. **F10 → Multiplayer**.
+- **A ride together**: a car takes two passengers, one beside the driver and one behind, with a camera of their own.
+- **Smoother and in step**: the other players' movement, the motions of their bodies, the clock and the weather follow the server; the car has its engine sound; the other players are on the minimap.
+- **A guarded connection**: only numbers and short text go between the games, never a file, a program or a script. Every packet carries a key given to that address, impossible values are refused, and a flood of packets is cut off. It is not encrypted and a server has no password yet, so give your address only to people you know.
+- **Bots to try it alone**: with your own server running, the same page starts a double that repeats you, a walker or a car (the small program `UltimateFix\tools\netbot.exe`).
+- **What is tested**: one player with two bots on one computer, in the open town. In that test the figures, chat, weapons, a shot and the double's car worked; what the test showed to be wrong was fixed afterwards, and those fixes have not been run in the game yet. A game between different computers has not been tried.
+- **Every player needs 0.8.38**: it does not connect to older versions. If you do not use multiplayer, nothing changes for you.
+
 **0.8.37**
 
 - **The shadows' spray as on the Xbox 360** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): when a shadow is hit, the console shows bright magenta drops and the PC version a dark splash. The cause is found in the game's files: the Director's Cut keeps one and the same effect under the five names of the spray effects, with two darkened pictures, where the console has five different effects and bright pictures. The console's set is still in the game's archives in another colour, and the mod can now rebuild it from there when the game starts; the five rebuilt effect files equal the console's byte for byte. **F10 → Game and world → Experimental → "Shadows' spray as on the Xbox 360"**, then restart the game. Nothing is downloaded and the game's files are not changed. Not checked in the game yet. The dark cloud a shadow dies with on the console is a separate difference, and its cause is not found.
 - **A second way to keep the car on four wheels** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): a new row in the same place, **"Full weight of bodies in the physics"**, switches off the division of weight in the game's physics library that 0.8.36 found, instead of pushing the car down. The springs then carry the car's whole weight, which is what "Car's downforce" at Medium reaches by its push; the difference is that this row acts on every car and every loose body of the game, at any speed. It is there for comparison: drive with the downforce, then with this row instead (while it is on, the downforce row does nothing). Also read from the reporter's trace: the inner front wheel leaves the road first because the front suspension has less room to extend than the rear. Not checked in the game.
-
-**0.8.36**
-
-- **The car on two wheels: the cause is found, and the downforce is now strong enough to matter** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): the player who reports on the car's handling sent a full trace of a drive, 20,715 physics steps. It shows that while all four wheels are on the road they carry only a quarter of the car's weight: the game's physics library divides gravity by the number of things the body touches. So the suspension stands almost fully extended, and when the body leans by two degrees in a turn, the inner wheels hang in the air; in half of the cases the first wheel to leave the road is the inner front one. The trace also shows why our earlier rows did not help. The downforce of 0.8.30 added about a tenth to the wheels' load, because a push down is divided the same way and our figure for the car's weight was half the real one. Moving the mass centre makes things worse in both directions. **F10 → Game and world → Experimental → "Car's downforce"** is rebuilt from what was measured: every wheel touching the road carries 1.5, 2 or 3 times what it carries when the car stands, with no push in the air and none at rest, and the mass centre is raised by as much as the push presses the body down, so that it stays level with the road, where the game keeps it. Start with "Medium (x2)". Not checked in the game yet: a drive with "Full car trace to a file" on will show whether the wheels stay down.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -408,8 +414,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.37.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: яскраві консольні бризки тіней можна зібрати з власних файлів гри, і є другий експериментальний спосіб утримати машину на чотирьох колесах — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.38.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: експериментальний мультиплеєр до чотирьох гравців, із пасажирами, захищеним з'єднанням і ботами для проби наодинці — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -459,7 +465,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - 🧰 **Читкоди** — гроші, час доби, погода, набої, невразливість, політ Йорка (F3)
 - 👥 **Грати за** іншого персонажа, за якого гра сама дає грати, з його моделлю й анімаціями, у вільній грі
 - 🚗 **Спавнер** — будь-яка з 16 машин гри за назвою перед Йорком; будь-який предмет за номером і назвою
-- 🌐 **Мультиплеєр на двох** (_експериментально_) — свій сервер або підключення за адресою; інший гравець — другий Йорк з ім'ям, зброєю, пострілами й машиною; чат на T
+- 🌐 **Мультиплеєр до чотирьох гравців** (_експериментально_) — свій сервер або підключення за адресою; кожен інший гравець — окремий Йорк з ім'ям, зброєю, пострілами й машиною; спільні поїздки, чат на T
 - 🎮 **Напарник із ґеймпада** (_експериментально_) — перша проба локального кооперативу: другий персонаж ходить за ґеймпадом, а Йорк лишається на клавіатурі й миші
 
 #### Редактор місій
@@ -580,14 +586,20 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.38**
+
+- **Мультиплеєр до чотирьох гравців** (_експериментально, просимо тестувати_). Один гравець створює сервер, до трьох приєднуються. У кожного своя фігура з ім'ям, костюмом, зброєю, пострілами й машиною. **F10 → Мультиплеєр**.
+- **Поїздка разом**: у машині двоє пасажирів, поруч із водієм і позаду, з власною камерою.
+- **Плавніше й узгоджено**: рух інших гравців та їхні анімації, час і погода йдуть за сервером; машина має звук двигуна; інших гравців видно на мінімапі.
+- **Захищене з'єднання**: між іграми йдуть лише числа й короткий текст, ніколи не файли, програми чи скрипти. Кожен пакет несе ключ, виданий саме цій адресі, неможливі значення відкидаються, потік зайвих пакетів обрізається. З'єднання не зашифроване, і пароля на сервер ще немає, тож давайте адресу лише тим, кого знаєте.
+- **Боти, щоб спробувати наодинці**: коли ваш сервер працює, та сама сторінка запускає двійника, що повторює вас, пішохода або машину (невелика програма `UltimateFix\tools\netbot.exe`).
+- **Що перевірено**: один гравець із двома ботами на одному комп'ютері, у відкритому місті. Фігури, чат, зброя, постріл і машина двійника працювали; вади, які показала ця перевірка, виправлено вже після неї, і в грі ці виправлення ще не запускали. Гру між різними комп'ютерами ще ніхто не пробував.
+- **Усім гравцям потрібна 0.8.38**: зі старішими версіями вона не з'єднується. Якщо мультиплеєром не користуєтеся, для вас нічого не змінюється.
+
 **0.8.37**
 
 - **Бризки тіней, як на Xbox 360** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): коли влучаєте в тінь, на консолі з неї летять яскраві пурпурові краплі, а на ПК видно темну пляму. Причину знайдено у файлах гри: у Director's Cut під п'ятьма назвами ефектів бризок лежить один і той самий ефект із двома затемненими картинками, а на консолі це п'ять різних ефектів і яскраві картинки. Консольний набір зберігся в архівах гри в іншому кольорі, і мод тепер уміє зібрати його звідти під час запуску; п'ять зібраних файлів ефектів збігаються з консольними байт у байт. **F10 → Гра і світ → Експериментальне → «Бризки тіней, як на Xbox 360»**, потім перезапустіть гру. Нічого не завантажується, файли гри не змінюються. У грі ще не перевірено. Темна хмара, з якою тінь гине на консолі, — окрема відмінність, її причину не знайдено.
 - **Другий спосіб утримати машину на чотирьох колесах** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): новий рядок там само, **«Повна вага тіл у фізиці»**, не тисне машину вниз, а вимикає в бібліотеці фізики гри той поділ ваги, який знайшла версія 0.8.36. Пружини тоді несуть усю вагу машини, тобто те саме, чого «Притиск машини до дороги» на рівні «Середній» досягає силою; різниця в тому, що цей рядок діє на всі машини й усі вільні тіла гри, на будь-якій швидкості. Він потрібен для порівняння: проїдьте з притиском, а потім із цим рядком замість нього (поки він увімкнений, рядок притиску нічого не робить). Із запису гравця також видно, чому першим від дороги відривається внутрішнє переднє колесо: передній підвісці лишається менше ходу на розтискання, ніж задній. У грі не перевірено.
-
-**0.8.36**
-
-- **Машина на двох колесах: причину знайдено, а притиск тепер достатньо сильний** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): гравець, який звітує про керування машиною, надіслав повний запис поїздки, 20 715 кроків фізики. Запис показує: поки всі чотири колеса на дорозі, вони несуть лише чверть ваги машини, бо бібліотека фізики гри ділить силу тяжіння на кількість дотиків тіла. Тому підвіска стоїть майже повністю розтиснута, і щойно кузов у повороті нахиляється на два градуси, внутрішні колеса повисають у повітрі; у половині випадків першим від дороги відривається внутрішнє переднє. Із запису видно й те, чому не допомогли наші попередні рядки. Притиск версії 0.8.30 додавав колесам близько десятої частини навантаження: сила, що тисне вниз, ділиться так само, а вагу машини ми порахували вдвічі меншою за справжню. Зміщення центра мас погіршує справу в обидва боки. **F10 → Гра і світ → Експериментальне → «Притиск машини до дороги»** перероблено за виміряним: кожне колесо, що торкається дороги, несе в 1,5, 2 або 3 рази більше, ніж у машини, яка стоїть; у повітрі й на місці сили немає, а центр мас піднімається на стільки, на скільки сила притискає кузов, щоб він лишився на рівні дороги, де його тримає гра. Почніть із «Середній (×2)». У грі ще не перевірено: поїздка з увімкненим «Повним записом машини у файл» покаже, чи тримаються колеса дороги.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
