@@ -21,7 +21,7 @@ typedef void(__attribute__((thiscall)) * CommandFn)(void*);
 void Told() {
     static DWORD at = 0;
     if (at && GetTickCount() - at < 3000) return;
-    at = GetTickCount() | 1u;
+    at = StampNow();
     if (NetMode() != kNetOff)
         ShowNotice(L"Гру не збережено", L"The game is not saved", L"У мультиплеєрі збереження вимкнено. Ваш файл збереження не змінено.",
                    L"Saving is off in the multiplayer. Your save file has not been changed.", 6);

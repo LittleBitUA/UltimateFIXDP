@@ -212,7 +212,7 @@ void Run(int id, const wchar_t* arg) {
         else if (!OnFoot()) Own(L"* спершу вийдіть із машини", L"* get out of the car first");
         else if (wornAt && GetTickCount() - wornAt < 2000) Own(L"* зачекайте дві секунди", L"* wait two seconds");
         else if (ui::WearSuit(number)) {
-            wornAt = GetTickCount() | 1u;
+            wornAt = StampNow();
             wsprintfW(line, En() ? L"* suit %d" : L"* костюм %d", number);
             AddLine(line, kOwnLine);
         }
@@ -229,7 +229,7 @@ void Run(int id, const wchar_t* arg) {
                 Own(L"* попередня зміна ще триває", L"* the last change is still being made");
                 break;
             }
-            switchedAt = GetTickCount() | 1u;
+            switchedAt = StampNow();
             NetSaveMoved("the hero is changed");
             if (who) {
                 Own(L"* інший герой; ще раз /switch поверне Йорка", L"* the other hero; /switch again brings York back");

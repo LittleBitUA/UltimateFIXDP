@@ -65,7 +65,7 @@ void __cdecl FigureEvent(void* object, int event, void* data) {
         if (plain < net::kFirstGun) {  // the ray of a blow is cast in every update of the swing: one hit
             const DWORD now = GetTickCount();
             if (t->blowAt && now - t->blowAt < kBlowGapMs) return;
-            t->blowAt = now | 1u;
+            t->blowAt = (now ? now : 1u);
         }
         if (t->rays && t->item != item) return;  // (one weapon an update)
         t->item = item;
@@ -149,7 +149,7 @@ void HurtStep(u8* player) {
     }
     if (!taken) return;  // asked again in the next update, for two seconds
     g_pain = 0;
-    g_hurtAt = now | 1u;
+    g_hurtAt = (now ? now : 1u);
     if (beaten) {
         *health = full;  // (never a Game Over by a player's hand)
         g_safe = true;
@@ -188,7 +188,7 @@ void __cdecl YorkEvent(void* object, int event, void* data) {
         return;
     }
     *health = full * 0.35f;
-    g_fellAt = GetTickCount() | 1u;
+    g_fellAt = StampNow();
     static int said = 0;
     if (said < 40 && ++said) Log("story: York falls (%d of %d, a blow of %d) and gets up", (int)have, (int)full, (int)((const HitRecord*)data)->damage);
 }

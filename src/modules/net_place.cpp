@@ -37,7 +37,7 @@ void WatchPlace(const u8* game) {
     if (a != zone[0] || (a && b != zone[1])) {
         zone[0] = a;
         zone[1] = b;
-        since = now | 1u;
+        since = (now ? now : 1u);
     } else if (since && now - since > 2000 && said < 30) {
         ++said;
         since = 0;

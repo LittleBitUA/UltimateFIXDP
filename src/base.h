@@ -700,6 +700,8 @@ void NetSaveRead();                              // saves.cpp: dp.sav is opened 
 const wchar_t* NetSaveText();                    // the chat's line about it when a session begins
 void InstallNetSave();
 // net_story.cpp: the co-op story (an experiment)
+// The time as a mark, where 0 means "never". (Not `| 1`: that lies a millisecond ahead, and "how long ago" comes out as weeks.)
+inline DWORD StampNow() { const DWORD t = GetTickCount(); return t ? t : 1u; }
 bool NetStoryOn();                               // a story is played in this session
 bool NetStoryLive();                             // ... and this game is in it
 bool NetStoryHooks();                            // the game's code is as expected, and the switch is on

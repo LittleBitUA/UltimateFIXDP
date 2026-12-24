@@ -752,5 +752,187 @@ private:
     uint32_t key_[kMaxEntries], state_[kMaxEntries];
 };
 
+// ---- The things of a place ----------------------------------------------------------------------------------------------------------
+// Crates, cupboards, windows, wheels: the game keeps a record of 40 bytes for each (its place and number, flags, and what its kind
+// needs: mostly where it stands and how it is turned) and reads it when the thing is made. The records are handed out in the order
+// things are met, like the lists above. Merely asking for one makes an empty record: that is not told. A thing that is pushed
+// writes its place at every update: it is told when it has come to rest.
+
+enum : uint8_t { kStObject = 24 };  // a = part | parts << 8, b = the key, c, d = two words of it
+
+inline bool StoryPlain(uint32_t w) { return (w & 0x7F800000u) != 0x7F800000u; }  // (as a float it is a number, not infinite)
+// Whether two words of a record say something else. Most are floats: a hair's breadth is no news.
+inline bool StoryWordNew(uint32_t a, uint32_t b) {
+    if (a == b) return false;
+    float x, y;
+    __builtin_memcpy(&x, &a, 4);
+    __builtin_memcpy(&y, &b, 4);
+    const auto size = [](float v) { return v < 0 ? -v : v; };
+    const auto usual = [&](uint32_t w, float v) { return w == 0 || w == 0x80000000u || (StoryPlain(w) && size(v) > 0.00001f && size(v) < 1000000.f); };
+    if (!usual(a, x) || !usual(b, y)) return true;
+    const float most = size(x) > size(y) ? size(x) : size(y);
+    return size(x - y) > (most <= 7.f ? 0.1f : 5.f);
+}
+
+class StoryObjects {
+public:
+    static constexpr int kCount = 4608, kWords = 9, kParts = 5;
+    static constexpr uint32_t kRestMs = 400;
+    typedef void (*TellFn)(void* ctx, const StoryMsg& m);
+
+    void Bind(uint8_t* records, TellFn tell, void* ctx) {
+        base_ = records;
+        tell_ = tell;
+        ctx_ = ctx;
+        refused_ = 0;
+        for (Part& p : part_) p.next = 0;
+        for (int i = 0; i < kCount; ++i) {
+            Read(i, &seen_[i]);
+            told_[i] = seen_[i];
+            since_[i] = 0;
+        }
+    }
+    void MoveTo(uint8_t* records) {
+        base_ = records;
+        for (int i = 0; i < kCount; ++i) {
+            Write(i, told_[i]);
+            seen_[i] = told_[i];
+            since_[i] = 0;
+        }
+    }
+    void Empty() {
+        const Record none = Free();
+        for (int i = 0; i < kCount; ++i) {
+            Write(i, none);
+            seen_[i] = told_[i] = none;
+            since_[i] = 0;
+        }
+        for (Part& p : part_) p.next = 0;
+    }
+    // `quiet`: a mirrored scene runs, what it changes changes in every game.
+    int Look(uint32_t now, bool quiet = false) {
+        int told = 0;
+        for (int i = 0; i < kCount; ++i) {
+            Record r;
+            Read(i, &r);
+            const bool same = Same(r, seen_[i]);
+            if (same && !since_[i]) continue;
+            if (!same) {
+                if (r.key != told_[i].key) told_[i] = Blank(r.key);
+                seen_[i] = r;
+                since_[i] = (now ? now : 1u);
+            }
+            if (quiet || IsFree(r.key)) {
+                told_[i] = r;
+                since_[i] = 0;
+                continue;
+            }
+            if (r.w[0] == told_[i].w[0] && now - since_[i] < kRestMs) continue;  // (the flags go out at once)
+            since_[i] = r.w[0] == told_[i].w[0] ? 0 : since_[i];
+            if (!News(r, told_[i])) continue;
+            told_[i] = r;
+            Tell(r, tell_, ctx_);
+            ++told;
+        }
+        return told;
+    }
+    // Every record that says something, those of `place` (its first two bytes) first, in at most `room` messages. How many were left out.
+    int TellAll(uint32_t now, uint16_t place, int room, TellFn to, void* ctx) {
+        Look(now);
+        int left = 0;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int i = 0; i < kCount; ++i) {
+                const Record& r = seen_[i];
+                if (IsFree(r.key) || ((uint16_t)r.key == place) != (pass == 0) || !News(r, Blank(r.key))) continue;
+                if (room < Parts(r)) { ++left; continue; }
+                room -= Parts(r);
+                Tell(r, to, ctx);
+            }
+        return left;
+    }
+    // A part of another game's record. True: it is in order (the server passes it on); the record is written with its last part.
+    bool Take(const StoryMsg& m) {
+        const int at = m.a & 0xFF, all = m.a >> 8;
+        if (m.kind != kStObject || m.who >= 4 || all < 1 || all > kParts || at >= all || IsFree(m.b) || (m.b & 0xFF) >= 0x60 || (m.b >> 8 & 0xFF) >= 8 ||
+            (at > 0 && !StoryPlain(m.c)) || !StoryPlain(m.d)) {
+            ++refused_;
+            return false;
+        }
+        Part& p = part_[m.who];
+        if (at == 0) {
+            p.r = Blank(m.b);
+            p.all = (uint8_t)all;
+        } else if (at != p.next || all != p.all || m.b != p.r.key) {
+            p.next = 0;
+            ++refused_;
+            return false;
+        }
+        p.r.w[at * 2] = m.c;
+        if (at * 2 + 1 < kWords) p.r.w[at * 2 + 1] = m.d;
+        p.next = (uint8_t)(at + 1);
+        if (p.next < all) return true;
+        p.next = 0;
+        int room = -1, found = -1;
+        for (int i = 0; i < kCount && found < 0; ++i) {
+            Record r;
+            Read(i, &r);
+            if (r.key == m.b) found = i;
+            else if (room < 0 && IsFree(r.key)) room = i;
+        }
+        if (found < 0) found = room;
+        if (found < 0) { ++refused_; return true; }
+        Write(found, p.r);
+        seen_[found] = told_[found] = p.r;
+        since_[found] = 0;
+        return true;
+    }
+    uint32_t Refused() const { return refused_; }
+
+private:
+    struct Record { uint32_t key, w[kWords]; };
+    struct Part { Record r; uint8_t next, all; };
+    static bool IsFree(uint32_t key) { return (key >> 16) >= 0x8000u; }
+    static Record Blank(uint32_t key) { Record r = Record(); r.key = key; return r; }
+    static Record Free() { return Blank(0xFFFFFFFFu); }
+    static bool Same(const Record& a, const Record& b) {
+        if (a.key != b.key) return false;
+        for (int k = 0; k < kWords; ++k) if (a.w[k] != b.w[k]) return false;
+        return true;
+    }
+    static bool News(const Record& a, const Record& b) {
+        if (a.w[0] != b.w[0]) return true;
+        for (int k = 1; k < kWords; ++k) if (StoryWordNew(a.w[k], b.w[k])) return true;
+        return false;
+    }
+    static int Parts(const Record& r) {
+        int n = kWords;
+        while (n > 1 && !r.w[n - 1]) --n;
+        return (n + 1) / 2;
+    }
+    static void Tell(const Record& r, TellFn to, void* ctx) {
+        for (int k = 1; k < kWords; ++k) if (!StoryPlain(r.w[k])) return;  // (not a number: a thing on its way out of the world)
+        const int all = Parts(r);
+        for (int k = 0; k < all; ++k) {
+            StoryMsg m = {};
+            m.kind = kStObject;
+            m.a = (uint16_t)(k | all << 8);
+            m.b = r.key;
+            m.c = r.w[k * 2];
+            m.d = k * 2 + 1 < kWords ? r.w[k * 2 + 1] : 0;
+            to(ctx, m);
+        }
+    }
+    void Read(int i, Record* r) const { __builtin_memcpy(r, base_ + i * 40, 40); }
+    void Write(int i, const Record& r) { __builtin_memcpy(base_ + i * 40, &r, 40); }
+    uint8_t* base_ = nullptr;
+    TellFn tell_ = nullptr;
+    void* ctx_ = nullptr;
+    uint32_t refused_ = 0;
+    Part part_[4];
+    Record seen_[kCount], told_[kCount];
+    uint32_t since_[kCount];
+};
+static_assert(sizeof(uint32_t) * (1 + StoryObjects::kWords) == 40, "the game's record of a thing");
+
 }  // namespace net
 }  // namespace ufx

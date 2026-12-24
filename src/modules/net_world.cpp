@@ -57,7 +57,7 @@ void ChosenDay() {
     if ((g_dayAsk < 0 && !g_skyAsk) || !FreePlay()) return;
     if (g_dayAsk >= 0) {
         CheatSetTime(g_dayAsk / 60, g_dayAsk % 60);
-        g_daySetAt = GetTickCount() | 1u;
+        g_daySetAt = StampNow();
         g_dayAsk = -1;
         return;  // (the weather one update later: setting the time puts the hour's own weather in place)
     }
@@ -71,7 +71,7 @@ void NetDaySet(int minute) {
     if (minute < 0 || minute > 1439) return;
     NetSaveMoved("the time is set");
     g_dayAsk = minute;
-    g_daySetAt = GetTickCount() | 1u;
+    g_daySetAt = StampNow();
 }
 void NetDayStop(bool stop) {
     if (stop == (g_cfg.cheatClockStop != 0)) return;

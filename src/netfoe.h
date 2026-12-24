@@ -16,6 +16,10 @@ namespace net {
 constexpr uint32_t kFoesMark = 0x46584655u;
 constexpr int kFoesPerPacket = 20, kFoesMax = 160;
 constexpr uint32_t kFoeSendMs = 100, kFoeSilentMs = 1500, kFoeWaitMs = 1000, kFoeGiveMs = 1500, kFoeLagMs = 130;
+// The enemies the open country makes by itself have no number in the files: the game that made one gives it a number above those.
+constexpr uint32_t kFoeForgetMs = 10000;
+inline bool Made(uint16_t key) { return key >= 0x8000u && key != 0xFFFFu; }
+inline uint16_t MadeKey(int player, uint32_t serial) { const uint16_t k = (uint16_t)(0x8000u | (uint32_t)(player & 3) << 12 | (serial & 0xFFFu)); return k; }
 enum FoeFlag : uint8_t { kFoeDead = 1 };
 
 struct FoeWire {
@@ -61,7 +65,7 @@ public:
         uint16_t key;
         uint8_t leader, epoch, to;
         bool used, heard, dead, told;
-        uint32_t since, heardAt, giveAt, movedAt, lossAt;
+        uint32_t since, heardAt, giveAt, movedAt, lossAt, askedAt;
         FoeWire last;
         float from[3], at[3];   // the two last places told
         uint16_t fromYaw, atYaw;
@@ -90,6 +94,7 @@ public:
     Role Ask(uint16_t key, uint8_t others, uint32_t now) {
         Foe* f = Get(key, now);
         if (!f) return kLead;  // (no room: each game its own, as without a session)
+        f->askedAt = now;
         others &= (uint8_t)~(1u << me_);
         if (f->leader == me_) {
             return kLead;
@@ -140,7 +145,7 @@ public:
     const Foe* At(uint16_t key) const { return Find(key); }
     // Health was lost here or somebody told of a loss: what the leader says of it is old for a moment.
     void Loss(uint16_t key, uint32_t now) {
-        if (Foe* f = Get(key, now)) f->lossAt = now | 1u;
+        if (Foe* f = Get(key, now)) f->lossAt = (now ? now : 1u);
     }
     // The health a follower should have: his own, or the leader's when nothing is under way.
     int Health(uint16_t key, int own, uint32_t now) const {
@@ -201,7 +206,7 @@ public:
 
     // The datagrams of a leader: Begin, Add for each enemy he leads (those it returns true for go in), End when it is time.
     bool Due(uint32_t now) const { return !sentAt_ || now - sentAt_ >= kFoeSendMs; }
-    void Sent(uint32_t now) { sentAt_ = now | 1u; }
+    void Sent(uint32_t now) { sentAt_ = (now ? now : 1u); }
     // Which of this game's enemies are told in this datagram: all while they fit, else by turns.
     int First(int leading) {
         if (leading <= kFoesPerPacket - 2) return 0;
@@ -246,6 +251,15 @@ private:
         if (key == 0xFFFF) return nullptr;
         for (Foe& f : foe_) {
             if (f.used) continue;
+            f = Foe();
+            f.used = true;
+            f.key = key;
+            f.leader = f.to = 0xFF;
+            f.since = f.heardAt = now;
+            return &f;
+        }
+        for (Foe& f : foe_) {  // full: a made one nobody has seen or spoken of for a while gives way (those of the files stay known as dead)
+            if (!Made(f.key) || now - f.askedAt < kFoeForgetMs || now - f.heardAt < kFoeForgetMs || now - f.since < kFoeForgetMs) continue;
             f = Foe();
             f.used = true;
             f.key = key;

@@ -1,7 +1,9 @@
 // Multiplayer: the enemies of the shared story. The rules (who leads which one, what is told) are portable and tested: netfoe.h.
 //
 //   which one    an enemy that stands in the files of his place has a number there (node +2Ah, the game's own key for its save).
-//                The ones the game makes by itself, at night in the open, have none and stay each game's own.
+//                The ones the game makes by itself, at night in the open, have none: the game that made one gives it a number and
+//                tells what it is (kStFoeMade), and the others make the same one where it stands. The game's own limit (three at a
+//                time) counts those too, so two players do not meet twice as many.
 //   the leader   his game runs the enemy as ever: he sees, chases, grips and hurts that game's York only.
 //   the others   call the game's step with the enemy paused (+1Ch bit 4, the way its scripts hold one still: the ground, the shadow
 //                and the fade go on, the thinking does not), then put him where the leader's stands, in his motion.
@@ -21,7 +23,7 @@ using net::FoeBook;
 using net::FoeWire;
 using net::StoryMsg;
 
-enum : u8 { kStFoeHit = 48, kStFoeDead = 49, kStBossHit = 50 };
+enum : u8 { kStFoeHit = 48, kStFoeDead = 49, kStBossHit = 50, kStFoeMade = 51 };
 constexpr u32 kAreaOff = 0x834FE0;
 constexpr int kNear = 64;
 
@@ -34,6 +36,16 @@ struct Known {
     DWORD first, seen;
 } g_known[kNear];
 FoeBook g_book;
+struct MadeFoe {
+    u8* npc;          // null: he does not stand here (not yet, or this game took him away: York was far)
+    u32 handle;
+    u16 key;
+    u8 subtype, group, model, weapon, bits;
+    u16 place;
+    DWORD at;         // when he came to be known, or went
+    bool used;
+} g_made[32];
+u32 g_madeSerial = 0;
 struct Led { u16 key; FoeWire w; DWORD at; } g_led[kNear];
 int g_ledCount = 0;
 u32 g_seq = 0;
@@ -99,6 +111,90 @@ void Tell(u8 kind, u16 key, u32 flags, u32 c) {
     if (NetMode() == kNetHost)
         for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
     else NetStoryTell(0, m);
+}
+
+u8* Object(u32 handle) {
+    void* table = *(void* volatile*)(uintptr_t)0xBD7670;
+    return !table || handle == 0xFFFFFFFFu ? nullptr : ((u8*(THISCALL*)(void*, u32))(uintptr_t)0x6C5FD0)(table, handle);
+}
+MadeFoe* MadeSlot(u16 key) {
+    MadeFoe* free = nullptr;
+    for (MadeFoe& m : g_made) {
+        if (m.used && m.key == key) return nullptr;
+        if (!m.used && !free) free = &m;
+    }
+    return free;
+}
+void TellMade(const MadeFoe& f) {
+    StoryMsg m = {};
+    m.kind = kStFoeMade;
+    m.who = (u8)(NetMyNumber() < 0 ? 0 : NetMyNumber());
+    m.a = f.key;
+    m.b = (u32)Area() | (u32)Variant() << 8 | (u32)f.subtype << 16 | (u32)f.group << 24;
+    m.c = (u32)f.model | (u32)f.weapon << 8 | (u32)f.bits << 16;
+    m.d = f.place;
+    if (NetMode() == kNetHost)
+        for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
+    else NetStoryTell(0, m);
+}
+int NodeOf(u16 place) {  // the node of the files a made one belongs to, -1 = there is none such here
+    if (!*(volatile u8*)(uintptr_t)0x1437A24) return -1;
+    const int node = *(volatile u16*)(uintptr_t)0x1438B9E + (int)place, count = *(volatile int*)(uintptr_t)0x1437A28;
+    return place < 0x4000 && node < count && *(const void* volatile*)(uintptr_t)0x1437A38 ? node : -1;
+}
+// Another game's made enemy is made here too, where he is now.
+void MakeHere(MadeFoe& f, const float at[3], DWORD now) {
+    f.at = now;
+    const int node = NodeOf(f.place);
+    void* main = *(void* volatile*)(uintptr_t)0x138A760;
+    if (node < 0 || !main) {
+        f.used = false;
+        return;
+    }
+    alignas(16) u8 rec[0x40] = {};
+    for (int i = 0; i < 3; ++i) *(float*)(rec + 4 * i) = at[i];
+    *(float*)(rec + 0xC) = 1.f;
+    *(u32*)(rec + 0x28) = 0x40000000u | (f.bits & 1 ? 0x80u : 0u) | (f.bits & 2 ? 0x100u : 0u);
+    *(u32*)(rec + 0x2C) = *(const volatile u32*)(*(const u8* volatile*)(uintptr_t)0x1437A38 + node * 0x3C + 0x2C);
+    rec[0x30] = 3;
+    rec[0x31] = f.subtype;
+    rec[0x32] = f.model;
+    rec[0x33] = f.weapon;
+    rec[0x34] = f.group;
+    *(u16*)(rec + 0x3C) = f.place;
+    u8* npc = ((u8*(THISCALL*)(void*, void*, int))(uintptr_t)0x4AB200)(main, rec, -1);
+    if (!npc) return;  // (tried again in a while)
+    f.npc = npc;
+    f.handle = *(volatile u32*)(npc + 0x3C);
+    if (Say()) Log("enemies: number %04X of another player's night stands here too", f.key);
+}
+u16 KeyOfMade(u8* npc) {
+    for (const MadeFoe& m : g_made)
+        if (m.used && m.npc == npc && m.handle == *(volatile u32*)(npc + 0x3C)) return m.key;
+    return 0xFFFF;
+}
+void MadeStep(u8 before, DWORD now) {
+    const u8* york = York();
+    for (MadeFoe& m : g_made) {
+        if (!m.used) continue;
+        const FoeBook::Foe* f = g_book.At(m.key);
+        if (m.npc && Object(m.handle) != m.npc) {  // gone from here
+            m.npc = nullptr;
+            m.at = now;
+        }
+        if (m.npc) {
+            if ((g_others & ~before) && f && f->leader == g_book.Me() && !f->dead) TellMade(m);  // somebody came
+            continue;
+        }
+        if ((f && f->dead) || now - m.at > 12000 || (f && f->heard && now - f->heardAt > 10000)) {
+            m.used = false;
+            continue;
+        }
+        if (!f || !f->heard || !york || f->leader == g_book.Me() || now - f->heardAt > 1000 || now - m.at < 100) continue;
+        const float x = f->at[0] - *(const volatile float*)(york + 0x58), z = f->at[2] - *(const volatile float*)(york + 0x60);
+        if (x * x + z * z < 500.f * 500.f) MakeHere(m, f->at, now);
+        else m.at = now;  // (he waits for York to come nearer)
+    }
 }
 
 bool Reels(int state) { return state >= 0xF && state <= 0x13; }
@@ -169,13 +265,26 @@ void Lead(u8* npc, u16 key, DWORD now) {
 
 bool Active() { return g_cfg.netFoes && NetStoryLive() && Game() && *(volatile int*)(uintptr_t)kGameplayModeVa == 3; }
 
+u8* THISCALL MakeHook(void* main, u8* rec, int parent) {
+    u8* npc = ((u8*(THISCALL*)(void*, void*, int))(uintptr_t)0x4AB200)(main, rec, parent);
+    if (!npc || !Active() || rec[0x30] != 3) return npc;
+    const u16 key = net::MadeKey(NetMyNumber(), ++g_madeSerial);
+    MadeFoe* m = MadeSlot(key);
+    if (!m) return npc;
+    const u32 flags = *(u32*)(rec + 0x28);
+    *m = {npc, *(volatile u32*)(npc + 0x3C), key, rec[0x31], rec[0x34], rec[0x32], rec[0x33], (u8)((flags & 0x80 ? 1 : 0) | (flags & 0x100 ? 2 : 0)), *(u16*)(rec + 0x3C), GetTickCount(), true};
+    if (g_others) TellMade(*m);
+    return npc;
+}
+
 void THISCALL StepHook(u8* npc) {
     typedef void(THISCALL * Fn)(void*);
     const Fn original = (Fn)g_stepWas;
     if (!Active()) return original(npc);
     const int kind = Kind(npc);
     if (kind != 3 && kind != 4) return original(npc);
-    const u16 key = KeyOf(npc);
+    u16 key = KeyOf(npc);
+    if (key == 0xFFFF && kind == 3) key = KeyOfMade(npc);
     if (key == 0xFFFF) return original(npc);
     const DWORD now = GetTickCount();
     g_book.Enter(Area(), Variant());
@@ -264,10 +373,17 @@ void Bosses() {
 
 // From the story's channel (net_story.cpp), on the game's thread between two updates. False: not a record of this module.
 bool NetFoeTake(const StoryMsg& m) {
-    if (m.kind < kStFoeHit || m.kind > kStBossHit) return false;
+    if (m.kind < kStFoeHit || m.kind > kStFoeMade) return false;
     if (!Active() || (m.b & 0xFFFF) != ((u32)Area() | (u32)Variant() << 8)) return true;
     const DWORD now = GetTickCount();
     g_book.Enter(Area(), Variant());
+    if (m.kind == kStFoeMade) {
+        const u8 subtype = (u8)(m.b >> 16), model = (u8)m.c, weapon = (u8)(m.c >> 8), bits = (u8)(m.c >> 16);
+        // only what the game's own maker (4B3570) can put together
+        if (!net::Made(m.a) || (m.a >> 12 & 3) == (u32)g_book.Me() || subtype > 5 || model < 1 || model > 6 || weapon < 2 || weapon > 8 || bits > 2 || m.d > 0xFFFF || NodeOf((u16)m.d) < 0) return true;
+        if (MadeFoe* f = MadeSlot(m.a)) *f = {nullptr, 0xFFFFFFFFu, m.a, subtype, (u8)(m.b >> 24), model, weapon, bits, (u16)m.d, now, true};
+        return true;
+    }
     if (m.kind == kStFoeDead) {
         g_book.Died(m.a, now);
         return true;
@@ -315,9 +431,11 @@ void NetFoeStep() {
     if (NetMyNumber() >= 0) g_book.SetMe(NetMyNumber());
     if (g_book.Enter(Area(), Variant())) {
         for (Known& k : g_known) k = {};
+        for (MadeFoe& f : g_made) f = {};
         g_ledCount = 0;
         g_boss = nullptr;
     }
+    const u8 before = g_others;
     g_others = 0;
     for (int n = 0; n < net::kMaxPlayers; ++n) {
         NetPeerState s;
@@ -327,6 +445,7 @@ void NetFoeStep() {
     }
     net::WireFoes p;
     while (NetFoesNext(&p)) g_book.Take(p, now);
+    MadeStep(before, now);
     Bosses();
     for (int i = 0; i < g_ledCount;) {  // the ones that are gone, or led by somebody else now
         if (now - g_led[i].at > 200) g_led[i] = g_led[--g_ledCount];
@@ -351,6 +470,7 @@ void NetFoeStep() {
 void NetFoeForget() {
     g_book.Clear();
     for (Known& k : g_known) k = {};
+    for (MadeFoe& f : g_made) f = {};
     g_ledCount = 0;
     g_boss = nullptr;
     g_others = 0;
@@ -360,8 +480,9 @@ void InstallNetFoe() {
     if (!g_cfg.netStory) return;
     NetFoeForget();
     static const struct { u32 va; u8 bytes[8]; } calls[] = {
-        {0x480210, {0x80, 0xB9, 0x27, 0x06, 0x00, 0x00, 0x01, 0x75}}, {0x47A160, {0xD9, 0x44, 0x24, 0x04, 0x56, 0x51, 0xD9, 0x1C}}, {0x4A0740, {0x56, 0x8B, 0xF1, 0x66, 0x83, 0xBE, 0x6E, 0x06}}};
-    bool ok = BytesMatch(kSiteFoeStep.va, kSiteFoeStep.bytes, kSiteFoeStep.len);
+        {0x480210, {0x80, 0xB9, 0x27, 0x06, 0x00, 0x00, 0x01, 0x75}}, {0x47A160, {0xD9, 0x44, 0x24, 0x04, 0x56, 0x51, 0xD9, 0x1C}}, {0x4A0740, {0x56, 0x8B, 0xF1, 0x66, 0x83, 0xBE, 0x6E, 0x06}},
+        {0x4AB200, {0x51, 0x8B, 0x4C, 0x24, 0x08, 0x0F, 0xBE, 0x41}}};
+    bool ok = BytesMatch(kSiteFoeStep.va, kSiteFoeStep.bytes, kSiteFoeStep.len) && BytesMatch(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len);
     for (const auto& c : calls) ok = ok && BytesMatch(c.va, c.bytes, 8);
     u8* stub = ok ? AllocStub(16) : nullptr;
     if (stub) {
@@ -370,7 +491,7 @@ void InstallNetFoe() {
         stub[s.len] = 0xE9;
         PutRel32(stub + s.len + 1, (u32)(uintptr_t)stub + s.len + 5, s.va + s.len);
         g_stepWas = stub;
-        g_ready = PatchJump(s.va, s.bytes, s.len, (const void*)StepHook);
+        g_ready = PatchJump(s.va, s.bytes, s.len, (const void*)StepHook) && PatchCall(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len, (const void*)MakeHook);
     }
     Log("enemies: the shared story's enemies are %s%s", g_ready ? "ready" : "not ready, the game's code differs", g_ready && !g_cfg.netFoes ? " (switched off)" : "");
 }

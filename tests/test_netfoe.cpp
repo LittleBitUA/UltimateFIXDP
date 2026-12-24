@@ -177,6 +177,7 @@ int main() {
         CHECK(b->Where(9, 1500, pos, &yaw) && std::abs(pos[0] - 10.f) < 0.01f);
         CHECK(b->Health(9, 70, 1150) == 50);
         b->Loss(9, 1150);
+        CHECK(b->Health(9, 40, 1150) == 40);  // in the same millisecond too
         CHECK(b->Health(9, 40, 1200) == 40);
         CHECK(b->Health(9, 40, 2700) == 50);
         p.foe[0].pos[0] = 500;
@@ -227,6 +228,16 @@ int main() {
         for (int k = 0; k < 400; ++k) b->Ask((uint16_t)k, 1, 1000);
         CHECK(b->Ask(399, 1, 1010) == FoeBook::kLead);
         CHECK(b->Ask(3, 1, 1010) == FoeBook::kWait);
+        // a long night in one place: a thousand made ones, each gone before the next: there is always room
+        b->Clear();
+        b->Enter(5, 1);
+        CHECK(!Made(5) && !Made(0xFFFF) && Made(MadeKey(3, 4095)) && MadeKey(0, 4096) == MadeKey(0, 0) && MadeKey(1, 0) != MadeKey(2, 0));
+        for (int k = 0; k < 100; ++k) b->Died((uint16_t)k, 1000);
+        for (uint32_t k = 0; k < 1000; ++k) {
+            const uint32_t now = 1000 + k * 1000;
+            CHECK(b->Ask(MadeKey(1, k), 1, now) == FoeBook::kWait && b->At(MadeKey(1, k)));
+        }
+        for (int k = 0; k < 100; ++k) CHECK(b->Dead((uint16_t)k));
     }
     std::printf("netfoe: %d of %d checks failed\n", g_bad, g_all);
     return g_bad ? 1 : 0;

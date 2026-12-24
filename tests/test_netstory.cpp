@@ -338,8 +338,81 @@ static void KindTests() {
     CHECK(!memcmp(guard, a + 128, 128) && la.Refused() > 3);
 }
 
+// The things of a place: a's changes reach b, a push is told once it is over, nothing goes to and fro.
+static void ObjectTests() {
+    constexpr int kSize = StoryObjects::kCount * 40;
+    static uint8_t a[kSize + 64], b[kSize + 64];
+    static StoryObjects oa, ob;
+    memset(a, 0, sizeof a); memset(b, 0, sizeof b);
+    for (int i = 0; i < StoryObjects::kCount; ++i) memset(a + i * 40, 0xFF, 4), memset(b + i * 40, 0xFF, 4);
+    oa.Bind(a, Note, nullptr); ob.Bind(b, Note, nullptr);
+    const auto put = [](uint8_t* t, int i, uint32_t key, uint32_t flags) { memcpy(t + i * 40, &key, 4); memcpy(t + i * 40 + 4, &flags, 4); };
+    const auto num = [](uint8_t* t, int i, int off, float v) { memcpy(t + i * 40 + off, &v, 4); };
+    const auto send = [](StoryObjects& to) { int n = 0; for (int i = 0; i < g_toldCount; ++i) n += to.Take(g_told[i]); g_toldCount = 0; return n; };
+    g_toldCount = 0;
+    put(a, 3, 0x00120304, 0);                          // only asked for
+    CHECK(oa.Look(1000) == 0 && oa.Look(2000) == 0);
+    put(a, 3, 0x00120304, 2);                          // a cupboard is opened: at once, one message
+    CHECK(oa.Look(2100) == 1 && g_toldCount == 1 && send(ob) == 1 && ob.Look(2100) == 0);
+    CHECK(!memcmp(b, a + 3 * 40, 40));
+    // a crate is pushed for two seconds: nothing until it rests, then once
+    put(a, 5, 0x00130304, 0x4000000);
+    CHECK(oa.Look(3000) == 1); send(ob);
+    int told = 0;
+    for (int t = 0; t < 20; ++t) { num(a, 5, 8, 100.f + (float)t * 3.f); num(a, 5, 0x24, 0.7f); told += oa.Look(3100 + (uint32_t)t * 100); }
+    CHECK(told == 0);
+    for (int t = 0; t < 10; ++t) told += oa.Look(5100 + (uint32_t)t * 100);
+    CHECK(told == 1 && g_toldCount == 5 && send(ob) == 5 && !memcmp(b + 40, a + 5 * 40, 40));
+    // there it settles by a hair and writes its own: no answer; moved in earnest: an answer
+    num(b, 1, 8, 158.f);
+    for (int t = 0; t < 10; ++t) CHECK(ob.Look(7000 + (uint32_t)t * 100) == 0);
+    num(b, 1, 8, 190.f);
+    for (int t = 0; t < 10; ++t) told += ob.Look(8000 + (uint32_t)t * 100);
+    CHECK(told == 2); send(oa);
+    { float v; memcpy(&v, a + 5 * 40 + 8, 4); CHECK(v == 190.f); }
+    // a small whole number in place of a float
+    put(a, 7, 0x00140304, 1);
+    { const uint32_t whole = 3; memcpy(a + 7 * 40 + 8, &whole, 4); }
+    CHECK(oa.Look(9000) == 1 && send(ob) == 1 && !memcmp(b + 2 * 40, a + 7 * 40, 40));
+    // a mirrored scene's changes and a place that is cleared are not told
+    put(a, 3, 0x00120304, 6);
+    CHECK(oa.Look(9100, true) == 0 && oa.Look(9900) == 0);
+    memset(a + 3 * 40, 0xFF, 4); memset(a + 3 * 40 + 4, 0, 36);
+    CHECK(oa.Look(9950) == 0 && oa.Look(12000) == 0 && g_toldCount == 0);
+    // all of it to one who comes: his place first, no more than there is room for
+    static uint8_t c[kSize + 64];
+    static StoryObjects oc;
+    for (int i = 0; i < StoryObjects::kCount; ++i) memset(c + i * 40, 0xFF, 4);
+    oc.Bind(c, Note, nullptr);
+    put(a, 9, 0x00150107, 1);
+    CHECK(oa.Look(13000) == 1);
+    g_toldCount = 0;
+    CHECK(oa.TellAll(13000, 0x0107, 100, Note, nullptr) == 0 && g_toldCount == 7 && g_told[0].b == 0x00150107 && send(oc) == 7);
+    CHECK(oa.TellAll(13000, 0x0107, 3, Note, nullptr) == 1 && g_toldCount == 2);
+    g_toldCount = 0;
+    // what makes no sense
+    StoryMsg m = {};
+    m.kind = kStObject; m.a = 0x100; m.b = 0xFFFF0304u;
+    CHECK(!ob.Take(m));
+    m.b = 0x00120370; CHECK(!ob.Take(m));                    // no such area
+    m.b = 0x00120304; m.a = 0x600; CHECK(!ob.Take(m));       // more parts than a record has
+    m.a = 0x201; CHECK(!ob.Take(m));                         // the second without the first
+    m.a = 0x100; m.d = 0x7FC00000; CHECK(!ob.Take(m));       // not a number
+    m.a = 0x100; m.d = 0; m.who = 9; CHECK(!ob.Take(m));
+    m.who = 1; m.a = 0x200; CHECK(ob.Take(m)); m.b = 0x00190304; m.a = 0x201; CHECK(!ob.Take(m));  // half of one, half of another
+    const uint32_t before = ob.Refused();
+    memset(b + kSize, 0x55, 64);
+    m.a = 0x100; m.c = 1;
+    for (uint32_t k = 0; k < 5000; ++k) { m.b = (k + 100) << 16 | 0x0204; ob.Take(m); }
+    for (int i = 0; i < 64; ++i) CHECK(b[kSize + i] == 0x55);
+    CHECK(ob.Refused() > before);  // full
+    oa.Empty();
+    for (int i = 0; i < StoryObjects::kCount; ++i) CHECK(a[i * 40 + 3] == 0xFF);
+}
+
 int main() {
     KindTests();
+    ObjectTests();
     LinkTests();
     StateTests();
     if (g_failed) { printf("netstory: %d checks failed\n", g_failed); return 1; }

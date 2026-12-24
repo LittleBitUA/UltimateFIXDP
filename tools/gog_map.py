@@ -9,7 +9,7 @@ alignment, and every expected byte run is read from the GOG file at the translat
 one: the two may differ only where an address or a relative branch moved. Anything that cannot be proven stops the run.
 The build itself does not need the executables: tools/gog_apply.py applies the table.
 """
-import bisect, collections, glob, json, os, re, struct, sys
+import bisect, collections, glob, hashlib, json, marshal, os, re, struct, sys
 
 import capstone
 
@@ -140,11 +140,31 @@ def align(ta, tg, k=6):
 class Map:
     def __init__(self, steam, gog):
         self.s, self.g = steam, gog
+        # The alignment depends on the two executables and on this file alone, so it is kept in build/ under their hash.
+        h = hashlib.sha256(open(os.path.abspath(__file__), 'rb').read() + capstone.__version__.encode())
+        h.update(hashlib.sha256(steam.b).digest() + hashlib.sha256(gog.b).digest())
+        kept = os.path.join(ROOT, 'build', 'gog_align_%s.bin' % h.hexdigest()[:16])
+        try:
+            with open(kept, 'rb') as f:
+                self.code, votes = marshal.load(f)
+        except (OSError, ValueError, EOFError, TypeError):
+            self.code, votes = self.read_both(steam, gog)
+            os.makedirs(os.path.dirname(kept), exist_ok=True)
+            with open(kept + '.new', 'wb') as f:
+                marshal.dump((self.code, votes), f)
+            os.replace(kept + '.new', kept)
+        self.starts = sorted(self.code)
+        self.votes = {u: collections.Counter(v) for u, v in votes.items()}
+        self.refs = sorted(self.votes)
+        self.iat = {va: gog.imports.get(name) for name, va in steam.imports.items()}
+        self.notes = []
+
+    @staticmethod
+    def read_both(steam, gog):
         ta, aa = tokens(steam)
         tg, ag = tokens(gog)
         m = align(ta, tg)
-        self.code = {aa[i]: ag[j] for i, j in enumerate(m) if j is not None}
-        self.starts = sorted(self.code)
+        code = {aa[i]: ag[j] for i, j in enumerate(m) if j is not None}
         votes = collections.defaultdict(collections.Counter)
         for i, j in enumerate(m):
             if j is None:
@@ -165,10 +185,7 @@ class Map:
                     v = (v + q.address + q.size) & 0xFFFFFFFF
                 if IMG[0] <= u < IMG[1]:
                     votes[u][v] += 1
-        self.votes = votes
-        self.refs = sorted(votes)
-        self.iat = {va: gog.imports.get(name) for name, va in steam.imports.items()}
-        self.notes = []
+        return code, {u: dict(v) for u, v in votes.items()}
 
     def tr(self, va):
         """The GOG address of a Steam address, or None."""

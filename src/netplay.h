@@ -396,7 +396,7 @@ private:
             if (q.dsb == e.dsb && q.ev == e.ev) { p = &q; break; }
             if (q.at == 0 || (p->at && (int32_t)(q.at - p->at) < 0)) p = &q;
         }
-        *p = {e.dsb, e.ev, now | 1u};
+        *p = {e.dsb, e.ev, (now ? now : 1u)};
     }
     void Tell(uint8_t kind, uint16_t serial) {
         StoryMsg m = {};
