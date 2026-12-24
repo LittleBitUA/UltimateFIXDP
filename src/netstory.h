@@ -820,6 +820,7 @@ public:
         tell_ = tell;
         ctx_ = ctx;
         refused_ = 0;
+        broke_ = 0;
         for (Part& p : part_) p.next = 0;
         for (int i = 0; i < kCount; ++i) {
             Read(i, &seen_[i]);
@@ -916,14 +917,25 @@ public:
         }
         if (found < 0) found = room;
         if (found < 0) { ++refused_; return true; }
+        Record was;
+        Read(found, &was);
+        broke_ = (p.r.w[0] & kBroken) && !(was.key == p.r.key && (was.w[0] & kBroken)) ? p.r.key : 0;
         Write(found, p.r);
         seen_[found] = told_[found] = p.r;
         since_[found] = 0;
         return true;
     }
+    // The thing the last Take() broke here (area | variant << 8 | number << 16), 0 = none; said once.
+    uint32_t Broke() {
+        const uint32_t key = broke_;
+        broke_ = 0;
+        return key;
+    }
     uint32_t Refused() const { return refused_; }
 
 private:
+    static constexpr uint32_t kBroken = 2;
+    uint32_t broke_;
     struct Record { uint32_t key, w[kWords]; };
     struct Part { Record r; uint8_t next, all; };
     static bool IsFree(uint32_t key) { return (key >> 16) >= 0x8000u; }

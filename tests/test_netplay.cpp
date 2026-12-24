@@ -337,6 +337,21 @@ int main() {
         for (const StoryMsg& x : said) g_sim[1].play.Take(x, g_now, &on);
         CHECK(g_sim[1].play.Busy() == (k == 0));
     }
+    // a zone begins the same scene three times in three updates: the first is told, a later one is a new event
+    Begin();
+    {
+        PlayEvent e = {};
+        e.dsb = kScripts[1].dsb; e.ev = kScripts[1].ev; e.cls = kScripts[1].cls;
+        PlayEvent other = e;
+        other.ev = (uint16_t)(e.ev + 1);
+        StoryPlay& p = g_sim[0].play;
+        CHECK(!p.Again(e, g_now));
+        p.Started(e, Run(g_sim[0], &kScripts[1]), g_now);
+        CHECK(p.Again(e, g_now + 8) && p.Again(e, g_now + 20) && !p.Again(other, g_now + 8) && !p.Again(e, g_now + 1000));
+        CHECK(!g_sim[1].play.Again(e, g_now + 8));
+        Step(400);
+        CHECK(!p.Again(e, g_now));
+    }
     // nonsense from the wire
     Begin();
     bool pass;

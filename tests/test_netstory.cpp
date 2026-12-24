@@ -389,9 +389,12 @@ static void ObjectTests() {
     put(a, 3, 0x00120304, 2);                          // a cupboard is opened: at once, one message
     CHECK(oa.Look(2100) == 1 && g_toldCount == 1 && send(ob) == 1 && ob.Look(2100) == 0);
     CHECK(!memcmp(b, a + 3 * 40, 40));
+    CHECK(ob.Broke() == 0x00120304 && ob.Broke() == 0);        // it breaks there now, once
+    { StoryMsg again = g_told[0]; again.who = 1; CHECK(ob.Take(again) && ob.Broke() == 0); }  // told again: it is broken already
     // a crate is pushed for two seconds: nothing until it rests, then once
     put(a, 5, 0x00130304, 0x4000000);
     CHECK(oa.Look(3000) == 1); send(ob);
+    CHECK(ob.Broke() == 0);
     int told = 0;
     for (int t = 0; t < 20; ++t) { num(a, 5, 8, 100.f + (float)t * 3.f); num(a, 5, 0x24, 0.7f); told += oa.Look(3100 + (uint32_t)t * 100); }
     CHECK(told == 0);

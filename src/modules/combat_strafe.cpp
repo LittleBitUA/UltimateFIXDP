@@ -1758,6 +1758,9 @@ void NetClothesWatch(const u8* player, const u8* doll, int who) {
     Log("net partner: clothes of player %d reach %d tenths of a unit from his root, York's %d%s", who, his, own, flies ? " (they fly)" : "");
 }
 
+// Where the players on foot are shown, for their bodies (freecam.cpp stops York at them). A place not told again is no longer one.
+struct { float pos[3]; DWORD at; } g_bodyOf[net::kMaxPlayers];
+
 // One figure shows player `who` (-1 = nobody: it is put out of sight). The plain globals are this figure's while this runs.
 // `want` = the learnt motion to fall back on. False = the figure was removed (it is made again in another suit).
 bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float yp[3], float dt, int* want) {
@@ -1951,6 +1954,10 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
     NetFightFigure(doll, who, onFoot && !peer.paused && !mine.withCar);
     if (who >= 0) NetFigureAt(who, labelAt, onFoot || g_netSeated);
+    if (who >= 0 && who < net::kMaxPlayers) {
+        g_bodyOf[who].at = onFoot ? GetTickCount() | 1u : 0;
+        for (int i = 0; i < 3; ++i) g_bodyOf[who].pos[i] = g_dollBase[i];
+    }
     if (onFoot != f.shown) Log("net partner: the figure of player %d is %s", who, onFoot ? "shown on foot" : see ? "with a car" : "hidden (another place or nothing heard)");
     f.shown = onFoot;
     return true;
@@ -2250,6 +2257,16 @@ void PartnerTick(u8* player, u8* doll) {
 }
 
 bool NetFreePlay() { return RideFreePlay(); }
+int NetBodies(float (*out)[3], int max) {
+    if (!g_cfg.netBodies || NetMode() < kNetHost || !RideFreePlay()) return 0;  // (a scene moves York as it likes)
+    int count = 0;
+    for (const auto& b : g_bodyOf)
+        if (b.at && GetTickCount() - (b.at & ~1u) < 250 && count < max) {
+            for (int i = 0; i < 3; ++i) out[count][i] = b.pos[i];
+            ++count;
+        }
+    return count;
+}
 
 // The level is about to go. The game deletes the old level's objects by a list of types, and the figures' type (13h) is not on
 // it: a figure lived on with its hair and clothes still tied to the physics scene that was taken down, and the game crashed at

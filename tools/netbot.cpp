@@ -127,7 +127,7 @@ struct Bot {
     int ringAt = 0;
     Trail trail;
     bool circles = false;            // --circle: round him, through walls
-    float gap = 9.f, side = 5.f;     // how far behind him it walks, and where it stands when he has just come
+    float gap = 9.f, side = 8.f;     // how far behind him it walks, and where it stands when he has just come
     float angle = 0.f, aside = 30.f, radius = 12.f, centre[3] = {0, 0, 0};
     bool haveCentre = false;
     // The bot's own gun in a fight: York's as he last fired it, a pistol until then. It stops, turns to the one it shoots at, takes
@@ -147,6 +147,46 @@ struct Bot {
     bool story = false, toldMode[kMaxPlayers] = {false};
     int records = 0, foesTold = 0;
     unsigned storyPrint = 0;
+    // Its blows and shots in the story. It has no world: whom they hurt it works out from the places of the enemies the server tells,
+    // and what stands before its figure (a fence) the server looks for itself.
+    struct Foe { FoeWire w; unsigned at; uint8_t area, variant; } foes[64] = {};
+    unsigned storyRun = 0, strikeAt = 0, struckAt = 0;
+    bool strikesGun = false;
+    void Heard(const WireFoes& p, unsigned now) {
+        for (int i = 0; i < p.count && i < kFoesPerPacket; ++i) {
+            Foe* to = nullptr;
+            for (Foe& f : foes) if (f.at && f.w.key == p.foe[i].key) to = &f;
+            for (Foe& f : foes) if (!to && (!f.at || now - f.at > 2000)) to = &f;
+            if (to) *to = {p.foe[i], now ? now : 1u, p.area, p.variant};
+        }
+    }
+    void Struck(const NetPeerState& mine, unsigned now, bool gun) {
+        if (!storyRun || host || mine.inCar || (struckAt && now - struckAt < (gun ? 60u : 500u))) return;
+        struckAt = now ? now : 1u;
+        strikesGun = gun;
+        strikeAt = now + (gun ? 0u : 300u);  // (a blow lands a little after it is begun)
+        if (!strikeAt) strikeAt = 1;
+        printf("%s: %s (item %d, motions %d and %d)\n", tag, gun ? "shoots" : "strikes", mine.weapon, mine.motion, mine.layerMotion);
+    }
+    void Lands(const NetPeerState& mine, unsigned now) {
+        if (!strikeAt || (int)(now - strikeAt) < 0) return;
+        strikeAt = 0;
+        if (!strikesGun) session.TellStory(0, Rec(52, (uint16_t)mine.weapon));
+        Foe* best = nullptr;
+        float least = strikesGun ? 250.f : 15.f;
+        for (Foe& f : foes) {
+            if (!f.at || now - f.at > 1500 || (f.w.flags & kFoeDead) || f.w.health <= 0 || f.area != mine.zone[0] || f.variant != mine.zone[1]) continue;
+            const float x = f.w.pos[0] - mine.pos[0], z = f.w.pos[2] - mine.pos[2], d = sqrtf(x * x + z * z);
+            const float along = d > 0.1f ? (x * sinf(mine.yaw) + z * cosf(mine.yaw)) / d : 1.f;
+            if (d >= least || along < (strikesGun ? 0.94f : 0.3f) || fabsf(f.w.pos[1] - mine.pos[1]) > 30.f) continue;
+            least = d;
+            best = &f;
+        }
+        if (!best) return;
+        const unsigned loss = strikesGun ? 10 : 30;
+        session.TellStory(0, Rec(48, best->w.key, best->area | (unsigned)best->variant << 8 | 1u << 16, loss, storyRun << 16));
+        printf("%s: takes %u from enemy %u, %d units away (health %d before)\n", tag, loss, best->w.key, (int)least, best->w.health);
+    }
     StoryMsg Rec(uint8_t kind, uint16_t a, uint32_t b = 0, uint32_t c = 0, uint32_t d = 0) {
         StoryMsg m = {};
         m.kind = kind;
@@ -186,6 +226,7 @@ struct Bot {
                 // Its game is always ready: it plays in the run at once. When everything has come it lacks nothing (bit 2); asking again
                 // each time made the server tell the whole state once a second (seen in the log of 2026-12-24).
                 session.TellStory(0, Rec(kRun, m.a, m.kind == kReady ? 5 : 1));
+                storyRun = m.a;
             }
             if (m.kind == kStEvent) printf("%s: player %d starts event %u of script %u\n", tag, m.who, m.b >> 16, m.b & 0xFFFF);
             else if (m.kind == kStEventAt) session.TellStory(from, Rec(kStEventHere, m.a, m.who, 1));
@@ -200,7 +241,10 @@ struct Bot {
             else if (m.kind == kFoeDead) printf("%s: enemy %u is dead (player %d)\n", tag, m.a, m.who);
         }
         WireFoes p;
-        while (session.NextFoes(&p)) foesTold += p.count;
+        while (session.NextFoes(&p)) {
+            foesTold += p.count;
+            if (p.run == storyRun) Heard(p, now);
+        }
         if (now - storyPrint >= 5000u) {
             storyPrint = now;
             if (records || foesTold) printf("%s: %d records of the story, %d places of enemies in 5 s\n", tag, records, foesTold);
@@ -498,8 +542,13 @@ struct Bot {
     void Aim(NetPeerState* mine, unsigned now) {
         // (the double outside a fight fires the player's shots after him; one count goes on through both)
         if (kind == kDouble && !session.Fire()) {
-            if (mine->shots - pastShots < 8) shots += mine->shots - pastShots;
+            const bool knows = pastShots || pastSeq, more = mine->shots != pastShots && mine->shots - pastShots < 8;
+            if (more) shots += mine->shots - pastShots;
             if (mine->layerSeq != pastSeq) ++fires;
+            // A blow: a new motion of the upper body with a thing in the hand (247Dh only takes it out), or the thing wore off.
+            const bool gun = mine->weapon >= kFirstGun;
+            if (knows && mine->weapon > 0 && (more || (!gun && mine->layerSeq != pastSeq && mine->layerOn && mine->layerMotion != 0x247D))) Struck(*mine, now, gun);
+            Lands(*mine, now);
         }
         pastShots = mine->shots;
         pastSeq = mine->layerSeq;

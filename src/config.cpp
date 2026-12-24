@@ -767,6 +767,8 @@ static const char kDefaultIni[] =
     "; Switches for the two riskiest parts, should the game crash near the other player: his car can be bumped into,\r\n"
     "; and his weapon, aiming and shot flash are shown. 1 = on.\r\n"
     "NetCarCollision=1\r\n"
+    "; 1 = the players do not walk through each other (after a second and a half of pressing York gets through). 0 = they do.\r\n"
+    "NetBodies=1\r\n"
     "NetWeapons=1\r\n"
     "; 1 = the game that joined follows the server's clock and weather (its own clock runs faster or stands until they agree;\r\n"
     "; never in scenes, interiors or while its own story sets the weather). 0 = each game keeps its own day.\r\n"
@@ -1348,6 +1350,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.netPort = (int)GetPrivateProfileIntW(L"Coop", L"NetPort", 47900, ini);
     g_cfg.netPeerPort = (int)GetPrivateProfileIntW(L"Coop", L"NetPeerPort", g_cfg.netPort, ini);
     g_cfg.netCarCollision = (int)GetPrivateProfileIntW(L"Coop", L"NetCarCollision", 1, ini);
+    g_cfg.netBodies = GetPrivateProfileIntW(L"Coop", L"NetBodies", 1, ini) ? 1 : 0;
     g_cfg.netWeapons = (int)GetPrivateProfileIntW(L"Coop", L"NetWeapons", 1, ini);
     g_cfg.netFire = GetPrivateProfileIntW(L"Coop", L"FriendlyFire", 0, ini) ? 1 : 0;
     g_cfg.netFoes = GetPrivateProfileIntW(L"Coop", L"CoopFoes", 1, ini) ? 1 : 0;

@@ -40,6 +40,7 @@ enum : u8 {
     kStReady = 40,      // a = the run: everything about its beginning has been told
     kStRun = 41,        // a caller: a = the run he is in, 0 = none; b = bit 0 he plays in it now, bit 1 he stays at his title, bit 2 only news, he lacks nothing
     kStKeysBegin = 42,  // the lists of keys follow, from nothing
+    kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
 constexpr u32 kChannelVersion = 1;
 
@@ -533,10 +534,11 @@ void MirrorOn(void*, bool on) {
 }
 
 // ---- what another player changed in the place this York stands in: the tables alone work only when a thing is made anew
+constexpr int kThingBroke = 5;  // (not a list: a record of the things of the places)
 struct Change { int list; u32 key, state; } g_change[64];
 int g_changeCount = 0;
 void Changed(void*, int list, u32 key, u32 state) {  // (from the lists; done between two updates, ChangesStep)
-    if (list < 0 || list > 4) return;
+    if (list < 0 || list > kThingBroke) return;
     for (int i = 0; i < g_changeCount; ++i)
         if (g_change[i].list == list && g_change[i].key == key) {
             g_change[i].state = state;
@@ -598,6 +600,69 @@ void DoorTurned(u16 id, u32 state) {
         return;
     }
 }
+// Fences, crates, windows and the like. Every class of them has a message function (its table, +A4h) and in it a message of the
+// game's own that breaks the thing at once, 7Bh: the splinters, the sound, the way through, the record. It makes the blow itself and
+// does nothing to a thing that is broken already. Other classes give that number another meaning, so these tables alone.
+bool Breaks(const u8* thing) {
+    static const u32 tables[] = {0x77C564, 0x77C614, 0x77C824, 0x77C404, 0x77F1EC, 0x77C1F4, 0x77C144, 0x77F3A4};
+    for (u32 t : tables)
+        if (*(const volatile u32*)thing == t) return true;
+    return false;
+}
+void BreakNow(u8* thing, u32 id, const char* who) {
+    static u32 nothing[24];
+    const u32 table = *(volatile u32*)thing;
+    ((void(THISCALL*)(void*, u32, void*))(uintptr_t)*(volatile u32*)(uintptr_t)(table + 0xA4))(thing, 0x7B, nothing);
+    if (Say()) Log("story: the thing %u (kind %08X) is broken by %s, here too", id, table, who);
+}
+void ThingBroke(u16 id) {
+    if (!*(volatile u8*)(uintptr_t)0x1437A24) return;
+    const int count = *(volatile int*)(uintptr_t)0x1437A28;
+    const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
+    if (!nodes || count < 0 || count > 4000) return;
+    for (int i = 0; i < count; ++i) {
+        if (*(const volatile u16*)(nodes + i * 0x3C + 0x2A) != id) continue;
+        u8* thing = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
+        if (!thing) continue;  // (not made yet: it will be made broken)
+        if (Breaks(thing)) BreakNow(thing, id, "another player");
+        else if (Say()) Log("story: the thing %u (kind %08X) is opened or broken for another player, here on the next visit", id, *(volatile u32*)thing);
+        return;
+    }
+}
+// The blow of a player whose program has no fences of its own: what stands before his figure breaks at the third. Nothing of it is
+// taken from the wire but that he struck.
+void BlowBy(int who) {
+    static struct { DWORD at; u32 thing; int count; } last[net::kMaxPlayers];
+    NetPeerState s;
+    if (who < 1 || who >= net::kMaxPlayers || !InPlay() || !NetCoopPlayer(who, &s) || s.inCar || s.zone[0] != (u32)Zone(0) || s.zone[1] != (u32)Zone(1)) return;
+    const DWORD now = GetTickCount();
+    if (last[who].at && now - last[who].at < 300) return;
+    if (!*(volatile u8*)(uintptr_t)0x1437A24) return;
+    const int count = *(volatile int*)(uintptr_t)0x1437A28;
+    const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
+    if (!nodes || count < 0 || count > 4000) return;
+    float ax, az;
+    __asm__("fsincos" : "=t"(az), "=u"(ax) : "0"(s.yaw));
+    float best = 20.f * 20.f;
+    int at = -1;
+    for (int i = 0; i < count; ++i) {
+        u8* thing = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
+        if (!thing || !Breaks(thing) || ((int(THISCALL*)(void*, void*, u32))(uintptr_t)0x455690)(Game(), thing, 2)) continue;
+        const float x = *(volatile float*)(thing + 0x58) - s.pos[0], y = *(volatile float*)(thing + 0x5C) - s.pos[1], z = *(volatile float*)(thing + 0x60) - s.pos[2];
+        const float d = x * x + z * z;
+        if (!(d < best) || !(y > -15.f && y < 25.f) || (d > 36.f && x * ax + z * az <= 0.f)) continue;
+        best = d;
+        at = i;
+    }
+    if (at < 0) return;
+    const u32 id = *(const volatile u16*)(nodes + at * 0x3C + 0x2A);
+    if (last[who].thing != id + 1 || now - last[who].at > 15000) last[who].count = 0;
+    last[who].thing = id + 1;
+    last[who].at = now ? now : 1u;
+    if (++last[who].count < 3) return;
+    last[who].count = 0;
+    BreakNow(*(u8* volatile*)(uintptr_t)(0x143C078 + 4 * at), id, "a bot");
+}
 void ChangesStep() {
     const int n = g_changeCount;
     if (!n) return;
@@ -610,6 +675,7 @@ void ChangesStep() {
         if (c.list == 0) DoorTurned(id, c.state);
         else if (c.list == 1 || c.list == 2) ItemGone(id, c.list == 2);
         else if (c.list == 3) locks = true;
+        else if (c.list == kThingBroke) ThingBroke(id);
         else LampTurned(id, c.state);
     }
     if (!locks) return;
@@ -789,9 +855,16 @@ void Receive() {
             continue;
         }
         if (m.kind == net::kStObject) {
-            if (g_bound && g_objects.Take(m) && server)
-                for (int n = 1; n < net::kMaxPlayers; ++n)
+            if (g_bound && g_objects.Take(m)) {
+                const u32 key = g_objects.Broke();
+                if (key && g_live && InPlay() && (key & 0xFF) == (u32)Zone(0) && (key >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kThingBroke, key, 0);
+                for (int n = 1; server && n < net::kMaxPlayers; ++n)
                     if (n != m.who) NetStoryTell(n, m);
+            }
+            continue;
+        }
+        if (m.kind == kStBlow) {
+            if (server) BlowBy(from);
             continue;
         }
         if (m.kind < net::kStFirstOther) {
@@ -1228,8 +1301,9 @@ int THISCALL StartHook(void* core, const Desc* d, u32 a, u32 flags) {
         LaterAdd(e, now);
         return -1;
     }
+    const bool copy = g_play.Again(e, now);
     const int id = g_startWas(core, d, a, flags);
-    if (id == -1) return id;
+    if (id == -1 || copy) return id;
     g_play.Started(e, id, now);
     if (Say()) Log("story: script %u event %u begins here (class %u%s), run %d", e.dsb, e.ev, e.cls, g_play.Own(id) >= 0 ? ", led from here" : ", another player leads it", id);
     return id;
@@ -1797,6 +1871,7 @@ void InstallNetStory() {
             return;
         }
     static const struct { u32 va; u8 bytes[8]; } calls[] = {{0x454110, {0x51, 0x53, 0x55, 0x56, 0x57, 0x8D, 0xA9, 0x6A}}, {0x6C5DA0, {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x8B}},
+                                                            {0x455690, {0x8B, 0x44, 0x24, 0x04, 0x50, 0xE8, 0x86, 0xFF}},
                                                             {0x5CFE40, {0x0F, 0xB6, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x28}}};
     for (const auto& c : calls)
         if (!BytesMatch(c.va, c.bytes, 8)) {

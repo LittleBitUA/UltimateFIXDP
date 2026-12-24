@@ -188,7 +188,7 @@ struct Config {
     int netFoes;             // [Coop] CoopFoes: the enemies of the co-op story are common
     int netStory;            // [Coop] CoopStory: the co-op story can be played (an experiment)
     int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
-    int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
+    int netPartner, netPort, netPeerPort, netCarCollision, netBodies, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
     wchar_t netServerName[24]; // the name of this game's server in the other players' lists
     wchar_t netNick[16];       // the name the friend sees over this York and in the chat
     wchar_t netPeer[48];       // the address of the friend's computer, or "mirror"
@@ -745,6 +745,7 @@ bool NetChatTake(wchar_t* text, int max);        // the next line that came from
 void NetFigureAt(int who, const float* pos, bool shown);  // combat_strafe.cpp tells where player `who`'s figure stands (for the name over it)
 // waypoint.cpp: where player `who` is on the pause map drawn this frame (HUD units); edge = beyond the map's frame, on its edge
 void NetMapMark(float x, float y, float w, float h, int who, const wchar_t* nick, bool edge);
+int NetBodies(float (*out)[3], int max);  // combat_strafe.cpp: where the figures of the players on foot stand now, for York to stop at
 bool NetChatBlocksInput();                       // net_chat.cpp: the chat line is being typed, the game must see no keys
 void NetChatFrame(void* device);                 // once per frame from the Present hook
 // cheats.cpp: the other players' cars, one for each player number. NetCarUse says whose car the calls after it are about.

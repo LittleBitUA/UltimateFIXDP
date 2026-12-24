@@ -50,6 +50,7 @@ public:
     static constexpr int kRuns = 12, kValues = 96;
     static constexpr uint32_t kGatherMs = 2500, kComeMs = 25000;  // how long a leader waits at the beginning for the others
     static constexpr uint32_t kAgainMs = 4000, kStartMs = 45000, kLongMs = 60000, kTailMs = 30000;
+    static constexpr uint32_t kCopyMs = 1000;
     struct Game {
         void* ctx;
         void (*tell)(void* ctx, const StoryMsg& m);
@@ -121,6 +122,13 @@ public:
         for (Run& r : run_)
             if ((r.phase == kQueued || CanStillShow(r)) && Same(r.e, e)) return kAllow;  // told by another already: this start becomes the mirror
         return ScenePending() ? kDeny : kAllow;
+    }
+    // The same event is begun once more while its first run here is still new. A zone of the forest does that: three starts in three
+    // updates, and the script's own "once" ends the copies. The others are told of the first alone.
+    bool Again(const PlayEvent& e, uint32_t now) const {
+        for (const Run& r : run_)
+            if (r.phase == kOwn && !r.ended && now - r.since < kCopyMs && Same(r.e, e)) return true;
+        return false;
     }
     // The run of an event Wants() allowed: it is led from here, or it is the mirror that waited.
     void Started(PlayEvent e, int id, uint32_t now) {

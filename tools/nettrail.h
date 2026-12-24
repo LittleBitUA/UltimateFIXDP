@@ -53,6 +53,8 @@ struct Trail {
         }
         return d;
     }
+    // It keeps out of his body (netbody.h: 7 units from middle to middle).
+    static float Room(float gap) { return gap * 0.6f > 7.5f ? gap * 0.6f : gap < 7.5f ? gap : 7.5f; }
     void Step(float dt, float gap) {
         if (!known || dt <= 0.f) { speed = 0.f; return; }
         if (dt > 0.2f) dt = 0.2f;
@@ -61,7 +63,7 @@ struct Trail {
         // He turned round and came back to the bot: it waits, or it would end up inside him.
         const float* next = point[first % kPoints];
         const float straight = Apart(at, Last());
-        if (moves && straight < gap * 0.6f && Apart(next, Last()) < straight) moves = false;
+        if (moves && straight < Room(gap) && Apart(next, Last()) < straight) moves = false;
         speed = moves ? over * 2.f : 0.f;
         if (speed > kFastest) speed = kFastest;
         if (moves && speed < 2.f) speed = 2.f;

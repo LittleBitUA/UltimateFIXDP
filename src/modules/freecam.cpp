@@ -7,6 +7,7 @@
 //
 // Keys (F5 camera, F4 HUD by default): W S A D move, Space / E up, C / Q down, Shift faster, Ctrl slower, mouse looks.
 // While it flies the game receives no keyboard, mouse or pad input (the same hooks the F10 menu uses).
+#include "../netbody.h"
 #include "../base.h"
 #include "../menupad.h"
 #include "../sites.h"
@@ -746,6 +747,40 @@ void __attribute__((cdecl)) FlyPhysicsWorker(void* player) {
     ((ShapesToFn)(uintptr_t)kPlayerShapesToFn)(player, 0.f);
 }
 
+// The player's physics on the ground. It takes York's step of this update as his place against the one of the update before (+3B0h)
+// and lets the walls decide how much of it holds; the other players are asked first, so that a wall still has the last word.
+void __attribute__((thiscall)) GroundPhysics(void* player) {
+    static net::BodyStop stop;
+    static DWORD before = 0;
+    static int said = 0;
+    u8* p = (u8*)player;
+    float body[8][3];
+    const int count = p && !(*(volatile u32*)(p + 0xDC) & 4u) ? NetBodies(body, 8) : 0;  // (not while he sits in a car)
+    const DWORD now = GetTickCount();
+    if (count) {
+        float from[3], to[3];
+        for (int i = 0; i < 3; ++i) {
+            from[i] = *(volatile float*)(p + 0x3B0 + 4 * i);
+            to[i] = *(volatile float*)(p + 0x58 + 4 * i);
+        }
+        const bool wasThrough = stop.through;
+        if (stop.Step(from, to, body, count, now - before)) {
+            *(volatile float*)(p + 0x58) = to[0];
+            *(volatile float*)(p + 0x60) = to[2];
+            if (!said++) Log("multiplayer: York stops at another player's figure (NetBodies=1)");
+        }
+        if (stop.through && !wasThrough && said < 20) {
+            ++said;
+            Log("multiplayer: York pressed against another player for a while and goes through");
+        }
+    } else {
+        stop.pressed = 0;
+        stop.through = false;
+    }
+    before = now;
+    ((LandFn)(uintptr_t)kPlayerPhysicsFn)(player);
+}
+
 // At the start of the player update (CheatsTick): the update begins from the held position.
 void FlyHold(void* player) {
     if (g_flyOn && player && FlyAllowed((u8*)player)) FlyPut((u8*)player);
@@ -826,8 +861,8 @@ bool InstallFreeCam() {
         const SiteDef& f = kSitePlayerPhysicsCall;
         u8* bridge = BytesMatch(f.va, f.bytes, f.len) ? AllocStub(32) : nullptr;
         if (bridge) {
-            BuildFlyPhysicsBridge(bridge, (u32)(uintptr_t)bridge, (u32)(uintptr_t)&g_flyBridge, (u32)(uintptr_t)FlyPhysicsWorker, kPlayerPhysicsFn);
-            if (!PatchCall(f.va, f.bytes, f.len, bridge)) Log("freecam: the player physics call could not be patched (the fly cheat is rough)");
+            BuildFlyPhysicsBridge(bridge, (u32)(uintptr_t)bridge, (u32)(uintptr_t)&g_flyBridge, (u32)(uintptr_t)FlyPhysicsWorker, (u32)(uintptr_t)GroundPhysics);
+            if (!PatchCall(f.va, f.bytes, f.len, bridge)) Log("freecam: the player physics call could not be patched (the fly cheat is rough, the players walk through each other)");
         } else {
             Log("freecam: the player physics call at %08X differs from DP.exe 1.01b (the fly cheat is rough)", f.va);
         }

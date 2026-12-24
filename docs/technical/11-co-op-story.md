@@ -70,7 +70,7 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 | `CBD68h` | locks | `FUN_00454110` writes them into the place's nodes, as at its beginning |
 | `CCD68h` | lamps | the lamp gets the message the place itself sends when it is made (`6Ah` on, `6Bh` off) |
 | `CAC68h` | doors: how far a swing door stands open (`+4`), flags (`+6`, bit 0 = locked) | a door gets its own message, `68h` locked or `69h` unlocked (`FUN_005711C0`; scripts send the same ones through `FUN_005EA350`); the angle shows on the next visit |
-| `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn | on the next visit |
+| `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn; flag 2 = opened or broken | a thing that breaks (eight classes, tables `77C564`, `77C614`, `77C824`, `77C404`, `77F1EC`, `77C1F4`, `77C144`, `77F3A4`) gets its own message `7Bh`, "break at once", through its function table (`+A4h`); the rest show on the next visit |
 
 A thing that is being pushed writes its record at every update. It is told once it has rested for 0.4 s, and only when it moved by more than a hair.
 
@@ -98,10 +98,12 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 ## 10. What is not shared
 
 - Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
-- Swing doors that stand open and crates that were moved show on the next visit.
+- Swing doors that stand open, opened cupboards and crates that were moved show on the next visit. A thing that is broken breaks for everybody at once.
+- Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
+- A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
 - Positions and phases of bosses.
 - Fishing, shops and most small games are played by one player; their results (items, money, flags) are common.
 
 ## 11. How it was tested
 
-`tests/test_netstory.cpp`, `test_netplay.cpp`, `test_netfoe.cpp` and `test_netproto.cpp` drive the same headers the game uses, under the sanitizers, with up to 35 % of datagrams lost. `tools/check_calls.py` compares the arguments of every call into the game, and of every hook set over a call, with what the function takes off the stack. The guards were weakened one at a time in a copy; the two whose loss no test noticed got a test. The stand-in player can take either side: `netbot <address> --story` joins a story, `netbot --host --story` is a server of one.
+`tests/test_netstory.cpp`, `test_netplay.cpp`, `test_netfoe.cpp` and `test_netproto.cpp` drive the same headers the game uses, under the sanitizers, with up to 35 % of datagrams lost. `tools/check_calls.py` compares the arguments of every call into the game, and of every hook set over a call, with what the function takes off the stack. The guards were weakened one at a time in a copy; the two whose loss no test noticed got a test. The stand-in player can take either side: `netbot <address> --story` joins a story, `netbot --host --story` is a server of one. It has no world, so what its blows do is worked out: it takes health from an enemy the server told it of, and says that it struck (kind 52), upon which the server looks for a breakable thing before its figure and breaks it at the third blow.
