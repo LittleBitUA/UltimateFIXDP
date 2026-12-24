@@ -189,8 +189,12 @@ struct Bot {
             }
             if (m.kind == kStEvent) printf("%s: player %d starts event %u of script %u\n", tag, m.who, m.b >> 16, m.b & 0xFFFF);
             else if (m.kind == kStEventAt) session.TellStory(from, Rec(kStEventHere, m.a, m.who, 1));
-            else if (m.kind == kStEventEnd) printf("%s: event %u of player %d is over\n", tag, m.a, m.who);
-            else if (m.kind == kStSet || m.kind == kStAdd) printf("%s: player %d, state %u %s %d\n", tag, m.who, m.a, m.kind == kStAdd ? "+" : "=", (int)m.b);
+            else if (m.kind == kStEventEnd) printf("%s: player %d's event is over (his event number %u)\n", tag, m.who, m.a);
+            else if (m.kind == kStAdd && m.a == 0) {  // the first cell is the money, told as a float
+                float money;
+                memcpy(&money, &m.b, 4);
+                printf("%s: player %d, money %+.2f\n", tag, m.who, money);
+            } else if (m.kind == kStSet || m.kind == kStAdd) printf("%s: player %d, state %u %s %d\n", tag, m.who, m.a, m.kind == kStAdd ? "+" : "=", (int)m.b);
             else if (m.kind == kChapter) printf("%s: chapter %u, step %u\n", tag, m.b & 255, m.b >> 8 & 255);
             else if (m.kind == kFoeHit) printf("%s: player %d takes %u from enemy %u\n", tag, m.who, m.c, m.a);
             else if (m.kind == kFoeDead) printf("%s: enemy %u is dead (player %d)\n", tag, m.a, m.who);
