@@ -417,9 +417,12 @@ struct Bot {
             mine->weapon = gunItem;
             mine->layerOn = mine->waistOn = false;
             mine->layerMotion = -1;
-            if (mine->motion >= 0x2478 && mine->motion <= 0x2519) {
-                mine->motion = motionFor[0];
+            // Nor his flinch: the double played it 1.5 s after hitting him, as if the shot had hurt the bot. So in a fight it has only
+            // the motions that go round: standing, walking, running.
+            if (mine->kind >= 0 && mine->kind <= 2 && mine->motion != motionFor[mine->kind]) {
+                mine->motion = motionFor[mine->kind];
                 mine->motionFrame = -1.f;
+                mine->motionRate = 1.f;
             }
             const int f = shootAt >= 0 ? shootAt : Follow();
             aims = aimFrom && (int)(now - aimFrom) >= 0 && (int)(aimUntil - now) > 0 && Heard(f);

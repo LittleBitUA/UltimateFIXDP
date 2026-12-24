@@ -16,7 +16,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.38";
+constexpr const char* kVersion = "0.8.39";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
@@ -688,6 +688,9 @@ void NetSkySet(int weather);
 void NetGoPlace(int value);
 bool NetFreePlay();                              // combat_strafe.cpp: no scene, no script holds the player
 void NetPlaceStep(u8* player);                   // the player's update
+void NetLevelGoes(const char* why);              // combat_strafe.cpp: the figures and borrowed cars go before the level does
+void NetHeal();                                  // net_fight.cpp: /heal, York's health made full in his next update
+void NetHealStep(u8* player);
 void NetPlaceText(wchar_t* to, int value);       // "the hotel", "the hotel, outside"; at least 64 characters
 void ChatTell(const wchar_t* text);              // net_coop.cpp: a line of the mod's own in this game's chat
 void NetDayRelease();                            // the session ended: the game has its weather and its clock back

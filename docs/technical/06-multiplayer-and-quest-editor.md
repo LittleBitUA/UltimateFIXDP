@@ -81,13 +81,13 @@ The player's model depends on his suit. Three tables of 41 rows at 0x008C3380, 0
 **What the mod does.** The mod's photo mode already made such an object from a resident's model. For multiplayer the same code takes the model from the suit tables instead:
 
 1. Each game sends its own suit row. The receiver asks for a figure in that row.
-2. The three resources are loaded with the game's loader FUN_0040B330`(CGame, id, group, 1)` in the game's own costume group 0Ah, which survives a door (group 0Bh does not everywhere).
+2. The three resources are loaded with the game's loader FUN_0040B330`(CGame, id, group, 1)` in the game's own costume group 0Ah, whose resources survive a door (those of group 0Bh do not everywhere); the object itself must not, see below.
 3. The factory makes a type 13h object; the mod checks that its vtable is 0x770224, sets the model, links the model's face set, and plays an idle motion.
 4. Every update the figure's position (`+58h..+60h`) and heading (`+7Ch`) are written from the last state received, eased over a few frames; a jump of more than 40 units is applied at once.
 5. When the other player wears another suit, the figure is deleted (FUN_006C5DA0) and made again in the new row. If a row does not load, the plain suit (row 0) stands in and that row is remembered as failed.
 6. When the other player is in another location or silent, the figure is parked 400 units under the ground rather than deleted.
 
-Type 13h objects die at the end of a scene and at a full reload, not at a door. The mod looks the figure up by its handle before every use and asks for a new one (at most every 3 seconds, in free play only).
+Type 13h objects die at the end of a scene and at a full reload. A level change does not delete them: `FUN_005E0F50`, which clears the old level, goes through a list of object types (6, 8 to 12h, 16h to 1Ch) and 13h is not on it. A figure left standing then keeps pointers to hair and clothes of the physics scene that is gone, and the game crashes in `FUN_007184F0` (seen at `00718859` and `00718888`, half a second after the change). So the mod wraps the two calls of that function in the field task (`005D414D`, `005D44B1`) and removes its figures, their weapons and the borrowed cars first (`NetLevelGoes`). The mod looks the figure up by its handle before every use and asks for a new one (at most every 3 seconds, in free play only).
 
 The figure is visible only while both games report the same *zone triple*: the three dwords at CGame + 834FE0h, + 834FE4h and + 834FE8h, which identify the place.
 
@@ -770,7 +770,7 @@ For mods, `dpquest` is one of the allowed kinds of file and `quests` one of the 
 
 | Who | Commands |
 | --- | --- |
-| everybody | `/nick name`, `/skin 1..20`, `/switch`, `/players`, `/tp player`, `/clear`, `/help` |
+| everybody | `/nick name`, `/skin 1..20`, `/switch`, `/players`, `/tp player`, `/go place`, `/heal`, `/clear`, `/help` |
 | administrators and the server's player | `/kick`, `/ban`, `/mute`, `/unmute` and a player; `/lock`, `/unlock`; `/ff`, `/time`, `/weather`, `/race` (see the end) |
 | the server's player alone | `/admin player` (a second time takes the right back), `/bans`, `/unban number` |
 
@@ -803,10 +803,11 @@ A player is named by the number in the list or by the beginning of the name. Whi
 
 *How it was tested.* The rules have tests under the sanitizers, with forged datagrams and players who leave; 41 rules were weakened one at a time in a copy, and each time a test failed. Three stand-in players raced each circuit over real sockets, one with 10 % of datagrams lost, and all three reported the same order and times. The stand-ins drive in straight lines, through houses.
 
-**Places, health, the big map** (after 0.8.38, not run in a game yet).
+**Places, health, the big map** (0.8.39; the health bar was seen in the game, going to a building crashed in the test build and its fix has not been run yet).
 
 - **`/go`** lists the twenty buildings, `/go 2` goes inside one, `/go 2 out` to its door. **`/all 2`** is an administrator's and takes everybody. The page has the same as buttons. What travels is the number of a place in `src/netplace.h`, nothing else; a number outside the table is refused by the server and by the callers. Who joins later is not moved.
 - **How York gets there** (`src/modules/net_place.cpp`). The mod makes the call a door makes: `FUN_005DF190` on the level task `0x13936F0` with area, variant, entry, mode and force ([02, Zones and level changes](02-engine-analysis.md)). It waits up to half a minute until the player's update runs in free play with York on foot and no other level change under way. A building's story events can begin there exactly as they would behind its door. From areas outside the table and from a building's story variant nobody is taken.
 - **Fights indoors.** Nothing was found that forbids weapons in the ordinary buildings: the refusal comes from bits of three action masks (`CGame+8C5D0h`, `+8C5D4h`, `+8C5D8h`) that only scripts set (opcode `0ADh`, 162 uses), and only about eleven of those uses set the weapons' bits. Two seconds after York comes to another place the log says what the masks are. One fault of the mod did stand in the way: two players counted as being in one place only when the third zone number agreed as well, which is merely the room or the door one came by. Only area and variant are compared now.
 - **Health** goes with every state (bits 8 to 15 of its flags, whole percent, 0 = not told) and is drawn as a bar under the name and in the list on Tab. It is only shown: the damage is still worked out by the game of the one who is hit. A game of 0.8.38 sends 0, and no bar is drawn.
 - **The big map** shows every player heard, with the number of the Tab list and the name; one who is indoors stands at the building's door, one beyond the frame on its edge. The number is also printed in the game's own font, by the same way as the waypoint's X. Each time the map opens the log says who was drawn and where.
+- **`/heal`** makes York's health full (`CGame+CEB88h + kind * 4`, the full value at `+CEB74h`). It is refused for ten seconds after another player's hit while friendly fire is on. Nothing travels for it: the new health goes out with the next state.

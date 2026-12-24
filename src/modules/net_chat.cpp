@@ -65,7 +65,7 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdGo, kCmdAll, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban };
+enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdGo, kCmdAll, kCmdHeal, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban };
 // right: 0 everybody, 1 administrators, 2 the server's player
 struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
@@ -75,6 +75,7 @@ const Command kCommands[] = {
     {kCmdPlayers, L"/players", false, 0, L"хто в грі та пінг (або утримуйте Tab)", L"who plays and the ping (or hold Tab)"},
     {kCmdTp, L"/tp", true, 0, L"перейти до гравця", L"go to a player"},
     {kCmdGo, L"/go", true, 0, L"перейти до будівлі: номер, «5 двір» або список", L"go to a building: a number, \"5 out\" or the list"},
+    {kCmdHeal, L"/heal", false, 0, L"відновити здоров'я (не під час бою)", L"full health (not in a fight)"},
     {kCmdClear, L"/clear", false, 0, L"очистити чат", L"empty the chat"},
     {kCmdHelp, L"/help", false, 0, L"список команд", L"the commands"},
     {kCmdKick, L"/kick", true, 1, L"вигнати гравця", L"put a player out"},
@@ -282,10 +283,14 @@ void Run(int id, const wchar_t* arg) {
         }
         break;
     }
+    case kCmdHeal:
+        if (WorldActive()) NetHeal();
+        else Own(L"* зараз не можна", L"* not now");
+        break;
     case kCmdClear: g_lineCount = 0; break;
     case kCmdHelp:
         for (const Command& c : kCommands) {
-            if (c.right) continue;
+            if (c.right || c.id == kCmdHelp || (c.id == kCmdClear && NetAmAdmin())) continue;  // (the chat holds twelve lines)
             wsprintfW(line, L"* %s  %s", c.name, En() ? c.en : c.uk);
             AddLine(line, kOwnLine);
         }

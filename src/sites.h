@@ -926,6 +926,10 @@ constexpr SiteDef kSiteSetThreadWake = {"SetThread wake", 0x401C9D, 5, {0xE8, 0x
 constexpr uint32_t kSetThreadWakeFn = 0x40CC90, kSetThreadWaitFn = 0x40CC60;
 constexpr SiteDef kSiteRouteFlush1 = {"route queue flush (residents cleared)", 0x4B1B2F, 5, {0xE8, 0xDC, 0xA2, 0xF5, 0xFF}};
 constexpr SiteDef kSiteRouteFlush2 = {"route queue flush (level change)", 0x4B6A6D, 5, {0xE8, 0x9E, 0x53, 0xF5, 0xFF}};
+// The two places of the field task (005D26B0) where a level change deletes the old level's objects (005E0F50, a list of types).
+constexpr SiteDef kSiteLevelClear1 = {"level objects deleted (reload)", 0x5D414D, 5, {0xE8, 0xFE, 0xCD, 0x00, 0x00}};
+constexpr SiteDef kSiteLevelClear2 = {"level objects deleted (another level)", 0x5D44B1, 5, {0xE8, 0x9A, 0xCA, 0x00, 0x00}};
+constexpr uint32_t kLevelClearFn = 0x5E0F50;
 constexpr SiteDef kSiteRouteFlushFn = {"route queue flush function", 0x40BE10, 11, {0xC7, 0x05, 0xDC, 0x80, 0x88, 0x00, 0x01, 0x00, 0x00, 0x00, 0xC3}};
 constexpr uint32_t kRouteWakeFn = 0x40BE50;          // cdecl: marks the thread busy and wakes it
 constexpr uint32_t kRouteMutexVa = 0x8880B4;         // HANDLE of the queue mutex
@@ -1173,7 +1177,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kSiteNanTrap,
     &kSiteToolboxHold, &kSiteMenuHold, &kSiteToolboxHoldAround, &kSiteMenuHoldAround, &kSiteSideListClose, &kSiteSideListResume,
     &kSiteMissionViewClose, &kSiteMissionViewClosed, &kSiteMapPageExit,
-    &kSiteMouseX, &kSiteMouseY, &kSiteLoaderSleep, &kSiteRouteCall1, &kSiteRouteCall2, &kSiteQteGauge, &kSitePlayerPhysicsCall, &kSiteReflectionChoice, &kSiteMaterialSlot, &kSiteLockOnDrop, &kSiteLockOnHeight, &kSiteFullQuad[0], &kSiteFullQuad[1], &kSiteFullQuad[2], &kSiteSetThreadWake, &kSiteRouteFlush1, &kSiteRouteFlush2, &kSiteRouteFlushFn,
+    &kSiteMouseX, &kSiteMouseY, &kSiteLoaderSleep, &kSiteRouteCall1, &kSiteRouteCall2, &kSiteQteGauge, &kSitePlayerPhysicsCall, &kSiteReflectionChoice, &kSiteMaterialSlot, &kSiteLockOnDrop, &kSiteLockOnHeight, &kSiteFullQuad[0], &kSiteFullQuad[1], &kSiteFullQuad[2], &kSiteSetThreadWake, &kSiteRouteFlush1, &kSiteRouteFlush2, &kSiteRouteFlushFn, &kSiteLevelClear1, &kSiteLevelClear2,
     &kSiteGameFileBranch, &kSiteGameFileAddon, &kSiteGameFileArchive, &kSiteGameFileStore, &kSiteGameFileHave,
     &kSiteTargetShown, &kSiteBeaconCall, &kSiteBeaconDraw, &kSiteBeaconMove, &kStorySites[0], &kStorySites[1], &kStorySites[2], &kStorySites[3], &kStorySites[4],
     &kStorySites[5], &kStorySites[6], &kStorySites[7], &kStorySites[8], &kStorySites[9], &kStorySites[10],

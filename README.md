@@ -32,8 +32,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.38.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: experimental multiplayer for up to four players, with passengers, a guarded connection and bots to try it alone — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 0.8.39.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: the experimental multiplayer for up to four players, now being tested, with fights, races, trips to the buildings and administrators — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -83,7 +83,7 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 - 🧰 **Cheats** — money, time of day, weather, ammunition, god mode, York flies (F3)
 - 👥 **Play as** another of the game's own playable characters, with its model and motions, in free play
 - 🚗 **Spawner** — any of the game's 16 cars by name in front of York; any item by number and name
-- 🌐 **Multiplayer for up to four** (_experimental_) — your own server or joining by address; every other player is a York of their own with a name, weapon, shots and car; rides together, chat on T
+- 🌐 **Multiplayer for up to four** (_experimental_) — your own server or joining by address; every other player is a York of their own with a name, weapon, shots and car; rides together, fights, races, chat and commands on T
 - 🎮 **A partner on the gamepad** (_experimental_) — a first try at local co-op: a second character walks by the gamepad while York keeps the keyboard and mouse
 
 #### Mission editor
@@ -206,6 +206,21 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.39**
+
+- **The multiplayer is still being tested, and we ask you to join in** (_experimental_). Below is everything new in it since 0.8.38.
+- **A crash on changing the location is fixed**: with a session running, going into a building could crash the game, because the other players' figures outlived the old location. The mod now takes them away before the change and puts them back after it. Fixed from two logs and the game's code, not yet run in the game.
+- **Places**: `/go` in the chat or the Multiplayer page takes you to 20 buildings of the town, inside or to the door; `/all` gathers every player there.
+- **Friendly fire** (`/ff`): players can hurt each other. The beaten one gets no Game Over: he falls, his health comes back, and nobody can touch him for five seconds. Everybody has a health bar over the head. `/heal` restores your health, but not within ten seconds of the last hit.
+- **Races** on the town's three circuits for all players: `/race 1`, `2` or `3`.
+- **Time and weather for everybody**: `/time 18:30`, `/weather rain`.
+- **Administrators**: `/kick`, `/ban`, `/mute`, `/lock`; the server's owner gives the rights with `/admin`. Hold **Tab** for the players' list with ping and health; `/help` shows the other commands.
+- **Players on the big map** with a number and a name; `/skin` and `/switch` change the suit and the hero.
+- **Riding in another player's car**: the car should no longer turn see-through, **E** leads straight to the passenger's seat, and Escape shows the usual pause.
+- **Bots** wear suits of their own, aim at the one they shoot at, and no longer repeat your flinch as if they were hurt themselves.
+- **What was checked in the game**: one player with bots on one computer. The players' list, `/kick`, fire both ways, the health bar, the time and the weather worked. Not checked: going into buildings after the fix, fights indoors, `/heal`, a race to its finish, and a game between different computers.
+- **Every player of a session needs 0.8.39**: it connects to 0.8.38, but the new things are missing there. Outside the multiplayer nothing changes.
+
 **0.8.38**
 
 - **Multiplayer for up to four players** (_experimental, we ask you to test it_). One player starts a server, up to three join. Every player has a figure of their own, with their name, suit, weapon, shots and car. **F10 → Multiplayer**.
@@ -216,14 +231,13 @@ port with the Xbox 360 original:
 - **What is tested**: one player with two bots on one computer, in the open town. In that test the figures, chat, weapons, a shot and the double's car worked; what the test showed to be wrong was fixed afterwards, and those fixes have not been run in the game yet. A game between different computers has not been tried.
 - **Every player needs 0.8.38**: it does not connect to older versions. If you do not use multiplayer, nothing changes for you.
 
-**0.8.37**
-
-- **The shadows' spray as on the Xbox 360** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): when a shadow is hit, the console shows bright magenta drops and the PC version a dark splash. The cause is found in the game's files: the Director's Cut keeps one and the same effect under the five names of the spray effects, with two darkened pictures, where the console has five different effects and bright pictures. The console's set is still in the game's archives in another colour, and the mod can now rebuild it from there when the game starts; the five rebuilt effect files equal the console's byte for byte. **F10 → Game and world → Experimental → "Shadows' spray as on the Xbox 360"**, then restart the game. Nothing is downloaded and the game's files are not changed. Not checked in the game yet. The dark cloud a shadow dies with on the console is a separate difference, and its cause is not found.
-- **A second way to keep the car on four wheels** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): a new row in the same place, **"Full weight of bodies in the physics"**, switches off the division of weight in the game's physics library that 0.8.36 found, instead of pushing the car down. The springs then carry the car's whole weight, which is what "Car's downforce" at Medium reaches by its push; the difference is that this row acts on every car and every loose body of the game, at any speed. It is there for comparison: drive with the downforce, then with this row instead (while it is on, the downforce row does nothing). Also read from the reporter's trace: the inner front wheel leaves the road first because the front suspension has less room to extend than the rear. Not checked in the game.
-
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
 ### Screenshots
+
+<img src="docs/screenshots/multiplayer.jpg" alt="Multiplayer: York and a second player's figure"/>
+
+_Multiplayer, in testing: York with a revolver and a stand-in player with a name and a health bar._
 
 <table>
 <tr>
@@ -414,8 +428,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.38.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: експериментальний мультиплеєр до чотирьох гравців, із пасажирами, захищеним з'єднанням і ботами для проби наодинці — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 0.8.39.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: експериментальний мультиплеєр до чотирьох гравців, який зараз тестуємо: бої, перегони, переходи в будівлі, адміністратори — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -465,7 +479,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - 🧰 **Читкоди** — гроші, час доби, погода, набої, невразливість, політ Йорка (F3)
 - 👥 **Грати за** іншого персонажа, за якого гра сама дає грати, з його моделлю й анімаціями, у вільній грі
 - 🚗 **Спавнер** — будь-яка з 16 машин гри за назвою перед Йорком; будь-який предмет за номером і назвою
-- 🌐 **Мультиплеєр до чотирьох гравців** (_експериментально_) — свій сервер або підключення за адресою; кожен інший гравець — окремий Йорк з ім'ям, зброєю, пострілами й машиною; спільні поїздки, чат на T
+- 🌐 **Мультиплеєр до чотирьох гравців** (_експериментально_) — свій сервер або підключення за адресою; кожен інший гравець — окремий Йорк з ім'ям, зброєю, пострілами й машиною; спільні поїздки, бої, перегони, чат і команди на T
 - 🎮 **Напарник із ґеймпада** (_експериментально_) — перша проба локального кооперативу: другий персонаж ходить за ґеймпадом, а Йорк лишається на клавіатурі й миші
 
 #### Редактор місій
@@ -586,6 +600,25 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.39**
+
+- **Мультиплеєр ще тестуємо, просимо приєднуватися** (_експериментально_). Нижче — усе, що в ньому нового після 0.8.38.
+- **Виправлено краш під час зміни локації**: коли сеанс уже йшов, перехід у будівлю міг обвалити гру, бо фігури інших гравців переживали стару локацію. Тепер мод прибирає їх перед переходом і ставить заново після нього. Виправлено за двома журналами й кодом гри, у самій грі ще не запускали.
+- **Локації**: `/go` у чаті або сторінка «Мультиплеєр» ведуть до 20 будівель міста, всередину чи до входу; `/all` збирає там усіх гравців.
+- **Вогонь по своїх** (`/ff`): гравці можуть шкодити одне одному. Переможений не бачить Game Over: він падає, здоров'я повертається, і п'ять секунд його ніхто не чіпає. Над головою кожного — смужка здоров'я. `/heal` відновлює ваше здоров'я, але не раніше ніж за десять секунд після останнього влучання.
+- **Перегони** трьома трасами міста для всіх гравців: `/race 1`, `2` або `3`.
+- **Час і погода для всіх**: `/time 18:30`, `/weather дощ`.
+- **Адміністратори**: `/kick`, `/ban`, `/mute`, `/lock`; власник сервера дає права командою `/admin`. Список гравців із пінгом і здоров'ям — на утриманні **Tab**, решта команд — `/help`.
+- **Гравці на великій мапі** з номером та ім'ям; `/skin` і `/switch` змінюють костюм і героя.
+- **Поїздка в чужій машині**: машина більше не має ставати прозорою, посадка на **E** одразу веде на пасажирське місце, Escape показує звичайну паузу.
+- **Боти** мають власні костюми, цілять у того, в кого стріляють, і більше не повторюють вашу реакцію на влучання, ніби поранені самі.
+- **Що перевірено в грі**: один гравець із ботами на одному комп'ютері. Працювали список гравців, `/kick`, вогонь в обидва боки, смужка здоров'я, час і погода. Не перевірено: перехід у будівлі після виправлення, бої в приміщеннях, `/heal`, перегони до фінішу та гра між різними комп'ютерами.
+- **Усім гравцям сеансу потрібна 0.8.39**: з 0.8.38 вона з'єднується, але нового там немає. Поза мультиплеєром нічого не змінюється.
+
+<img src="docs/screenshots/multiplayer.jpg" alt="Мультиплеєр: Йорк і фігура другого гравця"/>
+
+_Мультиплеєр, тестуємо: Йорк із револьвером і бот замість другого гравця, з ім'ям і смужкою здоров'я._
+
 **0.8.38**
 
 - **Мультиплеєр до чотирьох гравців** (_експериментально, просимо тестувати_). Один гравець створює сервер, до трьох приєднуються. У кожного своя фігура з ім'ям, костюмом, зброєю, пострілами й машиною. **F10 → Мультиплеєр**.
@@ -595,11 +628,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Боти, щоб спробувати наодинці**: коли ваш сервер працює, та сама сторінка запускає двійника, що повторює вас, пішохода або машину (невелика програма `UltimateFix\tools\netbot.exe`).
 - **Що перевірено**: один гравець із двома ботами на одному комп'ютері, у відкритому місті. Фігури, чат, зброя, постріл і машина двійника працювали; вади, які показала ця перевірка, виправлено вже після неї, і в грі ці виправлення ще не запускали. Гру між різними комп'ютерами ще ніхто не пробував.
 - **Усім гравцям потрібна 0.8.38**: зі старішими версіями вона не з'єднується. Якщо мультиплеєром не користуєтеся, для вас нічого не змінюється.
-
-**0.8.37**
-
-- **Бризки тіней, як на Xbox 360** ([#41](https://github.com/LittleBitUA/UltimateFIXDP/issues/41)): коли влучаєте в тінь, на консолі з неї летять яскраві пурпурові краплі, а на ПК видно темну пляму. Причину знайдено у файлах гри: у Director's Cut під п'ятьма назвами ефектів бризок лежить один і той самий ефект із двома затемненими картинками, а на консолі це п'ять різних ефектів і яскраві картинки. Консольний набір зберігся в архівах гри в іншому кольорі, і мод тепер уміє зібрати його звідти під час запуску; п'ять зібраних файлів ефектів збігаються з консольними байт у байт. **F10 → Гра і світ → Експериментальне → «Бризки тіней, як на Xbox 360»**, потім перезапустіть гру. Нічого не завантажується, файли гри не змінюються. У грі ще не перевірено. Темна хмара, з якою тінь гине на консолі, — окрема відмінність, її причину не знайдено.
-- **Другий спосіб утримати машину на чотирьох колесах** ([#38](https://github.com/LittleBitUA/UltimateFIXDP/issues/38)): новий рядок там само, **«Повна вага тіл у фізиці»**, не тисне машину вниз, а вимикає в бібліотеці фізики гри той поділ ваги, який знайшла версія 0.8.36. Пружини тоді несуть усю вагу машини, тобто те саме, чого «Притиск машини до дороги» на рівні «Середній» досягає силою; різниця в тому, що цей рядок діє на всі машини й усі вільні тіла гри, на будь-якій швидкості. Він потрібен для порівняння: проїдьте з притиском, а потім із цим рядком замість нього (поки він увімкнений, рядок притиску нічого не робить). Із запису гравця також видно, чому першим від дороги відривається внутрішнє переднє колесо: передній підвісці лишається менше ходу на розтискання, ніж задній. У грі не перевірено.
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 

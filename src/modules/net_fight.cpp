@@ -20,7 +20,7 @@ namespace {
 
 typedef void(__cdecl* EventFn)(void* object, int event, void* data);
 constexpr int kHitEvent = 0x1C;
-constexpr DWORD kKeepMs = 2000, kSafeMs = 5000, kBlowGapMs = 350;
+constexpr DWORD kKeepMs = 2000, kSafeMs = 5000, kBlowGapMs = 350, kCalmMs = 10000;
 
 struct HitRecord {  // 50h bytes, as the game's ray fills it
     float pos[4], dir[4];
@@ -80,6 +80,8 @@ void __cdecl FigureEvent(void* object, int event, void* data) {
 int g_pain = 0, g_painBy = -1;  // percent that waits, and who gave it
 DWORD g_painAt = 0, g_safeFrom = 0;
 bool g_safe = false;
+DWORD g_hurtAt = 0;  // when another player last hurt York
+volatile bool g_healAsked = false;
 
 bool TakesHits(const u8* player) {
     const u32 st = *(volatile u32*)(player + 0x654);
@@ -137,14 +139,17 @@ void HurtStep(u8* player) {
         for (int i = 0; i < 3; ++i) from[i] = s.pos[i];
     const bool beaten = have - (float)damage < 1.f;
     static int said = 0;
+    static DWORD waited = 0;  // (a hit that waits is asked again every update and written down once)
     const bool taken = HurtYork(player, beaten ? 1 : damage, beaten, from);
-    if (said < 40) {
+    if (said < 60 && (taken || waited != g_painAt)) {
         ++said;
-        Log("friendly fire: player %d takes %d %% (%d of %d, York had %d)%s%s", g_painBy, g_pain, damage, (int)full, (int)have, beaten ? ", York is beaten" : "",
-            taken ? "" : ": the game does not take it now");
+        if (!taken) waited = g_painAt;
+        Log("friendly fire: player %d takes %d %% from York (%d of %d, he had %d)%s%s", g_painBy, g_pain, damage, (int)full, (int)have, beaten ? ", York is beaten" : "",
+            taken ? "" : ": the game does not take it now, asked again for two seconds");
     }
     if (!taken) return;  // asked again in the next update, for two seconds
     g_pain = 0;
+    g_hurtAt = now | 1u;
     if (beaten) {
         *health = full;  // (never a Game Over by a player's hand)
         g_safe = true;
@@ -191,6 +196,30 @@ void NetFightFigure(u8* doll, int who, bool on) {
         Log("friendly fire: player %d can be hit (figure %08X, its handler was %08X, bytes %d %d, model %08X)", who, (u32)(uintptr_t)doll, (u32)(uintptr_t)t.theirs,
             (int)*(volatile u8*)(doll + 0x28), (int)*(volatile u8*)(doll + 0x29), *(volatile u32*)(doll + 0x160));
     }
+}
+
+// /heal: York's health made full. Not within ten seconds of another player's hit, or no fight would ever end.
+void NetHeal() { g_healAsked = true; }
+void NetHealStep(u8*) {
+    if (!g_healAsked) return;
+    g_healAsked = false;
+    const bool en = g_cfg.language == 1;
+    if (NetFire() && g_hurtAt && GetTickCount() - g_hurtAt < kCalmMs) {
+        ChatTell(en ? L"* not in a fight: ten seconds after the last hit" : L"* не під час бою: за десять секунд після останнього влучання");
+        return;
+    }
+    u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    const int kind = gm ? *(volatile signed char*)(gm + 0x8CA12) : -1;
+    if (kind < 0 || kind > 4) return;
+    volatile float* health = (volatile float*)(gm + 0xCEB88 + kind * 4);
+    const float full = *(volatile float*)(gm + 0xCEB74 + kind * 4), have = *health;
+    if (!(full >= 1.f && full < 30000.f) || !(have > 0.f)) {
+        ChatTell(en ? L"* not now" : L"* зараз не можна");
+        return;
+    }
+    if (have < full) *health = full;
+    Log("multiplayer: /heal, York had %d of %d", (int)have, (int)full);
+    ChatTell(en ? L"* York's health is full" : L"* здоров'я відновлено");
 }
 
 // Once an update of the player, while a session runs: what York hit goes out, what hit him is taken.

@@ -437,7 +437,7 @@ volatile DWORD g_playerTickMs = 0;  // when the player object was last updated: 
 
 void __cdecl StrafeWorker(void* player) {
     if (player) { g_playerTickMs = GetTickCount(); g_playerObject = (u32)(uintptr_t)player; }
-    if (player) { SuitTick(player); PhotoAnimTick(player); MissionTick(player); DollTick(player); NetPlaceStep((u8*)player); LabTick(player); PoseTick(player); CheatsTick(player); LayoutTick(player); }
+    if (player) { SuitTick(player); PhotoAnimTick(player); MissionTick(player); DollTick(player); NetHealStep((u8*)player); NetPlaceStep((u8*)player); LabTick(player); PoseTick(player); CheatsTick(player); LayoutTick(player); }
     if (!player || !g_cfg.combatStrafe) return;
     unsigned now = PadButtons() & 0x30;  // buttons 4 (LB) and 5 (RB)
     unsigned rising = now & ~g_prevShoulders;
@@ -626,7 +626,8 @@ void DollSpawn(u8* player) {
     u32 group = 0xB;
     if (NetCoopOn()) {
         // The friend's figure is York himself: the model, textures and nodes of a row of the game's suit tables (008C3380h,
-        // 008C3428h, 008C34D0h, 41 rows), loaded in the game's own costume group (0Ah: it survives a door).
+        // 008C3428h, 008C34D0h, 41 rows), loaded in the game's own costume group (0Ah: the resources
+        // survive a door; the object must not, see NetLevelGoes).
         const int row = g_netSuitRow >= 0 && g_netSuitRow < 41 ? g_netSuitRow : 0;
         xmd = ((const int*)(uintptr_t)0x8C3380)[row];
         xpc = ((const int*)(uintptr_t)0x8C3428)[row];
@@ -2188,6 +2189,29 @@ void PartnerTick(u8* player, u8* doll) {
 
 bool NetFreePlay() { return RideFreePlay(); }
 
+// The level is about to go. The game deletes the old level's objects by a list of types, and the figures' type (13h) is not on
+// it: a figure lived on with its hair and clothes still tied to the physics scene that was taken down, and the game crashed at
+// 00718859 half a second later (seen twice in 0.8.38-test28). So whatever the mod put into the level goes first; free play in the
+// new level brings the figures back. Everything here may be called twice.
+void NetLevelGoes(const char* why) {
+    if (u8* player = (u8*)(uintptr_t)PlayerObjectNow()) RideEnd(player, why);
+    if (NetCoopOn()) NetCarReleaseAll(why);
+    NetMoreRemove(why);
+    if (u8* doll = DollAlive()) {
+        NetUnseat(doll);
+        DollRemove(why);
+    } else {
+        NetWeaponDrop(why);
+    }
+    for (void*& m : g_partnerMotion) m = nullptr;  // (bare pointers into motions that are loaded anew)
+    g_partnerState = -1;
+}
+void __cdecl LevelClearHook() {
+    NetLevelGoes("the level changes");
+    typedef void(__attribute__((thiscall)) * ClearFn)(void*);
+    ((ClearFn)(uintptr_t)kLevelClearFn)((void*)(uintptr_t)0x13936F0);
+}
+
 void DollTick(void* playerPtr) {
     u8* player = (u8*)playerPtr;
     const bool scene = (*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u) != 0;
@@ -2312,6 +2336,11 @@ bool InstallCombatStrafe() {
             if (PatchJump(kSiteStateEntry.va, kSiteStateEntry.bytes, kSiteStateEntry.len, hook))
                 Log("pose: state change hook ready (tracing %s)", g_cfg.traceStates ? "on" : "off");
         }
+    }
+    {   // before a level is taken down the mod's figures go (see NetLevelGoes)
+        const bool a = PatchCall(kSiteLevelClear1.va, kSiteLevelClear1.bytes, kSiteLevelClear1.len, (const void*)LevelClearHook);
+        const bool b = PatchCall(kSiteLevelClear2.va, kSiteLevelClear2.bytes, kSiteLevelClear2.len, (const void*)LevelClearHook);
+        Log("doll: the figures are taken away before a level change (%d of 2 places)", (int)a + (int)b);
     }
     {   // multiplayer: the game's get-in and get-out calls (see NetGetInHook)
         const bool in = PatchCall(kSiteGetInCall.va, kSiteGetInCall.bytes, kSiteGetInCall.len, (const void*)NetGetInHook);
