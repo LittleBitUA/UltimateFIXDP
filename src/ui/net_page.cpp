@@ -393,8 +393,8 @@ void NetPage(float left, float top, float right, float bottom) {
     }
     const float mirrorW = mw;
     if (bot) mw += bw1 + bw2 + bw4 + 24 + (mw > 0 ? 8 : 0) + (mode == kNetOff ? bw3 + 8 : 0);
-    DrawLines(T(L"Список показує сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса того, хто створив сервер, і відкритий у нього UDP-порт 47900. До чотирьох гравців; фігуру поки має один з інших, решту видно за іменем.",
-                L"The list shows the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the address of whoever runs the server, with UDP port 47900 open there. Up to four players; one of the others has a figure so far, the rest are shown by name."),
+    DrawLines(T(L"Список показує сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса того, хто створив сервер, і відкритий у нього UDP-порт 47900. До чотирьох гравців. Між іграми йдуть лише числа й текст чату, жодних файлів; розмову не зашифровано.",
+                L"The list shows the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the address of whoever runs the server, with UDP port 47900 open there. Up to four players. Only numbers and chat text go between the games, never a file; the talk is not encrypted."),
               left, ny, kFaint, 12, 16, w - mw - 16, 3, true);
     if (test) Button(mirror, right - mirrorW, ny + 6, kMirror);
 }

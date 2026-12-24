@@ -828,6 +828,8 @@ static float DrawTextRaw(const wchar_t* text, float x, float y, u32 argb, int px
 }
 
 float DrawText(const wchar_t* text, float x, float y, u32 argb, int px, int weight) { return DrawTextRaw(Loc(text), x, y, argb, px, weight); }
+float DrawPlain(const wchar_t* text, float x, float y, u32 argb, int px, int weight) { return DrawTextRaw(text, x, y, argb, px, weight); }
+float PlainWidth(const wchar_t* text, int px, int weight) { return TextWidthRaw(text, px, weight); }
 
 
 // ---- Final-image passes -----------------------------------------------------------------------------------------

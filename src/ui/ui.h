@@ -56,6 +56,9 @@ void SetOverlayFade(float alpha, float offsetY);
 // (longer ones are not drawn): long texts are wrapped by the caller.
 float DrawText(const wchar_t* text, float x, float y, u32 argb, int pixelHeight, int weight = kRegular);
 float TextWidth(const wchar_t* text, int pixelHeight, int weight = kRegular);
+// The same for a text that is not the mod's own (another player's name, a chat line): it is not looked up in the translation.
+float DrawPlain(const wchar_t* text, float x, float y, u32 argb, int pixelHeight, int weight = kRegular);
+float PlainWidth(const wchar_t* text, int pixelHeight, int weight = kRegular);
 // How many of the first `length` characters fit in `maxWidth` layout units (measured only, nothing is drawn or cached).
 int TextFit(const wchar_t* text, int length, float maxWidth, int pixelHeight, int weight = kRegular);
 // Draws `text` cut with "…" when it is wider than maxW. Returns the width drawn.

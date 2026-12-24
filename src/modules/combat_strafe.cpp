@@ -873,6 +873,46 @@ typedef int(__attribute__((thiscall)) * ResIdOfFn)(void* res, void* ptr);
 bool g_netSeated = false;   // the figure is attached to the driver's seat of the friend's car
 void* g_netMotion = nullptr;  // the friend's motion, found here by its number; nullptr = by the three learnt ones
 float g_netFrame = -1.f, g_netRate = 1.f;  // where his motion stands and how fast it plays (frame below 0 = not known)
+// What the code keeps about ONE figure between updates (function statics while the game had one figure for all the others).
+// Every other player has a figure now: the first one lives in the plain globals above and below, as it always did, and the
+// figures of a second and a third player keep their copies in g_figMore and are exchanged with the globals around their own
+// step (FigSwap, further down), so that one and the same code shows all of them.
+struct NetFig {
+    // NetArmsShow
+    u8* armsDoll = nullptr;
+    bool layerOn = false, shotsKnown = false;
+    u32 layerSeq = 0, shots = 0;
+    int layerId = -1;
+    DWORD weaponAsked = 0;
+    // NetShowStep
+    u8* stepDoll = nullptr;
+    bool shown = false, carShown = false, bodiesTaken = false;
+    float carAt[3] = {0.f, 0.f, 0.f}, carRot[3] = {0.f, 0.f, 0.f};
+    int who = -1;           // the number of the player it shows
+    int shownNumber = -1;   // the number of the game's car that shows his
+    u8* seatedIn = nullptr; // the car it is attached to
+    DWORD spawnAsked = 0;   // when the game was last asked for the figure's object (the second and third figure)
+    // How often another player's game may make this one work: a figure in another suit once in five seconds, another car once
+    // in two, the flash and bang of a shot twenty-five times a second.
+    DWORD suitAt = 0, numberAt = 0, flashAt = 0;
+};
+NetFig g_nf;
+// A motion of another player's figure, by the number his game sent: only one made for York's skeleton. Every one of York's own
+// 323 motion files moves 71 bones; the table of character motions (net::CharacterMotion) also holds those of dogs (47), of
+// things (1 to 13) and of the large enemies (up to 110), and those are not for this figure.
+constexpr u16 kYorkBones = 71;
+void* NetMotionById(void* res, int id) {
+    if (!res || !net::CharacterMotion(id)) return nullptr;
+    u8* m = (u8*)((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)id, 1);
+    if (!m || (uintptr_t)m < 0x10000) return nullptr;
+    if (*(const u16*)(m + 8) == kYorkBones) return m;
+    static int said = 0;
+    if (said < 8) {
+        ++said;
+        Log("net partner: motion %04X is for another skeleton (%d bones, York has %d): not played", id, (int)*(const u16*)(m + 8), (int)kYorkBones);
+    }
+    return nullptr;
+}
 bool CarReadable(const void* p) {
     MEMORY_BASIC_INFORMATION mbi;
     if ((uintptr_t)p < 0x10000 || ((uintptr_t)p & 3) || !VirtualQuery(p, &mbi, sizeof(mbi))) return false;
@@ -901,13 +941,17 @@ void NetUnseat(u8* doll) {
 }
 // The figure put on the driver's seat: the game's own attach to the seat node of the car's model (PM_SEAT_ML, or FL), as it seats
 // York and the residents. The figure then rides with the car by itself. False when the model has no such node.
-bool NetSeat(u8* doll, u8* car, bool beside = false) {
+// `seat`: -1 the driver's, 0 beside him, 1 behind (the game's models name each seat twice, one of the two is there).
+const char* SeatNode(void* model, int seat) {
+    static const char* const names[3][2] = {{"PM_SEAT_ML", "PM_SEAT_FL"}, {"PM_SEAT_MR", "PM_SEAT_FR"}, {"PM_SEAT_MB", "PM_SEAT_FB"}};
+    const int row = seat < 0 ? 0 : seat == 0 ? 1 : 2;
+    for (int i = 0; model && i < 2; ++i)
+        if (((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, names[row][i]) >= 0) return names[row][i];
+    return nullptr;
+}
+bool NetSeat(u8* doll, u8* car, int seat = -1) {
     if (!NetFnsOk()) return false;
-    void* model = *(void* volatile*)(car + 0x160);
-    const char* node = nullptr;
-    static const char* const names[4] = {"PM_SEAT_ML", "PM_SEAT_FL", "PM_SEAT_MR", "PM_SEAT_FR"};  // the driver's two, then the two beside him
-    for (int i = beside ? 2 : 0; model && i < (beside ? 4 : 2) && !node; ++i)
-        if (((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, names[i]) >= 0) node = names[i];
+    const char* node = SeatNode(*(void* volatile*)(car + 0x160), seat);
     if (!node) return false;
     *(volatile u32*)(doll + 0x24) |= 0x8000u;  // not deleted with the car (006C2FDBh)
     ((AttachFn)(uintptr_t)kAttachFn)(doll, car, node, nullptr, nullptr, nullptr, 0);
@@ -941,7 +985,10 @@ struct Ride {
     u8* car;
     u32 eventCar, playerBit, carFilter;  // what the ride changed, as it was before
     int walkCamera;                      // the camera mode York walked with
+    int who;                             // the number of the player whose car it is
+    int seat;                            // 0 beside the driver, 1 behind
 } g_ride;
+int g_rideWho = -1;  // whose car this update's RideStep is about (set right before it)
 
 // The control mask bit 10000000h (CGame+8C5D0h). In free play it does two things the mod needs near the friend's car: the game's
 // own "get in" prompt is not offered (York would become the DRIVER of a car the mod moves by hand: a crash, seen in
@@ -1042,7 +1089,32 @@ void RideExit(u8* player, bool carAlive, const char* why) {
     Log("net partner: York is out of the friend's car (%s)", why);
 }
 
-// Into the friend's car, on the seat beside the driver. False = nothing was changed.
+// The seat a new passenger of player `driver`'s car takes: the first one none of the other players sits on, counted from
+// `from` (-1 = the car is full). Two players who ask in the same moment may both get the same seat; RideSeatClash settles it.
+int RideFreeSeat(int driver, int from = -1) {
+    int taken[net::kMaxPlayers + 1], count = 0;
+    bool heard[net::kMaxPlayers];
+    NetHeard(heard);
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        NetPeerState s;
+        if (heard[n] && NetCoopPlayer(n, &s) && s.passenger && s.rideWith == driver) taken[count++] = s.seat;
+    }
+    if (from >= 0) taken[count++] = from;
+    return net::FreeSeat(taken, count);
+}
+// Another player sits on York's seat of the same car: the one with the lower number keeps it, the other gets out.
+bool RideSeatClash() {
+    bool heard[net::kMaxPlayers];
+    NetHeard(heard);
+    const int me = NetMyNumber();
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        NetPeerState s;
+        if (heard[n] && n < me && NetCoopPlayer(n, &s) && s.passenger && s.rideWith == g_ride.who && s.seat == g_ride.seat) return true;
+    }
+    return false;
+}
+
+// Into another player's car, on a passenger's seat (whose car: g_rideWho). False = nothing was changed.
 bool RideEnter(u8* player, u8* car) {
     u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
     u8* ev = EventObject();
@@ -1050,11 +1122,22 @@ bool RideEnter(u8* player, u8* car) {
     void* model = *(void* volatile*)(car + 0x160);
     void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
     if (!gm || !ev || !cam || (uintptr_t)cam < 0x10000 || !model || !res) return false;
-    const char* seat = ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PM_SEAT_MR") >= 0 ? "PM_SEAT_MR"
-                       : ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PM_SEAT_FR") >= 0 ? "PM_SEAT_FR" : nullptr;
+    // Which seat: the first one no other player sits on in this driver's car (beside the driver, then behind), and only one
+    // the car's model has a node for.
+    int seatNo = RideFreeSeat(g_rideWho);
+    const char* seat = seatNo >= 0 ? SeatNode(model, seatNo) : nullptr;
+    if (!seat && seatNo == 0 && RideFreeSeat(g_rideWho, 0) == 1) {  // no node beside the driver in this model: the one behind
+        seatNo = 1;
+        seat = SeatNode(model, 1);
+    }
+    if (seatNo < 0) {
+        Log("net partner: every seat of player %d's car is taken: no ride", g_rideWho);
+        ShowNotice(L"У машині немає вільного місця", L"No free seat in the car", L"Обидва місця для пасажирів зайняті.", L"Both passenger seats are taken.", 4);
+        return false;
+    }
     // the car's camera reads the driver's seat node without a test; the stand point is where York gets out
     if (!seat || ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PM_SEAT_ML") < 0 || *(volatile int*)(car + 0x1494) < 0) {
-        Log("net partner: this car's model has no seat beside the driver (or no place to get out): no ride");
+        Log("net partner: this car's model has no seat %d for a passenger (or no place to get out): no ride", seatNo);
         return false;
     }
     // The sitting pose: the residents' sitting loop (2A65h) when it is loaded and has York's number of tracks (the game refuses a
@@ -1078,6 +1161,8 @@ bool RideEnter(u8* player, u8* car) {
         if (noTank || noBody) Log("net partner: the friend's car had no %s%s%s for the gauges: set to full", noTank ? "tank" : "", noTank && noBody ? " and no " : "", noBody ? "durability" : "");
     }
     g_ride.car = car;
+    g_ride.who = g_rideWho;
+    g_ride.seat = seatNo;
     g_ride.walkCamera = *(volatile int*)(cam + 0x154);
     g_ride.eventCar = *(volatile u32*)(ev + 0xC);
     g_ride.playerBit = *(volatile u32*)(player + 0x24) & 0x8000u;
@@ -1118,7 +1203,7 @@ bool RideEnter(u8* player, u8* car) {
         *(volatile float*)(player + 0x1F8) = 1.f;
         *(volatile u32*)(player + 0x638) |= 0x80000000u;
     }
-    Log("net partner: York rides in the friend's car (seat %s, object %08X, sitting motion %08X with %d tracks, his own had %d)", seat,
+    Log("net partner: York rides in player %d's car (seat %d, node %s, object %08X, sitting motion %08X with %d tracks, his own had %d)", g_ride.who, seatNo, seat,
         (u32)(uintptr_t)car, (u32)(uintptr_t)sit, (int)*(const u16*)((const u8*)sit + 8), tracks);
     return true;
 }
@@ -1145,29 +1230,37 @@ void RideEnd(u8* player, const char* why) {
 // reads things such a car does not have and the game crashes (seen in 0.8.6-test7 and test10). There the call is left out and
 // the seat beside the driver is asked for instead, so the game's own prompt and button (the pad's too) lead to it.
 DWORD g_rideAsked = 0;      // when the game's get-in was turned into a seat request
+int g_rideAskedWho = -1;    // and at whose car
 bool g_rideOutAsked = false;
 bool g_rideHooks = false;
 void __attribute__((thiscall)) NetGetInHook(void* player) {
     // Whatever else works or not, York never becomes the driver of the friend's car. Which car the game is about to enter is
     // asked from the game (the event's car) when that function is as expected; otherwise the friend's car counts when York
     // stands within 40 units of it.
-    u8* friendCar = NetCoopOn() ? NetCarObject() : nullptr;
-    if (friendCar) {
+    // (every other player has a car of his own here: the question is asked about each of them)
+    if (NetCoopOn()) {
         static const u8 kEventCar[8] = {0x56, 0x8B, 0xF1, 0xE8, 0x08, 0x68, 0xFD, 0xFF};
         u8* ev = EventObject();
-        bool his = false;
-        if (ev && BytesMatch(kEventCarFn, kEventCar, 8)) {
-            his = ((EventCarFn)(uintptr_t)kEventCarFn)(ev) == friendCar;
-        } else {
-            const float dx = *(volatile float*)(friendCar + 0x58) - *(volatile float*)((u8*)player + 0x58);
-            const float dz = *(volatile float*)(friendCar + 0x60) - *(volatile float*)((u8*)player + 0x60);
-            his = dx * dx + dz * dz < 40.f * 40.f;
+        const bool byEvent = ev && BytesMatch(kEventCarFn, kEventCar, 8);
+        const u8* eventCar = byEvent ? (const u8*)((EventCarFn)(uintptr_t)kEventCarFn)(ev) : nullptr;
+        int whose = -1;
+        for (int n = 0; n < net::kMaxPlayers && whose < 0; ++n) {
+            u8* friendCar = NetCarOf(n);
+            if (!friendCar) continue;
+            if (byEvent) {
+                if (eventCar == friendCar) whose = n;
+            } else {
+                const float dx = *(volatile float*)(friendCar + 0x58) - *(volatile float*)((u8*)player + 0x58);
+                const float dz = *(volatile float*)(friendCar + 0x60) - *(volatile float*)((u8*)player + 0x60);
+                if (dx * dx + dz * dz < 40.f * 40.f) whose = n;
+            }
         }
-        if (his) {
-            Log("net partner: the game's get-in at the friend's car is left out (York is never its driver); York's state %u", *(volatile u32*)((u8*)player + 0x654));
+        if (whose >= 0) {
+            Log("net partner: the game's get-in at player %d's car is left out (York is never its driver); York's state %u", whose, *(volatile u32*)((u8*)player + 0x654));
             const bool justOut = g_rideOutAt && (int)(GetTickCount() - g_rideOutAt) < 3000;
             if (!justOut && !g_ride.on && RideFnsOk() && RideFreePlay()) {
-                g_rideAsked = GetTickCount();  // the seat beside the driver, in this update's RideStep
+                g_rideAsked = GetTickCount();  // a passenger's seat, in this update's RideStep
+                g_rideAskedWho = whose;
                 if (!g_rideAsked) g_rideAsked = 1;
             } else if (*(volatile u32*)((u8*)player + 0x654) == 0x38) {
                 ((SetStateFn)(uintptr_t)kSetStateFn)(player, 0);  // no seat to offer: York is let go of the door
@@ -1209,8 +1302,11 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         else if (!(*(volatile u32*)(player + 0xDC) & 4)) why = "York is no longer attached";
         else if (!ev || !gm || ((EventCarFn)(uintptr_t)kEventCarFn)(ev) != car) why = "the game no longer takes the car as York's";
         else if (pressed || g_rideOutAsked) why = "the key";
+        else if (RideSeatClash()) why = "another player took the same seat first";
         if (why) {
-            RideExit(player, car && car == g_ride.car, why);
+            // (the car may be one that this update did not show at all: whether it is still there is asked of the car itself)
+            if (car && car == g_ride.car) RideExit(player, true, why);
+            else RideEnd(player, why);
             return;
         }
         *(volatile u32*)(ev + 0xC) = *(volatile u32*)(car + 0x3C);  // scripts may rewrite both
@@ -1331,14 +1427,16 @@ void NetArmsMine(u8* player, u8* gm, void* res, NetPeerState* me) {
 }
 // The friend's figure: his weapon in its right hand, the motion of his upper body, the turn of his waist, the flash of his shots.
 void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool shown) {
-    static u8* lastDoll = nullptr;
-    static bool layerOn = false, shotsKnown = false;
-    static u32 layerSeq = 0, shots = 0;
-    static int layerId = -1;
-    static DWORD askedAt = 0;
+    u8*& lastDoll = g_nf.armsDoll;  // (what was kept in statics while there was one figure is this figure's now)
+    bool& layerOn = g_nf.layerOn;
+    bool& shotsKnown = g_nf.shotsKnown;
+    u32& layerSeq = g_nf.layerSeq;
+    u32& shots = g_nf.shots;
+    int& layerId = g_nf.layerId;
+    DWORD& askedAt = g_nf.weaponAsked;
     if (doll != lastDoll) { lastDoll = doll; layerOn = false; layerId = -1; }
     if (!NetArmsOk(doll)) return;
-    const int item = shown ? peer->weapon : 0;
+    const int item = shown && net::WeaponItem(peer->weapon) ? peer->weapon : 0;
     u8* w = NetWeaponAlive();
     if (w && item != g_netWeaponItem) { NetWeaponDrop(item ? "another one" : "put away or not seen"); w = nullptr; }
     u8* items = *(u8* volatile*)(gm + 0x835000);
@@ -1370,7 +1468,7 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
     const bool wantLayer = shown && peer->layerOn && peer->layerMotion > 0;
     if (wantLayer && res) {
         if (!layerOn || peer->layerMotion != layerId || peer->layerSeq != layerSeq) {
-            if (void* m = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)peer->layerMotion, 1)) {
+            if (void* m = NetMotionById(res, peer->layerMotion)) {
                 ((LayerPlayFn)(uintptr_t)kLayerPlayFn)(doll, 0, m, 0.f, 0.f, 1);
                 ((LayerBlendFn)(uintptr_t)kLayerBlendFn)(doll, 0, "N_BODY1", layerOn ? 0.f : 5.f);
                 if (!layerOn) Log("net partner: the figure's upper body plays motion %04X (aiming or a blow)", peer->layerMotion);
@@ -1394,7 +1492,8 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
         shots = peer->shots;
     }
     shotsKnown = shown;
-    if (fired && fired < 8 && shown && w && items) {
+    if (fired && fired < 8 && shown && w && items && GetTickCount() - g_nf.flashAt >= 40) {
+        g_nf.flashAt = GetTickCount();
         const int fx = *(volatile short*)(items + g_netWeaponItem * 0xDC + 0xCC);
         void* model = *(void* volatile*)(w + 0x160);
         const int node = model ? ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PN_MUZZLE") : -1;
@@ -1410,16 +1509,71 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
         }
     }
 }
-// One update of the friend's figure: this York's state goes out, the friend's comes in and is shown. `want` = the learnt motion to
-// fall back on.
-void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas[3], float dt, int* want) {
-    static u8* lastDoll = nullptr;
-    if (doll != lastDoll) { lastDoll = doll; g_netSeated = false; }
-    if (g_netSeated && !(*(volatile u32*)(doll + 0xDC) & 4)) g_netSeated = false;
+// ---- One update of the multiplayer's figures ---------------------------------------------------------------------------------
+// This York's state goes out once (NetMineStep); then every other player's state comes in and is shown on his own figure
+// (NetShowStep, once for each figure); then the ride, which is about one car at most (NetFiguresStep).
+struct NetMine {        // what the figures' steps need to know about this York in this update
+    u32 st;             // his state (player+654h)
+    u8* myCar;          // the car he drives, null on foot and as a passenger
+    u32 zone[3];
+    bool withCar;       // he is getting in, at the wheel or getting out
+};
+int g_mineNumber = -1;  // the number of the car this York drove last
+DWORD g_mineAt = 0;     // and when he was last seen in it
+// Whose car York may get into in this update: every figure's step says what it showed.
+struct RideCand {
+    u8* car;
+    bool drives;
+} g_rideCand[net::kMaxPlayers];
+// Which player each figure shows: figure 0 is the one in the plain globals, the others are g_figMore[0..].
+constexpr int kNetFigures = net::kMaxPlayers - 1;
+int g_figWho[kNetFigures] = {-1, -1, -1};
+struct FigKeep {  // the plain globals of one figure while another one has them
+    u8* doll = nullptr;
+    u32 handle = 0;
+    float base[3] = {0.f, 0.f, 0.f}, yaw = 0.f;
+    int idleId = (int)kNpcIdleMotion, partnerState = -1;
+    int suitRow = 0, suitFailed = -1;
+    u8* weapon = nullptr;
+    u32 weaponHandle = 0;
+    int weaponItem = 0;
+    bool seated = false;
+    void* motion = nullptr;
+    float frame = -1.f, rate = 1.f;
+    NetFig nf;
+};
+FigKeep g_figMore[kNetFigures - 1];
+template <class T> inline void Exchange(T& a, T& b) {
+    const T t = a;
+    a = b;
+    b = t;
+}
+// The figure kept in `k` and the one in the globals change places. Called in pairs round one figure's step.
+void FigSwap(FigKeep& k) {
+    Exchange(k.doll, g_doll);
+    Exchange(k.handle, g_dollHandle);
+    for (int i = 0; i < 3; ++i) Exchange(k.base[i], g_dollBase[i]);
+    Exchange(k.yaw, g_dollYaw);
+    Exchange(k.idleId, g_dollIdleId);
+    Exchange(k.partnerState, g_partnerState);
+    Exchange(k.suitRow, g_netSuitRow);
+    Exchange(k.suitFailed, g_netSuitFailed);
+    Exchange(k.weapon, g_netWeapon);
+    Exchange(k.weaponHandle, g_netWeaponHandle);
+    Exchange(k.weaponItem, g_netWeaponItem);
+    Exchange(k.seated, g_netSeated);
+    Exchange(k.motion, g_netMotion);
+    Exchange(k.frame, g_netFrame);
+    Exchange(k.rate, g_netRate);
+    Exchange(k.nf, g_nf);
+}
+
+// This York's state for the other players, and what the figures' steps need of it. `doll` is the first figure (only asked
+// whether the game's weapon functions are as expected).
+void NetMineStep(u8* player, u8* doll, const float yp[3], const float yorkWas[3], float dt, NetMine* mine) {
     u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
     void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
     const u32 st = *(volatile u32*)(player + 0x654);
-    // ---- mine
     static int mineKind = 0;
     if (dt > 0.f) {
         const float vx = (yp[0] - yorkWas[0]) / dt, vz = (yp[2] - yorkWas[2]) / dt, v = Sqrtf(vx * vx + vz * vz);
@@ -1432,11 +1586,12 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     }
     me.yaw = *(volatile float*)(player + 0x7C);
     me.carRot[1] = me.yaw;
-    const bool riding = g_ride.on;  // a passenger of the friend's car: in state 87h too, but the car is not this York's
+    const bool riding = g_ride.on;  // a passenger of another player's car: in state 87h too, but the car is not this York's
     u8* myCar = !riding && (st == 0x87 || st == 0x88) ? DrivenCar(player) : nullptr;
     me.inCar = !riding && (st == 0x87 || st == 0x88);
     me.passenger = riding;
-    me.rideWith = riding ? NetFigureWho() : -1;  // whose car: the player the figure shows (the only car this game shows)
+    me.rideWith = riding ? g_ride.who : -1;  // whose car, and on which seat
+    me.seat = riding ? g_ride.seat : 0;
     me.kind = me.inCar ? 3 : mineKind;
     me.motion = -1;
     void* playing = *(void* volatile*)(player + 0x18C);
@@ -1448,24 +1603,6 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     me.motionRate = *(volatile float*)(player + 0x1F8);
     if (!(me.motionFrame >= 0.f && me.motionFrame < 1.0e6f)) me.motionFrame = -1.f;
     if (!(me.motionRate > 0.f && me.motionRate < 100.f)) me.motionRate = 1.f;
-    // While this York drives, the figure has no bodies of the physics: tied to its bones, they shove his real car (the figure of
-    // a friend who walks up to it), and the pushed car's place is what gets sent. On foot they are given back.
-    {
-        static const u8 kFree[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x44, 0x89, 0x4D};
-        static bool taken = false;
-        volatile u32* bits = (volatile u32*)(doll + 0xDC);
-        const bool driving = st == 0x87 || st == 0x88;
-        if (driving && (*bits & 0x100000u) && BytesMatch(0x718F00, kFree, 8)) {
-            *bits &= ~0x100000u;
-            typedef void(__thiscall* FreeFn)(void*);
-            if (*(void* volatile*)(doll + 0x264)) ((FreeFn)(uintptr_t)0x718F00)(doll);
-            if (!taken) Log("net partner: the figure's physics bodies are put away while York drives");
-            taken = true;
-        } else if (!driving && taken) {
-            *bits |= 0x100000u;
-            taken = false;
-        }
-    }
     // the suit: the row the game itself takes for York's costume (FUN_005FB4D0)
     if (gm) {
         int row = *(volatile int*)(gm + 0xCED48);
@@ -1487,6 +1624,8 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         if (!(me.carSpeed > -2000.f && me.carSpeed < 2000.f)) me.carSpeed = 0.f;
         if (!(me.carSteer > -4.f && me.carSteer < 4.f)) me.carSteer = 0.f;
         me.carLamps = *(volatile u32*)(myCar + 0x434) & net::kCarLampBits;
+        g_mineNumber = me.car;
+        g_mineAt = GetTickCount();
         static u8* told = nullptr;
         if (told != myCar) {
             told = myCar;
@@ -1499,6 +1638,44 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     if (gm && !me.inCar && NetArmsOk(doll)) NetArmsMine(player, gm, res, &me);
     NetWorldMine(&me);
     NetCoopExchange(me);
+    {
+        NetPeerState server;
+        if (NetCoopServer(&server)) NetWorldFollow(server);  // the day is the server's, whoever the figures show
+        NetCoopPeer(&server);  // keeps "the main other player" decided (the link's numbers, /tp, the minimap point)
+    }
+    mine->st = st;
+    mine->myCar = myCar;
+    for (int i = 0; i < 3; ++i) mine->zone[i] = me.zone[i];
+    mine->withCar = st == 0x38 || st == 0x87 || st == 0x88;
+}
+
+// One figure shows player `who` (-1 = nobody: it is put out of sight). The plain globals are this figure's while this runs.
+// `want` = the learnt motion to fall back on. False = the figure was removed (it is made again in another suit).
+bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float yp[3], float dt, int* want) {
+    NetFig& f = g_nf;
+    if (doll != f.stepDoll) { f.stepDoll = doll; g_netSeated = false; }
+    if (g_netSeated && !(*(volatile u32*)(doll + 0xDC) & 4)) g_netSeated = false;
+    u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
+    const u32 st = mine.st;
+    u8* myCar = mine.myCar;
+    // While this York drives, the figure has no bodies of the physics: tied to its bones, they shove his real car (the figure of
+    // a friend who walks up to it), and the pushed car's place is what gets sent. On foot they are given back.
+    {
+        static const u8 kFree[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x44, 0x89, 0x4D};
+        volatile u32* bits = (volatile u32*)(doll + 0xDC);
+        const bool driving = st == 0x87 || st == 0x88;
+        if (driving && (*bits & 0x100000u) && BytesMatch(0x718F00, kFree, 8)) {
+            *bits &= ~0x100000u;
+            typedef void(__thiscall* FreeFn)(void*);
+            if (*(void* volatile*)(doll + 0x264)) ((FreeFn)(uintptr_t)0x718F00)(doll);
+            if (!f.bodiesTaken) Log("net partner: the figure's physics bodies are put away while York drives");
+            f.bodiesTaken = true;
+        } else if (!driving && f.bodiesTaken) {
+            *bits |= 0x100000u;
+            f.bodiesTaken = false;
+        }
+    }
     // The figure as a character of the scene (read in the game's code, not yet seen in play):
     //  - shots pass through it (objects with bit 10h of +DCh are left out of the hit test; without it this York's bullets stop
     //    on the friend);
@@ -1508,81 +1685,101 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
     *(volatile u32*)(doll + 0xDC) |= 0x10u;
     *(volatile u8*)(doll + 0x2E3) = *(volatile u8*)(player + 0x2E3);
     if (g_cfg.netFigureSounds) *(volatile u32*)(doll + 0x5D0) |= 0x10000000u;
-    // ---- the friend
-    NetPeerState peer = {};
-    static bool shown = false, carShown = false;
-    static float carAt[3], carRot[3];
-    const bool heardPeer = NetCoopPeer(&peer);
-    {
-        NetPeerState server;
-        if (NetCoopServer(&server)) NetWorldFollow(server);  // the day is the server's, whoever the figure shows
+    // ---- the player it shows
+    // When a figure turns to another player (its own left the session), it is not seen for this one update, and everything
+    // kept from the first player goes: his car here and now, under his number; his weapon and his count of shots by the same
+    // code that lets them go when a player walks out of sight.
+    const bool turned = who != f.who;
+    if (turned) {
+        if (f.who >= 0) {
+            if (g_ride.on && g_ride.who == f.who) RideEnd(player, "its driver's figure shows another player");
+            NetCarUse(f.who);
+            NetCarRelease("the figure shows another player");
+            Log("multiplayer: the figure of player %d (%S) shows player %d now", f.who, NetNickOf(f.who), who);
+        }
+        f.carShown = false;
+        f.shownNumber = -1;
+        f.who = who;
     }
-    // The figure shows one player at a time. When it turns to another one (the first left this place, or the session), it is
-    // not seen for this one update: everything kept from the first player (his car, his weapon, his count of shots) is let go
-    // by the same code that lets it go when a player walks out of sight.
-    static int figureWho = -1;
-    const int who = NetFigureWho();
-    const bool turned = who != figureWho;
-    figureWho = who;
-    const bool see = heardPeer && !turned && peer.zone[0] == me.zone[0] && peer.zone[1] == me.zone[1] && peer.zone[2] == me.zone[2];
+    NetCarUse(who);  // his car is the one the car calls below are about
+    NetPeerState peer = {};
+    const bool heardPeer = who >= 0 && NetCoopPlayer(who, &peer);
+    const bool see = heardPeer && !turned && peer.zone[0] == mine.zone[0] && peer.zone[1] == mine.zone[1] && peer.zone[2] == mine.zone[2];
+    const bool ridingThis = g_ride.on && g_ride.who == who;  // York sits in this player's car
     const int suitWanted = see ? (peer.suit == g_netSuitFailed ? 0 : peer.suit) : g_netSuitRow;
-    if (suitWanted != g_netSuitRow) {  // another suit: the figure is made again in it (DollTick asks for a new one)
-        Log("net partner: the friend wears suit row %d, the figure is made again", suitWanted);
+    if (suitWanted != g_netSuitRow && (!f.suitAt || GetTickCount() - f.suitAt > 5000)) {  // another suit: the figure is made again in it
+        f.suitAt = GetTickCount() | 1u;
+        Log("net partner: player %d wears suit row %d, his figure is made again", who, suitWanted);
         g_netSuitRow = suitWanted;
         NetUnseat(doll);
-        RideEnd(player, "the figure is made again");
+        if (ridingThis) RideEnd(player, "the figure is made again");
         NetCarRelease("the figure is made again");
         DollRemove("the friend's suit");
-        shown = carShown = false;
-        return;
+        f.shown = f.carShown = false;
+        f.spawnAsked = 0;
+        return false;
     }
     g_netMotion = nullptr;
-    if (see && net::CharacterMotion(peer.motion) && res) g_netMotion = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)peer.motion, 1);
+    if (see) g_netMotion = NetMotionById(res, peer.motion);
     g_netFrame = see ? peer.motionFrame : -1.f;
     g_netRate = see && peer.motionRate > 0.05f && peer.motionRate < 5.f ? peer.motionRate : 1.f;
     bool onFoot = false;
+    float labelAt[3] = {g_dollBase[0], g_dollBase[1], g_dollBase[2]};
     if (see && peer.inCar) {
-        int n = peer.car == 7 || peer.car == 8 || (peer.car >= 77 && peer.car <= 90) ? peer.car : 7;
-        // The number of the car this York sits in is not asked for: the game would put it back at its place. That holds from
-        // the moment he starts getting in until three seconds after he is out (states 38h and 88h are the getting in and out,
-        // when the car is no longer or not yet "driven"): asking for it in between took his own car from under him.
-        static int mineNumber = -1, shownNumber = -1;
-        static DWORD mineAt = 0;
-        if (myCar) {
-            mineNumber = me.car;
-            mineAt = GetTickCount();
+        // Which of the game's numbered cars shows his. Never the car this York sits in: the game would put it back at its place,
+        // and that holds from the moment he starts getting in until three seconds after he is out (states 38h and 88h are the
+        // getting in and out, when the car is no longer or not yet "driven"): asking for it in between took his own car from
+        // under him. And never a number that shows another player's car already.
+        int used[net::kMaxPlayers], usedCount = 0;
+        for (int n = 0; n < net::kMaxPlayers; ++n) {
+            const int number = n == who ? -1 : NetCarNumberOf(n);
+            if (number > 0) used[usedCount++] = number;
         }
-        const bool withCar = st == 0x38 || st == 0x87 || st == 0x88;
-        const bool mineStill = mineNumber >= 0 && (myCar || withCar || (int)(GetTickCount() - mineAt) < 3000);
-        if (mineStill && n == mineNumber) n = n == 7 ? 8 : 7;
-        // while he rides in the friend's car, or is busy with any car, the car shown is not exchanged for another
-        if ((riding || (withCar && !myCar)) && shownNumber >= 0) n = shownNumber;
-        shownNumber = n;
-        const float ex = peer.carPos[0] - carAt[0], ey = peer.carPos[1] - carAt[1], ez = peer.carPos[2] - carAt[2];
-        const bool jump = !carShown || ex * ex + ez * ez > 60.f * 60.f || dt <= 0.f;
+        const bool mineStill = g_mineNumber >= 0 && (myCar || mine.withCar || (int)(GetTickCount() - g_mineAt) < 3000);
+        int n = net::CarNumberFor(peer.car, mineStill ? g_mineNumber : -1, used, usedCount);
+        // while York rides in this car, or is busy with any car, the car shown is not exchanged for another
+        if ((ridingThis || (mine.withCar && !myCar)) && f.shownNumber >= 0) n = f.shownNumber;
+        if (n != f.shownNumber) {
+            // (his number changed: at most once in two seconds, unless the car shown is the one this York is taking)
+            if (f.carShown && f.shownNumber > 0 && GetTickCount() - f.numberAt < 2000 && !(mineStill && f.shownNumber == g_mineNumber)) n = f.shownNumber;
+            else f.numberAt = GetTickCount();
+        }
+        f.shownNumber = n;
+        const float ex = peer.carPos[0] - f.carAt[0], ey = peer.carPos[1] - f.carAt[1], ez = peer.carPos[2] - f.carAt[2];
+        const bool jump = !f.carShown || ex * ex + ez * ez > 60.f * 60.f || dt <= 0.f;
         const float k = jump ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // the place comes smoothed already (netproto.h)
-        carAt[0] += ex * k;
-        carAt[1] += ey * k;
-        carAt[2] += ez * k;
+        // A car that is suddenly somewhere else altogether (its driver used the map, or his game sends nonsense) does not take
+        // this York along: he is let out where it was.
+        const bool ride = ridingThis && !(f.carShown && (ex * ex + ez * ez > 300.f * 300.f || ey > 100.f || ey < -100.f));
+        if (ridingThis && !ride) RideEnd(player, "the car is suddenly somewhere else");
+        f.carAt[0] += ex * k;
+        f.carAt[1] += ey * k;
+        f.carAt[2] += ez * k;
         for (int i = 0; i < 3; ++i) {  // the angles eased the short way round
-            float d = peer.carRot[i] - carRot[i];
+            float d = peer.carRot[i] - f.carRot[i];
             while (d > 3.14159265f) d -= 6.2831853f;
             while (d < -3.14159265f) d += 6.2831853f;
-            carRot[i] += d * k;
+            f.carRot[i] += d * k;
         }
         // never onto this York: a car put on top of him throws him under the ground (seen in 0.7.17-test9)
-        const float nx = carAt[0] - yp[0], nz = carAt[2] - yp[2];
-        const bool clear = riding || nx * nx + nz * nz > 22.f * 22.f;  // (a passenger sits in it: the rule is for York on foot)
+        const float nx = f.carAt[0] - yp[0], nz = f.carAt[2] - yp[2];
+        const bool clear = ride || nx * nx + nz * nz > 22.f * 22.f;  // (a passenger sits in it: the rule is for York on foot)
         // Too close: the car is not moved (see above) but it stays, with its driver; it used to be dropped for that update, and
         // the driver vanished whenever York walked up to the car.
-        u8* car = clear ? NetCarAt(n, carAt, carRot, myCar, yp) : NetCarObject();
-        if ((car != nullptr) != carShown) Log("net partner: the friend's car is %s", car ? "shown" : clear ? "not shown (needs free play outdoors in Greenvale)" : "not moved (too close to York)");
-        carShown = car != nullptr;
+        u8* car = n < 0 ? nullptr : clear ? NetCarAt(n, f.carAt, f.carRot, myCar, yp) : NetCarObject();
+        if ((car != nullptr) != f.carShown)
+            Log("net partner: player %d's car is %s", who, car ? "shown" : clear ? "not shown (needs free play outdoors in Greenvale)" : "not moved (too close to York)");
+        f.carShown = car != nullptr;
         if (car) NetCarDrive(peer.carSpeed, peer.carSteer, peer.carLamps);
-        RideStep(player, car ? car : NetCarObject(), true, yp);  // also in an update that does not move the car (York next to it)
+        // York may ride in it: said to the ride's own step, which runs once after all the figures (also for an update that
+        // does not move the car, York standing next to it)
+        g_rideCand[who].car = car ? car : NetCarObject();
+        g_rideCand[who].drives = true;
+        if (g_netSeated && f.seatedIn != car) NetUnseat(doll);  // (he sat in somebody's car a moment ago and drives his own now)
         if (car && !g_netSeated) {
             g_netSeated = NetSeat(doll, car);
-            Log("net partner: the figure is %s", g_netSeated ? "on the driver's seat of the friend's car" : "not seated (the car's model has no seat node): hidden");
+            f.seatedIn = g_netSeated ? car : nullptr;
+            Log("net partner: the figure of player %d is %s", who, g_netSeated ? "on the driver's seat of his car" : "not seated (the car's model has no seat node): hidden");
         }
         if (car && g_netSeated) {
             ((AttachUpdateFn)(uintptr_t)kAttachUpdateFn)(doll, 0);  // with the car, this very update
@@ -1593,32 +1790,38 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
             g_dollBase[1] = yp[1] - 400.f;
             g_dollBase[2] = yp[2];
         }
+        for (int i = 0; i < 3; ++i) labelAt[i] = f.carAt[i];
     } else {
-        if (g_ride.on) RideStep(player, nullptr, false, yp);  // out, before the car is let go
-        else MaskRelease();
-        // the friend rides in THIS York's car: his figure on the seat beside the driver of the real car
-        const bool rides = see && peer.passenger && peer.rideWith >= 0 && peer.rideWith == NetMyNumber() && myCar && NetFnsOk();
-        static u8* seatedIn = nullptr;
-        if (g_netSeated && (!rides || seatedIn != myCar)) NetUnseat(doll);
-        if (carShown) NetCarRelease(see ? "the friend got out" : "the friend is not seen");
-        carShown = false;
-        if (rides && !g_netSeated) {
-            g_netSeated = NetSeat(doll, myCar, true);
-            seatedIn = g_netSeated ? myCar : nullptr;
-            Log("net partner: the friend %s", g_netSeated ? "sits beside York in his car" : "could not be seated in York's car (no seat node)");
+        // York out of this player's car before the car is let go (the driver got out, or went out of sight)
+        if (ridingThis) RideEnd(player, see ? "the driver got out" : "the driver is not seen");
+        // He rides as a passenger: in THIS York's car (his figure on a seat of the real car), or in another player's car as it
+        // is shown here (his figure on a seat of that car).
+        u8* rideCar = nullptr;
+        if (see && peer.passenger && peer.rideWith >= 0 && peer.rideWith != who && NetFnsOk())
+            rideCar = peer.rideWith == NetMyNumber() ? myCar : NetCarOf(peer.rideWith);
+        if (g_netSeated && (!rideCar || f.seatedIn != rideCar)) NetUnseat(doll);
+        if (f.carShown) NetCarRelease(see ? "its driver got out" : "its driver is not seen");
+        f.carShown = false;
+        if (rideCar && !g_netSeated) {
+            g_netSeated = NetSeat(doll, rideCar, peer.seat);
+            f.seatedIn = g_netSeated ? rideCar : nullptr;
+            Log("net partner: player %d %s (seat %d of %s car)", who, g_netSeated ? "sits as a passenger" : "could not be seated (no seat node)", peer.seat,
+                peer.rideWith == NetMyNumber() ? "York's" : "another player's");
         }
-        if (rides && g_netSeated) {
+        if (rideCar && g_netSeated) {
             ((AttachUpdateFn)(uintptr_t)kAttachUpdateFn)(doll, 0);
             *want = 3;
+            for (int i = 0; i < 3; ++i) labelAt[i] = *(volatile float*)(rideCar + 0x58 + 4 * i);
         } else if (see) {
             const float ex = peer.pos[0] - g_dollBase[0], ey = peer.pos[1] - g_dollBase[1], ez = peer.pos[2] - g_dollBase[2];
-            const float k = !shown || ex * ex + ez * ez > 40.f * 40.f || dt <= 0.f ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // a jump at once; otherwise close behind the smoothed place
+            const float k = !f.shown || ex * ex + ez * ez > 40.f * 40.f || dt <= 0.f ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // a jump at once; otherwise close behind the smoothed place
             g_dollBase[0] += ex * k;
             g_dollBase[1] += ey * k;
             g_dollBase[2] += ez * k;
             g_dollYaw = peer.yaw;
             *want = peer.kind > 2 ? 0 : peer.kind;
             onFoot = true;
+            for (int i = 0; i < 3; ++i) labelAt[i] = g_dollBase[i];
         } else {
             g_dollBase[0] = yp[0];
             g_dollBase[1] = yp[1] - 400.f;  // far under the ground
@@ -1626,13 +1829,201 @@ void NetPartnerStep(u8* player, u8* doll, const float yp[3], const float yorkWas
         }
     }
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
-    {
-        const float at[3] = {onFoot ? g_dollBase[0] : carAt[0], onFoot ? g_dollBase[1] : carAt[1], onFoot ? g_dollBase[2] : carAt[2]};
-        NetFigureAt(at, onFoot || (carShown && g_netSeated));
-    }
-    if (onFoot != shown) Log("net partner: the friend's figure is %s", onFoot ? "shown on foot" : see ? "with the car" : "hidden (another place or nothing heard)");
-    shown = onFoot;
+    if (who >= 0) NetFigureAt(who, labelAt, onFoot || g_netSeated);
+    if (onFoot != f.shown) Log("net partner: the figure of player %d is %s", who, onFoot ? "shown on foot" : see ? "with a car" : "hidden (another place or nothing heard)");
+    f.shown = onFoot;
+    return true;
 }
+
+// The figure's place and its motion of this update, written into its object. `want` = which of the learnt motions fits
+// (0 stands, 1 walks, 2 runs, 3 sits at the wheel); `net` = it shows another player (false: the gamepad partner).
+void FigureApply(u8* doll, int want, bool net) {
+    if (!(net && g_netSeated)) {  // on the seat the car carries the figure
+        for (int i = 0; i < 3; ++i) *(volatile float*)(doll + 0x58 + 4 * i) = g_dollBase[i];
+        *(volatile float*)(doll + 0x7C) = *(volatile float*)(doll + 0x6C) = g_dollYaw;
+    }
+    // the motion of the case
+    void* m = g_partnerMotion[want] ? g_partnerMotion[want] : g_partnerMotion[want == 2 ? 1 : 0];
+    if (want == 3) m = g_partnerMotion[3];
+    if (net && g_netMotion) m = g_netMotion;  // the very motion the friend's York plays
+    if (net && !m) {  // nothing sent and nothing learnt yet: York's own standing and at-the-wheel motions by their numbers
+        void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
+        if (res) m = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, want == 3 ? 0x2590u : 0x2471u, 1);
+    }
+    if (net) {  // what was asked for and what the figure got, each time it changes (a player's log is the only witness)
+        static void* lastM = nullptr;
+        static int lastWant = -1, said = 0;
+        if ((m != lastM || want != lastWant) && said < 60) {
+            ++said;
+            lastM = m;
+            lastWant = want;
+            const u8* cur = *(u8* volatile*)(doll + 0x18C);
+            Log("net partner: figure motion (player %d): case %d, %s, motion %08X (bones %d), the figure plays %08X (bones %d)", g_nf.who, want,
+                g_netMotion ? "the friend's own by its number" : "a stand-in", (u32)(uintptr_t)m, m ? (int)*(const u16*)((const u8*)m + 8) : -1,
+                (u32)(uintptr_t)cur, cur && (uintptr_t)cur >= 0x10000 ? (int)*(const u16*)(cur + 8) : -1);
+        }
+    }
+    if (m && (want != g_partnerState || *(void* volatile*)(doll + 0x18C) != m)) {
+        const u8* cur = *(u8* volatile*)(doll + 0x18C);
+        if (!cur || (uintptr_t)cur < 0x10000 || *(const u16*)(cur + 8) == *(const u16*)((const u8*)m + 8)) {
+            const u32 play = (*(u32* volatile*)doll)[0x54 / 4];
+            // Play(motion, start frame, blend frames, keep if the same, mode). The game plays York's motions with mode 800h: the
+            // motion runs from the start frame at once while the poses cross-fade. With mode 0 (used here before) the pose only
+            // blends towards the first frame for the blend time and the motion starts after it.
+            // (his frame only when the motion is that long)
+            const bool inside = g_netMotion && g_netFrame >= 0.f && g_netFrame < (float)*(const u16*)((const u8*)m + 0xA) - 1.f;
+            if (net) ((PlayMotionFn)(uintptr_t)play)(doll, m, inside ? g_netFrame : 0.f, 10.f, 1, 0x800);
+            else ((PlayMotionFn)(uintptr_t)play)(doll, m, 0.f, 6.f, 1, 0);
+            *(volatile float*)(doll + 0x1F8) = 1.f;
+        }
+        g_partnerState = want;
+    }
+    if (net && m && *(void* volatile*)(doll + 0x18C) == m) {
+        // every update, as the game does for York: the rate; and the frame, when the figure's copy of the cycle has drifted
+        *(volatile float*)(doll + 0x1F8) = g_netMotion ? g_netRate : 1.f;
+        const int length = (int)*(const u16*)((const u8*)m + 0xA);
+        if (g_netMotion && g_netFrame >= 0.f && *(volatile u16*)(doll + 0x1A8) == 0 && length > 2 && g_netFrame < (float)(length - 1)) {
+            // the difference the short way round the cycle (net::FrameAhead): compared as plain numbers, his frame 29 against the
+            // figure's frame 1 of a thirty-frame walk read as 28 apart, and the figure's cycle was set back once a cycle
+            const bool loops = (*(const u16*)((const u8*)m + 0xC) & 0x8000) != 0;
+            const float d = net::FrameAhead(g_netFrame, *(volatile float*)(doll + 0x194), length, loops);
+            if (d > 4.f || d < -4.f) {
+                *(volatile float*)(doll + 0x194) = g_netFrame;
+                static int said = 0;
+                if (said < 12) {
+                    ++said;
+                    Log("net partner: the figure's cycle is put in step with his (it was %d thousandths of a frame %s; motion of %d frames, %s)",
+                        (int)((d < 0.f ? -d : d) * 1000.f), d < 0.f ? "ahead" : "behind", length, loops ? "a loop" : "played once");
+                }
+            }
+        }
+        // once a second while the figure is asked to move: what its animator really does
+        static DWORD told = 0;
+        static int lines = 0;
+        const DWORD now = GetTickCount();
+        if (want >= 1 && want <= 2 && lines < 40 && now - told >= 1000) {
+            told = now;
+            ++lines;
+            Log("net partner: figure animator: frame %d of %d, state %u, rate %d/1000, tick flags %08X, loop %s, object flags %08X %08X, his frame %d rate %d/1000",
+                (int)*(volatile float*)(doll + 0x194), length, (unsigned)*(volatile u16*)(doll + 0x1A8), (int)(*(volatile float*)(doll + 0x1F8) * 1000.f),
+                *(volatile u32*)(doll + 0x1FC), (*(const u16*)((const u8*)m + 0xC) & 0x8000) ? "yes" : "NO", *(volatile u32*)(doll + 0xDC),
+                *(volatile u32*)(doll + 0x138), (int)g_netFrame, (int)(g_netRate * 1000.f));
+        }
+    }
+}
+
+// The step of a second or third figure. Its plain globals are swapped in while this runs (the caller swaps). The first
+// figure's object is asked for by the doll's own update (DollTick); these ask for theirs here, one object an update at most,
+// because the first of a suit makes the game load its model.
+void NetMoreStep(u8* player, int who, const NetMine& mine, const float yp[3], float dt, bool* madeOne) {
+    if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");  // it reads its owner by a bare pointer
+    u8* doll = DollAlive();
+    if (who < 0) {  // its player left: the figure goes, with what it had
+        if (g_nf.who >= 0) {
+            if (g_ride.on && g_ride.who == g_nf.who) RideEnd(player, "the driver left the game");
+            NetCarUse(g_nf.who);
+            NetCarRelease("its driver left the game");
+        }
+        if (doll) {
+            NetUnseat(doll);
+            DollRemove("its player left the game");
+        }
+        g_nf = NetFig();
+        return;
+    }
+    if (!doll) {
+        const bool free = *(volatile u32*)(uintptr_t)kGameplayModeVa == 3 && !(*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u);
+        const DWORD now = GetTickCount();
+        if (*madeOne || !free || *(volatile u32*)player != kPlayerVtable || (g_nf.spawnAsked && now - g_nf.spawnAsked < 3000)) return;
+        g_nf.spawnAsked = now ? now : 1;
+        *madeOne = true;
+        NetPeerState s;  // in the suit he wears, so that the figure is not made twice
+        if (NetCoopPlayer(who, &s) && s.suit != g_netSuitFailed && s.suit >= 0 && s.suit < 41) g_netSuitRow = s.suit;
+        g_partnerState = -1;
+        Log("multiplayer: a figure for player %d (%S), suit row %d", who, NetNickOf(who), g_netSuitRow);
+        DollSpawn(player);
+        doll = DollAlive();
+        if (!doll) return;
+    }
+    int want = 0;
+    if (NetShowStep(player, doll, who, mine, yp, dt, &want)) FigureApply(doll, want, true);
+}
+
+// All the figures of this update, then the ride.
+void NetFiguresStep(u8* player, u8* doll, const NetMine& mine, const float yp[3], float dt) {
+    bool heard[net::kMaxPlayers];
+    NetHeard(heard);
+    net::FigureSlots(g_figWho, kNetFigures, heard);
+    for (RideCand& c : g_rideCand) {
+        c.car = nullptr;
+        c.drives = false;
+    }
+    bool firstStays = true;
+    {
+        int want = 0;
+        firstStays = NetShowStep(player, doll, g_figWho[0], mine, yp, dt, &want);
+        if (firstStays) FigureApply(doll, want, true);
+    }
+    bool madeOne = false;
+    for (int k = 1; k < kNetFigures; ++k) {
+        FigKeep& keep = g_figMore[k - 1];
+        if (g_figWho[k] < 0 && !keep.doll && keep.nf.who < 0) continue;  // nobody to show and nothing kept
+        FigSwap(keep);
+        NetMoreStep(player, g_figWho[k], mine, yp, dt, &madeOne);
+        FigSwap(keep);
+    }
+    // The ride is about one car: the one York sits in; otherwise the one whose door the game's own "get in" was pressed at a
+    // moment ago; otherwise the nearest one that somebody drives.
+    int whose = -1;
+    if (g_ride.on) {
+        whose = g_ride.who;
+    } else {
+        const bool asked = g_rideAsked && (int)(GetTickCount() - g_rideAsked) < 1000;
+        if (asked && g_rideAskedWho >= 0 && g_rideAskedWho < net::kMaxPlayers && g_rideCand[g_rideAskedWho].car) whose = g_rideAskedWho;
+        float best = 1.0e12f;
+        for (int n = 0; n < net::kMaxPlayers && !(asked && whose >= 0); ++n) {
+            const u8* car = g_rideCand[n].car;
+            if (!car || !g_rideCand[n].drives) continue;
+            const float dx = *(volatile float*)(car + 0x58) - yp[0], dz = *(volatile float*)(car + 0x60) - yp[2], d2 = dx * dx + dz * dz;
+            if (d2 < best) {
+                best = d2;
+                whose = n;
+            }
+        }
+    }
+    const bool known = whose >= 0 && whose < net::kMaxPlayers;
+    g_rideWho = known ? whose : -1;
+    RideStep(player, known ? g_rideCand[whose].car : nullptr, known && g_rideCand[whose].drives, yp);
+    (void)firstStays;
+}
+
+// The figures of a second and a third player go (a scene began, the session ended): each with its weapon; their cars are let
+// go by the caller, all at once.
+void NetMoreRemove(const char* why) {
+    for (FigKeep& keep : g_figMore) {
+        if (!keep.doll && keep.nf.who < 0) continue;
+        FigSwap(keep);
+        if (u8* doll = DollAlive()) {
+            NetUnseat(doll);
+            DollRemove(why);
+        } else {
+            NetWeaponDrop(why);
+        }
+        g_nf = NetFig();
+        g_netSeated = false;
+        FigSwap(keep);
+    }
+}
+// Every update, also while the figures' own step does not run: a weapon never outlives the figure that holds it.
+void NetMoreGuard() {
+    for (FigKeep& keep : g_figMore) {
+        if (!keep.weapon) continue;
+        FigSwap(keep);
+        if (!DollAlive()) NetWeaponDrop("the figure is gone");
+        FigSwap(keep);
+    }
+}
+
 void PartnerTick(u8* player, u8* doll) {
     LARGE_INTEGER now, freq;
     QueryPerformanceCounter(&now);
@@ -1671,13 +2062,14 @@ void PartnerTick(u8* player, u8* doll) {
         }
     }
     const float yorkWas[3] = {g_yorkLast[0], g_yorkLast[1], g_yorkLast[2]};
-    int want = 0;
-    if (NetCoopOn()) {
-        for (int i = 0; i < 3; ++i) g_yorkLast[i] = yp[i];
-        NetPartnerStep(player, doll, yp, yorkWas, dt, &want);
-        if (!DollAlive()) return;  // made again in another suit
-    } else {
     for (int i = 0; i < 3; ++i) g_yorkLast[i] = yp[i];
+    if (NetCoopOn()) {
+        NetMine mine;
+        NetMineStep(player, doll, yp, yorkWas, dt, &mine);
+        NetFiguresStep(player, doll, mine, yp, dt);
+        return;
+    }
+    int want = 0;
     // the pad
     float sx = 0.f, sy = 0.f;
     u32 buttons = 0;
@@ -1727,78 +2119,7 @@ void PartnerTick(u8* player, u8* doll) {
         g_dollBase[2] = yp[2] - Sinf(yaw) * 6.f;
     }
     want = mag <= 0.f ? 0 : run ? 2 : 1;
-    }
-    if (!(NetCoopOn() && g_netSeated)) {  // on the seat the car carries the figure
-        for (int i = 0; i < 3; ++i) *(volatile float*)(doll + 0x58 + 4 * i) = g_dollBase[i];
-        *(volatile float*)(doll + 0x7C) = *(volatile float*)(doll + 0x6C) = g_dollYaw;
-    }
-    // the motion of the case
-    void* m = g_partnerMotion[want] ? g_partnerMotion[want] : g_partnerMotion[want == 2 ? 1 : 0];
-    if (want == 3) m = g_partnerMotion[3];
-    if (NetCoopOn() && g_netMotion) m = g_netMotion;  // the very motion the friend's York plays
-    if (NetCoopOn() && !m) {  // nothing sent and nothing learnt yet: York's own standing and at-the-wheel motions by their numbers
-        void* res = ((ResMgrFn)(uintptr_t)kResourceMgrFn)();
-        if (res) m = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, want == 3 ? 0x2590u : 0x2471u, 1);
-    }
-    if (NetCoopOn()) {  // what was asked for and what the figure got, each time it changes (a player's log is the only witness)
-        static void* lastM = nullptr;
-        static int lastWant = -1, said = 0;
-        if ((m != lastM || want != lastWant) && said < 60) {
-            ++said;
-            lastM = m;
-            lastWant = want;
-            const u8* cur = *(u8* volatile*)(doll + 0x18C);
-            Log("net partner: figure motion: case %d, %s, motion %08X (bones %d), the figure plays %08X (bones %d)", want,
-                g_netMotion ? "the friend's own by its number" : "a stand-in", (u32)(uintptr_t)m, m ? (int)*(const u16*)((const u8*)m + 8) : -1,
-                (u32)(uintptr_t)cur, cur && (uintptr_t)cur >= 0x10000 ? (int)*(const u16*)(cur + 8) : -1);
-        }
-    }
-    const bool net = NetCoopOn();
-    if (m && (want != g_partnerState || *(void* volatile*)(doll + 0x18C) != m)) {
-        const u8* cur = *(u8* volatile*)(doll + 0x18C);
-        if (!cur || (uintptr_t)cur < 0x10000 || *(const u16*)(cur + 8) == *(const u16*)((const u8*)m + 8)) {
-            const u32 play = (*(u32* volatile*)doll)[0x54 / 4];
-            // Play(motion, start frame, blend frames, keep if the same, mode). The game plays York's motions with mode 800h: the
-            // motion runs from the start frame at once while the poses cross-fade. With mode 0 (used here before) the pose only
-            // blends towards the first frame for the blend time and the motion starts after it.
-            if (net) ((PlayMotionFn)(uintptr_t)play)(doll, m, g_netMotion && g_netFrame >= 0.f ? g_netFrame : 0.f, 10.f, 1, 0x800);
-            else ((PlayMotionFn)(uintptr_t)play)(doll, m, 0.f, 6.f, 1, 0);
-            *(volatile float*)(doll + 0x1F8) = 1.f;
-        }
-        g_partnerState = want;
-    }
-    if (net && m && *(void* volatile*)(doll + 0x18C) == m) {
-        // every update, as the game does for York: the rate; and the frame, when the figure's copy of the cycle has drifted
-        *(volatile float*)(doll + 0x1F8) = g_netMotion ? g_netRate : 1.f;
-        const int length = (int)*(const u16*)((const u8*)m + 0xA);
-        if (g_netMotion && g_netFrame >= 0.f && *(volatile u16*)(doll + 0x1A8) == 0 && length > 2 && g_netFrame < (float)(length - 1)) {
-            // the difference the short way round the cycle (net::FrameAhead): compared as plain numbers, his frame 29 against the
-            // figure's frame 1 of a thirty-frame walk read as 28 apart, and the figure's cycle was set back once a cycle
-            const bool loops = (*(const u16*)((const u8*)m + 0xC) & 0x8000) != 0;
-            const float d = net::FrameAhead(g_netFrame, *(volatile float*)(doll + 0x194), length, loops);
-            if (d > 4.f || d < -4.f) {
-                *(volatile float*)(doll + 0x194) = g_netFrame;
-                static int said = 0;
-                if (said < 12) {
-                    ++said;
-                    Log("net partner: the figure's cycle is put in step with his (it was %d thousandths of a frame %s; motion of %d frames, %s)",
-                        (int)((d < 0.f ? -d : d) * 1000.f), d < 0.f ? "ahead" : "behind", length, loops ? "a loop" : "played once");
-                }
-            }
-        }
-        // once a second while the figure is asked to move: what its animator really does
-        static DWORD told = 0;
-        static int lines = 0;
-        const DWORD now = GetTickCount();
-        if (want >= 1 && want <= 2 && lines < 40 && now - told >= 1000) {
-            told = now;
-            ++lines;
-            Log("net partner: figure animator: frame %d of %d, state %u, rate %d/1000, tick flags %08X, loop %s, object flags %08X %08X, his frame %d rate %d/1000",
-                (int)*(volatile float*)(doll + 0x194), length, (unsigned)*(volatile u16*)(doll + 0x1A8), (int)(*(volatile float*)(doll + 0x1F8) * 1000.f),
-                *(volatile u32*)(doll + 0x1FC), (*(const u16*)((const u8*)m + 0xC) & 0x8000) ? "yes" : "NO", *(volatile u32*)(doll + 0xDC),
-                *(volatile u32*)(doll + 0x138), (int)g_netFrame, (int)(g_netRate * 1000.f));
-        }
-    }
+    FigureApply(doll, want, false);
 }
 
 void DollTick(void* playerPtr) {
@@ -1808,6 +2129,10 @@ void DollTick(void* playerPtr) {
     static bool wasPhoto = false;
     const bool photo = g_cfg.photoActive || g_cfg.photoFreeze;
     // (with the mission lab on the doll stays after the photo mode: it is the one York talks to)
+    if (scene) {  // the figures of the other players and their cars are not part of the game's scenes
+        NetMoreRemove("a scene began");
+        if (NetCoopOn()) NetCarReleaseAll("a scene began");
+    }
     if (g_doll && (scene || (wasPhoto && !photo && !g_cfg.missionLab && !MissionActive() && !g_cfg.coopPartner && !NetCoopOn()))) DollRemove(scene ? "a scene began" : "the photo mode ended");
     wasPhoto = photo;
     {
@@ -1818,13 +2143,17 @@ void DollTick(void* playerPtr) {
         if (g_ride.on && (!net || !free || (int)(GetTickCount() - g_rideSeen) > 500))
             RideEnd(player, !net ? "multiplayer off" : !free ? "a scene began" : "the figure's update stopped");
         if (g_maskHeld && !g_ride.on && (!net || (int)(GetTickCount() - g_rideSeen) > 500)) MaskRelease();
-        if (wasNet && !net) {  // the session ended: the other player's figure and car go
-            NetCarRelease("multiplayer off");
+        if (wasNet && !net) {  // the session ended: the other players' figures and cars go
+            NetCarReleaseAll("multiplayer off");
+            NetMoreRemove("multiplayer off");
             DollRemove("multiplayer off");
+            g_nf = NetFig();
+            for (int& w : g_figWho) w = -1;
         }
         wasNet = net;
     }
     if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");  // it reads its owner by a bare pointer
+    NetMoreGuard();
     PlayAsTick(player, free);
     const int req = g_dollRequest;
     if (req) {

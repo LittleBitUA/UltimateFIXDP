@@ -1,6 +1,6 @@
 // netbot: stand-ins for the other players, for trying the multiplayer with ONE running game (or with none: bots talk to each
-// other on the build host). It speaks the protocol of src/netproto.h over UDP and keeps its books with the same PeerView and
-// Roster the game uses.
+// other on the build host). Everything it decides about a datagram and everything it sends goes through net::Session of
+// src/netproto.h, the same code the game runs: what is tried with bots is the game's own network code.
 //
 //   netbot <address[:port]> [--circle] [--car] [--players N] [--loss N] [--seconds N]
 //       joins a game's server (F10 -> Multiplayer -> start a server). By default it is that game's York once more: everything he
@@ -63,8 +63,6 @@ static void Text8(char* to, const uint16_t* from, int max) {
     for (; n < max - 1 && from[n]; ++n) to[n] = from[n] < 128 && from[n] >= 32 ? (char)from[n] : '?';
     to[n] = 0;
 }
-static bool Same(const sockaddr_in& a, const sockaddr_in& b) { return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port; }
-
 static int g_loss = 0, g_clockStart = -1, g_weather = 0xFF;
 static unsigned g_rng = 99;
 static bool Drop() {
@@ -74,6 +72,27 @@ static bool Drop() {
 
 enum Kind { kDouble, kCircle, kCar };
 
+// Random bytes from the system, for the session's keys.
+static void Seed(Session* s) {
+    unsigned char bytes[32] = {0};
+    bool got = false;
+#ifdef _WIN32
+    typedef BOOLEAN(WINAPI* GenRandom)(void*, ULONG);
+    const HMODULE m = LoadLibraryA("advapi32.dll");
+    const GenRandom gen = m ? (GenRandom)(void*)GetProcAddress(m, "SystemFunction036") : nullptr;
+    got = gen && gen(bytes, sizeof bytes);
+#else
+    if (FILE* f = fopen("/dev/urandom", "rb")) {
+        got = fread(bytes, 1, sizeof bytes, f) == sizeof bytes;
+        fclose(f);
+    }
+#endif
+    if (!got) printf("netbot: the system gave no random bytes, the keys are made from the clock\n");
+    s->Seed(bytes, sizeof bytes);
+    const unsigned now = NowMs();
+    s->Seed(&now, sizeof now);
+}
+
 // One player of this program: a server, or one that joined.
 struct Bot {
     SOCKET s = INVALID_SOCKET;
@@ -81,14 +100,10 @@ struct Bot {
     Kind kind = kDouble;
     char nick[16] = "Bot";
     char tag[24] = "netbot";
-    sockaddr_in server = {};
-    Roster roster;
-    sockaddr_in seatAddr[kMaxPlayers] = {};
-    PeerView view[kMaxPlayers];
-    int me = -1;                 // its number: 0 a server, told by the server otherwise
-    uint32_t seqOut = 0, seen[16] = {0}, chatId = 0;
-    int seenAt = 0, taken = 0, bad = 0;
+    Session session;
+    int taken = 0, dropped = 0;
     unsigned start = 0, lastSend = 0, lastChat = 0, lastStep = 0, lastAny = 0;
+    uint32_t lastSeq[kMaxPlayers] = {0};
     bool done = false;
     // What the bot wears and how it moves is copied from the York it follows: his suit, and the motions he plays while he
     // stands, walks, runs and sits at the wheel (York's own by number until learnt).
@@ -99,7 +114,7 @@ struct Bot {
     float angle = 0.f, aside = 30.f, centre[3] = {0, 0, 0};
     bool haveCentre = false;
 
-    bool Heard(int n) const { return n >= 0 && n < kMaxPlayers && n != me && view[n].heard; }
+    bool Heard(int n) const { return session.Heard(n); }
     // The York it copies and circles: the server's for one that joined, the first caller heard for a server.
     int Follow() const {
         if (!host) return Heard(0) ? 0 : -1;
@@ -107,141 +122,82 @@ struct Bot {
             if (Heard(n)) return n;
         return -1;
     }
-    bool HaveTarget() const { return host ? roster.Count() > 1 : true; }
-    void SendAll(const void* data, int size, int except = 0) {
-        if (host) {
-            for (int n = 1; n < kMaxPlayers; ++n)
-                if (n != except && roster.Used(n) && !Drop()) sendto(s, (const char*)data, size, 0, (sockaddr*)&seatAddr[n], sizeof seatAddr[n]);
-        } else if (!Drop()) {
-            sendto(s, (const char*)data, size, 0, (sockaddr*)&server, sizeof server);
-        }
+    static void SendRaw(void* ctx, const void* data, int size, uint32_t ip, uint16_t port) {
+        if (Drop()) return;
+        sockaddr_in to = {};
+        to.sin_family = AF_INET;
+        to.sin_addr.s_addr = ip;
+        to.sin_port = port;
+        sendto(((Bot*)ctx)->s, (const char*)data, size, 0, (sockaddr*)&to, sizeof to);
     }
-    void Gone(int n, const char* why) {
-        if (n < 0 || n >= kMaxPlayers) return;
-        if (view[n].heard) printf("%s: player %d is gone (%s)\n", tag, n, why);
-        view[n].Reset();
-        if (host) roster.Free(n);
+
+    void Events() {
+        NetEvent e;
+        while (session.Next(&e)) {
+            char name[28], text[100];
+            Text8(name, e.name, 28);
+            Text8(text, e.text, 100);
+            switch (e.kind) {
+            case NetEvent::kHeard:
+                lastSeq[e.who] = 0;
+                printf("%s: player %d, %s, is heard%s (port %d)\n", tag, e.who, name, e.a ? " through the server" : "", ntohs(e.port));
+                break;
+            case NetEvent::kRestarted: printf("%s: player %d's game was started again\n", tag, e.who); lastSeq[e.who] = 0; break;
+            case NetEvent::kGone: {
+                static const char* const why[4] = {"he left", "nothing for 5 s", "the server no longer names him", "silent"};
+                printf("%s: player %d is gone (%s)\n", tag, e.who, why[e.a & 3]);
+                break;
+            }
+            case NetEvent::kNumber: printf("%s: this bot is player %d\n", tag, e.who); break;
+            case NetEvent::kMoved: printf("%s: player %d calls from port %d now (was %d)\n", tag, e.who, ntohs((unsigned short)e.a), ntohs((unsigned short)e.b)); break;
+            case NetEvent::kFull: printf("%s: the server is full\n", tag); done = true; break;
+            case NetEvent::kClosed: printf("%s: the server closed the session\n", tag); done = true; break;
+            case NetEvent::kServerLost: printf("%s: nothing from the server for 5 s\n", tag); break;
+            case NetEvent::kNoAnswer: printf("%s: no answer from the server in 6 s\n", tag); break;
+            case NetEvent::kOtherVersion: printf("%s: a datagram of protocol version %d (this bot speaks %d)\n", tag, e.a, kVersion); break;
+            case NetEvent::kChat: printf("%s: chat: player %d, %s: %s\n", tag, e.who, name, text); break;
+            case NetEvent::kMuted: printf("%s: player %d is not shown for %d s (too many changes)\n", tag, e.who, e.a); break;
+            case NetEvent::kFlood: dropped += e.a; printf("%s: %d datagrams of player %d were dropped for their number\n", tag, e.a, e.who); break;
+            default: break;
+            }
+        }
     }
 
     void Receive(unsigned now) {
-        for (int k = 0; k < 64; ++k) {
-            union { WireState st; WireChat chat; WireQuery q; WireInfo info; WireBye bye; unsigned char raw[512]; } u;
+        for (int k = 0; k < 192; ++k) {
+            unsigned char data[512];
             sockaddr_in from = {};
             socklen_t fromLen = sizeof from;
-            const int got = (int)recvfrom(s, (char*)&u, sizeof u, 0, (sockaddr*)&from, &fromLen);
+            const int got = (int)recvfrom(s, (char*)data, sizeof data, 0, (sockaddr*)&from, &fromLen);
             if (got <= 0) break;
             if (Drop()) continue;
-            if (got < 8 || !OurMark(u.q.mark)) { ++bad; continue; }
-            if (u.q.version != kVersion) { printf("%s: a datagram of protocol version %d (this bot speaks %d)\n", tag, u.q.version, kVersion); continue; }
-            const int seat = host ? roster.Find(from.sin_addr.s_addr, from.sin_port) : 0;
-            const bool known = host ? seat != 0 : Same(from, server);
-            if (got == (int)sizeof(WireQuery) && u.q.mark == kQueryMark && host) {
-                WireInfo info = {};
-                info.mark = kInfoMark;
-                info.version = kVersion;
-                info.players = (uint16_t)roster.Count();
-                Text16(info.name, "netbot", 24);
-                Text16(info.nick, nick, 16);
-                sendto(s, (const char*)&info, sizeof info, 0, (sockaddr*)&from, sizeof from);
-                continue;
-            }
-            if (got == (int)sizeof(WireBye) && u.q.mark == kByeMark) {
-                if (!known) continue;
-                if (host) { if (u.bye.reason == kByeLeft) Gone(seat, "he left"); continue; }
-                printf("%s: the server says goodbye (%s)\n", tag, u.bye.reason == kByeFull ? "it is full" : "it closed");
-                done = true;
-                return;
-            }
-            if (got == (int)sizeof(WireChat) && u.q.mark == kChatMark) {
-                if (!known) continue;
-                bool was = false;
-                for (uint32_t id : seen) was = was || id == u.chat.id;
-                u.chat.text[95] = 0;
-                if (!was && u.chat.id) {
-                    seen[seenAt++ % 16] = u.chat.id;
-                    char line[100];
-                    Text8(line, u.chat.text, 100);
-                    printf("%s: chat: %s\n", tag, line);
-                }
-                if (host && u.chat.id) SendAll(&u.chat, sizeof u.chat, seat);
-                continue;
-            }
-            if (got != (int)sizeof(WireState) || !ValidState(u.st)) { ++bad; continue; }
-            int who = 0;
-            if (host) {
-                who = seat;
-                if (!who) {
-                    bool moved = false;
-                    who = roster.Admit(from.sin_addr.s_addr, from.sin_port, now, &moved);
-                    if (!who) {
-                        WireBye b = {kByeMark, kVersion, kByeFull};
-                        sendto(s, (const char*)&b, sizeof b, 0, (sockaddr*)&from, sizeof from);
-                        continue;
-                    }
-                    seatAddr[who] = from;
-                    view[who].Reset();
-                    printf("%s: a caller from port %d is player %d%s\n", tag, ntohs(from.sin_port), who, moved ? " (the same one from another port)" : "");
-                }
-                roster.Heard(who, now);
-            } else {
-                if (!known) continue;
-                if (u.st.you > 0 && u.st.you != me) {
-                    me = u.st.you;
-                    view[me].Reset();
-                    printf("%s: this bot is player %d\n", tag, me);
-                }
-                who = u.st.who;
-                if (who == me) continue;
-            }
-            const PeerView::Took took = view[who].Take(u.st, now, now, host || who == 0);
-            if (took == PeerView::kOld) continue;
-            lastAny = now;
-            if (host) {
-                WireState q;
-                const uint8_t present = roster.Present();
-                for (int n = 1; n < kMaxPlayers; ++n)
-                    if (n != who && roster.Used(n) && !Drop()) {
-                        Relayed(u.st, who, n, present, &q);
-                        sendto(s, (const char*)&q, sizeof q, 0, (sockaddr*)&seatAddr[n], sizeof seatAddr[n]);
-                    }
-            } else if (who == 0) {
-                for (int n = 1; n < kMaxPlayers; ++n)
-                    if (n != me && view[n].heard && !(u.st.present & (1u << n))) Gone(n, "the server no longer names him");
-            }
-            const NetPeerState& last = view[who].last;
-            if (who == Follow()) {
+            session.Receive(data, got, from.sin_addr.s_addr, from.sin_port, now, now);
+            Events();
+            if (done) return;
+            for (int n = 0; n < kMaxPlayers; ++n) {
+                if (!Heard(n) || session.View(n).seq == lastSeq[n]) continue;
+                lastSeq[n] = session.View(n).seq;
+                lastAny = now;
+                ++taken;
+                if (n != Follow()) continue;
+                const NetPeerState& last = session.View(n).last;
                 ring[ringAt++ % 64] = {now, last};
                 if (!last.paused && last.motion > 0 && last.kind >= 0 && last.kind <= 3) motionFor[last.kind] = last.motion;
             }
-            if (took == PeerView::kFirst) {
-                char name[20];
-                Text8(name, view[who].nick, 20);
-                printf("%s: player %d, %s, is heard%s (zone %u %u %u)\n", tag, who, name, !host && who ? " through the server" : "", last.zone[0], last.zone[1], last.zone[2]);
-            }
-            ++taken;
         }
-        for (int n = 0; n < kMaxPlayers; ++n)
-            if (Heard(n) && now - view[n].heardAt > 5000) {
-                if (!host && n == 0) {
-                    printf("%s: nothing from the server for 5 s\n", tag);
-                    for (PeerView& v : view) v.Reset();
-                    break;
-                }
-                Gone(n, "nothing for 5 s");
-            }
-        if (host)
-            for (int seat = roster.Silent(now, 5000); seat; seat = roster.Silent(now, 5000)) Gone(seat, "silent");
+        session.Tick(now);
+        Events();
     }
 
     void Send(unsigned now) {
-        if (!HaveTarget() || now - lastSend < 45) return;
+        if (!session.HaveTarget() || now - lastSend < 45) return;
         lastSend = now;
         const float dt = (float)(now - lastStep) / 1000.f;
         lastStep = now;
         const int f = Follow();
         const bool heard = f >= 0;
         const NetPeerState none = NetPeerState();
-        const NetPeerState& last = heard ? view[f].last : none;
+        const NetPeerState& last = heard ? session.View(f).last : none;
         const bool car = kind == kCar;
         NetPeerState mine = {};
         mine.motion = mine.layerMotion = -1;
@@ -303,7 +259,7 @@ struct Bot {
                 // The newest state old enough, sent as it was with the bot's own stamp, was up to 50 ms off in time: the double
                 // shook by that much of his speed, which looked like a fault of the game.
                 mine = best->s;
-                view[f].snaps.Sample(now, 1500, &mine);
+                session.View(f).snaps.Sample(now, 1500, &mine);
                 mine.paused = false;
                 mine.passenger = false;  // (his ride is his own: the double sits in no car)
                 mine.rideWith = -1;
@@ -313,50 +269,31 @@ struct Bot {
                 mine.carPos[0] += aside;
             }
         }
-        WireState p = {};
-        ToWire(mine, &p);
-        p.seq = ++seqOut;
-        p.time = now;
-        Text16(p.nick, nick, 16);
-        if (host) {
-            p.present = roster.Present();
-            for (int n = 1; n < kMaxPlayers; ++n) {
-                if (!roster.Used(n)) continue;
-                p.you = (uint8_t)n;
-                view[n].Echo(now, &p);
-                if (!Drop()) sendto(s, (const char*)&p, sizeof p, 0, (sockaddr*)&seatAddr[n], sizeof seatAddr[n]);
-            }
-        } else {
-            p.who = (uint8_t)(me > 0 ? me : 0);
-            view[0].Echo(now, &p);
-            if (!Drop()) sendto(s, (const char*)&p, sizeof p, 0, (sockaddr*)&server, sizeof server);
-        }
+        uint16_t name[16];
+        Text16(name, nick, 16);
+        session.SendState(mine, name, now, now);
     }
 
     void Chat(unsigned now) {
         const int link = host ? Follow() : 0;
         if (!Heard(link) || now - lastChat <= 15000) return;
         lastChat = now;
-        WireChat c = {};
-        c.mark = kChatMark;
-        c.version = kVersion;
-        c.id = (now << 8) ^ ++chatId ^ ((uint32_t)(me + 1) << 28);
-        if (!c.id) c.id = 1;
         char line[96];
-        snprintf(line, sizeof line, "%s: ping %d ms, loss %d %%", nick, view[link].ping, view[link].loss.Percent());
-        Text16(c.text, line, 96);
-        for (int k = 0; k < 3; ++k) SendAll(&c, sizeof c);
+        uint16_t wide[96];
+        snprintf(line, sizeof line, "ping %d ms, loss %d %%", session.View(link).ping, session.View(link).loss.Percent());
+        Text16(wide, line, 96);
+        session.Say(wide, now);
     }
 
     void Print(unsigned now) {
         for (int n = 0; n < kMaxPlayers; ++n) {
             NetPeerState shown = {};
-            if (!Heard(n) || !view[n].snaps.Sample(now, 100, &shown)) continue;
+            if (!Heard(n) || !session.View(n).snaps.Sample(now, 100, &shown)) continue;
             printf("%s: player %d %s at %.1f %.1f %.1f%s, motion %d, suit %d, weapon %d, ping %d ms, loss %d %%\n", tag, n, shown.inCar ? "in a car" : "on foot",
                    shown.inCar ? shown.carPos[0] : shown.pos[0], shown.pos[1], shown.inCar ? shown.carPos[2] : shown.pos[2], shown.paused ? " (paused)" : "",
-                   shown.motion, shown.suit, shown.weapon, view[n].ping, view[n].loss.Percent());
+                   shown.motion, shown.suit, shown.weapon, session.View(n).ping, session.View(n).loss.Percent());
         }
-        printf("%s: %d states taken in the last second, %d bad datagrams\n", tag, taken, bad);
+        printf("%s: %d states taken in the last second, %d datagrams dropped for their number\n", tag, taken, dropped);
         taken = 0;
     }
 };
@@ -405,8 +342,14 @@ int main(int argc, char** argv) {
         if (bot.s == INVALID_SOCKET) { printf("no socket\n"); return 1; }
         sockaddr_in me = {};
         me.sin_family = AF_INET;
+        bot.session.Bind(Bot::SendRaw, &bot);
+        Seed(&bot.session);
         if (host) {
-            bot.me = 0;
+            uint16_t server[24], name[16];
+            Text16(server, "netbot", 24);
+            Text16(name, bot.nick, 16);
+            bot.session.SetNames(server, name);
+            bot.session.Host(start);
             me.sin_port = htons((unsigned short)port);
             if (bind(bot.s, (sockaddr*)&me, sizeof me) != 0) { printf("port %d is taken\n", port); return 1; }
             printf("netbot: a server on UDP port %d, waiting for up to %d callers\n", port, kMaxPlayers - 1);
@@ -415,9 +358,7 @@ int main(int argc, char** argv) {
             strncpy(ip, address, 63);
             ip[63] = 0;
             if (char* colon = strchr(ip, ':')) { *colon = 0; port = atoi(colon + 1); }
-            bot.server.sin_family = AF_INET;
-            bot.server.sin_addr.s_addr = inet_addr(ip);
-            bot.server.sin_port = htons((unsigned short)port);
+            bot.session.Join(inet_addr(ip), htons((unsigned short)port), start);
             bind(bot.s, (sockaddr*)&me, sizeof me);
             printf("%s: joining %s port %d (%s)\n", bot.tag, ip, port,
                    bot.kind == kCar ? "driving a circle" : bot.kind == kCircle ? "walking a circle" : "the double: repeats the other York 1.5 s late");
@@ -459,10 +400,7 @@ int main(int argc, char** argv) {
     }
     for (int b = 0; b < players; ++b) {
         Bot& bot = bots[b];
-        if (!bot.done && bot.HaveTarget()) {
-            WireBye bye = {kByeMark, kVersion, kByeLeft};
-            for (int k = 0; k < 3; ++k) bot.SendAll(&bye, sizeof bye);
-        }
+        if (!bot.done) bot.session.Leave(NowMs());  // with a goodbye
         closesocket(bot.s);
     }
     return 0;

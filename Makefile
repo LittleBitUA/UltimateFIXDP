@@ -49,7 +49,7 @@ GOG_SRC = $(filter-out src/rt.cpp,$(SRC))
 $(OUT)/gog.o: $(GOG_SRC) src/launcher_stub.h $(wildcard src/*.h src/ui/*.h src/d3d/*.h src/modules/*.h) tools/gog_apply.py tools/gog_common.py tools/gog_map.json Makefile
 	@mkdir -p $(OUT)/gog/obj
 	python3 tools/gog_apply.py $(OUT)/gog
-	set -e; for f in $(GOG_SRC); do $(CXX) $(CXXFLAGS) -Dufx=ufxgog -DUFX_GOG_COPY -c -o $(OUT)/gog/obj/$$(basename $$f .cpp).o $(OUT)/gog/$$f; done
+	printf '%s\n' $(GOG_SRC) | xargs -P 6 -n 1 sh -c '$(CXX) $(CXXFLAGS) -Dufx=ufxgog -DUFX_GOG_COPY -c -o $(OUT)/gog/obj/$$(basename $$0 .cpp).o $(OUT)/gog/$$0'
 	$(CROSS)ld -r -o $(OUT)/gog/all.o $(patsubst %.cpp,$(OUT)/gog/obj/%.o,$(notdir $(GOG_SRC)))
 	$(CROSS)nm -g --defined-only $(OUT)/gog/all.o | awk '$$3 !~ /ufxgog|^\./ { n = $$3; if (sub(/^_/, "_gog_", n)) print $$3, n }' > $(OUT)/gog/rename.txt
 	$(CROSS)objcopy --redefine-syms=$(OUT)/gog/rename.txt $(OUT)/gog/all.o $@

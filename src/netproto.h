@@ -33,29 +33,57 @@ struct NetPeerState {
     float motionFrame;      // where his motion stands (animator +194h), in frames; below 0 = not known (no keeping in step)
     float motionRate;       // the rate his motion plays at (obj+1F8h); the game sets it every update while he walks
     int rideWith;           // while `passenger`: the number of the player whose car he rides in (net::kMaxPlayers numbers), -1 = not told
+    int seat;               // while `passenger`: which seat he took, 0 = beside the driver, 1 = behind (net::kPassengerSeats of them)
 };
 
 namespace net {
 
 constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark = 0x51584655u, kInfoMark = 0x49584655u,
-                   kByeMark = 0x42584655u;
+                   kByeMark = 0x42584655u, kKeyMark = 0x4B584655u;
 // 7: sender's clock and an echo of the other clock in every state (smooth movement, ping), the "paused" flag, the goodbye packet
 // 8: more than two players. Every state says whose it is (`who`), the server tells each caller his number (`you`) and who is in
 //    the session (`present`), and passes every caller's states and chat lines on to the others; a passenger says whose car he
-//    rides in. The datagrams keep their sizes: the new bytes were spare.
-constexpr uint16_t kVersion = 8;
+//    rides in. The datagrams keep their sizes: the new bytes were spare. (Never in a release or a test build.)
+// 9: the connection is guarded (see "What the connection is guarded against" below). Every datagram of a session carries a key
+//    the other side gave, so one written by somebody who only knows the addresses is not taken; a chat line carries the number
+//    of the player who said it, set by the server, and no longer his name; the question of the server list carries a number its
+//    answer must repeat; a passenger says which seat he took. All the sizes changed.
+constexpr uint16_t kVersion = 9;
 // The server's York is player 0, those who joined are 1, 2 and 3 in the order the server took them.
 constexpr int kMaxPlayers = 4;
+// The seats a car has for passengers: beside the driver (the model's node PM_SEAT_MR or FR) and behind (PM_SEAT_MB or FB).
+constexpr int kPassengerSeats = 2;
 enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1 };
 // Bits of a car's flags (car+434h) that are shown on the other player's car: winkers 2 and 4, headlights 10h, the back lamp
 // 40h, the brake lamp 80h, the siren 40000h. Nothing else of that field is ever written from the network.
 constexpr uint32_t kCarLampBits = 0x2u | 0x4u | 0x10u | 0x40u | 0x80u | 0x40000u;
+
+// ---- What the connection is guarded against -------------------------------------------------------------------------------------
+// What goes over the wire is numbers and short texts in datagrams of fixed sizes: no file, no script and nothing that is ever
+// loaded or run. So the question is only what a datagram written by somebody hostile can make the receiving game do, and the
+// answer is built here, where it can be tried on the build host:
+//  - every number is checked before use (ValidState), and what reaches the game is narrowed further to what a player's own game
+//    can send (FromWire): a motion is one of the game's motion files, a weapon is a weapon, a turn is a turn;
+//  - every text is cleaned (CleanText): nothing invisible, nothing that breaks a line of the log or turns the line's direction;
+//  - a datagram is taken only with the key the receiver handed to that address (Session): somebody who knows the addresses of a
+//    session but cannot read its traffic can neither speak for a player nor end the session;
+//  - a chat line is shown under the name the receiver knows for the player's number, which the server sets: a line cannot
+//    pretend to come from somebody else;
+//  - every source has a budget (Meter): a flood of datagrams, of chat lines or of changes that make the game work (another suit,
+//    another car) is cut off, and a player who keeps it up is not shown for a while (PeerView::Muted);
+//  - what a server sends to an address outside its session is never heavier than what came from there (the question of the
+//    list is padded for that), and the list is answered eight times a second at most: a server cannot be used to flood a third
+//    computer.
+// Not guarded: the traffic is not encrypted, so whoever can read it (the same wireless network, the provider) can read the chat
+// and can interfere like a player of the session. Even that is limited to what is listed above.
 
 #pragma pack(push, 1)
 struct WireState {
     uint32_t mark;     // 'UFXP'
     uint16_t version;
     uint16_t kind;
+    uint32_t key;      // the key the receiver gave the sender (0 = none yet): a server takes a state only with the key it gave
+    uint32_t give;     // the sender's key for the receiver: what the receiver puts into `key` of everything it sends back
     uint32_t seq;
     uint32_t zone[3];
     float pos[3];
@@ -74,7 +102,7 @@ struct WireState {
     uint32_t echo;     // the `time` of the last state he took from us, 0 = none yet
     uint16_t echoAge;  // milliseconds between taking it and sending this (65535 = longer)
     uint8_t rideWith;  // a passenger: 1 + the number of the player whose car he rides in; 0 = no ride
-    uint8_t spare;
+    uint8_t seat;      // a passenger: the seat he took (0 beside the driver, 1 behind)
     float carSpeed, carSteer;
     uint32_t carLamps;
     uint32_t clock;
@@ -87,19 +115,24 @@ struct WireState {
 struct WireChat {
     uint32_t mark;     // 'UFXC'
     uint16_t version;
-    uint16_t spare;
+    uint8_t who;       // the number of the player who said it, set by the server when it passes the line on (0 = the server's York)
+    uint8_t spare;
+    uint32_t key;      // as in a state
     uint32_t id;       // the same line is sent several times; the id tells them apart
-    uint16_t text[96];
+    uint16_t text[96]; // the line alone: the name is the receiver's own knowledge of that player
 };
 struct WireQuery {
     uint32_t mark;     // 'UFXQ'
     uint16_t version;
     uint16_t spare;
+    uint32_t nonce;    // a number the answer must repeat: an answer nobody asked for, or to another question, is not taken
+    uint8_t pad[84];   // nothing: the question is made heavier than its answer, so that asking in somebody else's name gains nothing
 };
 struct WireInfo {
     uint32_t mark;     // 'UFXI'
     uint16_t version;
     uint16_t players;  // how many play there, the server's own York counted: 1..kMaxPlayers (kMaxPlayers = full)
+    uint32_t nonce;
     uint16_t name[24];
     uint16_t nick[16];
 };
@@ -107,19 +140,210 @@ struct WireBye {
     uint32_t mark;     // 'UFXB'
     uint16_t version;
     uint16_t reason;   // ByeReason
+    uint32_t key;      // as in a state (a server's "full" to a caller it has not let in: the key that caller gave)
+    uint32_t spare;
+};
+struct WireKey {       // a server's answer to a state that came without its key: the key to send from that address
+    uint32_t mark;     // 'UFXK'
+    uint16_t version;
+    uint16_t spare;
+    uint32_t key;      // the `give` of the state it answers, so the caller knows the answer is the server's
+    uint32_t give;     // the server's key for this address
+    uint32_t spare2[2];
 };
 #pragma pack(pop)
 // The datagrams are told apart by their size as well as by their mark: the sizes are part of the protocol.
-static_assert(sizeof(WireState) == 184 && sizeof(WireChat) == 204 && sizeof(WireQuery) == 8 && sizeof(WireInfo) == 88 && sizeof(WireBye) == 8, "wire sizes");
+static_assert(sizeof(WireState) == 192 && sizeof(WireChat) == 208 && sizeof(WireQuery) == 96 && sizeof(WireInfo) == 92 && sizeof(WireBye) == 16 &&
+              sizeof(WireKey) == 24, "wire sizes");
+// What a server sends to an address it has not taken into the session is never heavier than what came from there.
+static_assert(sizeof(WireInfo) <= sizeof(WireQuery) && sizeof(WireKey) <= sizeof(WireState) && sizeof(WireBye) <= sizeof(WireState), "no answer outweighs its question");
 
-// Motion numbers a character may be asked to play: the range the game keeps characters' motions in, without the few numbers
-// in it that belong to car models (29D0h..29DFh: doors). Anything else that came over the wire is not played.
-inline bool CharacterMotion(int id) { return id >= 0x2400 && id <= 0x2BFF && !(id >= 0x29D0 && id <= 0x29DF); }
+// Motion numbers a character may be asked to play: exactly the motion files (.XAM) of the game's character folders,
+// UPDATA/MOTION/01_PLY to 08_PD, by their numbers in the game's resource index (the same in the Steam and the GOG edition),
+// without the car models' door motions (29D0h..29DFh). The range taken until protocol 8, 2400h..2BFFh, also held 45 numbers
+// that are no motions at all: the game's text file, two textures, eleven screen layouts and the folders themselves. Asking the
+// game for one of those as a motion is asking for trouble, so anything outside this table is not played.
+inline bool CharacterMotion(int id) {
+    static const uint16_t kRuns[][2] = {
+        {0x2413, 0x2554}, {0x2557, 0x25DC}, {0x25DE, 0x27C2}, {0x27C4, 0x285E}, {0x2861, 0x2898}, {0x289A, 0x28F0}, {0x28F2, 0x2906},
+        {0x2908, 0x295D}, {0x295F, 0x29C5}, {0x29C7, 0x29CF}, {0x29E0, 0x2A2E}, {0x2A30, 0x2A84}, {0x2A87, 0x2AF7}, {0x2AF9, 0x2AF9},
+        {0x2AFB, 0x2B11}, {0x2B13, 0x2B1B}, {0x2B1D, 0x2B42}, {0x2B44, 0x2B5B}, {0x2B5D, 0x2B7B}, {0x2B7D, 0x2B7F}, {0x2B81, 0x2B8B},
+        {0x2B8D, 0x2BA0}, {0x2BA2, 0x2BCB}, {0x2BCD, 0x2BF0}, {0x2BF2, 0x2C3B}, {0x2C3D, 0x2C44}, {0x2C46, 0x2C5E}, {0x2C60, 0x2C63},
+        {0x2C65, 0x2C7F}, {0x2C81, 0x2C9D}, {0x2C9F, 0x2CA3}, {0x2CA5, 0x2CAD}, {0x2CAF, 0x2CC2}, {0x2CC4, 0x2CD4}, {0x2CD6, 0x2DC9},
+        {0x4107, 0x4112},
+    };
+    if (id < 0x2413 || id > 0x4112) return false;
+    for (const uint16_t* run : kRuns)
+        if (id >= run[0] && id <= run[1]) return true;
+    return false;
+}
+
+// An item a figure may hold: the game's weapons (1..30) and their endless doubles (34..63). Every other item number is a thing
+// York carries in a pocket; the game's weapon code is not asked to make one of those.
+inline bool WeaponItem(int id) { return (id >= 1 && id <= 30) || (id >= 34 && id <= 63); }
 
 // The first eight bytes of every datagram: whose it is and which version wrote it.
 inline bool OurMark(uint32_t mark) {
-    return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark;
+    return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark || mark == kKeyMark;
 }
+
+// ---- Texts ---------------------------------------------------------------------------------------------------------------------
+// A name, a chat line, a server's name: each is drawn on the screen of every other game and written to its log. What stays is
+// what a plain line consists of. Out go: control characters (a line break in a name would write lines of its own into a log);
+// characters that draw nothing or draw a blank (a name nobody can see, or two names that look the same and are not); the marks
+// that turn the direction of a line round (a text that reads one way and is another); halves of characters outside the font's
+// reach and the private range (the mod's own font keeps its symbols there). Spaces of every kind become the plain one, runs of
+// them one, and none stays at either end. Marks that sit on a letter are kept two deep, which every real spelling fits in;
+// a hundred of them on one letter draw a column across the screen.
+inline uint16_t CleanChar(uint16_t c) {
+    if (c < 0x20 || (c >= 0x7F && c <= 0xA0)) return ' ';
+    if (c == 0xAD || c == 0x34F || c == 0x61C || c == 0x115F || c == 0x1160 || c == 0x1680 || c == 0x17B4 || c == 0x17B5 || (c >= 0x180B && c <= 0x180E)) return ' ';
+    if ((c >= 0x2000 && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || (c >= 0x205F && c <= 0x206F) || c == 0x2800 || c == 0x3000 || c == 0x3164) return ' ';
+    if ((c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0xFFA0 || c >= 0xFFF0) return ' ';
+    if (c >= 0xD800 && c <= 0xF8FF) return '?';
+    return c;
+}
+inline bool CombiningMark(uint16_t c) {
+    return (c >= 0x300 && c <= 0x36F) || (c >= 0x483 && c <= 0x489) || (c >= 0x591 && c <= 0x5C7) || (c >= 0x610 && c <= 0x61A) || (c >= 0x64B && c <= 0x65F) ||
+           (c >= 0xE31 && c <= 0xE4E) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) || (c >= 0xFE20 && c <= 0xFE2F);
+}
+// Cleans `text` where it stands, `max` characters of room with the end included; it is ended always. Returns its length.
+inline int CleanText(uint16_t* text, int max) {
+    if (max <= 0) return 0;
+    int out = 0, marks = 0;
+    bool space = true;  // (true at the start: a space there is dropped, and a mark has nothing to sit on)
+    for (int i = 0; i < max - 1 && text[i]; ++i) {
+        const uint16_t c = CleanChar(text[i]);
+        if (CombiningMark(c)) {
+            if (space || ++marks > 2) continue;
+        } else {
+            marks = 0;
+            if (c == ' ') {
+                if (space) continue;
+                space = true;
+            } else {
+                space = false;
+            }
+        }
+        text[out++] = c;
+    }
+    if (out && text[out - 1] == ' ') --out;
+    text[out] = 0;
+    return out;
+}
+inline int CleanCopy(uint16_t* to, const uint16_t* from, int max) {
+    if (max <= 0) return 0;
+    int n = 0;
+    for (; n < max - 1 && from[n]; ++n) to[n] = from[n];
+    to[n] = 0;
+    return CleanText(to, max);
+}
+inline bool SameText(const uint16_t* a, const uint16_t* b) {
+    for (;; ++a, ++b) {
+        if (*a != *b) return false;
+        if (!*a) return true;
+    }
+}
+
+// ---- Keys ----------------------------------------------------------------------------------------------------------------------
+// SipHash-2-4 (Aumasson and Bernstein): a keyed hash of 64 bits, made for exactly this, a short message and a secret key. The
+// tests run it against the vectors of its reference code.
+inline uint64_t SipHash(const uint8_t key[16], const void* message, int size) {
+    const uint8_t* data = (const uint8_t*)message;
+    const auto word = [](const uint8_t* p) {
+        uint64_t v = 0;
+        for (int i = 7; i >= 0; --i) v = (v << 8) | p[i];
+        return v;
+    };
+    const auto turn = [](uint64_t x, int by) { return (x << by) | (x >> (64 - by)); };
+    const uint64_t k0 = word(key), k1 = word(key + 8);
+    uint64_t v0 = 0x736F6D6570736575ull ^ k0, v1 = 0x646F72616E646F6Dull ^ k1, v2 = 0x6C7967656E657261ull ^ k0, v3 = 0x7465646279746573ull ^ k1;
+    const auto round = [&]() {
+        v0 += v1; v1 = turn(v1, 13); v1 ^= v0; v0 = turn(v0, 32);
+        v2 += v3; v3 = turn(v3, 16); v3 ^= v2;
+        v0 += v3; v3 = turn(v3, 21); v3 ^= v0;
+        v2 += v1; v1 = turn(v1, 17); v1 ^= v2; v2 = turn(v2, 32);
+    };
+    if (size < 0) size = 0;
+    const int whole = size & ~7;
+    for (int i = 0; i < whole; i += 8) {
+        const uint64_t m = word(data + i);
+        v3 ^= m;
+        round();
+        round();
+        v0 ^= m;
+    }
+    uint64_t last = (uint64_t)(uint8_t)size << 56;
+    for (int i = size - 1; i >= whole; --i) last = last | ((uint64_t)data[i] << (8 * (i - whole)));
+    v3 ^= last;
+    round();
+    round();
+    v0 ^= last;
+    v2 ^= 0xFF;
+    round();
+    round();
+    round();
+    round();
+    return v0 ^ v1 ^ v2 ^ v3;
+}
+
+// Numbers nobody outside can guess, for the keys: the hash of a counter under a key made of whatever the system's own source
+// of random bytes gave (Add). Without any Add it still gives numbers, but ones that can be worked out.
+class Mixer {
+public:
+    void Add(const void* bytes, int size) {
+        const uint64_t a = SipHash(key_, bytes, size);
+        key_[0] ^= 0x5A;  // a second hash of the same bytes under another key
+        const uint64_t b = SipHash(key_, bytes, size);
+        for (int i = 0; i < 8; ++i) {
+            key_[i] = (uint8_t)(a >> (8 * i));
+            key_[8 + i] = (uint8_t)(b >> (8 * i));
+        }
+        seeded_ = true;
+    }
+    bool Seeded() const { return seeded_; }
+    uint64_t Next() {
+        uint8_t m[8];
+        for (int i = 0; i < 8; ++i) m[i] = (uint8_t)(counter_ >> (8 * i));
+        ++counter_;
+        return SipHash(key_, m, 8);
+    }
+    uint32_t NonZero() {
+        for (int i = 0; i < 64; ++i)
+            if (const uint32_t v = (uint32_t)Next()) return v;
+        return 1;
+    }
+
+private:
+    uint8_t key_[16] = {0};
+    uint64_t counter_ = 0;
+    bool seeded_ = false;
+};
+
+// A budget: `perSecondMilli` thousandths of one come back each second, `burst` at most are kept; Take spends one. What a
+// source may do in a second is set by the rate, what it may do at once by the burst. `now` is a clock in milliseconds.
+struct Meter {
+    uint64_t micro = 0;
+    uint32_t at = 0;
+    bool on = false;
+    void Reset() { on = false; }
+    bool Take(uint32_t now, uint32_t perSecondMilli, uint32_t burst) {
+        const uint64_t full = (uint64_t)burst * 1000000u;
+        if (!on) {
+            on = true;
+            micro = full;
+            at = now;
+        }
+        uint32_t dt = now - at;
+        if (dt > 600000u) dt = 600000u;  // (also a clock that stepped back: taken as a long time)
+        at = now;
+        micro += (uint64_t)dt * perSecondMilli;
+        if (micro > full) micro = full;
+        if (micro < 1000000u) return false;
+        micro -= 1000000u;
+        return true;
+    }
+};
 
 inline bool Finite(float v, float limit) { return v > -limit && v < limit; }  // also false for what is not a number
 
@@ -138,6 +362,7 @@ inline bool ValidState(const WireState& p) {
     if (p.weather != 0xFF && (p.weather & 0x7F) >= 16) return false;
     if (!Finite(p.motionFrame, 1.0e6f) || !Finite(p.motionRate, 100.f)) return false;
     if (p.who >= kMaxPlayers || p.you >= kMaxPlayers || p.rideWith > kMaxPlayers || p.present >= (1u << kMaxPlayers)) return false;
+    if (p.seat >= kPassengerSeats) return false;
     return true;
 }
 
@@ -158,19 +383,26 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->paused = (p.flags & 8) != 0;
     s->passenger = (p.flags & 0x10) != 0;
     s->rideWith = s->passenger && p.rideWith ? (int)p.rideWith - 1 : -1;
+    s->seat = s->passenger ? (int)p.seat : 0;
     s->car = (int)p.car;
-    s->weapon = p.weapon;
+    s->weapon = WeaponItem(p.weapon) ? p.weapon : 0;
     s->layerMotion = p.layerMotion;
     s->layerSeq = p.layerSeq;
     s->shots = p.shots;
-    for (int k = 0; k < 4; ++k) s->waist[k] = p.waist[k];
+    float turn = 0.f;
+    for (int k = 0; k < 4; ++k) {
+        s->waist[k] = p.waist[k];
+        turn += p.waist[k] * p.waist[k];
+    }
+    if (!(turn > 0.81f && turn < 1.21f)) s->waistOn = false;  // not a turn at all (a turn's four numbers have length one)
     s->carSpeed = p.carSpeed;
     s->carSteer = p.carSteer;
     s->carLamps = p.carLamps & kCarLampBits;
     s->clock = p.clock;
     s->weather = p.weather;
-    s->motionFrame = p.motionFrame;
-    s->motionRate = p.motionRate;
+    // a motion's length is a 16-bit count of frames; the game's own rates stay within a few times the plain one
+    s->motionFrame = p.motionFrame >= 0.f && p.motionFrame < 65536.f ? p.motionFrame : -1.f;
+    s->motionRate = p.motionRate > 0.05f && p.motionRate < 5.f ? p.motionRate : 1.f;
     if (!CharacterMotion(s->motion)) s->motion = -1;
     if (!CharacterMotion(s->layerMotion)) { s->layerMotion = -1; s->layerOn = false; }
 }
@@ -203,8 +435,9 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     p->motionFrame = s.motionFrame;
     p->motionRate = s.motionRate;
     p->rideWith = (uint8_t)(s.passenger && s.rideWith >= 0 && s.rideWith < kMaxPlayers ? s.rideWith + 1 : 0);
-    p->spare = 0;
+    p->seat = (uint8_t)(s.passenger && s.seat > 0 && s.seat < kPassengerSeats ? s.seat : 0);
     p->who = p->you = p->present = 0;  // the sender's part: who sends it and to whom is set where it goes out
+    p->key = p->give = 0;              // ... and the keys
 }
 
 // Is `seq` newer than the last one taken? A number far behind is the other game started again, and is taken too.
@@ -385,8 +618,9 @@ private:
         if (a.inCar != b.inCar || a.zone[0] != b.zone[0] || a.zone[1] != b.zone[1] || a.zone[2] != b.zone[2]) return true;
         const float* p = a.inCar ? a.carPos : a.pos;
         const float* q = b.inCar ? b.carPos : b.pos;
-        const float dx = q[0] - p[0], dz = q[2] - p[2], lim = a.inCar ? kCarJump : kJump;
-        return dx * dx + dz * dz > lim * lim;
+        // (the height counts as well: a state far above or below the last one is not a movement to draw out or to carry on)
+        const float dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], lim = a.inCar ? kCarJump : kJump;
+        return dx * dx + dy * dy + dz * dz > lim * lim;
     }
     // `out` holds A's other values already; places and angles are set between A and B (k in 0..1), or past B (k > 1).
     static void Blend(const NetPeerState& a, const NetPeerState& b, float k, NetPeerState* out, bool placesOnly = false) {
@@ -486,6 +720,15 @@ struct PeerView {
     SnapBuffer snaps;
     LossMeter loss;
     uint16_t nick[16] = {0};
+    // Changes that make the receiving game work: another suit (the figure is made again), into a car and out of it, another
+    // car, another seat, another place of the game, a jump. A player's own game makes them seconds apart. His budget is ten at
+    // once and one more each second; when it is spent he is not shown for a while (ten seconds, then thirty, then a minute),
+    // so a game that sends such changes in every state costs the others nothing.
+    static constexpr uint32_t kChangeRateMilli = 1000, kChangeBurst = 10;
+    Meter changes;
+    bool muted = false;
+    uint32_t mutedUntil = 0, mutedAt = 0, mutedSeconds = 0;
+    uint8_t muteLevel = 0;
 
     void Reset() {
         heard = false;
@@ -494,6 +737,33 @@ struct PeerView {
         snaps.Reset();
         loss.Reset();
         nick[0] = 0;
+        changes.Reset();
+        muted = false;
+        mutedUntil = mutedAt = mutedSeconds = 0;
+        muteLevel = 0;
+    }
+    // He is not shown now (see `changes`). `now` = our coarse clock.
+    bool Muted(uint32_t now) {
+        if (muted && (int32_t)(now - mutedUntil) >= 0) muted = false;
+        return muted;
+    }
+    // How many of those changes lie between two of his states.
+    static int Changes(const NetPeerState& a, const NetPeerState& b) {
+        int n = 0;
+        if (a.suit != b.suit) ++n;
+        if (a.inCar != b.inCar) ++n;
+        if (a.passenger != b.passenger) ++n;
+        if (a.inCar && b.inCar && a.car != b.car) ++n;
+        if (a.passenger && b.passenger && (a.rideWith != b.rideWith || a.seat != b.seat)) ++n;
+        if (a.zone[0] != b.zone[0] || a.zone[1] != b.zone[1] || a.zone[2] != b.zone[2]) {
+            ++n;
+        } else if (a.inCar == b.inCar) {
+            const float* p = a.inCar ? a.carPos : a.pos;
+            const float* q = b.inCar ? b.carPos : b.pos;
+            const float dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], lim = a.inCar ? SnapBuffer::kCarJump : SnapBuffer::kJump;
+            if (dx * dx + dy * dy + dz * dz > lim * lim) ++n;
+        }
+        return n;
     }
     // A state of his that passed ValidState. `clock` = our precise clock, `now` = our coarse one. `direct`: it came from him
     // himself and not through the server, so its echo of our clock is an answer to us and gives the ping.
@@ -507,7 +777,23 @@ struct PeerView {
             result = kRestarted;
         }
         seq = p.seq;
-        FromWire(p, &last);
+        NetPeerState next = NetPeerState();
+        FromWire(p, &next);
+        // (a first state, or the first of a game started again, is where he is and not a change; and nothing is counted
+        // while he is not shown, so that his budget comes back)
+        if (result == kTaken && !Muted(now)) {
+            for (int n = Changes(last, next); n > 0; --n) {
+                if (changes.Take(now, kChangeRateMilli, kChangeBurst)) continue;
+                if (muteLevel && now - mutedAt > 300000u) muteLevel = 0;  // five quiet minutes: forgiven
+                mutedSeconds = muteLevel == 0 ? 10u : muteLevel == 1 ? 30u : 60u;
+                if (muteLevel < 2) ++muteLevel;
+                muted = true;
+                mutedAt = now;
+                mutedUntil = now + mutedSeconds * 1000u;
+                break;
+            }
+        }
+        last = next;
         snaps.Push(p.time, clock, last);
         loss.Took(p.seq);
         time = p.time ? p.time : 1;
@@ -516,8 +802,7 @@ struct PeerView {
             const int rt = RoundTrip(clock, p.echo, p.echoAge);
             if (rt >= 0) ping = ping < 0 ? rt : (ping * 7 + rt) / 8;
         }
-        for (int i = 0; i < 15; ++i) nick[i] = p.nick[i];
-        nick[15] = 0;
+        CleanCopy(nick, p.nick, 16);
         heard = true;
         heardAt = now;
         return result;
@@ -531,14 +816,20 @@ struct PeerView {
 };
 
 // A state as the server passes it on to the other callers: whose it is, and no echo (the clock it echoes is the server's, not
-// the receiver's, so nothing can be measured from it).
-inline void Relayed(const WireState& from, int who, int you, uint8_t present, WireState* to) {
+// the receiver's, so nothing can be measured from it). `key` and `give` are the server's own for the caller it goes to (the
+// keys the state came with were between its sender and the server), and the name is cleaned by the server as well as by
+// whoever receives it.
+inline void Relayed(const WireState& from, int who, int you, uint8_t present, uint32_t key, uint32_t give, WireState* to) {
     *to = from;
     to->who = (uint8_t)who;
     to->you = (uint8_t)you;
     to->present = present;
     to->echo = 0;
     to->echoAge = 0xFFFF;
+    to->key = key;
+    to->give = give;
+    to->flags &= 0x1Fu;  // the bits that mean something; nothing rides along in the others
+    for (int i = CleanText(to->nick, 16); i < 16; ++i) to->nick[i] = 0;  // ... nor after the end of the name
 }
 
 // The server's seats: which address plays as which number. Addresses are whatever the caller compares them by (the IPv4 address
@@ -623,6 +914,714 @@ inline int FigurePlayer(int now, const bool* heard, const bool* here) {
         if (heard[i]) return i;
     return -1;
 }
+
+// ---- Several figures: every other player has his own figure and his own car in this game ------------------------------------
+
+// The cars of the game that may stand in for another player's car: the two police cars and the residents' range. These are
+// the numbers the mod has always asked the game for; a number from the wire outside them is answered with car 7.
+inline bool CarNumberAllowed(int n) { return n == 7 || n == 8 || (n >= 77 && n <= 90); }
+
+// Which of the game's numbered cars shows a player's car here. `wanted` is the number his own game gave; `mine` is the car
+// this York sits in or has just left (-1 = none): the game would take it from under him. `used` are the numbers that show
+// the other players' cars now: two players in the same model each need a car of their own here, so the second one gets the
+// next free number. -1 only when every allowed number is taken, which four players cannot do.
+inline int CarNumberFor(int wanted, int mine, const int* used, int usedCount) {
+    const auto free = [&](int n) {
+        if (n == mine) return false;
+        for (int i = 0; i < usedCount; ++i)
+            if (used[i] == n) return false;
+        return true;
+    };
+    if (CarNumberAllowed(wanted) && free(wanted)) return wanted;
+    if (free(7)) return 7;
+    if (free(8)) return 8;
+    for (int n = 77; n <= 90; ++n)
+        if (free(n)) return n;
+    return -1;
+}
+
+// The seat a new passenger takes in a driver's car: the first one nobody sits on. `taken[i]` = the seat of the i-th player who
+// rides with the same driver already (anything outside the seats is ignored). -1 = the car is full.
+inline int FreeSeat(const int* taken, int count) {
+    for (int seat = 0; seat < kPassengerSeats; ++seat) {
+        bool busy = false;
+        for (int i = 0; i < count; ++i) busy = busy || taken[i] == seat;
+        if (!busy) return seat;
+    }
+    return -1;
+}
+
+// Which player each figure of this game shows. A figure keeps its player for as long as he is heard, so that nothing he has
+// here (his car, his weapon, the suit his figure was made in) is thrown away because somebody else came or went; a player who
+// has no figure yet takes the first free one, in the order of the numbers. `slots[i]` = the player figure i shows, -1 = nobody;
+// `heard[n]` for each player number. Returns how many figures show somebody.
+inline int FigureSlots(int* slots, int slotCount, const bool* heard) {
+    for (int i = 0; i < slotCount; ++i)
+        if (slots[i] < 0 || slots[i] >= kMaxPlayers || !heard[slots[i]]) slots[i] = -1;
+    for (int i = 0; i < slotCount; ++i)  // one player, one figure
+        for (int k = 0; k < i; ++k)
+            if (slots[i] >= 0 && slots[i] == slots[k]) slots[i] = -1;
+    for (int n = 0; n < kMaxPlayers; ++n) {
+        if (!heard[n]) continue;
+        bool has = false;
+        for (int i = 0; i < slotCount; ++i) has = has || slots[i] == n;
+        if (has) continue;
+        for (int i = 0; i < slotCount; ++i)
+            if (slots[i] < 0) { slots[i] = n; break; }
+    }
+    int shown = 0;
+    for (int i = 0; i < slotCount; ++i) shown += slots[i] >= 0 ? 1 : 0;
+    return shown;
+}
+
+// ---- A session ------------------------------------------------------------------------------------------------------------------
+// Everything a game decides about a datagram that came in, and everything it sends. The game (net_coop.cpp) and the bot
+// (tools/netbot.cpp) only move bytes between this and their sockets, so what is tried on the build host, bots against bots and
+// the tests' hostile datagrams against both sides, is the game's own code.
+//
+// The keys. A server has a secret of 128 bits, new with every start. Its key for an address is the hash of that address under
+// the secret, so it keeps nothing about an address that has not shown it can receive there. A caller's first states come
+// without the key; the server answers each with a small datagram (WireKey) that carries the key, and takes the caller in when
+// a state comes back with it. Every state, chat line and goodbye of the caller carries it from then on. The other way round a
+// caller picks a key when it joins and says it in every state (`give`); the server puts it into everything it sends him.
+// Somebody who sends datagrams under a made-up sender address never sees either key.
+//
+// What a session tells its game comes out as events (Next). All zero bytes are a valid idle session: the game's DLL runs no
+// constructors of global objects.
+struct NetEvent {
+    enum Kind : uint8_t {
+        kNone,
+        kHeard,         // who: the first state of that player was taken (a = 1: through the server; ip, port: where it came from)
+        kRestarted,     // who: his game was started again (a = the number its states count from)
+        kGone,          // who: he is no longer there (a = Why); name = his name
+        kNumber,        // who = this game's number in the session now
+        kMoved,         // who: a caller the server had came from another port and is taken as the same player (a = new port, b = old)
+        kFull,          // the server has no free place: this game is in no session any more
+        kClosed,        // the server closed the session
+        kServerLost,    // nothing from the server for five seconds
+        kNoAnswer,      // the server has not answered for six seconds since this game began to call
+        kOtherVersion,  // a datagram of ours written by another version of the protocol came (a = that version)
+        kChat,          // who said `text`; name = his name as known here ("" = not known)
+        kInfo,          // a server answered the list's question: ip, port, a = players, name = its name, text = its player's name
+        kMuted,         // who is not shown for `a` seconds: his game sends changes faster than a player makes them
+        kFlood,         // who (a caller's number; 0 = the server): `a` datagrams of his were dropped for their number
+    };
+    enum Why : uint8_t { kLeft, kSilent, kNotNamed, kSeatSilent };
+    Kind kind = kNone;
+    int who = -1;
+    int a = 0, b = 0;
+    uint32_t ip = 0;
+    uint16_t port = 0;
+    uint16_t text[96] = {0};
+    uint16_t name[24] = {0};
+};
+
+class Session {
+public:
+    enum Mode : uint8_t { kIdle = 0, kHost = 1, kClient = 2 };
+    // Addresses are whatever the socket gives (an IPv4 address and a port, both as they come): they are only compared, hashed
+    // and handed back.
+    typedef void (*SendFn)(void* ctx, const void* data, int size, uint32_t ip, uint16_t port);
+    static constexpr uint32_t kSilentMs = 5000, kNoAnswerMs = 6000, kInfoWindowMs = 3000, kNumberHoldMs = 2000;
+    // Budgets of a source, in thousandths a second and at once. A player's game sends about 20 states a second (a server passes
+    // on those of two more), a chat line six times.
+    static constexpr uint32_t kStatesMilli = 100000, kStatesBurst = 60, kServerStatesMilli = 300000, kServerStatesBurst = 180;
+    static constexpr uint32_t kChatDataMilli = 40000, kChatDataBurst = 60, kServerChatDataMilli = 120000, kServerChatDataBurst = 180;
+    static constexpr uint32_t kLinesMilli = 1500, kLinesBurst = 5, kServerLinesMilli = 4000, kServerLinesBurst = 12;
+    static constexpr uint32_t kInfoMilli = 8000, kInfoBurst = 8, kKeysMilli = 64000, kKeysBurst = 64, kFullMilli = 2000, kFullBurst = 2;
+    static constexpr uint32_t kAnswersMilli = 64000, kAnswersBurst = 64;
+
+    void Bind(SendFn send, void* ctx) {
+        send_ = send;
+        ctx_ = ctx;
+    }
+    // Random bytes from the system, before a session starts (and whenever there are more).
+    void Seed(const void* bytes, int size) { mixer_.Add(bytes, size); }
+    bool Seeded() const { return mixer_.Seeded(); }
+    // What a server says about itself in the list.
+    void SetNames(const uint16_t* server, const uint16_t* nick) {
+        CleanCopy(name_, server, 24);
+        CleanCopy(nick_, nick, 16);
+    }
+
+    void Host(uint32_t now) {
+        Forget(now);
+        eventCount_ = 0;
+        mode_ = kHost;
+        me_ = 0;
+        for (int i = 0; i < 2; ++i) {
+            const uint64_t v = mixer_.Next();
+            for (int k = 0; k < 8; ++k) secret_[i * 8 + k] = (uint8_t)(v >> (8 * k));
+        }
+    }
+    void Join(uint32_t ip, uint16_t port, uint32_t now) {
+        Forget(now);
+        eventCount_ = 0;
+        mode_ = kClient;
+        serverIp_ = ip;
+        serverPort_ = port;
+        mine_ = mixer_.NonZero();
+    }
+    // The session ends: a goodbye goes out three times (one may be lost, and nothing confirms it).
+    void Leave(uint32_t now) {
+        if (HaveTarget())
+            for (int i = 0; i < 3; ++i) Bye(kByeLeft);
+        Forget(now);
+        eventCount_ = 0;
+        mode_ = kIdle;
+    }
+
+    Mode mode() const { return (Mode)mode_; }
+    int me() const { return me_; }  // this game's number: 0 a server; a caller learns it from the server (-1 until then)
+    PeerView& View(int n) { return view_[n >= 0 && n < kMaxPlayers ? n : 0]; }
+    const PeerView& View(int n) const { return view_[n >= 0 && n < kMaxPlayers ? n : 0]; }
+    const Roster& roster() const { return roster_; }
+    bool Heard(int n) const { return n >= 0 && n < kMaxPlayers && n != me_ && view_[n].heard; }
+    bool AnyHeard() const {
+        for (int n = 0; n < kMaxPlayers; ++n)
+            if (Heard(n)) return true;
+        return false;
+    }
+    // There is somebody to send to: a server has a caller, a caller has its server's address.
+    bool HaveTarget() const { return mode_ == kHost ? roster_.Count() > 1 : mode_ == kClient; }
+    bool Server(uint32_t* ip, uint16_t* port) const {
+        if (mode_ != kClient) return false;
+        *ip = serverIp_;
+        *port = serverPort_;
+        return true;
+    }
+    bool SeatAddress(int n, uint32_t* ip, uint16_t* port) const {
+        if (mode_ != kHost || !roster_.Used(n)) return false;
+        *ip = seatIp_[n];
+        *port = seatPort_[n];
+        return true;
+    }
+    bool HelloSent() const { return helloSent_; }
+    uint32_t Sent() const { return bytesOut_; }  // bytes handed to the socket so far (the tests weigh answers against questions)
+
+    // One datagram as it came from the socket. `now` = a coarse clock in milliseconds, `clock` = the precise one (ClockMs).
+    void Receive(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now, uint32_t clock) {
+        if (!data || size < 8) return;
+        struct {
+            uint32_t mark;
+            uint16_t version, rest;
+        } head;
+        Bytes(&head, data, 8);
+        if (!OurMark(head.mark)) return;
+        if (head.version != kVersion) {
+            // ours, but written by another version of the mod: the two cannot play together, and the player should know why
+            const bool tells = head.mark != kQueryMark && head.mark != kInfoMark && (mode_ == kHost || (mode_ == kClient && FromServer(ip, port)));
+            if (tells && (!versionSaid_ || now - versionSaidAt_ > 60000u)) {
+                versionSaid_ = true;
+                versionSaidAt_ = now;
+                Push(NetEvent::kOtherVersion).a = head.version;
+            }
+            return;
+        }
+        if (head.mark == kQueryMark) OnQuery(data, size, ip, port, now);
+        else if (head.mark == kInfoMark) OnInfo(data, size, ip, port, now);
+        else if (head.mark == kKeyMark) OnKey(data, size, ip, port);
+        else if (head.mark == kByeMark) OnBye(data, size, ip, port, now);
+        else if (head.mark == kChatMark) OnChat(data, size, ip, port, now);
+        else if (head.mark == kStateMark) OnState(data, size, ip, port, now, clock);
+    }
+
+    // This game's York goes out: a server sends him to each caller (with the caller's number and with who is in the session),
+    // a caller to the server, which passes him on.
+    void SendState(const NetPeerState& mine, const uint16_t* nick, uint32_t now, uint32_t clock) {
+        if (mode_ == kIdle) return;
+        if (!helloSent_) {
+            helloSent_ = true;
+            joinAt_ = now;
+        }
+        WireState p = {};
+        ToWire(mine, &p);
+        p.seq = ++seqOut_;
+        p.time = clock;
+        CleanCopy(p.nick, nick, 16);
+        if (mode_ == kHost) {
+            p.present = roster_.Present();
+            for (int n = 1; n < kMaxPlayers; ++n) {
+                if (!roster_.Used(n)) continue;
+                p.you = (uint8_t)n;
+                p.key = theirs_[n];
+                p.give = KeyFor(seatIp_[n], seatPort_[n]);
+                view_[n].Echo(clock, &p);
+                Send(&p, sizeof p, seatIp_[n], seatPort_[n]);
+            }
+        } else {
+            p.who = (uint8_t)(me_ > 0 ? me_ : 0);  // (the server knows a caller by his address; this is for whoever reads a capture)
+            p.key = theirs_[0];
+            p.give = mine_;
+            view_[0].Echo(clock, &p);
+            Send(&p, sizeof p, serverIp_, serverPort_);
+        }
+    }
+
+    // A chat line of this game's player: it goes out six times, 150 ms apart (Tick). False: nothing left of it after cleaning.
+    bool Say(const uint16_t* text, uint32_t now) {
+        if (mode_ == kIdle) return false;
+        Out* slot = &out_[0];
+        for (Out& o : out_)
+            if (!o.left) {
+                slot = &o;
+                break;
+            }
+        if (!CleanCopy(slot->text, text, 96)) {
+            slot->left = 0;
+            return false;
+        }
+        slot->id = mixer_.NonZero();
+        slot->left = 6;
+        slot->next = now;
+        return true;
+    }
+
+    // What time alone brings: the chat copies that are due, players who fell silent, a server that never answered.
+    void Tick(uint32_t now) {
+        if (mode_ == kIdle) return;
+        if (HaveTarget())
+            for (Out& o : out_)
+                if (o.left && (int32_t)(now - o.next) >= 0) {
+                    --o.left;
+                    o.next = now + 150;
+                    WireChat c = {};
+                    c.mark = kChatMark;
+                    c.version = kVersion;
+                    c.who = (uint8_t)(me_ > 0 ? me_ : 0);
+                    c.id = o.id;
+                    CleanCopy(c.text, o.text, 96);
+                    if (mode_ == kHost) {
+                        for (int n = 1; n < kMaxPlayers; ++n)
+                            if (roster_.Used(n)) {
+                                c.key = theirs_[n];
+                                Send(&c, sizeof c, seatIp_[n], seatPort_[n]);
+                            }
+                    } else {
+                        c.key = theirs_[0];
+                        Send(&c, sizeof c, serverIp_, serverPort_);
+                    }
+                }
+        if (mode_ == kClient && helloSent_ && !view_[0].heard && !told_[0] && !noAnswerSaid_ && (int32_t)(now - joinAt_) > (int32_t)kNoAnswerMs) {
+            noAnswerSaid_ = true;
+            Push(NetEvent::kNoAnswer);
+        }
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            if (!Heard(n) || (int32_t)(now - view_[n].heardAt) <= (int32_t)kSilentMs) continue;
+            if (mode_ == kClient && n == 0) {
+                Push(NetEvent::kServerLost);
+                ServerGone();
+                break;
+            }
+            // (a caller hears the other callers through the server, which says itself when one of them is gone)
+            Gone(n, NetEvent::kSilent);
+        }
+        if (mode_ == kHost)  // a seat taken by an address that never sent a state worth taking
+            for (int seat = roster_.Silent(now, kSilentMs); seat; seat = roster_.Silent(now, kSilentMs)) Gone(seat, NetEvent::kSeatSilent);
+        if (now - floodSaidAt_ >= 10000u) {
+            floodSaidAt_ = now;
+            for (int n = 0; n < kMaxPlayers; ++n)
+                if (dropped_[n]) {
+                    NetEvent& e = Push(NetEvent::kFlood);
+                    e.who = n;
+                    e.a = (int)dropped_[n];
+                    dropped_[n] = 0;
+                }
+        }
+    }
+
+    // The question of the server list: `q` goes to the local network's broadcast address and to the servers known by address.
+    // Answers are taken for three seconds, and only those that repeat the number of this question.
+    void Ask(uint32_t now, WireQuery* q) {
+        nonce_ = mixer_.NonZero();
+        asked_ = true;
+        askedAt_ = now;
+        *q = WireQuery();
+        q->mark = kQueryMark;
+        q->version = kVersion;
+        q->nonce = nonce_;
+    }
+
+    bool Next(NetEvent* out) {
+        if (!eventCount_) return false;
+        *out = events_[eventHead_];
+        eventHead_ = (eventHead_ + 1) % kEvents;
+        --eventCount_;
+        return true;
+    }
+
+private:
+    static constexpr int kEvents = 16, kSeen = 24;
+    struct Out {
+        uint32_t id;
+        int left;
+        uint32_t next;
+        uint16_t text[96];
+    };
+
+    static void Bytes(void* to, const void* from, int size) {
+        for (int i = 0; i < size; ++i) ((uint8_t*)to)[i] = ((const uint8_t*)from)[i];
+    }
+    template <class T> static bool As(const void* data, int size, T* out) {
+        if (size != (int)sizeof(T)) return false;
+        Bytes(out, data, (int)sizeof(T));
+        return true;
+    }
+    void Send(const void* data, int size, uint32_t ip, uint16_t port) {
+        bytesOut_ += (uint32_t)size;
+        if (send_) send_(ctx_, data, size, ip, port);
+    }
+    bool FromServer(uint32_t ip, uint16_t port) const { return mode_ == kClient && ip == serverIp_ && port == serverPort_; }
+    // The server's key for an address: the hash of the address under the server's secret (never 0, which means "none").
+    uint32_t KeyFor(uint32_t ip, uint16_t port) const {
+        uint8_t m[6];
+        for (int i = 0; i < 4; ++i) m[i] = (uint8_t)(ip >> (8 * i));
+        m[4] = (uint8_t)port;
+        m[5] = (uint8_t)(port >> 8);
+        const uint32_t key = (uint32_t)SipHash(secret_, m, 6);
+        return key ? key : 1u;
+    }
+    NetEvent& Push(NetEvent::Kind kind) {
+        if (eventCount_ == kEvents) {  // nobody takes them: the newest is not kept
+            spare_ = NetEvent();
+            return spare_;
+        }
+        NetEvent& e = events_[(eventHead_ + eventCount_) % kEvents];
+        ++eventCount_;
+        e = NetEvent();
+        e.kind = kind;
+        return e;
+    }
+    void NameOf(int n, uint16_t* to) const {
+        for (int i = 0; i < 16; ++i) to[i] = view_[n].nick[i];
+        to[15] = 0;
+    }
+    // A new session, or none: nothing of the one before is kept (the numbers nobody can guess go on, and so does a question
+    // of the server list that waits for its answers).
+    void Forget(uint32_t now) {
+        roster_.Reset();
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            view_[n].Reset();
+            told_[n] = false;
+            seatIp_[n] = 0;
+            seatPort_[n] = 0;
+            theirs_[n] = 0;
+            states_[n].Reset();
+            chatData_[n].Reset();
+            lines_[n].Reset();
+            dropped_[n] = 0;
+        }
+        linesAll_.Reset();
+        keys_.Reset();
+        full_.Reset();
+        info_.Reset();
+        for (Out& o : out_) o.left = 0;
+        for (int i = 0; i < kSeen; ++i) seenId_[i] = 0;
+        seenAt_ = 0;
+        me_ = -1;
+        meAt_ = 0;
+        seqOut_ = 0;
+        mine_ = 0;
+        serverIp_ = 0;
+        serverPort_ = 0;
+        helloSent_ = noAnswerSaid_ = false;
+        joinAt_ = now;
+        floodSaidAt_ = now;
+        for (uint8_t& b : secret_) b = 0;
+    }
+    void Bye(uint16_t reason) {
+        WireBye b = {kByeMark, kVersion, reason, 0, 0};
+        if (mode_ == kHost) {
+            for (int n = 1; n < kMaxPlayers; ++n)
+                if (roster_.Used(n)) {
+                    b.key = theirs_[n];
+                    Send(&b, sizeof b, seatIp_[n], seatPort_[n]);
+                }
+        } else if (mode_ == kClient) {
+            b.key = theirs_[0];
+            Send(&b, sizeof b, serverIp_, serverPort_);
+        }
+    }
+    // A player is no longer there (he said goodbye, fell silent, or the server no longer names him).
+    void Gone(int n, NetEvent::Why why) {
+        if (n < 0 || n >= kMaxPlayers) return;
+        if (told_[n]) {
+            NetEvent& e = Push(NetEvent::kGone);
+            e.who = n;
+            e.a = why;
+            NameOf(n, e.name);
+        }
+        view_[n].Reset();
+        told_[n] = false;
+        if (mode_ == kHost) {  // the place is free for the next caller
+            roster_.Free(n);
+            theirs_[n] = 0;
+        }
+    }
+    // A caller lost its server: nobody is heard any more. It keeps calling the server's address. (Its player has just been told
+    // that the server is gone: "it does not answer" is not said on top of that.)
+    void ServerGone() {
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            view_[n].Reset();
+            told_[n] = false;
+        }
+        noAnswerSaid_ = true;
+    }
+    bool Seen(int who, uint32_t id) const {
+        for (int i = 0; i < kSeen; ++i)
+            if (seenId_[i] == id && seenWho_[i] == who) return true;
+        return false;
+    }
+
+    void OnQuery(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireQuery q;
+        if (mode_ != kHost || !As(data, size, &q)) return;
+        // at most eight answers a second: a server's port may be open to the whole internet, and an answer is larger than a question
+        if (!info_.Take(now, kInfoMilli, kInfoBurst)) return;
+        WireInfo info = {};
+        info.mark = kInfoMark;
+        info.version = kVersion;
+        info.players = (uint16_t)roster_.Count();
+        info.nonce = q.nonce;
+        for (int i = 0; i < 24; ++i) info.name[i] = name_[i];
+        for (int i = 0; i < 16; ++i) info.nick[i] = nick_[i];
+        Send(&info, sizeof info, ip, port);
+    }
+    void OnInfo(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireInfo info;
+        if (!As(data, size, &info)) return;
+        if (!asked_ || now - askedAt_ > kInfoWindowMs || info.nonce != nonce_) return;  // an answer nobody asked for
+        if (!answers_.Take(now, kAnswersMilli, kAnswersBurst)) return;
+        NetEvent& e = Push(NetEvent::kInfo);
+        e.ip = ip;
+        e.port = port;
+        e.a = info.players >= 1 && info.players <= kMaxPlayers ? info.players : 1;
+        CleanCopy(e.name, info.name, 24);
+        CleanCopy(e.text, info.nick, 16);
+    }
+    void OnKey(const void* data, int size, uint32_t ip, uint16_t port) {
+        WireKey k;
+        if (mode_ != kClient || !As(data, size, &k) || !FromServer(ip, port)) return;
+        if (k.key != mine_ || !k.give) return;  // not an answer to a state of this session
+        theirs_[0] = k.give;
+    }
+    void OnBye(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireBye b;
+        if (!As(data, size, &b)) return;
+        if (mode_ == kClient) {
+            if (!FromServer(ip, port) || b.key != mine_) return;
+            if (b.reason == kByeFull) {
+                // only a game that has not been let in yet takes "full": a guest whose address changed on the way is not
+                // thrown out by the answer meant for a stranger
+                if (view_[0].heard || told_[0]) return;
+                Push(NetEvent::kFull);
+                Forget(now);
+                mode_ = kIdle;
+                return;
+            }
+            if (b.reason != kByeLeft) return;
+            if (told_[0]) Push(NetEvent::kClosed);
+            ServerGone();
+            return;
+        }
+        if (mode_ != kHost || b.reason != kByeLeft) return;  // (a server is not switched off by its guest)
+        const int seat = roster_.Find(ip, port);
+        if (seat && b.key == KeyFor(ip, port)) Gone(seat, NetEvent::kLeft);
+    }
+    void OnChat(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireChat c;
+        if (!As(data, size, &c) || !c.id) return;
+        int who = 0;
+        if (mode_ == kHost) {
+            who = roster_.Find(ip, port);
+            if (!who || c.key != KeyFor(ip, port)) return;
+            if (!chatData_[who].Take(now, kChatDataMilli, kChatDataBurst)) {
+                ++dropped_[who];
+                return;
+            }
+        } else if (mode_ == kClient) {
+            if (!FromServer(ip, port) || c.key != mine_) return;
+            if (!chatData_[0].Take(now, kServerChatDataMilli, kServerChatDataBurst)) {
+                ++dropped_[0];
+                return;
+            }
+            who = c.who;  // the server says whose line it is
+            if (who >= kMaxPlayers || who == me_) return;
+        } else {
+            return;
+        }
+        c.text[95] = 0;
+        const int length = CleanText(c.text, 96);
+        for (int i = length; i < 96; ++i) c.text[i] = 0;  // (nothing after the end of the line is passed on)
+        if (!Seen(who, c.id)) {
+            // a new line: each player may say one and a half a second (five at once). A line that is refused is neither shown
+            // nor passed on (a later copy of it may still find room)
+            if (!lines_[who].Take(now, kLinesMilli, kLinesBurst) || (mode_ == kClient && !linesAll_.Take(now, kServerLinesMilli, kServerLinesBurst))) {
+                ++dropped_[mode_ == kHost ? who : 0];
+                return;
+            }
+            seenId_[seenAt_ % kSeen] = c.id;
+            seenWho_[seenAt_ % kSeen] = (uint8_t)who;
+            ++seenAt_;
+            if (length) {
+                NetEvent& e = Push(NetEvent::kChat);
+                e.who = who;
+                for (int i = 0; i < 96; ++i) e.text[i] = c.text[i];
+                NameOf(who, e.name);
+            }
+        }
+        // a server passes a caller's line on to the other callers (every copy: they tell copies apart by the id), under the
+        // number of the caller it came from, whatever the datagram itself said
+        if (mode_ == kHost && length) {
+            c.who = (uint8_t)who;
+            c.spare = 0;
+            for (int n = 1; n < kMaxPlayers; ++n)
+                if (n != who && roster_.Used(n)) {
+                    c.key = theirs_[n];
+                    Send(&c, sizeof c, seatIp_[n], seatPort_[n]);
+                }
+        }
+    }
+    void OnState(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now, uint32_t clock) {
+        WireState p;
+        if (mode_ == kIdle || !As(data, size, &p) || !ValidState(p)) return;
+        int who = 0;
+        if (mode_ == kHost) {
+            const uint32_t key = KeyFor(ip, port);
+            if (p.key != key) {
+                // No key, or not this server's: the address gets the key (a datagram an eighth of the state's weight, so
+                // nothing is gained by asking in somebody else's name), and nothing of the state is used. A caller that was
+                // started again asks this way too.
+                if (keys_.Take(now, kKeysMilli, kKeysBurst)) {
+                    const WireKey k = {kKeyMark, kVersion, 0, p.give, key, {0, 0}};
+                    Send(&k, sizeof k, ip, port);
+                }
+                return;
+            }
+            who = roster_.Find(ip, port);
+            if (!who) {  // a new caller, or one the server has from another port
+                bool moved = false;
+                who = roster_.Admit(ip, port, now, &moved);
+                if (!who) {  // every place is taken: told so (twice a second at most), so his game can say it
+                    if (full_.Take(now, kFullMilli, kFullBurst)) {
+                        const WireBye b = {kByeMark, kVersion, kByeFull, p.give, 0};
+                        Send(&b, sizeof b, ip, port);
+                    }
+                    return;
+                }
+                if (moved) {
+                    NetEvent& e = Push(NetEvent::kMoved);
+                    e.who = who;
+                    e.a = port;
+                    e.b = seatPort_[who];
+                } else {
+                    told_[who] = false;
+                }
+                seatIp_[who] = ip;
+                seatPort_[who] = port;
+                view_[who].Reset();
+                states_[who].Reset();
+                chatData_[who].Reset();
+                lines_[who].Reset();
+            }
+            theirs_[who] = p.give;
+            if (!states_[who].Take(now, kStatesMilli, kStatesBurst)) {
+                ++dropped_[who];
+                return;
+            }
+            roster_.Heard(who, now);
+        } else {
+            if (!FromServer(ip, port) || p.key != mine_) return;
+            if (!states_[0].Take(now, kServerStatesMilli, kServerStatesBurst)) {
+                ++dropped_[0];
+                return;
+            }
+            if (p.give) theirs_[0] = p.give;
+            if (p.you > 0 && p.you != me_) {
+                // the server gives a caller his number once; another one is taken (a place lost and found again), but not
+                // more often than every two seconds
+                if (me_ >= 0 && now - meAt_ < kNumberHoldMs) return;
+                me_ = p.you;
+                meAt_ = now;
+                view_[me_].Reset();
+                told_[me_] = false;
+                Push(NetEvent::kNumber).who = me_;
+            }
+            who = p.who;
+            if (who == me_) return;  // this game's own state (the server sends none back; whatever did is not followed)
+        }
+        PeerView& v = view_[who];
+        const bool wasMuted = v.Muted(now);
+        const PeerView::Took took = v.Take(p, clock, now, mode_ == kHost || who == 0);
+        if (took == PeerView::kOld) return;
+        if (took == PeerView::kRestarted) {
+            NetEvent& e = Push(NetEvent::kRestarted);
+            e.who = who;
+            e.a = (int)p.seq;
+        }
+        if (mode_ == kHost) {  // passed on to the other callers
+            WireState q;
+            const uint8_t present = roster_.Present();
+            for (int n = 1; n < kMaxPlayers; ++n)
+                if (n != who && roster_.Used(n)) {
+                    Relayed(p, who, n, present, theirs_[n], KeyFor(seatIp_[n], seatPort_[n]), &q);
+                    Send(&q, sizeof q, seatIp_[n], seatPort_[n]);
+                }
+        } else if (who == 0) {  // a caller the server no longer names has left
+            for (int n = 1; n < kMaxPlayers; ++n)
+                if (n != me_ && view_[n].heard && !(p.present & (1u << n))) Gone(n, NetEvent::kNotNamed);
+        }
+        if (!told_[who]) {
+            told_[who] = true;
+            NetEvent& e = Push(NetEvent::kHeard);
+            e.who = who;
+            e.a = mode_ == kClient && who ? 1 : 0;
+            e.ip = ip;
+            e.port = port;
+            NameOf(who, e.name);
+        }
+        if (!wasMuted && v.Muted(now)) {
+            NetEvent& e = Push(NetEvent::kMuted);
+            e.who = who;
+            e.a = (int)v.mutedSeconds;
+            NameOf(who, e.name);
+        }
+    }
+
+    SendFn send_;
+    void* ctx_;
+    Mixer mixer_;
+    uint8_t mode_;
+    int me_;
+    uint32_t meAt_;
+    Roster roster_;
+    uint32_t seatIp_[kMaxPlayers];    // a server: where each caller is
+    uint16_t seatPort_[kMaxPlayers];
+    uint32_t theirs_[kMaxPlayers];    // the key each of them gave, to send back (a caller: [0] = the server's key for it)
+    uint8_t secret_[16];              // a server's secret
+    uint32_t mine_;                   // a caller: the key it gives the server
+    uint32_t serverIp_;
+    uint16_t serverPort_;
+    PeerView view_[kMaxPlayers];      // the other players by their numbers (this game's own number is never used)
+    bool told_[kMaxPlayers];          // "he is in the game" was said for that player
+    uint32_t seqOut_;
+    bool helloSent_, noAnswerSaid_;   // the first state of this session went out (the "no answer" clock starts there)
+    uint32_t joinAt_;
+    bool versionSaid_;
+    uint32_t versionSaidAt_;
+    Meter states_[kMaxPlayers], chatData_[kMaxPlayers], lines_[kMaxPlayers], linesAll_, keys_, full_, info_, answers_;
+    uint32_t dropped_[kMaxPlayers], floodSaidAt_;
+    Out out_[4];                      // chat lines that go out
+    uint32_t seenId_[kSeen];          // chat lines taken already: whose, and the line's id
+    uint8_t seenWho_[kSeen];
+    uint32_t seenAt_;
+    bool asked_;                      // the list's question: when it went out and the number its answers must repeat
+    uint32_t askedAt_, nonce_;
+    uint16_t name_[24], nick_[16];    // a server: what it says about itself in the list
+    NetEvent events_[kEvents], spare_;
+    int eventHead_, eventCount_;
+    uint32_t bytesOut_;
+};
 
 }  // namespace net
 }  // namespace ufx

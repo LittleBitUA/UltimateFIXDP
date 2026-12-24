@@ -621,7 +621,10 @@ const wchar_t* NetRecent(int i);          // 0..3, "" = none
 // One text field typed into from the keyboard (net_chat.cpp): 0 nothing, 1 Enter, 2 Esc, 3 Tab. `prev` = 256 key states of the caller.
 int NetTypeInto(wchar_t* text, int* length, int max, bool* prev);
 void NetCoopExchange(const NetPeerState& mine);  // from the partner's update, game thread
-bool NetCoopPeer(NetPeerState* out);             // the player the figure shows (one figure for the other players so far)
+bool NetCoopPeer(NetPeerState* out);             // the main other player (the one the link's numbers, /tp and the minimap point are about)
+int NetHeard(bool* heard);                       // heard[n] for each of net::kMaxPlayers numbers; returns how many are heard
+bool NetCoopPlayer(int who, NetPeerState* out);  // where player `who` is now; false while he is not heard
+const wchar_t* NetNickOf(int who);               // his name ("" while not known)
 bool NetCoopServer(NetPeerState* out);           // a game that joined: the server's York (whose clock and weather it follows)
 int NetMyNumber();                               // this game's number in the session: 0 the server, 1..3 a caller, -1 not known
 int NetFigureWho();                              // the number of the player the figure shows, -1 = nobody
@@ -637,12 +640,17 @@ const wchar_t* NetPeerNick();                    // the name of the player the f
 bool NetPeerOnMap(float* x, float* z, float* y = nullptr);           // the friend's place while he is in the same area as this York
 void NetChatSay(const wchar_t* text);            // a chat line to the friend (net_coop.cpp)
 bool NetChatTake(wchar_t* text, int max);        // the next line that came from the friend
-void NetFigureAt(const float* pos, bool shown);  // combat_strafe.cpp tells where the friend's figure stands (for the name over it)
+void NetFigureAt(int who, const float* pos, bool shown);  // combat_strafe.cpp tells where player `who`'s figure stands (for the name over it)
 // waypoint.cpp: where a player is on the pause map drawn this frame (HUD units); slot 0 = the figure's player, 1.. = the others
 void NetMapMark(float x, float y, float w, float h, int slot = 0, const wchar_t* nick = nullptr);
 bool NetChatBlocksInput();                       // net_chat.cpp: the chat line is being typed, the game must see no keys
 void NetChatFrame(void* device);                 // once per frame from the Present hook
-u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]);  // cheats.cpp
+// cheats.cpp: the other players' cars, one for each player number. NetCarUse says whose car the calls after it are about.
+void NetCarUse(int who);
+u8* NetCarOf(int who);    // player `who`'s car while it is shown here, null otherwise
+int NetCarNumberOf(int who);  // the number of the game's car that shows it, -1 = none shown
+void NetCarReleaseAll(const char* why);
+u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* mine, const float york[3]);
 void NetCarRelease(const char* why);
 u8* NetCarObject();  // the friend's car while it is shown, null otherwise
 void NetCarDrive(float speed, float steer, u32 lamps);

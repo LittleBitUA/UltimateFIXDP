@@ -1,7 +1,7 @@
 // The chat of the net co-op, the friend's name over his figure and his mark on the pause map. Drawn with the mod's own font (so
 // Ukrainian works), once per frame from the Present hook.
 //
-//   T          opens the line (only with [Coop] NetPartner=1, in the game window, with the F10 menu closed)
+//   T          opens the line (while a session runs, in the game window, with the F10 menu closed)
 //   Enter      sends, Esc closes, Backspace erases, Tab completes a command
 //   /nick name the name the friend sees (kept in the ini as [Coop] NetNick)
 //   /tp        York goes to the friend (the same location only)
@@ -21,15 +21,19 @@ namespace {
 
 constexpr int kLines = 10, kLineLen = 128, kInputMax = 80;
 constexpr u32 kViewProjVa = 0x01481238;
+constexpr u32 kOwnLine = 0xFFB8C0CC;  // the grey of what the chat itself says
 struct Line { wchar_t text[kLineLen]; DWORD at; u32 colour; } g_lines[kLines];
 int g_lineCount = 0;
 wchar_t g_input[kInputMax + 1];
 int g_inputLen = 0;
 bool g_open = false, g_block = false;
 bool g_prev[256];
-float g_figure[3];
-DWORD g_figureAt = 0;
-bool g_figureShown = false;
+// Where each other player's figure stands (combat_strafe.cpp says every update), for the name over it.
+struct FigureMark {
+    float pos[3];
+    DWORD at;
+    bool shown;
+} g_figures[net::kMaxPlayers];
 // Points of the pause map drawn this frame: slot 0 is the player the figure shows, the rest are the other players.
 struct Mark {
     float v[4];
@@ -86,20 +90,20 @@ void Submit() {
     if (!g_inputLen) return;
     wchar_t line[kLineLen];
     if (g_input[0] != L'/') {
-        wsprintfW(line, L"%s: %s", g_cfg.netNick, g_input);
-        line[95] = 0;  // what one packet carries
+        wsprintfW(line, L"%s: %s", g_cfg.netNick, g_input);  // (15 + 2 + 80 characters at most)
         AddLine(line);
-        NetChatSay(line);
+        NetChatSay(g_input);  // the line alone: the others put the name they know in front of it
         return;
     }
-    const u32 grey = 0xFFB8C0CC;
+    const u32 grey = kOwnLine;
     if (StartsWith(g_input, L"/nick")) {
         const wchar_t* name = g_input + 5;
         while (*name == L' ') ++name;
         if (!*name) {
             wsprintfW(line, En() ? L"* your name is %s; /nick name changes it" : L"* ваше ім'я %s; /nick ім'я змінює його", g_cfg.netNick);
         } else {
-            lstrcpynW(g_cfg.netNick, name, 16);
+            wchar_t clean[16];
+            if (net::CleanCopy((uint16_t*)clean, (const uint16_t*)name, 16)) lstrcpyW(g_cfg.netNick, clean);  // as the others will see it
             WritePrivateProfileStringW(L"Coop", L"NetNick", g_cfg.netNick, g_paths.iniFile);
             wsprintfW(line, En() ? L"* your name is now %s" : L"* тепер ваше ім'я %s", g_cfg.netNick);
         }
@@ -141,10 +145,12 @@ void Typing() {
     }
 }
 
-void Shadowed(const wchar_t* text, float x, float y, u32 colour, int px, int weight = ui::kRegular) {
+// `own`: a text of the mod's own, which has a translation; a name or a chat line has none and is drawn as it is.
+void Shadowed(const wchar_t* text, float x, float y, u32 colour, int px, int weight = ui::kRegular, bool own = false) {
     const u32 a = colour & 0xFF000000u;
-    ui::DrawText(text, x + 1, y + 1, a, px, weight);
-    ui::DrawText(text, x, y, colour, px, weight);
+    const auto draw = own ? ui::DrawText : ui::DrawPlain;
+    draw(text, x + 1, y + 1, a, px, weight);
+    draw(text, x, y, colour, px, weight);
 }
 
 }  // namespace
@@ -187,10 +193,12 @@ int NetTypeInto(wchar_t* text, int* length, int max, bool* prev) {
     return result;
 }
 
-void NetFigureAt(const float* pos, bool shown) {
-    for (int i = 0; i < 3; ++i) g_figure[i] = pos[i];
-    g_figureShown = shown;
-    g_figureAt = GetTickCount();
+void NetFigureAt(int who, const float* pos, bool shown) {
+    if (who < 0 || who >= net::kMaxPlayers) return;
+    FigureMark& f = g_figures[who];
+    for (int i = 0; i < 3; ++i) f.pos[i] = pos[i];
+    f.shown = shown;
+    f.at = GetTickCount();
 }
 
 void NetMapMark(float x, float y, float w, float h, int slot, const wchar_t* nick) {
@@ -211,8 +219,8 @@ void NetChatFrame(void* device) {
         return;
     }
     const DWORD now = GetTickCount();
-    wchar_t got[96];
-    while (NetChatTake(got, 96)) AddLine(got, 0xFFFFE9A8);
+    wchar_t got[kLineLen];
+    while (NetChatTake(got, kLineLen)) AddLine(got, 0xFFFFE9A8);
     const bool front = Front();
     if (g_open) {
         if (!front || ui::IsOpen()) g_open = false;
@@ -234,30 +242,41 @@ void NetChatFrame(void* device) {
     int visible = 0;
     for (int i = 0; i < g_lineCount; ++i)
         if (g_open || now - g_lines[i].at < 12000) ++visible;
-    float nameX = 0, nameY = 0;
-    bool name = false;
-    const wchar_t* nick = NetPeerNick();
-    if (g_figureShown && now - g_figureAt < 250 && nick[0] && !ui::IsOpen()) name = OnScreen(g_figure, 21.f, &nameX, &nameY);  // over the head
-    // The players in this place who have no figure here (the game has one figure for the other players so far): a point and a
-    // name where each of them is, so that a third player is not lost from sight altogether.
+    // The name over the head of every figure that is shown, each player's over his own.
+    float nameX[net::kMaxPlayers], nameY[net::kMaxPlayers];
+    const wchar_t* nameOf[net::kMaxPlayers];
+    int nameCount = 0;
+    bool hasFigure[net::kMaxPlayers];
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        const FigureMark& f = g_figures[n];
+        hasFigure[n] = f.shown && now - f.at < 250;
+        const wchar_t* nick = NetNickOf(n);
+        if (hasFigure[n] && nick[0] && !ui::IsOpen() && OnScreen(f.pos, 21.f, &nameX[nameCount], &nameY[nameCount])) nameOf[nameCount++] = nick;
+    }
+    const bool name = nameCount > 0;
+    // A player in this place whose figure is not shown at the moment (it is still being made, or the game gave none): a point
+    // and a name where he is, so that he is not lost from sight altogether.
     NetOther others[net::kMaxPlayers];
     float otherX[net::kMaxPlayers], otherY[net::kMaxPlayers];
     int otherCount = 0;
     if (!ui::IsOpen() && WorldActive()) {
         const int n = NetOthers(others, net::kMaxPlayers);
-        for (int i = 0; i < n; ++i)
+        for (int i = 0; i < n; ++i) {
+            const int number = others[i].number;
+            if (number >= 0 && number < net::kMaxPlayers && hasFigure[number]) continue;
             if (OnScreen(others[i].pos, others[i].inCar ? 14.f : 21.f, &otherX[otherCount], &otherY[otherCount])) others[otherCount++] = others[i];
+        }
     }
     bool mark = false;
     for (const Mark& k : g_marks) mark = mark || (now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f);
     if (!visible && !g_open && !name && !mark && !otherCount) return;
     if (!ui::OverlayBegin(device)) return;
-    if (name) {
-        const float w = ui::TextWidth(nick, 16, ui::kSemibold);
-        Shadowed(nick, ui::SnapWhole(nameX - w * 0.5f), ui::SnapWhole(nameY - 18.f), 0xFFFFFFFF, 16, ui::kSemibold);
+    for (int i = 0; i < nameCount; ++i) {
+        const float w = ui::PlainWidth(nameOf[i], 16, ui::kSemibold);
+        Shadowed(nameOf[i], ui::SnapWhole(nameX[i] - w * 0.5f), ui::SnapWhole(nameY[i] - 18.f), 0xFFFFFFFF, 16, ui::kSemibold);
     }
     for (int i = 0; i < otherCount; ++i) {
-        const float w = ui::TextWidth(others[i].nick, 16, ui::kSemibold);
+        const float w = ui::PlainWidth(others[i].nick, 16, ui::kSemibold);
         const float x = ui::SnapWhole(otherX[i]), y = ui::SnapWhole(otherY[i]);
         ui::FillRoundFramed(x - 6, y - 6, 12, 12, 6, 0xFF2F9BFF, 0xFFFFFFFF, 2.f);
         Shadowed(others[i].nick, ui::SnapWhole(x - w * 0.5f), y - 28.f, 0xFFFFFFFF, 16, ui::kSemibold);
@@ -277,7 +296,7 @@ void NetChatFrame(void* device) {
         if (!g_open && age >= 12000) continue;
         u32 alpha = 255;
         if (!g_open && age > 11000) alpha = 255 * (12000 - age) / 1000;  // the last second: fades
-        Shadowed(g_lines[i].text, left, y, (g_lines[i].colour & 0x00FFFFFFu) | (alpha << 24), 16, ui::kSemibold);
+        Shadowed(g_lines[i].text, left, y, (g_lines[i].colour & 0x00FFFFFFu) | (alpha << 24), 16, ui::kSemibold, g_lines[i].colour == kOwnLine);
         y += lineH;
     }
     if (g_open) {

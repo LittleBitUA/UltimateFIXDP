@@ -311,10 +311,26 @@ constexpr u32 kCarBoxesFn = 0x54F000, kCarBoxFlagsVa = 0x54F2A8, kBonesFollowFn 
 typedef void(__attribute__((thiscall)) * CarBoxesFn)(void* car);
 typedef void(__attribute__((thiscall)) * BonesFollowFn)(void* car, int bone, int on);
 typedef void*(__attribute__((thiscall)) * NetObjLookupFn)(void* mgr, u32 handle);
-u8* g_netCar = nullptr;
-u32 g_netCarHandle = 0;
-int g_netCarNumber = 0;
-bool g_netCarBoxes = false;
+// One car for each other player, kept by his number. The functions below work on one of them at a time, the one NetCarUse
+// named last (the figure's code names its player before it does anything with his car); the names g_netCar.. are that car's.
+struct NetCarSlot {
+    u8* car = nullptr;
+    u32 handle = 0;
+    int number = 0;
+    bool boxes = false;
+    bool voices = false;  // the engine voices on this car are the mod's
+    DWORD asked = 0;      // when the game was last asked for it
+    float at[3] = {0.f, 0.f, 0.f};  // where it was put last
+    DWORD jumped = 0;     // when it was put far from there: no boxes for a second after that
+};
+NetCarSlot g_netCars[net::kMaxPlayers];
+int g_netCarNow = 0;
+#define g_netCar (g_netCars[g_netCarNow].car)
+#define g_netCarHandle (g_netCars[g_netCarNow].handle)
+#define g_netCarNumber (g_netCars[g_netCarNow].number)
+#define g_netCarBoxes (g_netCars[g_netCarNow].boxes)
+#define g_netCarVoices (g_netCars[g_netCarNow].voices)
+void NetCarUse(int who) { g_netCarNow = who >= 0 && who < net::kMaxPlayers ? who : 0; }
 
 static bool NetCarAlive() {
     if (!g_netCar) return false;
@@ -334,7 +350,6 @@ static void NetCarBoxesOff(u8* car) {
     g_netCarBoxes = false;
 }
 // The friend left the car (or the place): the car stays where it is, as a parked one of the game's own again.
-bool g_netCarVoices = false;  // the engine voices on the friend's car are the mod's
 constexpr u32 kCarSoundStartFn = 0x54E480, kCarSoundUpdateFn = 0x54BFC0, kCarSoundStopFn = 0x541990;
 bool NetCarSoundFnsOk() {
     static const u8 kStart[8] = {0x83, 0xEC, 0x24, 0x53, 0x56, 0x8B, 0xF1, 0xF7}, kUpdate[8] = {0x83, 0xEC, 0x10, 0x56, 0x8B, 0xF1, 0x83, 0xBE},
@@ -367,6 +382,20 @@ void NetCarRelease(const char* why) {
 // the car's handler, 005461D6h). The lamps are bits of the car's flags; only those bits are written. Called after NetCarAt.
 // The friend's car object while it is shown, also in an update that does not move it (York stands next to it).
 u8* NetCarObject() { return NetCarAlive() ? g_netCar : nullptr; }
+u8* NetCarOf(int who) {
+    if (who < 0 || who >= net::kMaxPlayers) return nullptr;
+    const int was = g_netCarNow;
+    g_netCarNow = who;
+    u8* car = NetCarObject();
+    g_netCarNow = was;
+    return car;
+}
+int NetCarNumberOf(int who) { return NetCarOf(who) ? g_netCars[who].number : -1; }
+void NetCarReleaseAll(const char* why) {
+    const int was = g_netCarNow;
+    for (g_netCarNow = 0; g_netCarNow < net::kMaxPlayers; ++g_netCarNow) NetCarRelease(why);
+    g_netCarNow = was;
+}
 
 void NetCarDrive(float speed, float steer, u32 lamps) {
     if (!NetCarAlive()) return;
@@ -410,7 +439,7 @@ u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* min
         if (g_netCar) NetCarRelease("not free play outdoors in Greenvale");
         return nullptr;
     }
-    static DWORD asked = 0;
+    DWORD& asked = g_netCars[g_netCarNow].asked;
     if (!NetCarAlive() || g_netCarNumber != number) {
         if (GetTickCount() - asked < 1000 && g_netCarNumber == number) return nullptr;  // the game gave none a moment ago
         asked = GetTickCount();
@@ -423,6 +452,11 @@ u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* min
             got = (u8*)((CarShowFn)(uintptr_t)kCarShowFn)((void*)(uintptr_t)kWorldFactoryVa, (u32)other, -1, 1);
             if (got == mine) got = nullptr;
         }
+        for (int k = 0; got && k < net::kMaxPlayers; ++k)  // the car that shows another player already is his
+            if (k != g_netCarNow && g_netCars[k].car == got) {
+                Log("net partner: car %d shows another player's car already: not taken twice", number);
+                got = nullptr;
+            }
         if (got && *(volatile u32*)got == kNetCarVtable && (*(volatile u32*)(got + 0x434) & 0x8000u)) {
             Log("net partner: car %d is being driven by the game (flag 8000h): not taken for the friend", number);
             got = nullptr;
@@ -440,13 +474,23 @@ u8* NetCarAt(int number, const float pos[3], const float rot[3], const void* min
     if (car == mine) return nullptr;
     float p[4] = {pos[0], pos[1], pos[2], 1.f};
     float r[4] = {rot[0], rot[1], rot[2], 0.f};
+    {   // a car that jumps loses its moving boxes first: carried over a long way in one update they would throw York off
+        NetCarSlot& slot = g_netCars[g_netCarNow];
+        const float jx = pos[0] - slot.at[0], jy = pos[1] - slot.at[1], jz = pos[2] - slot.at[2];
+        if (jx * jx + jy * jy + jz * jz > 60.f * 60.f) {
+            if (g_netCarBoxes && NetCarBoxFnsOk()) NetCarBoxesOff(car);
+            slot.jumped = GetTickCount() | 1u;
+        }
+        for (int i = 0; i < 3; ++i) slot.at[i] = pos[i];
+        if (slot.jumped && GetTickCount() - slot.jumped > 1000) slot.jumped = 0;
+    }
     ((CarMoveFn)(uintptr_t)kCarMoveFn)(car, p, r);
     *(volatile u32*)(car + 0x434) &= ~0x20000000u;  // no teardown: nothing of the game's placed it
     if (g_cfg.netCarCollision && NetCarBoxFnsOk()) {
         *(volatile u8*)(car + 0x12F0) = 1;
         const float dx = pos[0] - york[0], dz = pos[2] - york[2], d2 = dx * dx + dz * dz;
         if (g_netCarBoxes && (d2 > 110.f * 110.f || !*(void* volatile*)(car + 0x264))) NetCarBoxesOff(car);
-        if (!g_netCarBoxes && d2 < 90.f * 90.f) {
+        if (!g_netCarBoxes && !g_netCars[g_netCarNow].jumped && d2 < 90.f * 90.f) {
             if (*(void* volatile*)(car + 0x264)) ((CarBoxesFn)(uintptr_t)kActorsFreeFn)(car);  // the game's fixed ones, left where the car stood
             const u8 moving = 0x42, fixed = 0x44;
             if (WriteCode(kCarBoxFlagsVa, &moving, 1)) {
