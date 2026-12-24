@@ -128,7 +128,7 @@ static void Drain(Node& n) {
         CHECK(Shown(e.text, 96) && Shown(e.name, 24));
         if (e.kind != NetEvent::kInfo && e.kind != NetEvent::kOtherVersion && e.kind != NetEvent::kFull && e.kind != NetEvent::kClosed &&
             e.kind != NetEvent::kServerLost && e.kind != NetEvent::kNoAnswer && e.kind != NetEvent::kOut && e.kind != NetEvent::kRights &&
-            e.kind != NetEvent::kFire && e.kind != NetEvent::kDaySet && e.kind != NetEvent::kSky && (e.kind != NetEvent::kRace || e.a == NetEvent::kRaceDone))
+            e.kind != NetEvent::kFire && e.kind != NetEvent::kDaySet && e.kind != NetEvent::kSky && e.kind != NetEvent::kGather && (e.kind != NetEvent::kRace || e.a == NetEvent::kRaceDone))
             CHECK(e.who >= 0 && e.who < kMaxPlayers);
         n.events.push_back(e);
     }
@@ -1668,7 +1668,7 @@ static void FightTests() {
         CHECK(g_n[1].S().Act(kActTime, 0, g_now, 1442) == Session::kActNoRight && g_n[1].S().Act(kActWeather, 0, g_now, 0) == Session::kActNoRight &&
               g_n[1].S().Act(kActWeather, 0, g_now, 5) == Session::kActNoRight && host.S().Act(kActLock, 0, g_now, 3) == Session::kActNoRight);
         const int acts = host.Count(NetEvent::kAct);
-        const uint32_t odd[][2] = {{kActTime, 1442}, {kActTime, 0xFFFFFFFFu}, {kActWeather, 0}, {kActWeather, 5}, {kActFireOn, 1}, {kActRace, 4}, {kLastAct + 1, 0}, {255, 0}};
+        const uint32_t odd[][2] = {{kActTime, 1442}, {kActTime, 0xFFFFFFFFu}, {kActWeather, 0}, {kActWeather, 5}, {kActFireOn, 1}, {kActRace, 4}, {kActGather, 0}, {kActGather, kPlaces + 1}, {kActGather, 100}, {kActGather, 101 + kPlaces}, {kActGather, 257}, {kLastAct + 1, 0}, {255, 0}};
         for (const auto& o : odd) {
             const WireAdmin a = {kAdminMark, kVersion, (uint8_t)o[0], 0, real.key, ++id, o[1]};
             Inject(host, &a, sizeof a, g_n[1].ip, g_n[1].port);
@@ -1693,6 +1693,35 @@ static void FightTests() {
         CHECK(host.S().Act(kActWeather, 0, g_now, 4) == Session::kActDone);
         Rounds(3);
         CHECK(g_n[2].Last(NetEvent::kSky)->a == 0);
+        // everybody is called to a place: told once, and not to who joins later
+        CHECK(g_n[1].S().Act(kActGather, 0, g_now, 0) == Session::kActNoRight && g_n[2].S().Act(kActGather, 0, g_now, 2) == Session::kActNoRight);
+        CHECK(g_n[1].S().Act(kActGather, 0, g_now, 2) == Session::kActSent);
+        Rounds(20);
+        CHECK(host.Last(NetEvent::kAct)->a == kActGather && host.Last(NetEvent::kAct)->b == 2);
+        for (int k = 1; k <= 3; ++k) CHECK(g_n[k].Count(NetEvent::kGather) == 1 && g_n[k].Last(NetEvent::kGather)->a == 2);
+        CHECK(host.S().Act(kActGather, 0, g_now, kOutside + kPlaces) == Session::kActDone);  // the same way twice: before the last door
+        Rounds(3);
+        for (int k = 1; k <= 3; ++k) CHECK(g_n[k].Count(NetEvent::kGather) == 2 && g_n[k].Last(NetEvent::kGather)->a == (int)kOutside + kPlaces);
+        g_n[3].S().Leave(g_now);
+        Rounds(3);
+        g_n[3].events.clear();
+        g_n[3].S().Join(host.ip, host.port, g_now);
+        Rounds(40);
+        CHECK(g_n[3].S().me() == 3 && !g_n[3].Count(NetEvent::kGather));
+        {
+            WireList bad;
+            memcpy(&bad, LastSent(0, 2, kListMark).data, sizeof bad);
+            for (int place : {0, kPlaces + 1, 100, 101 + kPlaces, 255}) {  // a place that is none
+                ++bad.placeId;
+                bad.place = (uint8_t)place;
+                Inject(c, &bad, sizeof bad, host.ip, host.port);
+                Rounds(10);
+            }
+            // (the server's own lists come in between and say the true place again, which counts as a new call)
+            for (const NetEvent& e : c.events)
+                if (e.kind == NetEvent::kGather) CHECK(PlaceOk((uint32_t)e.a));
+        }
+        Rounds(200);
         // a server that sets the clock with every list is not followed that often
         WireList l;
         memcpy(&l, LastSent(0, 2, kListMark).data, sizeof l);
@@ -2450,9 +2479,32 @@ int main() {
         CHECK(one.Sample(1150, 100, &at) && at.motionFrame == 5.f && Near(at.motionRate, -3.f));
         CHECK(one.Sample(1300, 100, &at) && Near(at.motionFrame, 11.f) && at.motionRate == 1.f);
         CHECK(ValidState(Sent(fade, 1, 1000)));
-        // the open town is one place, a building's rooms are not
-        const uint32_t town1[3] = {0, 0, 26}, town2[3] = {0, 1, 9}, room1[3] = {7, 1, 2}, room2[3] = {7, 2, 2}, door[3] = {7, 1, 3}, no[3] = {kNowhere, kNowhere, kNowhere};
-        CHECK(SamePlace(town1, town2) && SamePlace(room1, room1) && !SamePlace(room1, room2) && !SamePlace(room1, door) && !SamePlace(town1, room1) && !SamePlace(town1, no));
+        // the open town is one place, and so is a level of a building whichever door one came by
+        const uint32_t town1[3] = {0, 0, 26}, town2[3] = {0, 1, 9}, room1[3] = {7, 1, 2}, other[3] = {7, 2, 2}, door[3] = {7, 1, 3}, no[3] = {kNowhere, kNowhere, kNowhere};
+        CHECK(SamePlace(town1, town2) && SamePlace(room1, room1) && !SamePlace(room1, other) && SamePlace(room1, door) && !SamePlace(town1, room1) && !SamePlace(town1, no));
+        // health goes with a state in whole percent; what is none is "not known"
+        for (int percent = -1; percent <= 102; ++percent) {
+            NetPeerState h = At(1.f, 1.f), back = {};
+            h.health = percent;
+            h.inCar = h.paused = true;
+            const WireState w = Sent(h, 1, 1000);
+            FromWire(w, &back);
+            CHECK(ValidState(w) && back.health == (percent >= 1 && percent <= 100 ? percent : 0) && back.inCar && back.paused && !back.passenger);
+        }
+        {
+            WireState w = Sent(At(1.f, 1.f), 1, 1000);
+            NetPeerState back = {};
+            w.flags |= 0xFF00u;
+            FromWire(w, &back);
+            CHECK(back.health == 0);
+        }
+        // the places: every number leads to a building of its own, and only those numbers are places
+        for (uint32_t v = 0; v < 600; ++v) CHECK(PlaceOk(v) == ((v >= 1 && v <= (uint32_t)kPlaces) || (v > kOutside && v <= kOutside + (uint32_t)kPlaces)));
+        CHECK(!PlaceOk(0xFFFFFFFFu) && !PlaceByArea(0) && !PlaceByArea(17) && !PlaceByArea(0xFFFFFFFFu));
+        for (int i = 1; i <= kPlaces; ++i) {
+            const Place& pl = PlaceOf((uint32_t)i);
+            CHECK(PlaceByArea(pl.area) == i && pl.area && pl.inside && pl.outside && &PlaceOf(kOutside + (uint32_t)i) == &pl);
+        }
         // nowhere is no place of the game, and passes the checks of a state
         NetPeerState none = {};
         NowhereYet(&none);

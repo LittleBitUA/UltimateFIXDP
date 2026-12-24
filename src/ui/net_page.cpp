@@ -11,9 +11,9 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop, kPlace, kPlaceAll, kPlaceDoor };
 struct Hit { float x, y, w, h; int action, row; };
-Hit g_hits[40];
+Hit g_hits[64];
 int g_hitCount = 0;
 
 int g_focus = -1;  // the field that has the keyboard: 0 name of the player, 1 name of the server, 2 address
@@ -30,6 +30,7 @@ DWORD g_errorAt = 0;
 struct Row { wchar_t address[24]; NetServer server; bool answered; };
 Row g_rows[20];
 int g_rowCount = 0;
+bool g_placeAll = false, g_placeDoor = false;  // the places: for everybody (an administrator), before the door
 
 bool English() { return g_cfg.language == 1; }
 const wchar_t* T(const wchar_t* uk, const wchar_t* en) { return English() ? en : uk; }
@@ -153,6 +154,16 @@ void Do(int action, int row) {
         case kRace3: Focus(-1); NetAct(net::kActRace, 0, (u32)(action - kRace1 + 1)); break;
         case kRaceStop: Focus(-1); NetAct(net::kActRace, 0, 0); break;
         case kFire: Focus(-1); NetAct(NetFire() ? net::kActFireOff : net::kActFireOn, 0); break;
+        case kPlaceAll: Focus(-1); g_placeAll = !g_placeAll; break;
+        case kPlaceDoor: Focus(-1); g_placeDoor = !g_placeDoor; break;
+        case kPlace: {
+            Focus(-1);
+            const u32 value = (u32)row + (g_placeDoor ? net::kOutside : 0u);
+            if (g_placeAll && NetAmAdmin()) NetAct(net::kActGather, 0, value);
+            else NetGoPlace((int)value);
+            CloseMenu();  // (the game stands while the menu is open, and York goes when it runs)
+            break;
+        }
         case kRefresh: NetDiscover(); g_askedAt = GetTickCount(); break;
         case kMirror: Focus(-1); if (g_cfg.netTest) NetMirrorStart(); break;
         case kBotWalk: Focus(-1); StartBot(false); break;
@@ -168,7 +179,7 @@ void Do(int action, int row) {
 }
 
 void AddHit(float x, float y, float w, float h, int action, int row = 0) {
-    if (g_hitCount < 40) g_hits[g_hitCount++] = {x, y, w, h, action, row};
+    if (g_hitCount < 64) g_hits[g_hitCount++] = {x, y, w, h, action, row};
 }
 
 float Button(const wchar_t* label, float x, float y, int action, bool primary = false) {
@@ -362,6 +373,37 @@ void NetPage(float left, float top, float right, float bottom) {
     if (g_error[0] && now - g_errorAt < 6000) DrawFitted(g_error, left, y, 0xFFFF8A8A, 13, w);
     else if (mode >= kNetHost) DrawFitted(T(L"У грі: чат на T, список гравців на Tab, усі команди: /help у чаті.", L"In the game: chat on T, the players on Tab, every command: /help in the chat."), left, y, kFaint, 13, w);
     y += 24;
+    // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
+    const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
+    const bool places = mode == kNetHost || (mode == kNetClient && NetPeerHeard());
+    const float noteH = places ? (bot ? 66 : 28) : bot ? 82 : 58;
+    if (places) {  // ---- in a session: where to go
+        DrawText(T(L"Локації", L"Places"), left, y, kText, 18, kSemibold);
+        float x = right;
+        const bool admin = NetAmAdmin();
+        const wchar_t* where = g_placeDoor ? T(L"Куди: до входу", L"Where: to the door") : T(L"Куди: всередину", L"Where: inside");
+        x -= TextWidth(where, 14, kSemibold) + 28;
+        Button(where, x, y - 5, kPlaceDoor);
+        if (admin) {
+            const wchar_t* who = g_placeAll ? T(L"Хто: усі гравці", L"Who: everybody") : T(L"Хто: лише я", L"Who: only me");
+            x -= TextWidth(who, 14, kSemibold) + 28 + 8;
+            Button(who, x, y - 5, kPlaceAll);
+        }
+        y += 34;
+        const int columns = 4, rows = (net::kPlaces + columns - 1) / columns;
+        const float gapX = 8, cell = (w - gapX * (columns - 1)) / columns;
+        float pitch = (bottom - noteH - y) / rows;
+        pitch = pitch > 33 ? 33 : pitch < 24 ? 24 : pitch;
+        const float cellH = pitch - 5;
+        for (int i = 0; i < net::kPlaces; ++i) {
+            const net::Place& p = net::PlaceOf((u32)i + 1u);
+            const float px = left + (cell + gapX) * (float)(i % columns), py = y + pitch * (float)(i / columns);
+            if (py + cellH > bottom - noteH) break;  // (a panel made small: /go has them all)
+            FillRoundFramed(px, py, cell, cellH, 6, kSelected, kLine2);
+            DrawFitted(T(p.uk, p.en), px + 10, py + (cellH - 17) * 0.5f, kText, 13, cell - 20);
+            AddHit(px, py, cell, cellH, kPlace, i + 1);
+        }
+    } else {
     // ---- the list
     DrawText(T(L"Сервери", L"Servers"), left, y, kText, 18, kSemibold);
     {
@@ -370,9 +412,6 @@ void NetPage(float left, float top, float right, float bottom) {
     }
     y += 32;
     FillRect(left, y - 4, w, 1, kLine);
-    // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
-    const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
-    const float noteH = bot ? 82 : 58;
     int shown = 0;
     for (int i = 0; i < g_rowCount && y + kRowH <= bottom - noteH; ++i, ++shown) {
         const Row& r = g_rows[i];
@@ -397,15 +436,17 @@ void NetPage(float left, float top, float right, float bottom) {
     } else if (mode == kNetOff && shown && y + 18 <= bottom - noteH) {
         DrawText(T(L"Клацніть по вибраному рядку ще раз (або Enter), щоб підключитись.", L"Click the chosen row again (or Enter) to join."), left + 14, y + 4, kFaint, 12);
     }
+    }
     // ---- what the list is, and the test for one
     const float ny = bottom - noteH + 8;
     FillRect(left, ny - 8, w, 1, kLine);
+    if (!places)
     DrawLines(T(L"Тут сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса сервера й відкритий у нього UDP-порт 47900.",
                 L"Here are the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the server's address, with UDP port 47900 open there."),
               left, ny, kFaint, 12, 16, w, 2, true);
     if (!bot) {
         DrawFitted(T(L"Між іграми йдуть лише числа й текст чату, жодних файлів. Розмову не зашифровано.", L"Only numbers and chat text go between the games, never a file. The talk is not encrypted."),
-                   left, ny + 32, kFaint, 12, w);
+                   left, places ? ny : ny + 32, kFaint, 12, w);
         return;
     }
     // a row of its own: beside the note the buttons left no room for it
@@ -418,7 +459,7 @@ void NetPage(float left, float top, float right, float bottom) {
     };
     float x = left;
     for (const auto& b : row)
-        if (b.show && x + TextWidth(b.label, 14, kSemibold) + 28 <= right) x += Button(b.label, x, ny + 38, b.action) + 8;
+        if (b.show && x + TextWidth(b.label, 14, kSemibold) + 28 <= right) x += Button(b.label, x, places ? ny + 22 : ny + 38, b.action) + 8;
 }
 
 }  // namespace ui

@@ -5,6 +5,7 @@
 #pragma once
 #include <stdint.h>
 #include "netrace.h"
+#include "netplace.h"
 
 namespace ufx {
 
@@ -34,6 +35,7 @@ struct NetPeerState {
     float motionFrame;      // where his motion stands (animator +194h), in frames; below 0 = not known (no keeping in step)
     float motionRate;       // the rate his motion plays at (obj+1F8h); the game sets it every update while he walks
     int rideWith;           // while `passenger`: the number of the player whose car he rides in (net::kMaxPlayers numbers), -1 = not told
+    int health;             // percent of his full health, 1..100; 0 = not known (his game is older)
     int seat;               // while `passenger`: which seat he took, 0 = beside the driver, 1 = behind (net::kPassengerSeats of them)
 };
 
@@ -62,14 +64,15 @@ enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1, kByeKicked = 2, kByeBann
 // What an administrator may do, all there is: a number from this list about a player's number. Nothing else can be asked for
 // over the wire, and the server alone decides (Session::DoAct).
 enum AdminAct : uint8_t { kActNone = 0, kActKick = 1, kActBan = 2, kActMute = 3, kActUnmute = 4, kActLock = 5, kActUnlock = 6,
-                          kActFireOn = 7, kActFireOff = 8, kActTime = 9, kActWeather = 10, kActRace = 11 };
-constexpr uint8_t kLastAct = kActRace;
+                          kActFireOn = 7, kActFireOff = 8, kActTime = 9, kActWeather = 10, kActRace = 11, kActGather = 12 };
+constexpr uint8_t kLastAct = kActGather;
 // kActTime: the minute of the day to set, or one of these two. kActWeather: 1 clear, 2 cloudy, 3 rain, 4 the game's own.
-// kActRace: the circuit 1..3, 0 = the race is called off.
+// kActRace: the circuit 1..3, 0 = the race is called off. kActGather: a place of netplace.h everybody goes to.
 constexpr uint32_t kTimeStop = 1440, kTimeGo = 1441;
 inline bool ActOnPlayer(uint8_t act) { return act >= kActKick && act <= kActUnmute; }
 inline bool ActValueOk(uint8_t act, uint32_t value) {
-    return act == kActTime ? value <= kTimeGo : act == kActWeather ? value >= 1 && value <= 4 : act == kActRace ? value <= (uint32_t)kCourses : value == 0;
+    return act == kActTime ? value <= kTimeGo : act == kActWeather ? value >= 1 && value <= 4 : act == kActRace ? value <= (uint32_t)kCourses :
+           act == kActGather ? PlaceOk(value) : value == 0;
 }
 enum PlayerFlag : uint8_t { kIsAdmin = 1, kIsMuted = 2 };
 // Bits of a car's flags (car+434h) that are shown on the other player's car: winkers 2 and 4, headlights 10h, the back lamp
@@ -113,7 +116,7 @@ struct WireState {
     uint32_t zone[3];
     float pos[3];
     float yaw;
-    uint32_t flags;    // bit 0: at the wheel, 1: the upper body's motion is on, 2: the waist's turn is given, 3: paused, 4: he rides in our car
+    uint32_t flags;    // bit 0: at the wheel, 1: the upper body's motion is on, 2: the waist's turn is given, 3: paused, 4: he rides in our car; bits 8..15: health in percent, 0 = not said
     uint32_t car;
     float carPos[3];
     float carRot[3];
@@ -183,7 +186,7 @@ struct WireAdmin {     // a caller whom the server made an administrator asks fo
     uint8_t target;    // the player's number (0 when the act is about nobody)
     uint32_t key;      // as in a state
     uint32_t id;       // sent several times, done once
-    uint32_t value;    // of kActTime and kActWeather, otherwise 0
+    uint32_t value;    // of the acts that have one (ActValueOk), otherwise 0
 };
 struct WireList {      // once a second from the server to each caller: what only the server knows about the players
     uint32_t mark;     // 'UFXL'
@@ -199,6 +202,9 @@ struct WireList {      // once a second from the server to each caller: what onl
     uint8_t dayId;     // goes up when an administrator sets the time
     uint8_t weather;   // what an administrator chose (1..3), 0 = the game's own
     uint16_t minute;   // the minute of the day he set
+    uint8_t placeId;   // goes up when an administrator calls everybody to a place
+    uint8_t place;     // which (netplace.h)
+    uint16_t spare;
 };
 // Friendly fire. The game of the player who hits says whom, with which weapon and how many of a shot's rays; never how much it
 // hurts: that is worked out by the game of the one who is hit (HitPercent). A server checks what can be checked and passes it on.
@@ -228,7 +234,7 @@ struct WireRace {      // four times a second from the server to each caller whi
 enum HitKind : uint8_t { kHitOne = 1, kHitDown = 2 };
 // The datagrams are told apart by their size as well as by their mark: the sizes are part of the protocol.
 static_assert(sizeof(WireState) == 192 && sizeof(WireChat) == 208 && sizeof(WireQuery) == 96 && sizeof(WireInfo) == 92 && sizeof(WireBye) == 16 &&
-              sizeof(WireKey) == 24 && sizeof(WireAdmin) == 20 && sizeof(WireList) == 48 && sizeof(WireHit) == 28 && sizeof(WireRace) == 40 && kMaxPlayers == 4, "wire sizes");
+              sizeof(WireKey) == 24 && sizeof(WireAdmin) == 20 && sizeof(WireList) == 52 && sizeof(WireHit) == 28 && sizeof(WireRace) == 40 && kMaxPlayers == 4, "wire sizes");
 // What a server sends to an address it has not taken into the session is never heavier than what came from there.
 static_assert(sizeof(WireInfo) <= sizeof(WireQuery) && sizeof(WireKey) <= sizeof(WireState) && sizeof(WireBye) <= sizeof(WireState), "no answer outweighs its question");
 
@@ -478,6 +484,8 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->passenger = (p.flags & 0x10) != 0;
     s->rideWith = s->passenger && p.rideWith ? (int)p.rideWith - 1 : -1;
     s->seat = s->passenger ? (int)p.seat : 0;
+    s->health = (int)(p.flags >> 8 & 0xFFu);
+    if (s->health > 100) s->health = 0;
     s->car = (int)p.car;
     s->weapon = WeaponItem(p.weapon) ? p.weapon : 0;
     s->layerMotion = p.layerMotion;
@@ -512,7 +520,8 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
         p->carRot[k] = s.carRot[k];
     }
     p->yaw = s.yaw;
-    p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u) | (s.passenger ? 0x10u : 0u);
+    p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u) | (s.passenger ? 0x10u : 0u) |
+               (s.health >= 1 && s.health <= 100 ? (uint32_t)s.health << 8 : 0u);
     p->car = (uint32_t)s.car;
     p->motion = s.motion;
     p->suit = s.suit;
@@ -577,10 +586,12 @@ inline uint32_t ClockMs(int64_t count, int64_t perSecond) {
 
 // The same place: the open town (area 0) is one place with one set of coordinates, and its other two numbers change while one
 // drives through it (all three were compared: a friend's car went out of sight at such a border until he had crossed it too).
-// Elsewhere the numbers are the building, the room and the door, and all three count.
+// Elsewhere the first two are the level (the building and its variant), and the third only says in which room of it York is, or by
+// which door he came: the rooms are parts of one level with one set of coordinates. (It counted too until test28: two players in
+// different rooms of one building, or in one room by different doors, neither saw nor could hurt each other.)
 inline bool SamePlace(const uint32_t* a, const uint32_t* b) {
     if (a[0] != b[0]) return false;
-    return a[0] == 0 || (a[1] == b[1] && a[2] == b[2]);
+    return a[0] == 0 || a[1] == b[1];
 }
 
 // How York moves, from his place: 0 stands, 1 walks, 2 runs. Over a tenth of a second at least: with more than sixty frames a
@@ -1227,6 +1238,7 @@ struct NetEvent {
         kDaySet,        // a caller: an administrator set the time of the day to minute `a`
         kSky,           // a caller: an administrator chose the weather `a` (1..3), 0 = the game's own again
         kRace,          // a race moved on: a = RaceNews, b = the circuit (kRaceCalled) or the time in ms (kRaceDone; who = the driver)
+        kGather,        // a caller: an administrator calls everybody to place `a` (netplace.h)
         kRights,        // this game's player became an administrator (a = 1) or is one no longer (a = 0)
     };
     enum RaceNews : uint8_t { kRaceCalled, kRaceLined, kRaceGo, kRaceDone, kRaceEnded, kRaceOff };
@@ -1734,6 +1746,7 @@ private:
         raceLast_ = 0;
         raceSent_ = now;
         dayId_ = listDayId_ = sky_ = listSky_ = 0;
+        placeId_ = listPlaceId_ = place_ = 0;
         dayMinute_ = 0;
         for (HitOut& o : hitOut_) o.left = 0;
         for (uint32_t& id : hitSeen_) id = 0;
@@ -1839,6 +1852,10 @@ private:
                 if (!++dayId_) dayId_ = 1;  // (0 = never set)
             }
             if (act == kActWeather) sky_ = (uint8_t)(value & 3u);
+            if (act == kActGather) {
+                place_ = (uint8_t)value;
+                if (!++placeId_) placeId_ = 1;
+            }
             if (act == kActRace && value) race_.Start((int)value, now);
             if (act == kActRace && !value) race_.Stop();
         } else {
@@ -1885,6 +1902,8 @@ private:
         l.dayId = dayId_;
         l.minute = dayMinute_;
         l.weather = sky_;
+        l.placeId = placeId_;
+        l.place = place_;
         for (int n = 0; n < kMaxPlayers; ++n) {
             PlayerLine line;
             const bool here = Line(n, now, &line);
@@ -1924,6 +1943,9 @@ private:
         // (a time set before this game came is not set again: the server's clock is what everybody follows)
         if (l.dayId != listDayId_ && !first && l.minute < kTimeStop && days_.Take(now, kDaysMilli, kDaysBurst)) Push(NetEvent::kDaySet).a = l.minute;
         listDayId_ = l.dayId;
+        // (nor is a call followed that was made before this game came)
+        if (l.placeId != listPlaceId_ && !first && PlaceOk(l.place) && days_.Take(now, kDaysMilli, kDaysBurst)) Push(NetEvent::kGather).a = l.place;
+        listPlaceId_ = l.placeId;
         if (l.weather <= 3 && l.weather != listSky_ && days_.Take(now, kDaysMilli, kDaysBurst)) {
             listSky_ = l.weather;
             Push(NetEvent::kSky).a = listSky_;
@@ -2472,6 +2494,7 @@ private:
     // the time and the weather an administrator chose
     uint8_t dayId_, listDayId_, sky_, listSky_;
     uint16_t dayMinute_;
+    uint8_t placeId_, listPlaceId_, place_;  // where an administrator called everybody to
     NetEvent events_[kEvents], spare_;
     int eventHead_, eventCount_;
     uint32_t bytesOut_;

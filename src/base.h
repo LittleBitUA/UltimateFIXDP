@@ -637,12 +637,21 @@ struct NetOther {
     float pos[3];           // his place (his car's while he drives)
     bool inCar;
 };
+struct NetMapPlayer {
+    int number;
+    wchar_t nick[16];
+    float x, z;             // his place in the town; the door of the building he is in
+    bool inside;
+};
+int NetMapPlayers(NetMapPlayer* out, int max);   // every other player heard, wherever he is, for the pause map
+int NetHealthOf(int who);                        // percent, 0 = not known
 int NetOthers(NetOther* out, int max);           // the players in this York's place whom the figure does not show
 // The players' list (the Tab key) and the administrators (chat commands), net_coop.cpp.
 struct NetPlayer {
     int number;
     wchar_t nick[16];
     int ping, loss, minutes;  // -1 = not known
+    int health;               // percent, 0 = not known
     int wins, falls;          // fights: how often he beat somebody, and was beaten
     bool me, admin, muted, paused, inCar, here;  // here = in this York's place
 };
@@ -675,6 +684,12 @@ void WaypointLend(const float* place, int node = -1);           // waypoint.cpp:
 void NetDaySet(int minute);
 void NetDayStop(bool stop);
 void NetSkySet(int weather);
+// The places of netplace.h (net_place.cpp): York goes there as through a door, when the game lets him. Any thread.
+void NetGoPlace(int value);
+bool NetFreePlay();                              // combat_strafe.cpp: no scene, no script holds the player
+void NetPlaceStep(u8* player);                   // the player's update
+void NetPlaceText(wchar_t* to, int value);       // "the hotel", "the hotel, outside"; at least 64 characters
+void ChatTell(const wchar_t* text);              // net_coop.cpp: a line of the mod's own in this game's chat
 void NetDayRelease();                            // the session ended: the game has its weather and its clock back
 bool NetSetAdmin(int n, bool on);                // the server's player only
 int NetBans(wchar_t (*out)[40], int max);        // the server's banned addresses, "name (a.b.c.d)"
@@ -685,8 +700,8 @@ bool NetPeerOnMap(float* x, float* z, float* y = nullptr);           // the frie
 void NetChatSay(const wchar_t* text);            // a chat line to the friend (net_coop.cpp)
 bool NetChatTake(wchar_t* text, int max);        // the next line that came from the friend
 void NetFigureAt(int who, const float* pos, bool shown);  // combat_strafe.cpp tells where player `who`'s figure stands (for the name over it)
-// waypoint.cpp: where a player is on the pause map drawn this frame (HUD units); slot 0 = the figure's player, 1.. = the others
-void NetMapMark(float x, float y, float w, float h, int slot = 0, const wchar_t* nick = nullptr);
+// waypoint.cpp: where player `who` is on the pause map drawn this frame (HUD units); edge = beyond the map's frame, on its edge
+void NetMapMark(float x, float y, float w, float h, int who, const wchar_t* nick, bool edge);
 bool NetChatBlocksInput();                       // net_chat.cpp: the chat line is being typed, the game must see no keys
 void NetChatFrame(void* device);                 // once per frame from the Present hook
 // cheats.cpp: the other players' cars, one for each player number. NetCarUse says whose car the calls after it are about.
@@ -761,6 +776,7 @@ namespace ui {
 bool Install();                      // input blocking hooks; returns true if the menu is available
 void OnFrame(void* device);          // called once per frame right before Present
 bool IsOpen();
+void CloseMenu();
 bool CompareActive();  // "before / after" is on: the game stands still so that both halves show one moment
 int TriggerPreview();  // the trigger row selected in the menu: 0 none, 1 shot, 2 aim, 3 gas, 4 brake
 void SharpenFrame(void* device, int percent);

@@ -20,7 +20,7 @@ LIBS     := -lkernel32 -luser32 -lgdi32 -lgcc
 SRC      += src/ui/xbox_look.cpp
 SRC      += src/modules/quick_turn.cpp
 SRC      += src/modules/npc_map.cpp src/ui/residents.cpp
-SRC      += src/modules/missions.cpp src/modules/world_stream.cpp src/modules/editor_server.cpp src/modules/net_coop.cpp src/modules/net_world.cpp src/modules/net_fight.cpp src/modules/net_race.cpp src/modules/net_chat.cpp
+SRC      += src/modules/missions.cpp src/modules/world_stream.cpp src/modules/editor_server.cpp src/modules/net_coop.cpp src/modules/net_world.cpp src/modules/net_fight.cpp src/modules/net_race.cpp src/modules/net_place.cpp src/modules/net_chat.cpp
 SRC      += src/modules/mods.cpp src/ui/mods_page.cpp src/ui/net_page.cpp src/modules/game_files.cpp src/modules/laa_self.cpp src/modules/updater.cpp
 SRC      += src/modules/stability.cpp
 # community translations of the interface (src/l10n.h)
@@ -152,13 +152,13 @@ $(OUT)/test_dpquest: tests/test_dpquest.cpp src/dpquest.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_dpquest.cpp
 
-$(OUT)/test_netproto: tests/test_netproto.cpp src/netproto.h src/netrace.h
+$(OUT)/test_netproto: tests/test_netproto.cpp src/netproto.h src/netrace.h src/netplace.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_netproto.cpp
 
 # netbot: a stand-in for the second player (tools/netbot.cpp), for trying the multiplayer with one running game.
 netbot: $(OUT)/netbot.exe
-$(OUT)/netbot.exe: tools/netbot.cpp src/netproto.h src/netrace.h
+$(OUT)/netbot.exe: tools/netbot.cpp src/netproto.h src/netrace.h src/netplace.h
 	@mkdir -p $(OUT)
 	$(CROSS)g++ -std=c++17 -O2 -Wall -Wextra -static -s -o $@ tools/netbot.cpp -lws2_32
 

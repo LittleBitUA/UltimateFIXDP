@@ -822,6 +822,66 @@ extern "C" void __cdecl WaypointBeaconDraw() {
     g_icon.texture = 0;
 }
 
+namespace ufx {
+namespace {
+
+// A mark beyond the map's frame stands on its edge. True: it was moved.
+bool KeepInFrame(float W, float H, float* sx, float* sy) {
+    float left = 50.f, top = 50.f, right = W - 50.f, bottom = H - 50.f;
+    {
+        u32 layout = g_wpMapObj + 0x19D0;
+        int count = *(volatile int*)(uintptr_t)(layout + 0x84);
+        u32 table = *(volatile u32*)(uintptr_t)(layout + 0x88);
+        if (count >= 2 && Ptr(table)) {  // points 0 and 1 are two opposite corners of the frame
+            const float x0 = F(table, 0x04), y0 = F(table, 0x08), x1 = F(table, 0x14), y1 = F(table, 0x18);
+            left = (x0 < x1 ? x0 : x1) + 12.f;
+            right = (x0 < x1 ? x1 : x0) - 24.f;
+            top = (y0 < y1 ? y0 : y1) + 12.f;
+            bottom = (y0 < y1 ? y1 : y0) - 24.f;
+        }
+    }
+    const float x = *sx, y = *sy;
+    if (*sx < left) *sx = left;
+    if (*sx > right) *sx = right;
+    if (*sy < top) *sy = top;
+    if (*sy > bottom) *sy = bottom;
+    return *sx != x || *sy != y;
+}
+
+// Every other player of the session on the pause map: his number of the Tab list in the game's own font, the way the X of the
+// waypoint is drawn, and over it the chat's round mark with the name (net_chat.cpp). A player in a building stands at its door.
+void PlayersOnMap(float cx, float cy, float W, float H) {
+    static DWORD drawn = 0;
+    static int said = 0;
+    const DWORD now = GetTickCount();
+    const bool opened = !drawn || now - drawn > 1000;
+    drawn = now | 1u;
+    if (!NetCoopOn()) return;
+    const float zoom = F(g_wpMapObj, 0x8EE0);
+    NetMapPlayer list[4];
+    const int n = NetMapPlayers(list, 4);
+    const bool can = g_mapFixInstalled && (g_mapOrient == 1 || g_mapOrient == 2) && zoom > 0.f;
+    const float k = zoom * 1024.f / 10000.f * (g_mapOrient == 2 ? -1.f : 1.f);
+    for (int i = 0; can && i < n; ++i) {
+        float sx = cx + (list[i].x - F(g_wpMapObj, 0x8ED0)) * k, sy = cy + (list[i].z - F(g_wpMapObj, 0x8ED8)) * k;
+        const bool edge = KeepInFrame(W, H, &sx, &sy);
+        Print(sx, sy - 8.f, kOwn, "%d", list[i].number + 1);
+        NetMapMark(sx, sy, W, H, list[i].number, list[i].nick, edge);
+        if (opened && said < 20) {
+            ++said;
+            Log("multiplayer: on the big map player %d is at %d %d%s, drawn at %d %d of %d x %d%s (zoom %d/1000)", list[i].number, (int)list[i].x, (int)list[i].z,
+                list[i].inside ? " (indoors, his door)" : "", (int)sx, (int)sy, (int)W, (int)H, edge ? ", on the edge" : "", (int)(zoom * 1000.f));
+        }
+    }
+    if (opened && said < 20 && (!n || !can)) {
+        ++said;
+        Log("multiplayer: nobody is drawn on the big map: %d players to show, map fix %d, orientation %d, zoom %d/1000", n, (int)g_mapFixInstalled, (int)g_mapOrient, (int)(zoom * 1000.f));
+    }
+}
+
+}  // namespace
+}  // namespace ufx
+
 // After the pause map is drawn (same pass, game font): a + in the middle (where F7 puts the waypoint) and an X on the waypoint.
 extern "C" void __cdecl WaypointMapOverlay() {
     using namespace ufx;
@@ -840,21 +900,7 @@ extern "C" void __cdecl WaypointMapOverlay() {
             cy = (F(table, 0x08) + F(table, 0x18)) * 0.5f;
         }
     }
-    {  // the friend of the net co-op: his place on the map goes to the chat's drawing (the name is in the mod's own font)
-        float fx, fz;
-        const float zoom = F(g_wpMapObj, 0x8EE0);
-        if (g_mapFixInstalled && (g_mapOrient == 1 || g_mapOrient == 2) && zoom > 0.f && NetPeerOnMap(&fx, &fz)) {
-            const float k = zoom * 1024.f / 10000.f * (g_mapOrient == 2 ? -1.f : 1.f);
-            NetMapMark(cx + (fx - F(g_wpMapObj, 0x8ED0)) * k, cy + (fz - F(g_wpMapObj, 0x8ED8)) * k, W, H);
-        }
-        if (g_mapFixInstalled && (g_mapOrient == 1 || g_mapOrient == 2) && zoom > 0.f) {  // the players the figure does not show
-            NetOther others[4];
-            const int n = NetOthers(others, 4);
-            const float k = zoom * 1024.f / 10000.f * (g_mapOrient == 2 ? -1.f : 1.f);
-            for (int i = 0; i < n && i < 3; ++i)
-                NetMapMark(cx + (others[i].pos[0] - F(g_wpMapObj, 0x8ED0)) * k, cy + (others[i].pos[2] - F(g_wpMapObj, 0x8ED8)) * k, W, H, 1 + i, others[i].nick);
-        }
-    }
+    PlayersOnMap(cx, cy, W, H);
     if (!g_cfg.waypoint) return;
     Print(cx, cy - 8.f, kWhite, "+", 0);
     // the X is placed north up (orientation 1) or south up (2). Without the map fix the stock map turns with the player, and
@@ -866,22 +912,6 @@ extern "C" void __cdecl WaypointMapOverlay() {
     const float k = zoom * 1024.f / 10000.f * sign;
     float sx = cx + (g_x - F(g_wpMapObj, 0x8ED0)) * k, sy = cy + (g_z - F(g_wpMapObj, 0x8ED8)) * k;
     // Only the mark, no distance: the text ran out of the map's frame. A waypoint beyond the frame stands on its edge.
-    float left = 50.f, top = 50.f, right = W - 50.f, bottom = H - 50.f;
-    {
-        u32 layout = g_wpMapObj + 0x19D0;
-        int count = *(volatile int*)(uintptr_t)(layout + 0x84);
-        u32 table = *(volatile u32*)(uintptr_t)(layout + 0x88);
-        if (count >= 2 && Ptr(table)) {  // points 0 and 1 are two opposite corners of the frame
-            const float x0 = F(table, 0x04), y0 = F(table, 0x08), x1 = F(table, 0x14), y1 = F(table, 0x18);
-            left = (x0 < x1 ? x0 : x1) + 12.f;
-            right = (x0 < x1 ? x1 : x0) - 24.f;
-            top = (y0 < y1 ? y0 : y1) + 12.f;
-            bottom = (y0 < y1 ? y1 : y0) - 24.f;
-        }
-    }
-    if (sx < left) sx = left;
-    if (sx > right) sx = right;
-    if (sy < top) sy = top;
-    if (sy > bottom) sy = bottom;
+    KeepInFrame(W, H, &sx, &sy);
     Print(sx, sy - 8.f, kOwn, "X", 0);
 }

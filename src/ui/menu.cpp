@@ -5544,6 +5544,7 @@ bool Hook(const char* dll, const char* name, F* real, void* replacement) {
 }  // namespace
 
 bool IsOpen() { return g_open; }
+void CloseMenu() { if (g_open && !g_studio && !g_editor) g_open = false; }
 bool PadHintsShown() { return g_open && g_padMode; }
 void SwallowEscapeKey() { g_swallowEsc = true; }
 bool EscapeSwallowed() { return g_swallowEsc; }

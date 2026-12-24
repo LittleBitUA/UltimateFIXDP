@@ -182,6 +182,7 @@ struct Bot {
             case NetEvent::kAct: printf("%s: player %d did act %d (%d)\n", tag, e.who, e.a, e.b); break;
             case NetEvent::kFire: printf("%s: friendly fire is %s\n", tag, e.a ? "on" : "off"); break;
             case NetEvent::kDaySet: printf("%s: the time was set to %d:%02d\n", tag, e.a / 60, e.a % 60); break;
+            case NetEvent::kGather: printf("%s: everybody is called to place %d%s\n", tag, e.a > (int)kOutside ? e.a - (int)kOutside : e.a, e.a > (int)kOutside ? ", before its door" : ""); break;
             case NetEvent::kRace: {
                 static const char* const news[6] = {"is called on circuit", "the cars go to the grid", "the start", "finished", "is over", "is off"};
                 if (e.a == NetEvent::kRaceDone) printf("%s: race: player %d finished in %d ms\n", tag, e.who, e.b);
@@ -334,6 +335,7 @@ struct Bot {
         if (!heard && !host) NowhereYet(&mine);  // (a walker has no circle to walk before it has heard the York it circles)
         Aim(&mine, now);
         mine.suit = Suit(last.suit);
+        mine.health = health;
         uint16_t name[16];
         Text16(name, nick, 16);
         session.SendState(mine, name, now, now);
@@ -499,7 +501,7 @@ int main(int argc, char** argv) {
 #endif
     bool host = false, fire = false;
     Kind first = kDouble;
-    int seconds = 0, port = 47900, players = 1, race = 0;
+    int seconds = 0, port = 47900, players = 1, race = 0, gather = 0;
     float speed = 150.f;
     const char* address = nullptr;
     for (int i = 1; i < argc; ++i) {
@@ -507,6 +509,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--car")) first = kCar;
         else if (!strcmp(argv[i], "--ff")) fire = true;
         else if (!strcmp(argv[i], "--race") && i + 1 < argc) race = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--gather") && i + 1 < argc) gather = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--circle")) first = kCircle;
         else if (!strcmp(argv[i], "--clock") && i + 1 < argc) { int h = 0, m = 0; if (sscanf(argv[++i], "%d:%d", &h, &m) >= 1) g_clockStart = (h % 24) * 3600 + (m % 60) * 60; }
@@ -591,6 +594,10 @@ int main(int argc, char** argv) {
             if (host && race && bot.Follow() >= 0 && now - start > 5000u) {
                 bot.session.Act(kActRace, 0, now, (uint32_t)race);
                 race = 0;
+            }
+            if (host && gather && bot.Follow() >= 0 && now - start > 5000u) {
+                bot.session.Act(kActGather, 0, now, (uint32_t)gather);
+                gather = 0;
             }
             anyLeft = true;
         }

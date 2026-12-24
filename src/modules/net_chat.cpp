@@ -46,11 +46,12 @@ struct FigureMark {
     DWORD at;
     bool shown;
 } g_figures[net::kMaxPlayers];
-// Points of the pause map drawn this frame: slot 0 is the player the figure shows, the rest are the other players.
+// The players on the pause map drawn this frame, by their numbers.
 struct Mark {
     float v[4];
     DWORD at;
     wchar_t nick[16];
+    bool edge;
 } g_marks[net::kMaxPlayers];
 // A place of the world on the screen (the mod's 1280 x 720 units); false when it is behind the camera or off the screen.
 bool OnScreen(const float* pos, float up, float* x, float* y) {
@@ -64,7 +65,7 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban };
+enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdGo, kCmdAll, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban };
 // right: 0 everybody, 1 administrators, 2 the server's player
 struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
@@ -73,6 +74,7 @@ const Command kCommands[] = {
     {kCmdSwitch, L"/switch", false, 0, L"Йорк або інший герой (спойлер)", L"York or the other hero (spoiler)"},
     {kCmdPlayers, L"/players", false, 0, L"хто в грі та пінг (або утримуйте Tab)", L"who plays and the ping (or hold Tab)"},
     {kCmdTp, L"/tp", true, 0, L"перейти до гравця", L"go to a player"},
+    {kCmdGo, L"/go", true, 0, L"перейти до будівлі: номер, «5 двір» або список", L"go to a building: a number, \"5 out\" or the list"},
     {kCmdClear, L"/clear", false, 0, L"очистити чат", L"empty the chat"},
     {kCmdHelp, L"/help", false, 0, L"список команд", L"the commands"},
     {kCmdKick, L"/kick", true, 1, L"вигнати гравця", L"put a player out"},
@@ -84,6 +86,7 @@ const Command kCommands[] = {
     {kCmdFire, L"/ff", false, 1, L"вогонь по своїх: увімкнути або вимкнути", L"friendly fire: on or off"},
     {kCmdTime, L"/time", true, 1, L"час для всіх: 18:30, stop, go", L"everybody's time: 18:30, stop, go"},
     {kCmdWeather, L"/weather", true, 1, L"погода для всіх: ясно, хмарно, дощ, гра", L"everybody's weather: clear, cloudy, rain, game"},
+    {kCmdAll, L"/all", true, 1, L"зібрати всіх у будівлі: номер зі списку /go", L"take everybody to a building of the /go list"},
     {kCmdRace, L"/race", true, 1, L"перегони: траса 1, 2, 3 або stop", L"a race: circuit 1, 2, 3 or stop"},
     {kCmdAdmin, L"/admin", true, 2, L"дати або забрати права", L"give or take the rights"},
     {kCmdBans, L"/bans", false, 2, L"кого заблоковано", L"who is banned"},
@@ -251,6 +254,34 @@ void Run(int id, const wchar_t* arg) {
         }
         break;
     }
+    case kCmdGo:
+    case kCmdAll: {
+        const wchar_t* word = arg;
+        while (*word >= L'0' && *word <= L'9') ++word;
+        while (*word == L' ') ++word;
+        const bool outside = Word(word, L"out") || Word(word, L"двір") || Word(word, L"надвір");
+        const u32 value = (u32)number + (outside ? net::kOutside : 0u);
+        if (number < 1 || number > net::kPlaces || (*word && !outside)) {
+            g_lineCount = 0;  // (the list and what is said about it take the whole chat)
+            for (int i = 1; i <= net::kPlaces; i += 2) {
+                const net::Place &a = net::PlaceOf((u32)i), &b = net::PlaceOf((u32)(i < net::kPlaces ? i + 1 : i));
+                if (i < net::kPlaces) wsprintfW(line, L"* %d. %s;  %d. %s", i, En() ? a.en : a.uk, i + 1, En() ? b.en : b.uk);
+                else wsprintfW(line, L"* %d. %s", i, En() ? a.en : a.uk);
+                AddLine(line, kOwnLine);
+            }
+            if (id == kCmdAll) Own(L"* /all 2 збирає всіх у готелі, /all 2 двір перед входом", L"* /all 2 takes everybody to the hotel, /all 2 out before its door");
+            else Own(L"* /go 2 веде до готелю, /go 2 двір до його входу", L"* /go 2 goes to the hotel, /go 2 out to its door");
+        } else if (id == kCmdAll) {
+            NetAct(net::kActGather, 0, value);
+        } else {
+            wchar_t name[64];
+            NetPlaceText(name, (int)value);
+            wsprintfW(line, En() ? L"* You go to %s" : L"* Перехід: %s", name);
+            AddLine(line, kOwnLine);
+            NetGoPlace((int)value);
+        }
+        break;
+    }
     case kCmdClear: g_lineCount = 0; break;
     case kCmdHelp:
         for (const Command& c : kCommands) {
@@ -263,7 +294,7 @@ void Run(int id, const wchar_t* arg) {
             Own(L"* /lock, /unlock  закрити й відкрити вхід", L"* /lock, /unlock  close and open the door");
             Own(L"* /ff  вогонь по своїх; /time 18:30, stop, go; /weather ясно, хмарно, дощ, гра", L"* /ff  friendly fire; /time 18:30, stop, go; /weather clear, cloudy, rain, game");
         }
-        if (NetAmAdmin()) Own(L"* /race 1, 2, 3  перегони для всіх; /race stop", L"* /race 1, 2, 3  a race for everybody; /race stop");
+        if (NetAmAdmin()) Own(L"* /all номер  зібрати всіх у будівлі; /race 1, 2, 3 або stop  перегони", L"* /all number  everybody to a building; /race 1, 2, 3 or stop  a race");
         if (NetMode() == kNetHost) Own(L"* /admin гравець  дати або забрати права; /bans, /unban номер", L"* /admin player  give or take the rights; /bans, /unban number");
         break;
     case kCmdLock:
@@ -391,13 +422,21 @@ void Shadowed(const wchar_t* text, float x, float y, u32 colour, int px, int wei
     draw(text, x, y, colour, px, weight);
 }
 
+// A player's health: nothing while it is not known (a game of 0.8.38 does not tell it).
+void HealthBar(float x, float y, float w, int percent) {
+    if (percent < 1 || percent > 100) return;
+    const float h = 6.f, fill = ui::SnapWhole((w - 2.f) * (float)percent * 0.01f);
+    ui::FillRect(x, y, w, h, 0xC0101216);
+    ui::FillRect(x + 1.f, y + 1.f, fill < 1.f ? 1.f : fill, h - 2.f, percent > 60 ? 0xFF3CC46A : percent > 30 ? 0xFFE0B040 : 0xFFE05050);
+}
+
 // The list of players, while Tab is held: over the game's picture, nothing of it is a button.
 void PlayersPanel() {
     NetPlayer list[net::kMaxPlayers];
     const int count = NetPlayers(list, net::kMaxPlayers);
     bool fights = NetFire();  // a column more while there is something to count
     for (int i = 0; i < count; ++i) fights = fights || list[i].wins || list[i].falls;
-    const float w = fights ? 850.f : 760.f, rowH = 34.f, headH = 78.f, h = headH + rowH * (float)count + 14.f, left = 640.f - w * 0.5f, top = 150.f;
+    const float w = fights ? 925.f : 835.f, rowH = 34.f, headH = 78.f, h = headH + rowH * (float)count + 14.f, left = 640.f - w * 0.5f, top = 150.f;
     const u32 text = 0xFFF2F4F7, muted = 0xFFB8C0CC, line = 0x30FFFFFF;
     ui::FillRoundFramed(left, top, w, h, 10, 0xF6101216, 0x40FFFFFF, 1.f);  // (at 0xE0 the town's signs showed through the rows)
     wchar_t t[64];
@@ -408,13 +447,14 @@ void PlayersPanel() {
         ui::DrawText(door, left + w - 22 - ui::TextWidth(door, 14), top + 18, 0xFFE0B040, 14);
     }
     if (NetFire()) ui::DrawText(En() ? L"Friendly fire" : L"Вогонь по своїх", left + 230, top + 18, 0xFFFF8A8A, 14);
-    const float cName = left + 58, cRole = left + 250, cDoes = left + 390, cPing = left + 575, cLoss = left + 645, cFight = left + 735, cTime = left + w - 22;
+    const float cName = left + 58, cRole = left + 250, cDoes = left + 390, cHealth = left + 530, cPing = left + 650, cLoss = left + 720, cFight = left + 810, cTime = left + w - 22;
     const auto right = [](const wchar_t* s, float x, float y, u32 colour, int px) { ui::DrawPlain(s, x - ui::PlainWidth(s, px), y, colour, px); };
     const auto head = [&](const wchar_t* s, float x, bool atRight) { ui::DrawText(s, atRight ? x - ui::TextWidth(s, 13) : x, top + 50, muted, 13); };
     head(L"№", left + 22, false);
     head(En() ? L"Name" : L"Ім'я", cName, false);
     head(En() ? L"Role" : L"Роль", cRole, false);
     head(En() ? L"Now" : L"Зараз", cDoes, false);
+    head(En() ? L"Health" : L"Здоров'я", cHealth, false);
     head(En() ? L"Ping" : L"Пінг", cPing, true);
     head(En() ? L"Loss" : L"Втрати", cLoss, true);
     head(En() ? L"Time" : L"Час", cTime, true);
@@ -433,6 +473,7 @@ void PlayersPanel() {
         if (p.muted) wsprintfW(t, En() ? L"%s, no chat" : L"%s, без чату", does);
         else lstrcpyW(t, does);
         ui::DrawFitted(t, cDoes, y + 4, muted, 15, 135.f);
+        HealthBar(cHealth, y + 11, 60.f, p.health);
         if (p.ping >= 0) wsprintfW(t, En() ? L"%d ms" : L"%d мс", p.ping);
         else lstrcpyW(t, L"·");
         right(t, cPing, y + 4, p.ping < 0 ? muted : p.ping < 80 ? 0xFF3CC46A : p.ping < 160 ? 0xFFE0B040 : 0xFFFF8A8A, 15);
@@ -499,15 +540,16 @@ void NetFigureAt(int who, const float* pos, bool shown) {
     f.at = GetTickCount();
 }
 
-void NetMapMark(float x, float y, float w, float h, int slot, const wchar_t* nick) {
-    if (slot < 0 || slot >= net::kMaxPlayers) return;
-    Mark& k = g_marks[slot];
+void NetMapMark(float x, float y, float w, float h, int who, const wchar_t* nick, bool edge) {
+    if (who < 0 || who >= net::kMaxPlayers) return;
+    Mark& k = g_marks[who];
+    k.edge = edge;
     k.v[0] = x;
     k.v[1] = y;
     k.v[2] = w;
     k.v[3] = h;
     k.at = GetTickCount();
-    lstrcpynW(k.nick, nick ? nick : NetPeerNick(), 16);
+    lstrcpynW(k.nick, nick, 16);
 }
 
 void NetChatFrame(void* device) {
@@ -550,13 +592,17 @@ void NetChatFrame(void* device) {
     // The name over the head of every figure that is shown, each player's over his own.
     float nameX[net::kMaxPlayers], nameY[net::kMaxPlayers];
     const wchar_t* nameOf[net::kMaxPlayers];
+    int nameHealth[net::kMaxPlayers];
     int nameCount = 0;
     bool hasFigure[net::kMaxPlayers];
     for (int n = 0; n < net::kMaxPlayers; ++n) {
         const FigureMark& f = g_figures[n];
         hasFigure[n] = f.shown && now - f.at < 250;
         const wchar_t* nick = NetNickOf(n);
-        if (hasFigure[n] && nick[0] && !ui::IsOpen() && OnScreen(f.pos, 21.f, &nameX[nameCount], &nameY[nameCount])) nameOf[nameCount++] = nick;
+        if (hasFigure[n] && nick[0] && !ui::IsOpen() && OnScreen(f.pos, 21.f, &nameX[nameCount], &nameY[nameCount])) {
+            nameHealth[nameCount] = NetHealthOf(n);
+            nameOf[nameCount++] = nick;
+        }
     }
     const bool name = nameCount > 0;
     // A player in this place whose figure is not shown at the moment (it is still being made, or the game gave none): a point
@@ -578,20 +624,37 @@ void NetChatFrame(void* device) {
     if (!ui::OverlayBegin(device)) return;
     for (int i = 0; i < nameCount; ++i) {
         const float w = ui::PlainWidth(nameOf[i], 16, ui::kSemibold);
-        Shadowed(nameOf[i], ui::SnapWhole(nameX[i] - w * 0.5f), ui::SnapWhole(nameY[i] - 18.f), 0xFFFFFFFF, 16, ui::kSemibold);
+        Shadowed(nameOf[i], ui::SnapWhole(nameX[i] - w * 0.5f), ui::SnapWhole(nameY[i] - 26.f), 0xFFFFFFFF, 16, ui::kSemibold);
+        HealthBar(ui::SnapWhole(nameX[i] - 32.f), ui::SnapWhole(nameY[i] - 4.f), 64.f, nameHealth[i]);
     }
     for (int i = 0; i < otherCount; ++i) {
         const float w = ui::PlainWidth(others[i].nick, 16, ui::kSemibold);
         const float x = ui::SnapWhole(otherX[i]), y = ui::SnapWhole(otherY[i]);
         ui::FillRoundFramed(x - 6, y - 6, 12, 12, 6, 0xFF2F9BFF, 0xFFFFFFFF, 2.f);
-        Shadowed(others[i].nick, ui::SnapWhole(x - w * 0.5f), y - 28.f, 0xFFFFFFFF, 16, ui::kSemibold);
+        const int health = NetHealthOf(others[i].number);
+        Shadowed(others[i].nick, ui::SnapWhole(x - w * 0.5f), y - (health ? 38.f : 28.f), 0xFFFFFFFF, 16, ui::kSemibold);
+        HealthBar(x - 32.f, y - 16.f, 64.f, health);
     }
-    for (const Mark& k : g_marks) {
+    float labelX[net::kMaxPlayers], labelY[net::kMaxPlayers];
+    int labels = 0;
+    for (int who = 0; who < net::kMaxPlayers; ++who) {
+        const Mark& k = g_marks[who];
         if (!(now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f)) continue;
         const float x = ui::SnapWhole(k.v[0] * 1280.f / k.v[2]), y = ui::SnapWhole(k.v[1] * 720.f / k.v[3]);
         if (x > 20.f && x < 1260.f && y > 20.f && y < 700.f) {
-            ui::FillRoundFramed(x - 7, y - 7, 14, 14, 7, 0xFF2F9BFF, 0xFFFFFFFF, 2.f);
-            if (k.nick[0]) Shadowed(k.nick, x + 11, y - 10, 0xFFFFFFFF, 15, ui::kSemibold);
+            // his number of the Tab list in a round mark (hollow at the map's edge: he is farther that way), and the name beside it
+            wchar_t digit[4];
+            wsprintfW(digit, L"%d", who + 1);
+            ui::FillRoundFramed(x - 10, y - 10, 20, 20, 10, k.edge ? 0xFF101216 : 0xFF2F6FBF, 0xFFFFFFFF, 2.f);
+            ui::DrawPlain(digit, ui::SnapWhole(x - ui::PlainWidth(digit, 13, ui::kSemibold) * 0.5f), y - 8, 0xFFFFFFFF, 13, ui::kSemibold);
+            const float w = ui::PlainWidth(k.nick, 15, ui::kSemibold);
+            float ly = y - 10;
+            const float lx = x + 15 + w > 1240.f ? x - 15 - w : x + 15;
+            for (int i = 0; i < labels; ++i)  // players side by side: their names one under the other
+                if (labelX[i] - lx < 130.f && lx - labelX[i] < 130.f && labelY[i] - ly < 17.f && ly - labelY[i] < 17.f) ly = labelY[i] + 17.f;
+            labelX[labels] = lx;
+            labelY[labels++] = ly;
+            Shadowed(k.nick, lx, ly, 0xFFFFFFFF, 15, ui::kSemibold);
         }
     }
     const float left = 28.f, top = 96.f, lineH = 21.f;

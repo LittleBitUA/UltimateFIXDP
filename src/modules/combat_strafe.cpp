@@ -437,7 +437,7 @@ volatile DWORD g_playerTickMs = 0;  // when the player object was last updated: 
 
 void __cdecl StrafeWorker(void* player) {
     if (player) { g_playerTickMs = GetTickCount(); g_playerObject = (u32)(uintptr_t)player; }
-    if (player) { SuitTick(player); PhotoAnimTick(player); MissionTick(player); DollTick(player); LabTick(player); PoseTick(player); CheatsTick(player); LayoutTick(player); }
+    if (player) { SuitTick(player); PhotoAnimTick(player); MissionTick(player); DollTick(player); NetPlaceStep((u8*)player); LabTick(player); PoseTick(player); CheatsTick(player); LayoutTick(player); }
     if (!player || !g_cfg.combatStrafe) return;
     unsigned now = PadButtons() & 0x30;  // buttons 4 (LB) and 5 (RB)
     unsigned rising = now & ~g_prevShoulders;
@@ -1654,6 +1654,16 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
         if (*(volatile u8*)(gm + 0x8CA12) == 4 && *(volatile u8*)(gm + 0x8C5E4) == 3) row = 40;
         me.suit = row >= 0 && row < 41 ? row : 0;
     }
+    if (gm) {
+        const int who = *(volatile signed char*)(gm + 0x8CA12);
+        if (who >= 0 && who <= 4) {
+            const float have = *(volatile float*)(gm + 0xCEB88 + who * 4), full = *(volatile float*)(gm + 0xCEB74 + who * 4);
+            if (full >= 1.f && full < 30000.f && have >= 0.f) {
+                const int percent = (int)(have / full * 100.f + 0.99f);
+                me.health = percent < 1 ? 1 : percent > 100 ? 100 : percent;
+            }
+        }
+    }
     if (myCar) {
         // The car's own place and its three angles. (Up to 0.7.17-test11 the height sent was York's in the seat, 3.3 units under
         // the car's own in the log of test11: the friend's car drove half in the road.)
@@ -2175,6 +2185,8 @@ void PartnerTick(u8* player, u8* doll) {
     want = mag <= 0.f ? 0 : run ? 2 : 1;
     FigureApply(doll, want, false);
 }
+
+bool NetFreePlay() { return RideFreePlay(); }
 
 void DollTick(void* playerPtr) {
     u8* player = (u8*)playerPtr;

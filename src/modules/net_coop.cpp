@@ -377,6 +377,13 @@ void SkyText(wchar_t* to, int weather, const wchar_t* by) {
     if (by) wsprintfW(to + lstrlenW(to), L" (%s)", by);
 }
 
+void GatherText(wchar_t* to, int place, const wchar_t* by) {
+    wchar_t name[64];
+    NetPlaceText(name, place);
+    wsprintfW(to, g_cfg.language == 1 ? L"* Everybody goes to %s" : L"* Усі переходять: %s", name);
+    if (by) wsprintfW(to + lstrlenW(to), L" (%s)", by);
+}
+
 // What the session has to tell: the log, a notice, the chat, the list. Under the lock.
 void Events(DWORD now) {
     NetEvent e;
@@ -453,16 +460,19 @@ void Events(DWORD now) {
                 Log("multiplayer: player %d %s", e.who, e.b ? "called a race" : "called the race off");
                 break;
             }
-            static const wchar_t* const didUk[11] = {L"", L"вигнано", L"заблоковано", L"без чату", L"знову в чаті", L"Вхід закрито", L"Вхід відкрито",
+            static const wchar_t* const didUk[net::kLastAct + 1] = {L"", L"вигнано", L"заблоковано", L"без чату", L"знову в чаті", L"Вхід закрито", L"Вхід відкрито",
                                                      L"Вогонь по своїх увімкнено", L"Вогонь по своїх вимкнено", L"", L""};
-            static const wchar_t* const didEn[11] = {L"", L"kicked", L"banned", L"muted", L"unmuted", L"The door is closed", L"The door is open",
+            static const wchar_t* const didEn[net::kLastAct + 1] = {L"", L"kicked", L"banned", L"muted", L"unmuted", L"The door is closed", L"The door is open",
                                                      L"Friendly fire is on", L"Friendly fire is off", L"", L""};
-            const int act = e.a >= 0 && e.a < 11 ? e.a : 0;
+            const int act = e.a >= 0 && e.a <= net::kLastAct ? e.a : 0;
             const bool person = net::ActOnPlayer((uint8_t)act);
             Log("multiplayer: player %d did act %d (%d, %S)", e.who, act, e.b, person ? name : L"-");
             const bool en = g_cfg.language == 1;
             const wchar_t* by = e.who ? NickOf(e.who) : g_cfg.netNick;
-            if (act == net::kActTime) {
+            if (act == net::kActGather) {
+                GatherText(uk, e.b, by);
+                NetGoPlace(e.b);
+            } else if (act == net::kActTime) {
                 DayText(uk, e.b, by);
                 if (e.b < (int)net::kTimeStop) NetDaySet(e.b);
                 else NetDayStop(e.b == (int)net::kTimeStop);
@@ -504,6 +514,12 @@ void Events(DWORD now) {
             DayText(uk, e.a, nullptr);
             ChatOwn(uk);
             if (g_cfg.netWorldSync) NetDaySet(e.a);
+            break;
+        case NetEvent::kGather:
+            Log("multiplayer: everybody is called to place %d", e.a);
+            GatherText(uk, e.a, nullptr);
+            ChatOwn(uk);
+            NetGoPlace(e.a);
             break;
         case NetEvent::kSky:
             Log("multiplayer: the server's weather was set to %d", e.a);
@@ -861,8 +877,7 @@ bool NetCoopPeer(NetPeerState* out) {
     bool heard[kPlayers], here[kPlayers];
     for (int n = 0; n < kPlayers; ++n) {
         heard[n] = Fresh(n, now);
-        const u32* z = g_s.View(n).last.zone;
-        here[n] = heard[n] && z[0] == g_mineZone[0] && z[1] == g_mineZone[1] && z[2] == g_mineZone[2];
+        here[n] = heard[n] && net::SamePlace(g_s.View(n).last.zone, g_mineZone);
     }
     const int f = net::FigurePlayer(g_figure, heard, here);
     if (f != g_figure && f >= 0) Log("multiplayer: the figure shows player %d (%S) now", f, NickOf(f));
@@ -923,6 +938,37 @@ int NetOthers(NetOther* out, int max) {
     return count;
 }
 
+int NetHealthOf(int who) {
+    Lock lock;
+    if (who < 0 || who >= kPlayers || g_mode == kNetOff) return 0;
+    return g_mode == kNetMirror ? (who == 1 ? g_mineLast.health : 0) : Fresh(who, GetTickCount()) ? g_s.View(who).last.health : 0;
+}
+
+int NetMapPlayers(NetMapPlayer* out, int max) {
+    bool heard[kPlayers];
+    NetHeard(heard);
+    int count = 0;
+    for (int n = 0; n < kPlayers && count < max; ++n) {
+        NetPeerState s;
+        if (!heard[n] || !NetCoopPlayer(n, &s)) continue;
+        NetMapPlayer& o = out[count];
+        o.inside = s.zone[0] != 0;
+        if (o.inside) {  // a building has coordinates of its own: he is shown at its door
+            const int place = net::PlaceByArea(s.zone[0]);
+            if (!place) continue;
+            o.x = (float)net::PlaceOf((uint32_t)place).x;
+            o.z = (float)net::PlaceOf((uint32_t)place).z;
+        } else {
+            o.x = s.inCar ? s.carPos[0] : s.pos[0];
+            o.z = s.inCar ? s.carPos[2] : s.pos[2];
+        }
+        o.number = n;
+        CopyClean(o.nick, NetNickOf(n)[0] ? NetNickOf(n) : L"?", 16);
+        ++count;
+    }
+    return count;
+}
+
 int NetPlayers(NetPlayer* out, int max) {
     Lock lock;
     if (g_mode == kNetOff) return 0;
@@ -948,6 +994,7 @@ int NetPlayers(NetPlayer* out, int max) {
         o.falls = line.falls;
         const NetPeerState& s = mine ? g_mineLast : g_s.View(n).last;
         o.paused = !mine && s.paused;
+        o.health = !mine || g_haveMine ? s.health : 0;
         o.inCar = (!mine || g_haveMine) && (s.inCar || s.passenger);
         o.here = mine || (g_mode != kNetMirror && net::SamePlace(s.zone, g_mineZone)) || g_mode == kNetMirror;
         // the caller's own way to the server, measured in this game, is the better number for his own line
@@ -1039,6 +1086,11 @@ bool NetPeerOnMap(float* x, float* z, float* y) {
     *z = s.inCar ? s.carPos[2] : s.pos[2];
     if (y) *y = s.inCar ? s.carPos[1] : s.pos[1];
     return true;
+}
+
+void ChatTell(const wchar_t* text) {
+    Lock lock;
+    ChatOwn(text);
 }
 
 // `text` is the line alone: every game puts the name it knows for this player in front of it.
