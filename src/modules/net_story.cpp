@@ -740,15 +740,41 @@ void DoorSwung(u16 id, u32 how) {
 // game's own that breaks the thing at once, 7Bh: the splinters, the sound, the way through, the record. It makes the blow itself and
 // does nothing to a thing that is broken already. Other classes give that number another meaning, so these tables alone.
 bool Breaks(const u8* thing) {
-    static const u32 tables[] = {0x77C564, 0x77C614, 0x77C824, 0x77C404, 0x77F1EC, 0x77C1F4, 0x77C144, 0x77F3A4};
+    static const u32 tables[] = {0x77C564, 0x77C614, 0x77C824, 0x77C404, 0x77F1EC, 0x77C1F4, 0x77C144, 0x77F3A4, 0x77B4E4};
     for (u32 t : tables)
         if (*(const volatile u32*)thing == t) return true;
     return false;
 }
+// What falls out of a thing or an enemy is made by one function (457E70: the item, where, its turn, flags, two owners). When another
+// player broke the thing, it has fallen out in his game already, and what he picks up comes to everybody: here nothing falls, or
+// there would be two of it. Some kinds let it fall an update or two later, so the thing's place is remembered (they pass +58h).
+struct Emptied { const u8* thing; DWORD at; } g_emptied[8];
+int g_dropsHeld = 0;
+void EmptiedBy(const u8* thing) {
+    Emptied* to = &g_emptied[0];
+    for (Emptied& e : g_emptied) if (e.at < to->at) to = &e;
+    *to = {thing, StampNow()};
+}
+typedef u8*(THISCALL* DropFn)(void* items, int item, const void* at, const void* turn, u32 flags, u32 a, u32 b);
+DropFn g_dropWas = nullptr;
+u8* THISCALL DropHook(void* items, int item, const void* at, const void* turn, u32 flags, u32 a, u32 b) {
+    if (g_on && g_live && item != 0x27E) {  // (5BB1F0 does not look whether it got one)
+        bool held = g_dropsHeld > 0;
+        for (const Emptied& e : g_emptied) held = held || (e.at && (const u8*)at == e.thing + 0x58 && GetTickCount() - e.at < 5000);
+        if (held) {
+            if (Say()) Log("story: item %d falls out in the other player's game, not here", item);
+            return nullptr;
+        }
+    }
+    return g_dropWas(items, item, at, turn, flags, a, b);
+}
 void BreakNow(u8* thing, u32 id, const char* who) {
     static u32 nothing[24];
     const u32 table = *(volatile u32*)thing;
+    EmptiedBy(thing);
+    ++g_dropsHeld;
     ((void(THISCALL*)(void*, u32, void*))(uintptr_t)*(volatile u32*)(uintptr_t)(table + 0xA4))(thing, 0x7B, nothing);
+    --g_dropsHeld;
     if (Say()) Log("story: the thing %u (kind %08X) is broken by %s, here too", id, table, who);
 }
 // Every class of things whose message function takes a hit (1Ch); the doors are left out. A character has another function at that
@@ -805,7 +831,10 @@ void ThingBroke(u16 id) {
             h.item = 4;
             h.damage = 1000;
             h.z48 = 1;
+            EmptiedBy(thing);
+            ++g_dropsHeld;
             HitThing(thing, &h);
+            --g_dropsHeld;
             if (Say()) Log("story: the thing %u (kind %08X) is broken by another player and is hit here too", id, *(volatile u32*)thing);
         }
         return;
@@ -1090,9 +1119,26 @@ void ThingTold(u16 id, u32 bits) {
             if (!(flags & 0x4000000u) || (state() & 7)) return;
             static u32 nothing[24];
             *(volatile u32*)(record + 4) = flags & ~0x4000000u;
+            EmptiedBy(thing);
+            ++g_dropsHeld;
             ((void(THISCALL*)(void*, u32, void*))(uintptr_t)0x5A1820)(thing, 0x1C, nothing);
+            --g_dropsHeld;
             break;
         }
+        case 0x77B4E4: {  // a window: cracked first (1), then broken (2, ThingBroke). A blow of no weight, once its strength is at the first bound
+            if (!(bits & flags & 1u) || (state() & 0xC) || *(volatile u8*)(thing + 0x500)) return;
+            *(volatile u16*)(thing + 0x4FA) = *(volatile u16*)(thing + 0x4FE);
+            Hit h = {};
+            for (int k = 0; k < 3; ++k) h.pos[k] = *(volatile float*)(thing + 0x58 + 4 * k);
+            h.pos[3] = 1.f;
+            h.dir[1] = 1.f;  // (as its own message 7Bh fills it, 587D90)
+            ((void(THISCALL*)(void*, u32, void*))(uintptr_t)0x587E10)(thing, 0x1C, &h);
+            break;
+        }
+        case 0x77B854:  // a thing that goes down for good: started as its own message 6Ch does it (5BF1D0)
+            if (!(bits & flags & 0x4000000u) || (state() & 0xE)) return;
+            *(volatile u32*)(thing + 0x434) = 2;
+            break;
         case 0x77BD24:
         case 0x77C4B4:
             if (table == 0x77BD24 && *(volatile u32*)(thing + 0x424) == 1) return;  // (that one stays for good)
@@ -2374,6 +2420,7 @@ bool Call(const SiteDef& s, const void* hook) { return PatchCall(s.va, s.bytes, 
 
 bool NetStoryOn() { return g_on; }
 bool NetStoryLive() { return g_on && g_live; }
+void NetHoldDrops(bool on) { g_dropsHeld += on ? 1 : -1; }
 u16 NetStoryRun() { return Server() ? g_run : g_myRun; }
 bool NetStoryHooks() { return g_hooks; }
 void NetStoryWant(bool on) { g_wanted = on && g_hooks; }
@@ -2418,7 +2465,7 @@ void InstallNetStory() {
     // Looked at first, all of them: half of these hooks would be worse than none.
     const SiteDef* all[] = {&kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter,
                             &kSiteStorySceneSkip, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryMovieEnter, &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2],
-                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
+                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryDrop, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
                             &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3]};
     for (const SiteDef* s : all)
         if (!BytesMatch(s->va, s->bytes, s->len)) {
@@ -2443,7 +2490,7 @@ void InstallNetStory() {
          Call(kSiteStoryMovieSkip[1], (const void*)MovieSkipHook) && Call(kSiteStoryMovieEnter, (const void*)MovieEnterHook);
     for (const SiteDef& s : kSiteStoryProfileSkip) ok = ok && Call(s, (const void*)ProfileSkipHook);
     for (const SiteDef& s : kSiteStoryPage) ok = ok && Call(s, (const void*)PageHook);
-    ok = ok && Call(kSiteStoryDoor, (const void*)SwingHook);
+    ok = ok && Call(kSiteStoryDoor, (const void*)SwingHook) && Detour(kSiteStoryDrop, (const void*)DropHook, (void**)&g_dropWas);
     ok = ok && Call(kSiteStoryLoad, (const void*)LoadHook) && Call(kSiteStoryNew, (const void*)NewHook) && Call(kSiteStoryReplay, (const void*)ReplayHook) &&
          Call(kSiteStoryRetry, (const void*)RetryHook);
     g_hooks = ok;

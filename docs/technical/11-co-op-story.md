@@ -101,11 +101,11 @@ A moving thing is told four times a second and once more, exactly, when it has r
 
 | Sort | Table | Record (flags `+4`, words from `+8`) | At once in the other games |
 | --- | --- | --- | --- |
-| 48h | `77B4E4` | 1 and 2: two stages of damage; `4000000h` place | next visit |
+| 48h | `77B4E4` | a window: 1 cracked, 2 broken; `4000000h` place | cracked: its strength (`+4FAh`) is set to the first bound (`+4FEh`) and it gets a blow of no weight; broken: message `7Bh` |
 | 49h, 74h, 83h, 88h, 94h, 96h | `77F3A4`, `77C1F4`, `77C564`, `77C614`, `77F1EC`, `77C824` | 1 damaged, 2 broken | broken: message `7Bh`; only damaged: next visit |
 | 73h, 7Fh | `77C144`, `77C404` | the same, and `4000000h` place and turn | the same; the place by its body, see above |
 | 4Ah | `77B7A4` | `4000000h`: tilted for good, `+78h` = 45 degrees | `+78h` set |
-| 4Ch | `77B854` | `4000000h`: has moved | next visit |
+| 4Ch | `77B854` | `4000000h`: has gone down | `+434h` = 2, as its message `6Ch` does (`FUN_005BF1D0`) |
 | 4Dh, 4Eh | `77F454`, `77F504` | `4000000h`: its five parts are done | next visit |
 | 50h | `77B9B4` | 2 broken | an ordinary hit |
 | 5Bh | `77BB14` | `4000000h`: has appeared (fades in, `+458h` to 1) | message `64h` |
@@ -144,6 +144,10 @@ A thing is changed only when it is not that way already, so nothing swings or so
 The other players' figures, their cars and torches go away when a scene of module `8A6074h` begins and come back with free play. This is asked around the event update: York's own update has a branch (`52F11Dh`) that is not run in a scene at all.
 
 A scene may be cut into parts by its script (command `11h`, "wait for the skip"), and each part is skipped by itself. The number of the part goes with a skip, so a skip of the first part does not end the second. Films, the scenes of module `8A6074h` and the profiling (`FUN_00627AB0`, four places that ask for the button) have a number of their own. Any player's button counts: one who does not lead the scene asks the one who does.
+
+### What falls out
+
+Everything that falls out of a thing or an enemy is made by `FUN_00457E70` (the item, where, its turn, flags, two owners). An enemy leaves it the moment he is put into the state of falling (`FUN_004A0740`, `FUN_0049C640`) and his weapon while he falls (`FUN_004A0C10`). A thing broken in one game is broken in all, and each would leave its own; since items are common, every player could pick up one of them and all would get several. So what falls out lies in the game of the player who did it, and nowhere else. The others get it when he picks it up.
 
 ### Three traps of the records
 

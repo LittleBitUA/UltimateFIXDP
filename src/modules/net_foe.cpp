@@ -33,7 +33,7 @@ struct Known {
     u8* npc;
     u32 handle;       // (an object made later may lie at the same address)
     u16 key;
-    bool used, dead, waits;
+    bool used, dead, waits, theirs;  // theirs = he fell by another player's hand
     int health;
     int state;
     DWORD first, seen, upTold;
@@ -76,10 +76,12 @@ float Root(float v) { __asm__("fsqrt" : "+t"(v)); return v; }
 
 int Kind(u8* npc) { return (signed char)((char(THISCALL*)(void*))(uintptr_t)(*(u32**)npc)[0xA4 / 4])(npc); }
 void SetState(u8* npc, int state, int step) { ((void(THISCALL*)(void*, int, int))(uintptr_t)(*(u32**)npc)[0xF4 / 4])(npc, state, step); }
-void Kill(u8* npc) {
+void Kill(u8* npc) {  // by another player's hand
+    NetHoldDrops(true);
     *(volatile short*)(npc + 0x66E) = 0;
     if (*(volatile u8*)(npc + 0x621) == 5) SetState(npc, 0xF, 0x32);  // (the one on the walls falls first)
     else SetState(npc, 0x13, 0);
+    NetHoldDrops(false);
 }
 
 // Two ways to lie in wait: +6A4h says how he comes out (80h, 100h, 200h) while +6A0h bit 40000000h stands, or +698h bit 4000h.
@@ -326,12 +328,18 @@ void THISCALL StepHook(u8* npc) {
     if (!k) return original(npc);
     const bool fresh = k->health < 0;
     k->seen = now;
+    // He leaves what he carried while he falls, in this same step (4A0C10, 49C640). Items are common, so it lies in one game alone.
+    struct Hold {
+        bool on;
+        ~Hold() { if (on) NetHoldDrops(false); }
+    } hold = {k->dead && k->theirs};
+    if (hold.on) NetHoldDrops(true);
     volatile short* health = (volatile short*)(npc + 0x66E);
 
     const int state = *(volatile signed char*)(npc + 0x618);
     // (one that holds York falls when the grip is over: only the grip's own end lets York and the game's lock go, 498587)
     if (g_book.Dead(key) && *health > 0 && !k->dead && !Grips(state)) {
-        k->dead = true;
+        k->dead = k->theirs = true;
         if (now - k->first < 4000) {  // he fell before this York came: he is not here at all (the game's own way, 49FAC0)
             if (Say()) Log("enemies: number %u is dead in the shared story, he does not come", key);
             ((void(THISCALL*)(void*, void*, u32))(uintptr_t)0x4B1060)(nullptr, npc, 1);
@@ -525,7 +533,7 @@ bool NetFoeTake(const StoryMsg& m) {
             g_book.Died(m.a, now);  // (StepHook sees to him when the grip is over)
         } else if (left <= 0) {
             k.health = 0;
-            k.dead = true;
+            k.dead = k.theirs = true;
             g_book.Died(m.a, now);
             Kill(k.npc);
             if (Say()) Log("enemies: number %u falls by another player's hand", m.a);
