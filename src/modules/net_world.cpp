@@ -4,6 +4,9 @@
 // story events, shop hours, the parts of the day, the new day) in order. The weather follows by copying the server's "profile
 // of the day": with the same clock the game's own table then gives the same weather. Read from the game's code, not yet run.
 //
+// In a co-op story the look of the sky itself is brought together too, wherever both players are in one place (NetSkyFollow): the
+// parts of the story outside the town have weather of their own, set once by a script or by the hour, and it can differ.
+//
 // Never while the game is not in free play, a cutscene runs, the clock is stopped by the game (interiors, events, a script
 // running the clock), or the client's own story forces its weather.
 #include "../base.h"
@@ -17,6 +20,8 @@ constexpr u32 kClockGateFn = 0x470B10;     // thiscall(timer): 1 when the clock 
 constexpr u32 kWeatherApplyFn = 0x472D00;  // thiscall(weather, slot, instant), ret 8; slot -1 = the part of the day by the hour
 typedef int(__thiscall* ClockGateFn)(void*);
 typedef void(__thiscall* WeatherApplyFn)(void*, int, int);
+constexpr u32 kSkySetFn = 0x471E30;        // thiscall(weather, thirteen dwords), ret 4: fades to a row of the game's own table
+typedef void(__thiscall* SkySetFn)(void*, const u32*);
 
 bool FnsOk() {
     static const u8 kGate[8] = {0xA1, 0x88, 0x76, 0xBD, 0x00, 0x56, 0x57, 0x33}, kApply[8] = {0x8B, 0x44, 0x24, 0x04, 0x83, 0xEC, 0x34, 0x53};
@@ -46,6 +51,36 @@ bool ClockNow(u8* timer, u32* seconds) {
     if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return false;
     *seconds = (u32)(h * 3600 + m * 60 + s);
     return true;
+}
+
+// The sky's look as the game numbers it (CWeather+1275h, the row its last change went to). Two games in one place whose rows differ
+// for four seconds: this one fades to the server's, by the game's own function, the way its scripts and its hours do it.
+void NetSkyFollow(const NetPeerState& host) {
+    static DWORD since = 0, changed = 0;
+    static const u8 kBytes[8] = {0xD9, 0x05, 0xD0, 0x32, 0x77, 0x00, 0x53, 0xD9};
+    u8* weather = Object(kWeatherPtrVa, 0x1460);
+    const u8* game = *(const u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    const DWORD now = GetTickCount();
+    const int mine = weather ? *(volatile u8*)(weather + 0x1275) : 0;
+    u32 zone[3] = {0, 0, 0};
+    for (int i = 0; game && i < 3; ++i) zone[i] = *(const volatile u32*)(game + 0x834FE0 + 4 * i);
+    if (!weather || !game || host.paused || host.sky < 1 || host.sky > 4 || mine == host.sky || !net::SamePlace(host.zone, zone) ||
+        (changed && now - changed < 15000)) {
+        since = 0;
+        return;
+    }
+    if (!since) since = StampNow();
+    if (now - since < 4000 || (int)(now - since) < 0 || !BytesMatch(kSkySetFn, kBytes, 8)) return;
+    since = 0;
+    changed = StampNow();
+    u32 row[13] = {};
+    row[6] = (u32)host.sky;
+    row[7] = 240;                        // four seconds, as the game's own hours take
+    row[8] = host.skyForced ? 1u : 0u;   // held by the story
+    row[11] = host.skyForced ? 0u : 1u;
+    ((SkySetFn)(uintptr_t)kSkySetFn)(weather, row);
+    *(volatile u8*)(weather + 0x1270) = host.sky == 3;  // what the residents' timetables ask: does it rain
+    Log("story: the sky follows the server's (%d -> %d%s)", mine, host.sky, host.skyForced ? ", held by the story" : "");
 }
 
 // ---- what an administrator chose, until York is in free play
@@ -102,6 +137,11 @@ void NetWorldMine(NetPeerState* me) {
     if (ClockNow(Object(kTimerPtrVa, 0x24), &seconds)) me->clock = seconds;
     if (const u8* weather = Object(kWeatherPtrVa, 0x1320)) {
         const u8 profile = *(volatile u8*)(weather + 0x1271);
+        const int sky = *(volatile u8*)(weather + 0x1275);
+        if (sky >= 1 && sky <= 4) {
+            me->sky = sky;
+            me->skyForced = (*(volatile u32*)(weather + 4) & 2u) != 0;
+        }
         if (profile < 16) me->weather = (u8)(profile | ((*(volatile u32*)(weather + 4) & 2u) ? 0x80 : 0));  // bit 7: forced by his story
     }
 }
@@ -109,6 +149,7 @@ void NetWorldMine(NetPeerState* me) {
 // The game that joined follows the server's day. Every update of the game thread.
 void NetWorldFollow(const NetPeerState& host) {
     if (!g_cfg.netWorldSync || NetMode() != kNetClient || !FnsOk() || !FreePlay()) return;
+    if (NetStoryLive()) NetSkyFollow(host);
     static DWORD said = 0;
     static bool saidAhead = false;
     const DWORD now = GetTickCount();

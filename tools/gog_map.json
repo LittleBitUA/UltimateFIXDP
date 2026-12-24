@@ -7,10 +7,14 @@
    "array kEntry": "8b44240450e8d65e",
    "array kEventCar": "568bf1e85867fdff",
    "array kFactory": "6aff687475760064",
+   "array kMake": "558bec6aff685285",
    "array kSet": "558bec6aff684b84"
   },
   "src/modules/map_fix.cpp": {
    "array kGauge": "dc2598fc7600dec9dc3540347700"
+  },
+  "src/modules/net_world.cpp": {
+   "array kBytes": "d905c032770053d9"
   },
   "src/sites.h": {
    "array kInputCommitSwapped": "e8cb7e3000",
@@ -128,6 +132,10 @@
    "site 0x601B47 viewport reset (2)": "e8d468ffff",
    "site 0x6168E1 game ticks (FUN_00614f00)": "d905e0ff4a01e874801300",
    "site 0x61BF43 full-screen quad (item notice)": "e808750c00",
+   "site 0x628901 story: the profiling's skip": "e83a000e00",
+   "site 0x6289D3 story: the profiling's skip": "e868ff0d00",
+   "site 0x628A81 story: the profiling's skip": "e8bafe0d00",
+   "site 0x628C23 story: the profiling's skip": "e818fd0d00",
    "site 0x6439D0 story: a chapter again": "e8eb12e1ff",
    "site 0x643AAB story: a new game's reset": "e8f0f1e0ff",
    "site 0x644A5A game ticks (FUN_00642640)": "d905e0ff4a01e8bba01000",
@@ -344,6 +352,7 @@
   "00470950": "00470A50",
   "00470B10": "00470C10",
   "00470E70": "00470F70",
+  "00471E30": "00471F30",
   "004722B0": "004723B0",
   "00472C70": "00472D70",
   "00472D00": "00472E00",
@@ -592,6 +601,10 @@
   "0061A830": "0061A7B0",
   "0061B369": "0061B2E9",
   "0061BF43": "0061BEC3",
+  "00628901": "00628881",
+  "006289D3": "00628953",
+  "00628A81": "00628A01",
+  "00628C23": "00628BA3",
   "00629000": "00628F80",
   "00641B00": "00641A50",
   "00642BD8": "00642B28",
@@ -735,7 +748,9 @@
   "006C2880": "006C2390",
   "006C2B70": "006C2680",
   "006C3B80": "006C3690",
+  "006C5930": "006C5430",
   "006C5DA0": "006C58A0",
+  "006C5FB0": "006C5AB0",
   "006C5FD0": "006C5AD0",
   "006C5FF0": "006C5AF0",
   "006C6296": "006C5D96",

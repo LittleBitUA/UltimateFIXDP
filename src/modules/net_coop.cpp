@@ -29,6 +29,7 @@
 // ws2_32 is loaded at run time.
 // The socket is used from the game's update and from the picture's frame: one small lock around all of it.
 #include "../base.h"
+#include "../sites.h"
 #include <winsock2.h>
 
 namespace ufx {
@@ -786,6 +787,7 @@ void NetPumpFrame() {
             net::NowhereYet(&held);
         }
         held.paused = true;
+        held.menu = ui::IsOpen() || *(volatile u8*)(uintptr_t)kMenuOpenVa != 0;
         held.kind = held.inCar ? 3 : 0;
         SendState(now, held);
     }
@@ -948,6 +950,12 @@ int NetOthers(NetOther* out, int max) {
     return count;
 }
 
+bool NetInMenu(int who) {
+    Lock lock;
+    if (who < 0 || who >= kPlayers || g_mode < kNetHost || !Fresh(who, GetTickCount())) return false;
+    const NetPeerState& s = g_s.View(who).last;
+    return s.paused && s.menu;
+}
 int NetHealthOf(int who) {
     Lock lock;
     if (who < 0 || who >= kPlayers || g_mode == kNetOff) return 0;
@@ -1004,6 +1012,7 @@ int NetPlayers(NetPlayer* out, int max) {
         o.falls = line.falls;
         const NetPeerState& s = mine ? g_mineLast : g_s.View(n).last;
         o.paused = !mine && s.paused;
+        o.menu = o.paused && s.menu;
         o.health = !mine || g_haveMine ? s.health : 0;
         o.inCar = (!mine || g_haveMine) && (s.inCar || s.passenger);
         o.here = mine || (g_mode != kNetMirror && net::SamePlace(s.zone, g_mineZone)) || g_mode == kNetMirror;

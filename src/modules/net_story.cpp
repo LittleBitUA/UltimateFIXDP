@@ -1330,6 +1330,7 @@ void THISCALL UpdateHook(void* ev) {
     for (int i = 0; i < StoryPlay::kRuns; ++i) g_partWas[i] = g_play.At(i).phase == StoryPlay::kFree ? 0 : g_play.At(i).part;
     ((void(THISCALL*)(void*))(uintptr_t)0x4474F0)(ev);
     After();
+    NetHeldTick();
 }
 void THISCALL ScriptsHook(void* core, const float* step) {
     ++g_inScripts;
@@ -1752,7 +1753,7 @@ int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's
     }
     const StoryPlay::Run& r = g_play.At(m);
     // (a scene or a film on the screen has its own question, FilmSkip: one press is one wish)
-    if (asked && !r.ended && r.part >= r.skipTo && *(volatile int*)(uintptr_t)kEventModeVa >= 0 && *(volatile int*)(uintptr_t)0x8A721C >= 0) SkipAsk(r, kWholeEvent);
+    if (asked && !r.ended && r.part >= r.skipTo && *(volatile int*)(uintptr_t)kEventModeVa >= 0 && *(volatile int*)(uintptr_t)0x8A721C >= 0 && *(volatile int*)(uintptr_t)0x8C4C14 >= 0) SkipAsk(r, kWholeEvent);
     const bool skips = g_play.SkipsHere(m, asked);
     static u32 told = 0;
     const u32 now = r.e.serial + ((u32)r.part << 16) + ((u32)r.e.who << 28) + 1u;
@@ -1762,10 +1763,10 @@ int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's
     }
     return skips;
 }
+constexpr u32 kProfileVa = 0x8C4C20;  // the number of the profiling on the screen (its module 627AB0h)
 u32 FilmNow(bool scene) { return scene ? *(volatile u32*)(uintptr_t)0x8A6078 & 0xFFFF : 0x10000u | (*(volatile u32*)(uintptr_t)0x8A7220 & 0xFFFF); }
-int FilmSkip(int asked, bool scene) {
+int FilmSkipOf(int asked, u32 film) {
     if (!g_on || !g_live) return asked;
-    const u32 film = FilmNow(scene);
     const int m = MirrorScene();
     if (m >= 0) {
         const StoryPlay::Run& r = g_play.At(m);
@@ -1788,6 +1789,10 @@ int FilmSkip(int asked, bool scene) {
         if (Say()) Log("story: the scene %X is skipped here, the others are told", film);
     }
     return asked;
+}
+int FilmSkip(int asked, bool scene) { return FilmSkipOf(asked, FilmNow(scene)); }
+int THISCALL ProfileSkipHook(void* pad, u32 which, int mode, u32 mask) {
+    return FilmSkipOf(PadAsk(pad, which, mode, mask), 0x20000u | (*(volatile u32*)(uintptr_t)kProfileVa & 0xFFFF));
 }
 int THISCALL SceneSkipHook(void* pad, u32 which, int mode, u32 mask) { return FilmSkip(PadAsk(pad, which, mode, mask), true); }
 int THISCALL MovieSkipHook(void* pad, u32 which, int mode, u32 mask) { return FilmSkip(PadAsk(pad, which, mode, mask), false); }
@@ -2042,6 +2047,7 @@ void InstallNetStory() {
     ok = ok && Call(kSiteStorySkip, (const void*)SkipHook) && WriteCode(kSiteStorySkipEnter.va, past, 2);
     ok = ok && Call(kSiteStorySceneSkip, (const void*)SceneSkipHook) && Call(kSiteStoryMovieSkip[0], (const void*)MovieSkipHook) &&
          Call(kSiteStoryMovieSkip[1], (const void*)MovieSkipHook) && Call(kSiteStoryMovieEnter, (const void*)MovieEnterHook);
+    for (const SiteDef& s : kSiteStoryProfileSkip) ok = ok && Call(s, (const void*)ProfileSkipHook);
     for (const SiteDef& s : kSiteStoryPage) ok = ok && Call(s, (const void*)PageHook);
     ok = ok && Call(kSiteStoryLoad, (const void*)LoadHook) && Call(kSiteStoryNew, (const void*)NewHook) && Call(kSiteStoryReplay, (const void*)ReplayHook) &&
          Call(kSiteStoryRetry, (const void*)RetryHook);

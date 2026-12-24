@@ -435,7 +435,12 @@ void LayoutTick(void* player) {
 volatile DWORD g_playerTickMs = 0;  // when the player object was last updated: the main menu and the title screen have none
 
 
+bool g_stepRan = false;  // the player's update has run since the last event update (NetHeldTick)
+bool g_held = false;     // the players' step runs from there: a script holds York
+DWORD g_dollRanAt = 0;   // when the players' step ran last
+
 void __cdecl StrafeWorker(void* player) {
+    g_stepRan = true;
     if (player) { g_playerTickMs = GetTickCount(); g_playerObject = (u32)(uintptr_t)player; }
     if (player) { SuitTick(player); PhotoAnimTick(player); MissionTick(player); DollTick(player); NetHealStep((u8*)player); NetPlaceStep((u8*)player); LabTick(player); PoseTick(player); CheatsTick(player); LayoutTick(player); }
     if (!player || !g_cfg.combatStrafe) return;
@@ -1305,7 +1310,7 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     // (the game's own handler is idle during the ride, so its button does nothing then).
     const bool front = window && (GetForegroundWindow() == window || (g_twoRole == 2 && TwoInputFront())) && !NetChatBlocksInput();
     const bool down = front && ((GetAsyncKeyState('G') | (g_ride.on ? GetAsyncKeyState('E') : 0)) & 0x8000) != 0;
-    const bool pressed = down && !wasDown;
+    const bool pressed = down && !wasDown && !g_held;  // (a script holds York: the key is not his now)
     wasDown = down;
     const u32 st = *(volatile u32*)(player + 0x654);
     g_rideSeen = GetTickCount();
@@ -1568,6 +1573,103 @@ struct RideCand {
 // Which player each figure shows: figure 0 is the one in the plain globals, the others are g_figMore[0..].
 constexpr int kNetFigures = net::kMaxPlayers - 1;
 int g_figWho[kNetFigures] = {-1, -1, -1};
+// ---- The torch of another player's York. This York's own is two light objects of the game (player+848h and +84Ch, made in his
+// constructor at 507EEB and 50812A, led along the node PN_LIGHT of his model by 4FFF40 every update). A player whose torch is on
+// gets a pair of his own, with the numbers of this York's: the two Yorks carry the same torch. A light nobody asked for in the
+// last few updates goes: with its figure, with the session, before the level is taken down.
+constexpr u32 kObjMakeFn = 0x6C5930, kObjHandleFn = 0x6C5FB0;
+struct Torch { u8* obj[2]; u32 handle[2]; int idle; bool lit; } g_torch[net::kMaxPlayers];
+u8* TorchLight(Torch& t, int i) {
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    if (!t.obj[i]) return nullptr;
+    if (!mgr || ((ObjLookupFn)(uintptr_t)kObjLookupFn)(mgr, t.handle[i]) != t.obj[i]) t.obj[i] = nullptr;
+    return t.obj[i];
+}
+void TorchDrop(Torch& t) {
+    for (int i = 0; i < 2; ++i)
+        if (u8* l = TorchLight(t, i)) {
+            typedef void(__attribute__((thiscall)) * DeleteSelfFn)(void*);
+            ((DeleteSelfFn)(uintptr_t)(*(u32* volatile*)l)[0x30 / 4])(l);  // the game's own deferred delete
+        }
+    t = Torch();
+}
+void TorchGuard() {  // once an update, before the figures' step
+    for (Torch& t : g_torch)
+        if ((t.obj[0] || t.obj[1]) && ++t.idle > 3) TorchDrop(t);
+}
+u8* YorkLight(const u8* player, int i) {
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    const u32 handle = *(volatile const u32*)(player + (i ? 0x84C : 0x848));
+    return mgr && handle && handle != 0xFFFFFFFFu ? (u8*)((ObjLookupFn)(uintptr_t)kObjLookupFn)(mgr, handle) : nullptr;
+}
+// The torch is on when its light is not hidden: the game's last word on it, after the car, the scenes and the players without one.
+bool YorkTorchOn(const u8* player) {
+    const u8* l = YorkLight(player, 1);
+    return l && !(*(volatile const u32*)(l + 0xD8) & 0x40000000u);
+}
+void TorchStep(const u8* player, u8* doll, int who, bool on) {
+    static const u8 kMake[8] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x62, 0x88}, kHandle[8] = {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x83},
+                    kNode[8] = {0x53, 0x8B, 0x59, 0x04, 0x8B, 0x43, 0x68, 0x55}, kMatrix[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x89, 0x4D};
+    if (who < 0 || who >= net::kMaxPlayers) return;
+    Torch& t = g_torch[who];
+    t.idle = 0;
+    if (on != t.lit) {
+        t.lit = on;
+        static int said = 0;
+        if (said < 20) {
+            ++said;
+            Log("net partner: the torch of player %d is %s", who, on ? "on" : "off");
+        }
+    }
+    if (!on) {
+        for (int i = 0; i < 2; ++i)
+            if (u8* l = TorchLight(t, i)) *(volatile u32*)(l + 0xD8) |= 0x40000000u;
+        return;
+    }
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    if (!mgr || !BytesMatch(kObjMakeFn, kMake, 8) || !BytesMatch(kObjHandleFn, kHandle, 8) || !BytesMatch(kNodeIndexFn, kNode, 8) || !BytesMatch(kNodeMatrixFn, kMatrix, 8)) return;
+    // where he holds it: the node of the figure's own model, as the last update left it
+    float at[3] = {g_dollBase[0], g_dollBase[1] + 13.f, g_dollBase[2]};
+    if (void* model = *(void* volatile*)(doll + 0x160)) {
+        const int node = ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, "PN_LIGHT");
+        const float* m = node >= 0 ? ((NodeMatrixFn)(uintptr_t)kNodeMatrixFn)(doll, node, 0) : nullptr;
+        if (m && CarReadable(m)) {
+            const float dx = m[12] - at[0], dy = m[13] - at[1], dz = m[14] - at[2];
+            if (dx * dx + dy * dy + dz * dz < 30.f * 30.f)  // (a figure just moved: the node is still where it was)
+                for (int i = 0; i < 3; ++i) at[i] = m[12 + i];
+        }
+    }
+    const float dir[4] = {Sinf(g_dollYaw), 0.f, Cosf(g_dollYaw), 0.f};
+    for (int i = 0; i < 2; ++i) {
+        const u8* own = YorkLight(player, i);
+        u8* l = TorchLight(t, i);
+        if (!l) {
+            if (!own || g_held) continue;
+            typedef void*(__attribute__((thiscall)) * MakeFn)(void*, u32, u32, u32, u32);
+            typedef u32(__attribute__((thiscall)) * HandleFn)(void*, void*);
+            l = (u8*)((MakeFn)(uintptr_t)kObjMakeFn)(mgr, 2, 0, 0, 1);  // what York's constructor asks for
+            if (!l) continue;
+            t.obj[i] = l;
+            t.handle[i] = ((HandleFn)(uintptr_t)kObjHandleFn)(mgr, l);
+            *(volatile u32*)(l + 0x130) = (*(volatile u32*)(l + 0x130) & 0xFFFFFFF8u) | (*(volatile const u32*)(own + 0x130) & 7u);
+            *(volatile u16*)(l + 0x2C) = *(volatile const u16*)(own + 0x2C);
+            *(volatile u32*)(l + 0xD8) |= 0x2180u;
+            *(volatile u32*)(l + 0xDC) |= 0x10u;
+            *(volatile u32*)(l + 0x138) |= *(volatile const u32*)(own + 0x138) & 0x60000000u;
+        }
+        if (own) {  // the numbers of the lamp: its kind, reach, cone and colour
+            static const u16 kSame[] = {0xF0, 0x160, 0x164, 0x178, 0x17C, 0x180, 0x184, 0x274, 0x278, 0x27C, 0x280, 0x284};
+            for (const u16 o : kSame) *(volatile u32*)(l + o) = *(volatile const u32*)(own + o);
+        }
+        for (int k = 0; k < 3; ++k) *(volatile float*)(l + 0x58 + 4 * k) = at[k];
+        *(volatile float*)(l + 0x64) = 1.f;
+        for (int k = 0; k < 4; ++k) *(volatile float*)(l + 0x168 + 4 * k) = dir[k];
+        *(volatile u32*)(l + 0xD8) &= ~0x40000000u;
+        typedef void(__attribute__((thiscall)) * MovedFn)(void*, int);
+        ((MovedFn)(uintptr_t)(*(u32* volatile*)l)[0x10 / 4])(l, 3);  // as 4FFF40 does after it moved York's own
+    }
+}
+
 struct FigKeep {  // the plain globals of one figure while another one has them
     u8* doll = nullptr;
     u32 handle = 0;
@@ -1691,6 +1793,7 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
                 (int)(me.carRot[1] * 1000.f), (int)(me.carRot[2] * 1000.f));
         }
     }
+    me.light = YorkTorchOn(player);
     if (gm && !me.inCar && NetArmsOk(doll)) NetArmsMine(player, gm, res, &me);
     NetWorldMine(&me);
     NetCoopExchange(me);
@@ -1953,6 +2056,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     else NetClothesWatch(player, doll, who);
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
     NetFightFigure(doll, who, onFoot && !peer.paused && !mine.withCar);
+    TorchStep(player, doll, who, onFoot && peer.light);
     if (who >= 0) NetFigureAt(who, labelAt, onFoot || g_netSeated);
     if (who >= 0 && who < net::kMaxPlayers) {
         g_bodyOf[who].at = onFoot ? GetTickCount() | 1u : 0;
@@ -2063,7 +2167,7 @@ void NetMoreStep(u8* player, int who, const NetMine& mine, const float yp[3], fl
         return;
     }
     if (!doll) {
-        const bool free = *(volatile u32*)(uintptr_t)kGameplayModeVa == 3 && !(*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u);
+        const bool free = !g_held && *(volatile u32*)(uintptr_t)kGameplayModeVa == 3 && !(*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u);
         const DWORD now = GetTickCount();
         NetPeerState s;  // in the suit he wears, so that the figure is not made twice; and not before he is in this place
         if (!NetCoopPlayer(who, &s) || !net::SamePlace(s.zone, mine.zone)) return;
@@ -2200,7 +2304,7 @@ void PartnerTick(u8* player, u8* doll) {
         NetMine mine;
         NetMineStep(player, doll, yp, &mine);
         NetFiguresStep(player, doll, mine, yp, dt);
-        NetFightStep(player);
+        if (!g_held) NetFightStep(player);
         return;
     }
     int want = 0;
@@ -2276,6 +2380,7 @@ void NetLevelGoes(const char* why) {
     if (u8* player = (u8*)(uintptr_t)PlayerObjectNow()) RideEnd(player, why);
     if (NetCoopOn()) NetCarReleaseAll(why);
     NetMoreRemove(why);
+    for (Torch& t : g_torch) TorchDrop(t);
     if (u8* doll = DollAlive()) {
         NetUnseat(doll);
         DollRemove(why);
@@ -2309,7 +2414,7 @@ void DollTick(void* playerPtr) {
         const bool net = NetCoopOn();
         // The pause stops this whole update: that time is not the ride's. (Every pause of more than half a second put the
         // passenger out on the road.)
-        static DWORD ranAt = 0;
+        DWORD& ranAt = g_dollRanAt;
         const DWORD now = GetTickCount();
         if (ranAt && now - ranAt > 250) {
             if (g_ride.on) {
@@ -2335,6 +2440,7 @@ void DollTick(void* playerPtr) {
     }
     if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");  // it reads its owner by a bare pointer
     NetMoreGuard();
+    TorchGuard();
     // (here and not in the figure's step: a car on the grid must be let go when the session ends or no figure is there)
     if (*(volatile u32*)player == kPlayerVtable) NetRaceStep(!g_ride.on && *(volatile u32*)(player + 0x654) == 0x87 ? DrivenCar(player) : nullptr);
     PlayAsTick(player, free);
@@ -2370,6 +2476,41 @@ void DollTick(void* playerPtr) {
     *(volatile float*)(doll + 0x7C) = *(volatile float*)(doll + 0x6C) = g_dollYaw + (float)g_cfg.dollTurn * (3.14159265f / 180.f);
     DollMotionTick(doll);
     DollTalkTick(player, doll, free);
+}
+
+// The game's update of its events, once a frame (net_story.cpp). While a script holds York - he picks something up, looks at
+// something, talks - the part of his update this mod works from (kSiteStrafeTail, called at 52F4BB only while the player leads him)
+// does not run: nothing was sent, and in the other games his figure froze for the length of the gesture. So the players' step runs
+// from here then. Not in the pause menu (the state "he is in the menu" goes out from the picture's frame) and not in a scene.
+void NetHeldTick() {
+    if (g_stepRan) {
+        g_stepRan = false;
+        return;
+    }
+    if (!NetCoopOn() || *(volatile u8*)(uintptr_t)kMenuOpenVa || *(volatile u32*)(uintptr_t)kGameplayModeVa != 3 ||
+        (*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u))
+        return;
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    const u32 handle = *(volatile u32*)(uintptr_t)kPlayerHandleVa;
+    u8* player = mgr && handle != 0xFFFFFFFFu ? (u8*)((ObjLookupFn)(uintptr_t)kObjLookupFn)(mgr, handle) : nullptr;
+    if (!player || *(volatile u32*)player != kPlayerVtable) return;
+    if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");
+    NetMoreGuard();
+    TorchGuard();
+    u8* doll = DollAlive();
+    if (!doll) return;
+    static int said = 0;
+    static DWORD last = 0;
+    const DWORD now = GetTickCount();
+    if ((!last || now - last > 1000) && said < 30) {
+        ++said;
+        Log("net partner: a script holds York (state %X): his gestures are sent from the event update", *(volatile u32*)(player + 0x654));
+    }
+    last = now;
+    g_dollRanAt = now;
+    g_held = true;
+    PartnerTick(player, doll);
+    g_held = false;
 }
 
 void __attribute__((thiscall)) H_DollFaceWeights(void* actor, float* w, int n) {

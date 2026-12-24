@@ -1203,6 +1203,13 @@ constexpr SiteDef kSiteStoryMovieSkip[2] = {
     {"story: a film's button", 0x427F08, 5, {0xE8, 0x03, 0x0A, 0x2E, 0x00}},
     {"story: a film's button", 0x427F2E, 5, {0xE8, 0xDD, 0x09, 0x2E, 0x00}},
 };
+constexpr uint32_t kMenuOpenVa = 0x1476A1E;  // u8, the pause menu's own "open" (CMenu 1476978h + A6h; nineteen places of the game read it)
+constexpr SiteDef kSiteStoryProfileSkip[4] = {  // the profiling (627AB0h): its button in the steps 3, 4, 5 and 8 -> 708910
+    {"story: the profiling's skip", 0x628901, 5, {0xE8, 0x0A, 0x00, 0x0E, 0x00}},
+    {"story: the profiling's skip", 0x6289D3, 5, {0xE8, 0x38, 0xFF, 0x0D, 0x00}},
+    {"story: the profiling's skip", 0x628A81, 5, {0xE8, 0x8A, 0xFE, 0x0D, 0x00}},
+    {"story: the profiling's skip", 0x628C23, 5, {0xE8, 0xE8, 0xFC, 0x0D, 0x00}},
+};
 constexpr SiteDef kSiteStoryPage[4] = {
     {"story: a page is turned", 0x45F429, 5, {0xE8, 0x82, 0x53, 0xFF, 0xFF}},
     {"story: a page is turned", 0x45F46F, 5, {0xE8, 0x3C, 0x53, 0xFF, 0xFF}},
@@ -1212,7 +1219,7 @@ constexpr SiteDef kSiteStoryPage[4] = {
 
 constexpr SiteDef kSiteFoeMade = {"enemies: the open country makes one", 0x4B37AD, 5, {0xE8, 0x4E, 0x7A, 0xFF, 0xFF}};  // -> 4AB200(record, -1), in 4B3570
 constexpr const SiteDef* kAllSites[] = {
-    &kSiteFoeMade, &kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter, &kSiteStorySceneSkip, &kSiteStoryMovieEnter, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry, &kSiteTitleUpdate, &kSiteTitleDraw, &kSiteTitleConfirm, &kSiteTitleUp, &kSiteTitleDown, &kSiteTitleRow, &kSiteFoeStep, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2], &kSiteStoryPage[3],
+    &kSiteFoeMade, &kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter, &kSiteStorySceneSkip, &kSiteStoryMovieEnter, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry, &kSiteTitleUpdate, &kSiteTitleDraw, &kSiteTitleConfirm, &kSiteTitleUp, &kSiteTitleDown, &kSiteTitleRow, &kSiteFoeStep, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2], &kSiteStoryPage[3], &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3],
     &kSiteCascadeFitCall, &kSiteCascadeFitCallWorld,
     &kSiteGetInCall, &kSiteGetOutCall, &kSiteGetInJump, &kSiteGetOutCall2,
     &kSiteSteerLimit, &kSiteCarSuspension[0], &kSiteCarSuspension[1], &kSiteCarSuspension[2], &kSiteCarSuspension[3], &kSiteCarSuspension[4], &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,

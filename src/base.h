@@ -646,6 +646,7 @@ struct NetMapPlayer {
     bool inside;
 };
 int NetMapPlayers(NetMapPlayer* out, int max);   // every other player heard, wherever he is, for the pause map
+bool NetInMenu(int who);                         // he has the game's menu (or the mod's) open
 int NetHealthOf(int who);                        // percent, 0 = not known
 int NetOthers(NetOther* out, int max);           // the players in this York's place whom the figure does not show
 // The players' list (the Tab key) and the administrators (chat commands), net_coop.cpp.
@@ -655,7 +656,7 @@ struct NetPlayer {
     int ping, loss, minutes;  // -1 = not known
     int health;               // percent, 0 = not known
     int wins, falls;          // fights: how often he beat somebody, and was beaten
-    bool me, admin, muted, paused, inCar, here;  // here = in this York's place
+    bool me, admin, muted, paused, menu, inCar, here;  // here = in this York's place
 };
 int NetPlayers(NetPlayer* out, int max);         // everybody in the session, this game's player too, by their numbers
 bool NetAmAdmin();
@@ -688,6 +689,7 @@ void NetDayStop(bool stop);
 void NetSkySet(int weather);
 // The places of netplace.h (net_place.cpp): York goes there as through a door, when the game lets him. Any thread.
 void NetGoPlace(int value);
+void NetHeldTick();                              // combat_strafe.cpp: the game's event update; the players' step while a script holds York
 bool NetFreePlay();                              // combat_strafe.cpp: no scene, no script holds the player
 void NetPlaceStep(u8* player);                   // the player's update
 void NetLevelGoes(const char* why);              // combat_strafe.cpp: the figures and borrowed cars go before the level does

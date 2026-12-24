@@ -462,6 +462,12 @@ void HealthBar(float x, float y, float w, int percent) {
     ui::FillRect(x + 1.f, y + 1.f, fill < 1.f ? 1.f : fill, h - 2.f, percent > 60 ? 0xFF3CC46A : percent > 30 ? 0xFFE0B040 : 0xFFE05050);
 }
 
+// He has his menu open: a round mark with the three lines of a menu, over his name. `x`, `y` = its middle.
+void MenuMark(float x, float y) {
+    ui::FillRoundFramed(x - 12.f, y - 12.f, 24.f, 24.f, 12.f, 0xE0101216, 0xFFFFFFFF, 2.f);
+    for (int i = 0; i < 3; ++i) ui::FillRect(x - 6.f, y - 5.f + 4.f * (float)i, 12.f, 2.f, 0xFFFFFFFF);
+}
+
 // The list of players, while Tab is held: over the game's picture, nothing of it is a button.
 void PlayersPanel() {
     NetPlayer list[net::kMaxPlayers];
@@ -501,7 +507,7 @@ void PlayersPanel() {
         ui::DrawPlain(p.nick, cName, y + 3, text, 16, ui::kSemibold);
         ui::DrawText(p.number == 0 ? (En() ? L"server" : L"сервер") : p.admin ? (En() ? L"administrator" : L"адміністратор") : (En() ? L"player" : L"гравець"), cRole, y + 4,
                      p.admin ? 0xFFE0B040 : muted, 15);
-        const wchar_t* does = p.paused ? (En() ? L"paused" : L"на паузі") : !p.here ? (En() ? L"in another place" : L"в іншій локації") : p.inCar ? (En() ? L"in a car" : L"у машині") : (En() ? L"on foot" : L"пішки");
+        const wchar_t* does = p.menu ? (En() ? L"in the menu" : L"у меню") : p.paused ? (En() ? L"paused" : L"на паузі") : !p.here ? (En() ? L"in another place" : L"в іншій локації") : p.inCar ? (En() ? L"in a car" : L"у машині") : (En() ? L"on foot" : L"пішки");
         if (p.muted) wsprintfW(t, En() ? L"%s, no chat" : L"%s, без чату", does);
         else lstrcpyW(t, does);
         ui::DrawFitted(t, cDoes, y + 4, muted, 15, 135.f);
@@ -625,6 +631,7 @@ void NetChatFrame(void* device) {
     float nameX[net::kMaxPlayers], nameY[net::kMaxPlayers];
     const wchar_t* nameOf[net::kMaxPlayers];
     int nameHealth[net::kMaxPlayers];
+    bool nameMenu[net::kMaxPlayers];
     int nameCount = 0;
     bool hasFigure[net::kMaxPlayers];
     for (int n = 0; n < net::kMaxPlayers; ++n) {
@@ -633,6 +640,7 @@ void NetChatFrame(void* device) {
         const wchar_t* nick = NetNickOf(n);
         if (hasFigure[n] && nick[0] && !ui::IsOpen() && OnScreen(f.pos, 21.f, &nameX[nameCount], &nameY[nameCount])) {
             nameHealth[nameCount] = NetHealthOf(n);
+            nameMenu[nameCount] = NetInMenu(n);
             nameOf[nameCount++] = nick;
         }
     }
@@ -658,6 +666,7 @@ void NetChatFrame(void* device) {
         const float w = ui::PlainWidth(nameOf[i], 16, ui::kSemibold);
         Shadowed(nameOf[i], ui::SnapWhole(nameX[i] - w * 0.5f), ui::SnapWhole(nameY[i] - 26.f), 0xFFFFFFFF, 16, ui::kSemibold);
         HealthBar(ui::SnapWhole(nameX[i] - 32.f), ui::SnapWhole(nameY[i] - 4.f), 64.f, nameHealth[i]);
+        if (nameMenu[i]) MenuMark(ui::SnapWhole(nameX[i]), ui::SnapWhole(nameY[i] - 43.f));
     }
     for (int i = 0; i < otherCount; ++i) {
         const float w = ui::PlainWidth(others[i].nick, 16, ui::kSemibold);
@@ -666,6 +675,7 @@ void NetChatFrame(void* device) {
         const int health = NetHealthOf(others[i].number);
         Shadowed(others[i].nick, ui::SnapWhole(x - w * 0.5f), y - (health ? 38.f : 28.f), 0xFFFFFFFF, 16, ui::kSemibold);
         HealthBar(x - 32.f, y - 16.f, 64.f, health);
+        if (NetInMenu(others[i].number)) MenuMark(x, y - (health ? 55.f : 45.f));
     }
     float labelX[net::kMaxPlayers], labelY[net::kMaxPlayers];
     int labels = 0;

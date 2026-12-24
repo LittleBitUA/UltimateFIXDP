@@ -74,6 +74,17 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 
 A thing that is being pushed writes its record at every update. It is told once it has rested for 0.4 s, and only when it moved by more than a hair.
 
+### What the others see of a player
+
+- **Gestures.** The step this mod works from runs only while the player leads York (`FUN_00503C60`, called at `52F4BB`). While a script holds him (he picks something up, looks at something, talks) it did not run and his figure froze. The step is now run from the game's event update (`5D3E1D`) then. Not in a scene, where the figures are away.
+- **The menu.** The pause menu's own "open" is the byte `1476A1Eh`. A state sent while it is set says so, and a mark stands over the name.
+- **The torch.** York's is two light objects (`player+848h`, `+84Ch`), led along the node `PN_LIGHT` by `FUN_004FFF40`. A figure whose player has it on gets a pair with the same numbers. It points where the figure faces, not up or down.
+- **The sky.** Outside the town the weather is set once, by a script or by the hour, so two games could differ (rain in one window only). The row of the game's table a sky went to (`CWeather+1275h`) goes with the server's state; a game in the same place that differs for four seconds fades to it with `FUN_00471E30`.
+
+### Skipping
+
+A scene may be cut into parts by its script (command `11h`, "wait for the skip"), and each part is skipped by itself. The number of the part goes with a skip, so a skip of the first part does not end the second. Films, the scenes of module `8A6074h` and the profiling (`FUN_00627AB0`, four places that ask for the button) have a number of their own. Any player's button counts: one who does not lead the scene asks the one who does.
+
 ## 6. Enemies
 
 `src/netfoe.h`, `src/modules/net_foe.cpp`. Each enemy is **led** by one game, which runs him as ever: he sees, chases and grips that game's York. The lead goes to whoever's York is clearly nearer, so an enemy turns on the player beside him. The others call the game's own step for him with the enemy paused, then put him where the leader's stands, in the same motion.
@@ -82,6 +93,7 @@ A thing that is being pushed writes its record at every update. It is told once 
 - The ones the open country makes at night have none. `FUN_004B3570` makes them by chance (kind, weapon). The game that made one gives him a number and tells what he is, and the others make the same one where he stands. He counts towards the game's own limit in every game, so more players do not mean more enemies.
 - A hit works at once where it was made; the health it took is taken off everywhere. A death is final everywhere.
 - A boss is fought by every game for itself, with common health.
+- Many enemies are made with the place and lie hidden until a York walks into their zone (message `277Eh`, `FUN_0049F090`). Every game asks only its own York, so one player had an enemy the other did not see. Now whoever's York wakes him first says so (kind 54) and he comes out in every game.
 
 ## 7. Rules of the mode
 

@@ -1257,7 +1257,7 @@ static void ForgeryTests() {
             memcpy(&q, g_sent[i].data, sizeof q);
             if (q.mark != kStateMark || q.who != 1) continue;
             ++passed;
-            CHECK((q.flags & ~0x1Fu) == 0 && (q.flags & 0x1Fu) == (up.flags & 0x1Fu) && q.seq == w.seq && q.echo == 0);
+            CHECK((q.flags & ~0x7Fu) == 0 && (q.flags & 0x1Fu) == (up.flags & 0x1Fu) && q.seq == w.seq && q.echo == 0);
             CHECK(q.nick[0] == 'A' && q.nick[1] == 'b');
             for (int k = 2; k < 16; ++k) CHECK(q.nick[k] == 0);
         }
@@ -2650,6 +2650,36 @@ int main() {
             w.flags |= 0xFF00u;
             FromWire(w, &back);
             CHECK(back.health == 0);
+        }
+        // the torch, the menu and the sky share the same word: each comes back as it went, and none disturbs another
+        for (int sky = -1; sky <= 8; ++sky)
+            for (int bits = 0; bits < 16; ++bits) {
+                NetPeerState h = At(1.f, 1.f), back = {};
+                h.health = 77;
+                h.sky = sky;
+                h.light = bits & 1;
+                h.menu = bits & 2;
+                h.paused = bits & 4;
+                h.skyForced = bits & 8;
+                const WireState w = Sent(h, 1, 1000);
+                FromWire(w, &back);
+                const int known = sky >= 1 && sky <= 4 ? sky : 0;
+                CHECK(ValidState(w) && back.health == 77 && back.light == h.light && back.paused == h.paused && back.menu == (h.menu && h.paused));
+                CHECK(back.sky == known && back.skyForced == (known && h.skyForced) && !back.inCar && !back.passenger);
+            }
+        {   // "in the menu" of a game that runs is nothing
+            WireState w = Sent(At(1.f, 1.f), 1, 1000);
+            NetPeerState back = {};
+            w.flags |= 0x40u;
+            FromWire(w, &back);
+            CHECK(!back.menu && !back.paused);
+        }
+        for (uint32_t sky = 5; sky < 8; ++sky) {
+            WireState w = Sent(At(1.f, 1.f), 1, 1000);
+            NetPeerState back = {};
+            w.flags |= sky << 16 | 0x80000u;
+            FromWire(w, &back);
+            CHECK(back.sky == 0 && !back.skyForced);
         }
         // the places: every number leads to a building of its own, and only those numbers are places
         for (uint32_t v = 0; v < 600; ++v) CHECK(PlaceOk(v) == (v != 5 && v != 105 && ((v >= 1 && v <= (uint32_t)kPlaces) || (v > kOutside && v <= kOutside + (uint32_t)kPlaces))));

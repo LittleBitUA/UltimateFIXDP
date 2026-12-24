@@ -38,6 +38,10 @@ struct NetPeerState {
     float motionRate;       // the rate his motion plays at (obj+1F8h); the game sets it every update while he walks
     int rideWith;           // while `passenger`: the number of the player whose car he rides in (net::kMaxPlayers numbers), -1 = not told
     int health;             // percent of his full health, 1..100; 0 = not known (his game is older)
+    bool light;             // his torch is on
+    bool menu;              // while `paused`: it is the game's menu (or the mod's) that he has open
+    int sky;                // the look of his sky as the game numbers it: 1 clear, 2 cloudy, 3 rain, 4 the fourth row of its table; 0 = not told
+    bool skyForced;         // ... and a script of the story holds it so
     int seat;               // while `passenger`: which seat he took, 0 = beside the driver, 1 = behind (net::kPassengerSeats of them)
 };
 
@@ -484,6 +488,11 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->waistOn = (p.flags & 4) != 0;
     s->paused = (p.flags & 8) != 0;
     s->passenger = (p.flags & 0x10) != 0;
+    s->light = (p.flags & 0x20) != 0;
+    s->menu = s->paused && (p.flags & 0x40) != 0;
+    s->sky = (int)(p.flags >> 16 & 7u);
+    if (s->sky > 4) s->sky = 0;
+    s->skyForced = s->sky && (p.flags & 0x80000u) != 0;
     s->rideWith = s->passenger && p.rideWith ? (int)p.rideWith - 1 : -1;
     s->seat = s->passenger ? (int)p.seat : 0;
     s->health = (int)(p.flags >> 8 & 0xFFu);
@@ -523,7 +532,8 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     }
     p->yaw = s.yaw;
     p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u) | (s.passenger ? 0x10u : 0u) |
-               (s.health >= 1 && s.health <= 100 ? (uint32_t)s.health << 8 : 0u);
+               (s.light ? 0x20u : 0u) | (s.paused && s.menu ? 0x40u : 0u) | (s.health >= 1 && s.health <= 100 ? (uint32_t)s.health << 8 : 0u) |
+               (s.sky >= 1 && s.sky <= 4 ? (uint32_t)s.sky << 16 | (s.skyForced ? 0x80000u : 0u) : 0u);
     p->car = (uint32_t)s.car;
     p->motion = s.motion;
     p->suit = s.suit;
