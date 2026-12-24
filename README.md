@@ -213,14 +213,14 @@ port with the Xbox 360 original:
 - **A pre-release, only for testing.** The mod does not offer it as an update, 0.8.40 stays the current version. Everything new is in the multiplayer; without a session the game works as in 0.8.40.
 - **Co-op: play the whole story together** (_experimental, switched off_). The server's player starts a new game or loads a save, and the others go over into the same game. Switch it on for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. While it is off, there is neither the menu entry nor any code hook of it.
 - **"Online" in the game's main menu**: start a server or join one, in the game's own style and with the game's own buttons.
-- **Shared by everybody**: cutscenes, talks, answers, quests, chapters, items, money, time, weather, locks, things picked up or broken, enemies and their health. Suit, health, hunger and the weapon in the hand are each player's own. Players cannot hurt each other.
+- **Shared by everybody**: cutscenes, talks, answers, quests, chapters, items, money, time, weather, doors and locks, things picked up or broken, enemies and their health. Suit, health, hunger and the weapon in the hand are each player's own. Players cannot hurt each other.
 - **Skipping**: any player can skip a scene, a film or the profiling, and it ends for everybody, part by part.
 - **Saving**: only the server's player saves, a guest's game never writes `dp.sav`. **Copy `savedata\dp.sav` before the first try.**
 - **You see more of the others**: in any session their torch and a mark over the name of who is in the menu, and players stop each other instead of walking through. In the co-op also how they pick up, look at things and talk; `/come` brings you to another player.
 - **A second game window** for trying it alone (_experimental_): one computer, two games, the pad in the first and the keyboard in the second. **F10 → Multiplayer**, once the co-op is on.
 - **One place is gone from `/go`**, because it gives the story away.
-- **Seen in the game**: two windows on one computer, the opening and the first forest scenes, talks in step, York stopped by another figure, a bot's hits on enemies. **Not yet**: skipping for all, gestures, the torch, the menu mark, common ambushes and weather; the rest of the story; a game between two computers.
-- **Known gaps**: open swing doors, opened cupboards and moved crates show to the others on the next visit; the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, his health is common.
+- **Seen in the game**: two windows on one computer, the opening and the first forest scenes, talks in step, York stopped by another figure, a bot's hits on enemies. **Not yet**: skipping for all, doors that open for everybody, gestures, the torch, the menu mark, common ambushes and weather; the rest of the story; a game between two computers.
+- **Known gaps**: opened cupboards and moved crates show to the others on the next visit; the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, his health is common.
 - **Every player needs the same version.** Please send `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
 
 **0.8.40**
@@ -612,14 +612,14 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Це попередній випуск, лише для перевірки.** Мод не пропонує його як оновлення, поточною лишається 0.8.40. Усе нове — у мультиплеєрі; без сеансу гра працює, як у 0.8.40.
 - **Кооператив: пройти всю історію разом** (_експериментально, вимкнено_). Гравець сервера починає нову гру або завантажує збереження, решта переходить у ту саму гру. Увімкніть у кожного гравця: **F10 → Світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру. Поки вимкнено, немає ні пункту меню, ні жодного перехоплення коду цього режиму.
 - **«Онлайн» у головному меню гри**: створити сервер або приєднатися, у стилі самої гри та її кнопками.
-- **Спільне для всіх**: заставки, розмови, відповіді, завдання, розділи, предмети, гроші, час, погода, замки, підібрані й розбиті речі, вороги та їхнє здоров'я. Костюм, здоров'я, голод і зброя в руках у кожного свої. Шкодити одне одному не можна.
+- **Спільне для всіх**: заставки, розмови, відповіді, завдання, розділи, предмети, гроші, час, погода, двері й замки, підібрані й розбиті речі, вороги та їхнє здоров'я. Костюм, здоров'я, голод і зброя в руках у кожного свої. Шкодити одне одному не можна.
 - **Пропуск**: заставку, ролик чи профілювання пропускає будь-хто, і вони закінчуються в усіх, частина за частиною.
 - **Збереження**: зберігає лише гравець сервера, гра гостя ніколи не пише `dp.sav`. **Перед першою спробою зробіть копію `savedata\dp.sav`.**
 - **Інших видно краще**: у будь-якому сеансі їхній ліхтарик і значок над тим, хто в меню, а гравці спиняють одне одного, а не проходять наскрізь. У кооперативі ще й те, як вони підбирають, оглядають і говорять; `/come` переносить вас до іншого гравця.
 - **Друге вікно гри**, щоб спробувати самому (_експериментально_): один комп'ютер, дві гри, ґеймпад у першій, клавіатура в другій. **F10 → Мультиплеєр**, коли кооператив увімкнено.
 - **Одну локацію прибрано з `/go`**, бо вона видає сюжет.
-- **Побачено в грі**: два вікна на одному комп'ютері, початок і перші лісові сцени, узгоджені розмови, Йорка спиняє інша фігура, бот шкодить ворогам. **Ще ні**: пропуск для всіх, жести, ліхтарик, значок меню, спільні засідки й погода; решта історії; гра між двома комп'ютерами.
-- **Відомі межі**: прочинені хитні двері, відчинені шафи й пересунуті ящики інші бачать після повторного входу; дрібні рухи мешканців у кожній грі свої; бос у кожного стоїть в іншому місці, здоров'я в нього спільне.
+- **Побачено в грі**: два вікна на одному комп'ютері, початок і перші лісові сцени, узгоджені розмови, Йорка спиняє інша фігура, бот шкодить ворогам. **Ще ні**: пропуск для всіх, двері, що відчиняються в усіх, жести, ліхтарик, значок меню, спільні засідки й погода; решта історії; гра між двома комп'ютерами.
+- **Відомі межі**: відчинені шафи й пересунуті ящики інші бачать після повторного входу; дрібні рухи мешканців у кожній грі свої; бос у кожного стоїть в іншому місці, здоров'я в нього спільне.
 - **Усім гравцям потрібна та сама версія.** Просимо `UltimateFix\ufx.log` від кожного гравця (друге вікно пише `ufx2.log`).
 
 **0.8.40**

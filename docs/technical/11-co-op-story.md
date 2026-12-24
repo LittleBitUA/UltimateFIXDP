@@ -53,7 +53,7 @@ Every event of the story is a DSB script started by one function, `FUN_0070E300`
 - A place's own script (event 30001, started by `FUN_00446AF0` at every arrival) begins its scenes with the command `0Bh`, which runs another script inside the same process, so `FUN_0070E300` never hears of them. The opening scene of a new game is one of these. The mod looks at that command in such scripts (and at its condition, `FUN_007239A0`) and shares the scene by itself; the rest of the place's script stays each game's own. The event a save or a retry goes on with (`00446F12`, `00447012`) is shared too: the server holds it for up to nine seconds, until the others are told the beginning.
 - A game that comes into the story while a scene runs is told the start, what was decided so far and whether the scene was skipped. The same telling repairs a link that broke. A start that is known already is not begun twice.
 - Answers, timed buttons and random numbers are the leader's. `FUN_00447B50` runs every command of a script; when a mirror comes to a command whose result the leader decided, it waits for that value and takes it. A command is known by its place in the script: the interpreter (`FUN_00722B70`) copies each header to the same spot on the stack (`FUN_00448C20`), so the pointer a command gets says nothing.
-- Pages of a talk turn when the leader turns them; a player whose leader is at another page already, or who has waited eight seconds, turns his own. A scene is skipped for everybody when any player skips it: whoever does not lead asks the leader (`kStSkipAsk`), the leader's game skips and tells the others. If the leader does not answer within a second, the next press skips the scene in that one game. The word of a skip counts after the word of the end too: a short script ends in the same update it is skipped in, and both arrive together.
+- Pages of a talk turn when the leader turns them; a player whose leader is at another page already, or who has waited eight seconds, turns his own. A scene is skipped for everybody when any player skips it: whoever does not lead asks the leader (`kStSkipAsk`), the leader's game skips and tells the others. The request names the part he sees, so it cannot skip the next one. If the leader does not answer within a second, the next press skips that part in this one game, and the mirror waits for nothing more in it. The word of a skip counts after the word of the end too: a short script ends in the same update it is skipped in, and both arrive together.
 - If the leader leaves or says nothing for long, the mirror decides for itself. Nothing waits for ever.
 - The same event begun in two games at once is led by the lower number.
 - Scripts the game asks for only once, such as what follows an enemy's death (`0049973B`), are begun after another player's scene instead of being refused.
@@ -69,8 +69,21 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 | `CB468h`, `CBC68h` | taken items (for a visit, for good) | the item that lies here is removed (`FUN_006C5DA0`) |
 | `CBD68h` | locks | `FUN_00454110` writes them into the place's nodes, as at its beginning |
 | `CCD68h` | lamps | the lamp gets the message the place itself sends when it is made (`6Ah` on, `6Bh` off) |
-| `CAC68h` | doors: how far a swing door stands open (`+4`), flags (`+6`, bit 0 = locked) | a door gets its own message, `68h` locked or `69h` unlocked (`FUN_005711C0`; scripts send the same ones through `FUN_005EA350`); the angle shows on the next visit |
+| `CAC68h` | doors: how far a swing door stands open (`+4`), flags (`+6`, bit 0 = locked) | a door gets its own message, `68h` locked or `69h` unlocked (`FUN_005711C0`; scripts send the same ones through `FUN_005EA350`); the open leaf and the other marks get theirs, see below |
 | `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn; flag 2 = opened or broken | a thing that breaks (eight classes, tables `77C564`, `77C614`, `77C824`, `77C404`, `77F1EC`, `77C1F4`, `77C144`, `77F3A4`) gets its own message `7Bh`, "break at once", through its function table (`+A4h`); class `77B9B4` (`FUN_005A2BB0`, three models that are swapped for broken ones) has none and is given an ordinary hit; the rest show on the next visit |
+
+**What a door understands** (message kind `19h`, handled in `FUN_005711C0`; the number is the low half of the second word). Its flags are at `+434h`, its record in the table above:
+
+| Message | What it does | Flag at `+434h` | Bit of the record's `+6` |
+| --- | --- | --- | --- |
+| `64h` / `65h` | stands open / closes. Side, leaf (0, 1, 2 = both) and degrees follow the number; the first word is the time, 0 = at once. The record keeps `side << 12, leaf << 8, degrees` | `10h`, `80h` / `20h` | 2 |
+| `68h` / `69h` | locked / unlocked | 1 | 1 |
+| `12Fh` | plays motion `2C7Bh` and stays so | `1000h` | 4 |
+| `C9h` | a mark, not understood | `40h` | 8 |
+| `C8h` | takes the two before away | | |
+| `12Eh` / `12Dh` | a mark set / taken away, not understood | `400h` | `10h` |
+
+A door York walks through is another matter. In its own update the door offers itself to him (`FUN_005C6E00`, kinds `45h` to `4Ch`); when he takes the handle, `FUN_005716E0` calls `FUN_0056E6E0` with the side he comes from (0 to 3, 8; 4 and 5 are a locked one being tried) and whether he pushes, and sets bit 4 of `+434h`. When the motion is over the door shuts by itself (`FUN_00570FC0`). The mod tells that one call (kind 55) and makes it in the other games, so the door opens there as well. (By reading, not seen in the game yet. One class, `77AC64h`, has a way of its own and is left out; lifts, `77AB9Ch`, open by another path.)
 
 A thing that is being pushed writes its record at every update. It is told once it has rested for 0.4 s, and only when it moved by more than a hair.
 
@@ -82,6 +95,8 @@ A thing that is being pushed writes its record at every update. It is told once 
 - **The sky.** Outside the town the weather is set once, by a script or by the hour, so two games could differ (rain in one window only). The row of the game's table a sky went to (`CWeather+1275h`) goes with the server's state; a game in the same place that differs for four seconds fades to it with `FUN_00471E30`.
 
 ### Skipping
+
+The other players' figures, their cars and torches go away when a scene of module `8A6074h` begins and come back with free play. This is asked around the event update: York's own update has a branch (`52F11Dh`) that is not run in a scene at all.
 
 A scene may be cut into parts by its script (command `11h`, "wait for the skip"), and each part is skipped by itself. The number of the part goes with a skip, so a skip of the first part does not end the second. Films, the scenes of module `8A6074h` and the profiling (`FUN_00627AB0`, four places that ask for the button) have a number of their own. Any player's button counts: one who does not lead the scene asks the one who does.
 
@@ -110,7 +125,7 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 ## 10. What is not shared
 
 - Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
-- Swing doors that stand open, opened cupboards and crates that were moved show on the next visit. A thing that is broken breaks for everybody at once.
+- Opened cupboards and crates that were moved show on the next visit. A thing that is broken breaks for everybody at once.
 - Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
 - A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
 - Positions and phases of bosses.

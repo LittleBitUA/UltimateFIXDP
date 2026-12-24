@@ -229,6 +229,7 @@ Everything else, by release:
 | 0.8.38 | Multiplayer protocol 9: up to four players through the server, a figure and a car for each, a guarded connection (keys, checks, budgets; not encrypted); the passenger's own camera ([06, section 25](06-multiplayer-and-quest-editor.md#25-the-multiplayer-since-0838)) |
 | 0.8.39 | Multiplayer: friendly fire, health bars, races, places, time and weather, administrators; the figures are removed before a level change (a crash at `00718859` / `00718888`) ([06, section 25](06-multiplayer-and-quest-editor.md#25-the-multiplayer-since-0838)) |
 | 0.8.40 | Multiplayer: no saving during a session, nor after one that moved the player until a save is loaded ([06, section 25](06-multiplayer-and-quest-editor.md#25-the-multiplayer-since-0838)) |
+| 0.8.41 | A test version, not offered as an update. The co-op story, off by default: common scenes, state, places and enemies ([11](11-co-op-story.md)); in every session players stop each other, their torches and a mark for the open menu are shown; a second game window on one computer |
 | 0.8.3 | The rewritten objective light pillar ([#28](https://github.com/LittleBitUA/UltimateFIXDP/issues/28); [05, 21](05-fixes-graphics.md#21-smaller-items-draw-distance-reflection-bias-the-objectives-light-pillar)) |
 
 All findings behind 0.8.1 are static analysis of the PC and Xbox 360 code ([09](09-xbox-360-comparison.md)). For the chapter replay option one fact is missing that only a run can give: whether the replay flag is already set when the save slot is loaded.
