@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+#include "../tools/nettrail.h"
 #include "netproto.h"
 
 using namespace ufx;
@@ -2108,6 +2109,69 @@ static void RaceTests() {
     }
 }
 
+// The bots' way (tools/nettrail.h): only where the player has been, a few steps behind him.
+static float FromWay(const float (*way)[3], int n, const float p[3]) {
+    float best = 1e9f;
+    for (int i = 0; i + 1 < n; ++i) {
+        const float ax = way[i + 1][0] - way[i][0], az = way[i + 1][2] - way[i][2], len = ax * ax + az * az;
+        float k = len > 0.f ? ((p[0] - way[i][0]) * ax + (p[2] - way[i][2]) * az) / len : 0.f;
+        k = k < 0.f ? 0.f : k > 1.f ? 1.f : k;
+        const float x = p[0] - way[i][0] - ax * k, z = p[2] - way[i][2] - az * k, d = sqrtf(x * x + z * z);
+        if (d < best) best = d;
+    }
+    return best;
+}
+static void TrailTests() {
+    // round three corners of a counter, 15 units a second, then he stands
+    static const float way[5][3] = {{0, 0, 0}, {60, 0, 0}, {60, 5, 40}, {0, 5, 40}, {0, 5, 90}};
+    const unsigned zone[3] = {1, 2, 3};
+    static Trail t;
+    float me[3] = {0, 0, 0};
+    int leg = 0;
+    float worst = 0.f, fastest = 0.f, closest = 1e9f, most = 0.f;
+    t.Hear(me, 1.5f, zone, 5.f);
+    CHECK(fabsf(Trail::Apart(t.at, me) - 5.f) < 0.01f);
+    for (int k = 0; k < 600; ++k) {
+        float left = 15.f * 0.05f;
+        while (leg < 4 && left > 0.f) {
+            const float d = Trail::Apart(me, way[leg + 1]);
+            if (d <= left) { for (int i = 0; i < 3; ++i) me[i] = way[leg + 1][i]; left -= d; ++leg; continue; }
+            for (int i = 0; i < 3; ++i) me[i] += (way[leg + 1][i] - me[i]) * (left / d);
+            left = 0.f;
+        }
+        t.Hear(me, 0.f, zone, 5.f);
+        const float was[3] = {t.at[0], t.at[1], t.at[2]};
+        t.Step(0.05f, 9.f);
+        const float step = Trail::Apart(was, t.at);
+        if (step > fastest) fastest = step;
+        if (k < 40) continue;  // (it still comes from beside him)
+        const float off = FromWay(way, 5, t.at), d = Trail::Apart(t.at, me);
+        if (off > worst) worst = off;
+        if (d < closest) closest = d;
+        if (t.Behind() > most) most = t.Behind();
+    }
+    CHECK(worst < 1.f);      // (a corner is cut by less than the points are apart)
+    CHECK(fastest <= Trail::kFastest * 0.05f + 0.01f);
+    CHECK(closest > 6.f && most < 24.f);
+    CHECK(!t.moves && fabsf(t.Behind() - 9.f) < 1.5f);
+    // he comes back the way he came: it lets him pass and does not end inside him
+    for (int k = 0; k < 200; ++k) {
+        if (me[2] > 81.f) me[2] -= 0.275f;
+        t.Hear(me, 3.1f, zone, 5.f);
+        t.Step(0.05f, 9.f);
+    }
+    CHECK(me[2] <= 81.f);
+    t.Step(0.05f, 9.f);
+    const float rest = Trail::Apart(t.at, me);
+    printf("trail: off the way %.2f, step %.2f, closest %.1f, most behind %.1f, after he came back %.1f\n", worst, fastest, closest, most, rest);
+    CHECK(rest > 5.f);
+    // a door: beside him in the new place at once
+    const float inside[3] = {500, 0, 500};
+    const unsigned other[3] = {1, 2, 4};
+    t.Hear(inside, 0.f, other, -5.f);
+    CHECK(fabsf(Trail::Apart(t.at, inside) - 5.f) < 0.01f && !t.moves);
+}
+
 int main() {
     // ---- sizes are part of the protocol
     CHECK(sizeof(WireQuery) == 96 && sizeof(WireBye) == 16 && sizeof(WireKey) == 24);
@@ -2749,6 +2813,7 @@ int main() {
     AdminTests();
     FightTests();
     RaceTests();
+    TrailTests();
 
     if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }
     printf("netproto: all checks passed\n");

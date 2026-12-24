@@ -4,11 +4,12 @@
 //
 //   netbot <address[:port]> [--circle] [--car] [--players N] [--loss N] [--seconds N]
 //       joins a game's server (F10 -> Multiplayer -> start a server). By default it is that game's York once more: everything he
-//       does (his motions, weapon, shots, car) is sent back a second and a half later, 30 units aside, so the figure shows
-//       exactly what a second player would send. --circle: it walks, runs and stands on a circle around him instead (motions as
-//       far as it has learnt them from him); --car: it drives a circle in car number 7.
+//       does (his motions, weapon, shots, car) is sent back a second and a half later. On foot it walks where he has walked, a few
+//       steps behind him (nettrail.h): a bot knows no walls, and 30 units aside, as it used to go, it went through the furniture.
+//       His car it still drives 30 units aside. --circle: it walks, runs and stands on a circle around him instead, through
+//       whatever is there; --car: it drives a circle in car number 7.
 //       --players N (2 or 3): that many players join from this one program, each from its own port: the first as asked, the
-//       others the kinds that are left (a walker on the circle, a car, the double).
+//       others follow him too, and one drives a car.
 //   netbot --host [port] [--clock HH:MM] [--weather N] [--seconds N]
 //       waits like a server, for up to three callers (other bots, or games that join it: F10 -> Multiplayer -> join 127.0.0.1),
 //       and passes each caller's states and chat lines on to the others as a game's server does. With --clock it has a day of
@@ -44,6 +45,7 @@ static unsigned NowMs() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return
 #include <stdlib.h>
 #include <string.h>
 #include "../src/netproto.h"
+#include "nettrail.h"
 
 using namespace ufx;
 using namespace ufx::net;
@@ -117,6 +119,9 @@ struct Bot {
     struct Past { unsigned at; NetPeerState s; };
     Past ring[64] = {};
     int ringAt = 0;
+    Trail trail;
+    bool circles = false;            // --circle: round him, through walls
+    float gap = 9.f, side = 5.f;     // how far behind him it walks, and where it stands when he has just come
     float angle = 0.f, aside = 30.f, radius = 12.f, centre[3] = {0, 0, 0};
     bool haveCentre = false;
     // The bot's own gun in a fight: York's as he last fired it, a pistol until then. It stops, turns to the one it shoots at, takes
@@ -239,6 +244,8 @@ struct Bot {
                 if (n != Follow()) continue;
                 Learn(session.View(n).last);
                 const NetPeerState& last = session.View(n).last;
+                if (last.inCar || last.passenger) trail.known = false;  // (from where he gets out it begins again)
+                else if (last.zone[0] != kNowhere) trail.Hear(last.pos, last.yaw, last.zone, side);
                 ring[ringAt++ % 64] = {now, last};
                 // Only a motion that goes round. (Whatever he played at that speed was taken before: York got into his car, that
                 // became the bot's "standing", and it slid round him sitting on nothing.)
@@ -328,6 +335,21 @@ struct Bot {
                 mine.pos[0] += aside;
                 mine.carPos[0] += aside;
             }
+        }
+        if (!car && !circles && !mine.inCar && heard && trail.known) {
+            trail.Step(aims ? 0.f : dt, gap);
+            for (int i = 0; i < 3; ++i) { mine.pos[i] = mine.carPos[i] = trail.at[i]; mine.zone[i] = last.zone[i]; }
+            const int does = !trail.moves ? 0 : trail.runs ? 2 : 1;
+            // Standing, the double does what he did a second and a half ago; the rest are the cycles learnt from him.
+            if (does || mine.kind != 0 || kind != kDouble || host) {
+                mine.kind = does;
+                mine.motion = motionFor[does];
+                mine.motionFrame = -1.f;
+                mine.motionRate = 1.f;
+            } else {
+                trail.Turn(mine.yaw, dt);
+            }
+            mine.yaw = trail.yaw;
         }
         // Bots alone have nobody to take the place from: their cars are in the town.
         if (car && mine.zone[0] == kNowhere) for (uint32_t& z : mine.zone) z = 0;
@@ -530,8 +552,8 @@ int main(int argc, char** argv) {
     if (players > kMaxPlayers - 1) players = kMaxPlayers - 1;
     static Bot bots[kMaxPlayers - 1];
     const unsigned start = NowMs();
-    // the kinds of the players after the first: whatever the first is not, a walker before a car before the double
-    Kind kinds[3] = {first, first == kCircle ? kCar : kCircle, first == kDouble ? kCar : kDouble};
+    // the players after the first: one more that follows him, then one with a car (or the other way round)
+    Kind kinds[3] = {first, first == kCircle ? kCar : kDouble, first == kDouble ? kCar : kDouble};
     for (int b = 0; b < players; ++b) {
         Bot& bot = bots[b];
         bot.host = host;
@@ -539,6 +561,9 @@ int main(int argc, char** argv) {
         bot.start = bot.lastStep = bot.lastChat = bot.lastAny = start;
         bot.angle = (float)b * 2.1f;        // each on its own part of the circle
         bot.aside = b ? -30.f : 30.f;
+        bot.gap = 9.f + 8.f * (float)b;     // one behind the other
+        bot.side = b ? -5.f : 5.f;
+        bot.circles = bot.kind == kCircle && first == kCircle;
         bot.raceSpeed = speed;
         if (host) snprintf(bot.nick, sizeof bot.nick, "HostBot");
         else if (b) snprintf(bot.nick, sizeof bot.nick, "Bot%d", b + 1);
@@ -567,7 +592,7 @@ int main(int argc, char** argv) {
             bot.session.Join(inet_addr(ip), htons((unsigned short)port), start);
             bind(bot.s, (sockaddr*)&me, sizeof me);
             printf("%s: joining %s port %d (%s)\n", bot.tag, ip, port,
-                   bot.kind == kCar ? "driving a circle" : bot.kind == kCircle ? "walking a circle" : "the double: repeats the other York 1.5 s late");
+                   bot.kind == kCar ? "driving a circle" : bot.kind == kCircle ? "walking a circle" : "follows the other York and repeats what he does 1.5 s late");
         }
 #ifdef _WIN32
         u_long noWait = 1;

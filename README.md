@@ -32,7 +32,7 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.39.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> **Version 0.8.40.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>Newest: the experimental multiplayer for up to four players, now being tested, with fights, races, trips to the buildings and administrators — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -206,6 +206,15 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.40**
+
+- **The game is no longer saved during the multiplayer** (_the multiplayer is still being tested_). A telephone, a bed and the end of a chapter do not open the save screen in a session, and the file `dp.sav` stays as it was. Before, a state the story does not expect could get into your only save.
+- **After the session** you can save again. If the multiplayer took you to another place, changed the time or the hero, or put your car on the grid of a race, load a save from the main menu first.
+- **Save before you start or join a server**: nothing that happens in a session gets into the save.
+- **Checked in the game**: going into buildings, alone or with everybody, no longer crashes the game, and the bot appears inside. That was one computer with a bot; a game between different computers has not been tried.
+- **The bot walks where you have walked**, a few steps behind. Before, it kept to your side and went through walls and furniture, because it does not see the game's geometry. A real player was never affected: his own game stops him. Checked outside the game only.
+- **Every player should have 0.8.40**: it connects to 0.8.38 and 0.8.39, but there the save is not protected during a session.
+
 **0.8.39**
 
 - **The multiplayer is still being tested, and we ask you to join in** (_experimental_). Below is everything new in it since 0.8.38.
@@ -221,16 +230,6 @@ port with the Xbox 360 original:
 - **What was checked in the game**: one player with bots on one computer. The players' list, `/kick`, fire both ways, the health bar, the time and the weather worked. Not checked: going into buildings after the fix, fights indoors, `/heal`, a race to its finish, and a game between different computers.
 - **Every player of a session needs 0.8.39**: it connects to 0.8.38, but the new things are missing there. Outside the multiplayer nothing changes.
 
-**0.8.38**
-
-- **Multiplayer for up to four players** (_experimental, we ask you to test it_). One player starts a server, up to three join. Every player has a figure of their own, with their name, suit, weapon, shots and car. **F10 → Multiplayer**.
-- **A ride together**: a car takes two passengers, one beside the driver and one behind, with a camera of their own.
-- **Smoother and in step**: the other players' movement, the motions of their bodies, the clock and the weather follow the server; the car has its engine sound; the other players are on the minimap.
-- **A guarded connection**: only numbers and short text go between the games, never a file, a program or a script. Every packet carries a key given to that address, impossible values are refused, and a flood of packets is cut off. It is not encrypted and a server has no password yet, so give your address only to people you know.
-- **Bots to try it alone**: with your own server running, the same page starts a double that repeats you, a walker or a car (the small program `UltimateFix\tools\netbot.exe`).
-- **What is tested**: one player with two bots on one computer, in the open town. In that test the figures, chat, weapons, a shot and the double's car worked; what the test showed to be wrong was fixed afterwards, and those fixes have not been run in the game yet. A game between different computers has not been tried.
-- **Every player needs 0.8.38**: it does not connect to older versions. If you do not use multiplayer, nothing changes for you.
-
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
 ### Screenshots
@@ -238,6 +237,10 @@ Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the
 <img src="docs/screenshots/multiplayer.jpg" alt="Multiplayer: York and a second player's figure"/>
 
 _Multiplayer, in testing: York with a revolver and a stand-in player with a name and a health bar._
+
+<img src="docs/screenshots/multiplayer-diner.jpg" alt="Multiplayer: two players in the diner"/>
+
+_The same inside a building: `/go` and `/all` bring the players to the diner._
 
 <table>
 <tr>
@@ -428,7 +431,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.39.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> **Версія 0.8.40.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>Найновіше: експериментальний мультиплеєр до чотирьох гравців, який зараз тестуємо: бої, перегони, переходи в будівлі, адміністратори — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -600,6 +603,15 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.40**
+
+- **У мультиплеєрі гра більше не зберігається** (_мультиплеєр і далі тестуємо_). Телефон, ліжко й кінець розділу під час сеансу не відкривають збереження, а файл `dp.sav` лишається без змін. Раніше у єдине збереження міг потрапити стан, якого сюжет не чекає.
+- **Після сеансу** зберігати знову можна. Якщо мультиплеєр переніс вас в іншу локацію, змінив час чи героя або поставив машину на старт перегонів, спершу завантажте збереження з головного меню.
+- **Збережіться до того, як створювати сервер або приєднуватися**: усе, що станеться в сеансі, у збереження не потрапить.
+- **Перевірено в грі**: перехід у будівлі, для себе й для всіх, більше не обвалює гру, бот з'являється всередині. Це був один комп'ютер із ботом; гру між різними комп'ютерами ще ніхто не пробував.
+- **Бот ходить вашим слідом**, за кілька кроків позаду. Раніше він тримався збоку й проходив крізь стіни та меблі, бо не бачить геометрії гри. Справжнього гравця це не стосувалося: його зупиняє його власна гра. Перевірено лише поза грою.
+- **Поставте 0.8.40 усім гравцям**: з 0.8.38 і 0.8.39 вона з'єднується, але там збереження під час сеансу не захищене.
+
 **0.8.39**
 
 - **Мультиплеєр ще тестуємо, просимо приєднуватися** (_експериментально_). Нижче — усе, що в ньому нового після 0.8.38.
@@ -619,15 +631,9 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 _Мультиплеєр, тестуємо: Йорк із револьвером і бот замість другого гравця, з ім'ям і смужкою здоров'я._
 
-**0.8.38**
+<img src="docs/screenshots/multiplayer-diner.jpg" alt="Мультиплеєр: двоє гравців у закусочній"/>
 
-- **Мультиплеєр до чотирьох гравців** (_експериментально, просимо тестувати_). Один гравець створює сервер, до трьох приєднуються. У кожного своя фігура з ім'ям, костюмом, зброєю, пострілами й машиною. **F10 → Мультиплеєр**.
-- **Поїздка разом**: у машині двоє пасажирів, поруч із водієм і позаду, з власною камерою.
-- **Плавніше й узгоджено**: рух інших гравців та їхні анімації, час і погода йдуть за сервером; машина має звук двигуна; інших гравців видно на мінімапі.
-- **Захищене з'єднання**: між іграми йдуть лише числа й короткий текст, ніколи не файли, програми чи скрипти. Кожен пакет несе ключ, виданий саме цій адресі, неможливі значення відкидаються, потік зайвих пакетів обрізається. З'єднання не зашифроване, і пароля на сервер ще немає, тож давайте адресу лише тим, кого знаєте.
-- **Боти, щоб спробувати наодинці**: коли ваш сервер працює, та сама сторінка запускає двійника, що повторює вас, пішохода або машину (невелика програма `UltimateFix\tools\netbot.exe`).
-- **Що перевірено**: один гравець із двома ботами на одному комп'ютері, у відкритому місті. Фігури, чат, зброя, постріл і машина двійника працювали; вади, які показала ця перевірка, виправлено вже після неї, і в грі ці виправлення ще не запускали. Гру між різними комп'ютерами ще ніхто не пробував.
-- **Усім гравцям потрібна 0.8.38**: зі старішими версіями вона не з'єднується. Якщо мультиплеєром не користуєтеся, для вас нічого не змінюється.
+_Те саме в приміщенні: `/go` і `/all` приводять гравців до закусочної._
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
