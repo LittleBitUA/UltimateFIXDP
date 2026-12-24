@@ -14,6 +14,7 @@
 // and for the server's player and the administrators he names (net::Session decides, never this file):
 //   /kick who, /ban who, /mute who, /unmute who, /lock, /unlock
 //   /ff        the players can hurt each other, or no longer (net_fight.cpp)
+//   /race 1, 2, 3, /race stop: the town's circuits for everybody (net_race.cpp)
 //   /time 18:30, /time stop, /time go; /weather clear, cloudy, rain, game: for everybody in the session (net_world.cpp)
 // for the server's player alone:
 //   /admin who gives the right, a second time takes it back; /bans, /unban N
@@ -63,7 +64,7 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdAdmin, kCmdBans, kCmdUnban };
+enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban };
 // right: 0 everybody, 1 administrators, 2 the server's player
 struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
@@ -83,6 +84,7 @@ const Command kCommands[] = {
     {kCmdFire, L"/ff", false, 1, L"вогонь по своїх: увімкнути або вимкнути", L"friendly fire: on or off"},
     {kCmdTime, L"/time", true, 1, L"час для всіх: 18:30, stop, go", L"everybody's time: 18:30, stop, go"},
     {kCmdWeather, L"/weather", true, 1, L"погода для всіх: ясно, хмарно, дощ, гра", L"everybody's weather: clear, cloudy, rain, game"},
+    {kCmdRace, L"/race", true, 1, L"перегони: траса 1, 2, 3 або stop", L"a race: circuit 1, 2, 3 or stop"},
     {kCmdAdmin, L"/admin", true, 2, L"дати або забрати права", L"give or take the rights"},
     {kCmdBans, L"/bans", false, 2, L"кого заблоковано", L"who is banned"},
     {kCmdUnban, L"/unban", true, 2, L"зняти блокування за номером", L"lift a ban by its number"},
@@ -261,6 +263,7 @@ void Run(int id, const wchar_t* arg) {
             Own(L"* /lock, /unlock  закрити й відкрити вхід", L"* /lock, /unlock  close and open the door");
             Own(L"* /ff  вогонь по своїх; /time 18:30, stop, go; /weather ясно, хмарно, дощ, гра", L"* /ff  friendly fire; /time 18:30, stop, go; /weather clear, cloudy, rain, game");
         }
+        if (NetAmAdmin()) Own(L"* /race 1, 2, 3  перегони для всіх; /race stop", L"* /race 1, 2, 3  a race for everybody; /race stop");
         if (NetMode() == kNetHost) Own(L"* /admin гравець  дати або забрати права; /bans, /unban номер", L"* /admin player  give or take the rights; /bans, /unban number");
         break;
     case kCmdLock:
@@ -279,6 +282,11 @@ void Run(int id, const wchar_t* arg) {
         else NetAct(net::kActWeather, 0, (u32)w);
         break;
     }
+    case kCmdRace:
+        if (Word(arg, L"stop") || Word(arg, L"стоп")) NetAct(net::kActRace, 0, 0);
+        else if (number >= 1 && number <= net::kCourses && !arg[1]) NetAct(net::kActRace, 0, (u32)number);
+        else Own(L"* /race 1, 2 або 3; /race stop скасовує", L"* /race 1, 2 or 3; /race stop calls it off");
+        break;
     case kCmdKick:
     case kCmdBan:
     case kCmdMute:
@@ -504,6 +512,7 @@ void NetMapMark(float x, float y, float w, float h, int slot, const wchar_t* nic
 
 void NetChatFrame(void* device) {
     NetPumpFrame();
+    const bool race = NetRaceFrame();
     if (!NetCoopOn()) {
         g_open = g_block = false;
         return;
@@ -565,7 +574,7 @@ void NetChatFrame(void* device) {
     }
     bool mark = false;
     for (const Mark& k : g_marks) mark = mark || (now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f);
-    if (!visible && !g_open && !name && !mark && !otherCount && !panel) return;
+    if (!visible && !g_open && !name && !mark && !otherCount && !panel && !race) return;
     if (!ui::OverlayBegin(device)) return;
     for (int i = 0; i < nameCount; ++i) {
         const float w = ui::PlainWidth(nameOf[i], 16, ui::kSemibold);
@@ -621,6 +630,7 @@ void NetChatFrame(void* device) {
         }
     }
     if (panel) PlayersPanel();
+    else if (race) NetRaceDraw();
     ui::OverlayEnd();
 }
 

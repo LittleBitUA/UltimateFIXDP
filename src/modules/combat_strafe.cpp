@@ -2220,6 +2220,8 @@ void DollTick(void* playerPtr) {
     }
     if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");  // it reads its owner by a bare pointer
     NetMoreGuard();
+    // (here and not in the figure's step: a car on the grid must be let go when the session ends or no figure is there)
+    if (*(volatile u32*)player == kPlayerVtable) NetRaceStep(!g_ride.on && *(volatile u32*)(player + 0x654) == 0x87 ? DrivenCar(player) : nullptr);
     PlayAsTick(player, free);
     const int req = g_dollRequest;
     if (req) {

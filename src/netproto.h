@@ -4,6 +4,7 @@
 // network code can be tried without two running games.
 #pragma once
 #include <stdint.h>
+#include "netrace.h"
 
 namespace ufx {
 
@@ -40,7 +41,7 @@ namespace net {
 
 constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark = 0x51584655u, kInfoMark = 0x49584655u,
                    kByeMark = 0x42584655u, kKeyMark = 0x4B584655u, kAdminMark = 0x41584655u, kListMark = 0x4C584655u,
-                   kHitMark = 0x48584655u;
+                   kHitMark = 0x48584655u, kRaceMark = 0x52584655u;
 // 7: sender's clock and an echo of the other clock in every state (smooth movement, ping), the "paused" flag, the goodbye packet
 // 8: more than two players. Every state says whose it is (`who`), the server tells each caller his number (`you`) and who is in
 //    the session (`present`), and passes every caller's states and chat lines on to the others; a passenger says whose car he
@@ -52,6 +53,7 @@ constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark
 constexpr uint16_t kVersion = 9;
 // The server's York is player 0, those who joined are 1, 2 and 3 in the order the server took them.
 constexpr int kMaxPlayers = 4;
+static_assert(kRacers == kMaxPlayers, "a race has room for everybody");
 // The seats a car has for passengers: beside the driver (the model's node PM_SEAT_MR or FR) and behind (PM_SEAT_MB or FB).
 constexpr int kPassengerSeats = 2;
 // (2 to 4 came after 0.8.38, with the datagrams of the administrators, of the players' list and of a hit; a game of 0.8.38 leaves all
@@ -60,12 +62,14 @@ enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1, kByeKicked = 2, kByeBann
 // What an administrator may do, all there is: a number from this list about a player's number. Nothing else can be asked for
 // over the wire, and the server alone decides (Session::DoAct).
 enum AdminAct : uint8_t { kActNone = 0, kActKick = 1, kActBan = 2, kActMute = 3, kActUnmute = 4, kActLock = 5, kActUnlock = 6,
-                          kActFireOn = 7, kActFireOff = 8, kActTime = 9, kActWeather = 10 };
+                          kActFireOn = 7, kActFireOff = 8, kActTime = 9, kActWeather = 10, kActRace = 11 };
+constexpr uint8_t kLastAct = kActRace;
 // kActTime: the minute of the day to set, or one of these two. kActWeather: 1 clear, 2 cloudy, 3 rain, 4 the game's own.
+// kActRace: the circuit 1..3, 0 = the race is called off.
 constexpr uint32_t kTimeStop = 1440, kTimeGo = 1441;
 inline bool ActOnPlayer(uint8_t act) { return act >= kActKick && act <= kActUnmute; }
 inline bool ActValueOk(uint8_t act, uint32_t value) {
-    return act == kActTime ? value <= kTimeGo : act == kActWeather ? value >= 1 && value <= 4 : value == 0;
+    return act == kActTime ? value <= kTimeGo : act == kActWeather ? value >= 1 && value <= 4 : act == kActRace ? value <= (uint32_t)kCourses : value == 0;
 }
 enum PlayerFlag : uint8_t { kIsAdmin = 1, kIsMuted = 2 };
 // Bits of a car's flags (car+434h) that are shown on the other player's car: winkers 2 and 4, headlights 10h, the back lamp
@@ -211,10 +215,20 @@ struct WireHit {
     uint32_t spare[2];
 };
 #pragma pack(pop)
+struct WireRace {      // four times a second from the server to each caller while there is a race: where it stands
+    uint32_t mark;     // 'UFXR'
+    uint16_t version;
+    uint8_t id, course;
+    uint32_t key;
+    int32_t clock;     // milliseconds since the start, below zero until it
+    uint8_t phase, entrants, gone, spare;
+    uint8_t passed[4];
+    uint32_t took[4];
+};
 enum HitKind : uint8_t { kHitOne = 1, kHitDown = 2 };
 // The datagrams are told apart by their size as well as by their mark: the sizes are part of the protocol.
 static_assert(sizeof(WireState) == 192 && sizeof(WireChat) == 208 && sizeof(WireQuery) == 96 && sizeof(WireInfo) == 92 && sizeof(WireBye) == 16 &&
-              sizeof(WireKey) == 24 && sizeof(WireAdmin) == 20 && sizeof(WireList) == 48 && sizeof(WireHit) == 28 && kMaxPlayers == 4, "wire sizes");
+              sizeof(WireKey) == 24 && sizeof(WireAdmin) == 20 && sizeof(WireList) == 48 && sizeof(WireHit) == 28 && sizeof(WireRace) == 40 && kMaxPlayers == 4, "wire sizes");
 // What a server sends to an address it has not taken into the session is never heavier than what came from there.
 static_assert(sizeof(WireInfo) <= sizeof(WireQuery) && sizeof(WireKey) <= sizeof(WireState) && sizeof(WireBye) <= sizeof(WireState), "no answer outweighs its question");
 
@@ -264,7 +278,7 @@ inline float HitReach(int item) {
 // The first eight bytes of every datagram: whose it is and which version wrote it.
 inline bool OurMark(uint32_t mark) {
     return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark || mark == kKeyMark || mark == kAdminMark ||
-           mark == kListMark || mark == kHitMark;
+           mark == kListMark || mark == kHitMark || mark == kRaceMark;
 }
 
 // ---- Texts ---------------------------------------------------------------------------------------------------------------------
@@ -1212,8 +1226,10 @@ struct NetEvent {
         kFire,          // a caller: the players can hurt each other now (a = 1) or no longer (a = 0)
         kDaySet,        // a caller: an administrator set the time of the day to minute `a`
         kSky,           // a caller: an administrator chose the weather `a` (1..3), 0 = the game's own again
+        kRace,          // a race moved on: a = RaceNews, b = the circuit (kRaceCalled) or the time in ms (kRaceDone; who = the driver)
         kRights,        // this game's player became an administrator (a = 1) or is one no longer (a = 0)
     };
+    enum RaceNews : uint8_t { kRaceCalled, kRaceLined, kRaceGo, kRaceDone, kRaceEnded, kRaceOff };
     enum Why : uint8_t { kLeft, kSilent, kNotNamed, kSeatSilent, kPutOut };
     Kind kind = kNone;
     int who = -1;
@@ -1242,6 +1258,7 @@ public:
     // those of all the others.
     static constexpr uint32_t kHitCopies = 3, kHitGapMs = 60, kHitsMilli = 15000, kHitsBurst = 20, kHitDataMilli = 60000, kHitDataBurst = 90;
     static constexpr uint32_t kDaysMilli = 500, kDaysBurst = 6;  // the time or the weather set by a server
+    static constexpr uint32_t kRaceEveryMs = 250, kRaceSilentMs = 4000, kRaceMilli = 10000, kRaceBurst = 20;
     static constexpr uint32_t kDownMemoryMs = 10000, kDownGapMs = 3000;
     enum ActResult : uint8_t { kActDone, kActSent, kActNoRight, kActNoPlayer, kActProtected };
     enum Mode : uint8_t { kIdle = 0, kHost = 1, kClient = 2 };
@@ -1379,6 +1396,28 @@ public:
         if (mode_ == kClient) Queue(h, 1u, now);
         else CountDown(0, h, now);
     }
+    // ---- the race (netrace.h). False: none is on, or the server has not spoken of it for four seconds.
+    // `clock` = milliseconds since the start, below zero until it.
+    bool Race(RaceView* out, int32_t* clock, uint32_t now) const {
+        const RaceView& v = mode_ == kHost ? race_.View() : raceSeen_;
+        if (mode_ == kIdle || v.phase == kRaceNone) return false;
+        *out = v;
+        *clock = mode_ == kHost ? race_.Clock(now) : (int32_t)(now - raceZero_);
+        return true;
+    }
+    // The drivers of the race from the first to the last, by where this game knows them to be; returns how many.
+    int RacePlaces(const RaceView& v, int* order) const {
+        float x[kMaxPlayers] = {}, z[kMaxPlayers] = {};
+        bool known[kMaxPlayers] = {};
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            const NetPeerState* s = n == me_ ? (ownSent_ ? &own_ : nullptr) : Heard(n) ? &view_[n].last : nullptr;
+            if (!s) continue;
+            known[n] = true;
+            x[n] = s->inCar ? s->carPos[0] : s->pos[0];
+            z[n] = s->inCar ? s->carPos[2] : s->pos[2];
+        }
+        return RaceOrder(v, x, z, known, order);
+    }
     // What an administrator chose for everybody: 1..3 a weather, 0 = the game's own.
     int Sky() const { return mode_ == kHost ? sky_ : mode_ == kClient ? listSky_ : 0; }
     // The banned addresses (a server's; the game keeps them in its settings, so they are not part of what a new session forgets).
@@ -1469,6 +1508,7 @@ public:
         else if (head.mark == kAdminMark) OnAdmin(data, size, ip, port, now);
         else if (head.mark == kListMark) OnList(data, size, ip, port, now);
         else if (head.mark == kHitMark) OnHit(data, size, ip, port, now);
+        else if (head.mark == kRaceMark) OnRace(data, size, ip, port, now);
         else if (head.mark == kStateMark) OnState(data, size, ip, port, now, clock);
     }
 
@@ -1488,6 +1528,7 @@ public:
         p.time = clock;
         CleanCopy(p.nick, nick, 16);
         if (mode_ == kHost) {
+            race_.Move(0, AtTheWheel(mine), mine.carPos[0], mine.carPos[2], now, 0);
             p.present = roster_.Present();
             for (int n = 1; n < kMaxPlayers; ++n) {
                 if (!roster_.Used(n)) continue;
@@ -1551,6 +1592,11 @@ public:
                     }
                 }
         if (HaveTarget()) SendHits(now);
+        if (mode_ == kHost) RaceTick(now);
+        if (mode_ == kClient && raceSeen_.phase != kRaceNone && now - raceHeard_ > kRaceSilentMs) {  // the server speaks of it no more
+            raceSeen_.phase = kRaceNone;
+            RaceNews(raceSeen_);
+        }
         if (mode_ == kHost && (listNow_ || now - listAt_ >= kListEveryMs)) SendList(now);
         if (mode_ == kClient && ask_.left && (int32_t)(now - ask_.next) >= 0) {
             --ask_.left;
@@ -1681,6 +1727,12 @@ private:
         }
         locked_ = listLocked_ = haveList_ = listNow_ = false;
         fire_ = listFire_ = ownSent_ = false;
+        race_.Reset();
+        raceSeen_ = raceSaid_ = RaceView();
+        raceData_.Reset();
+        raceZero_ = raceHeard_ = 0;
+        raceLast_ = 0;
+        raceSent_ = now;
         dayId_ = listDayId_ = sky_ = listSky_ = 0;
         dayMinute_ = 0;
         for (HitOut& o : hitOut_) o.left = 0;
@@ -1735,6 +1787,7 @@ private:
             theirs_[n] = 0;
             admin_[n] = silenced_[n] = false;  // (the right was his, not the place's)
             ClearScore(n);
+            race_.Gone(n);
         }
     }
     // A caller lost its server: nobody is heard any more. It keeps calling the server's address. (Its player has just been told
@@ -1776,7 +1829,7 @@ private:
     // The one place where an act is done, for the server's own player (by = 0) and for an administrator among the callers.
     ActResult DoAct(int by, uint8_t act, int target, uint32_t value, uint32_t now) {
         if (mode_ != kHost || by < 0 || by >= kMaxPlayers || (by && !admin_[by])) return kActNoRight;
-        if (act < kActKick || act > kActWeather || !ActValueOk(act, value)) return kActNoRight;
+        if (act < kActKick || act > kLastAct || !ActValueOk(act, value)) return kActNoRight;
         if (!ActOnPlayer(act)) {
             target = 0;
             if (act == kActLock || act == kActUnlock) locked_ = act == kActLock;
@@ -1786,6 +1839,8 @@ private:
                 if (!++dayId_) dayId_ = 1;  // (0 = never set)
             }
             if (act == kActWeather) sky_ = (uint8_t)(value & 3u);
+            if (act == kActRace && value) race_.Start((int)value, now);
+            if (act == kActRace && !value) race_.Stop();
         } else {
             if (target == 0 || target == by) return kActProtected;
             if (!roster_.Used(target) || !told_[target]) return kActNoPlayer;
@@ -2129,6 +2184,98 @@ private:
                 }
         }
     }
+    // ---- the race
+    // He can take part: at the wheel of a car of his own, outdoors in the town (all three circuits are there).
+    static bool AtTheWheel(const NetPeerState& s) { return s.inCar && !s.passenger && s.zone[0] == 0; }
+    void RaceTick(uint32_t now) {
+        race_.Tick(now);
+        const RaceView& v = race_.View();
+        const bool moved = RaceNews(v);
+        // (after the last word of a race four more say that it is over)
+        if (v.phase != kRaceNone) raceLast_ = 4;
+        else if (!raceLast_) return;
+        if (!moved && now - raceSent_ < kRaceEveryMs) return;
+        if (v.phase == kRaceNone) --raceLast_;
+        raceSent_ = now;
+        WireRace w = {};
+        w.mark = kRaceMark;
+        w.version = kVersion;
+        w.id = v.id;
+        w.course = v.course;
+        w.clock = race_.Clock(now);
+        w.phase = v.phase;
+        w.entrants = v.entrants;
+        w.gone = v.gone;
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            w.passed[n] = v.passed[n];
+            w.took[n] = v.took[n];
+        }
+        for (int n = 1; n < kMaxPlayers; ++n)
+            if (roster_.Used(n)) {
+                w.key = theirs_[n];
+                Send(&w, sizeof w, seatIp_[n], seatPort_[n]);
+            }
+    }
+    void OnRace(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireRace w;
+        if (!As(data, size, &w) || !FromServer(ip, port) || w.key != mine_) return;
+        if (!raceData_.Take(now, kRaceMilli, kRaceBurst)) return;
+        RaceView v = {};
+        v.id = w.id;
+        v.course = w.course;
+        v.phase = w.phase;
+        v.entrants = w.entrants;
+        v.gone = w.gone;
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            v.passed[n] = w.passed[n];
+            v.took[n] = w.took[n];
+        }
+        if (!RaceViewOk(v) || w.clock < -(int32_t)(kRaceGatherMs + kRaceGridMs) || w.clock > (int32_t)(kRaceLimitMs + kRaceOverMs + 1000u)) return;
+        // The moment of the start on this game's clock: the datagram that was the shortest on its way knows it best.
+        const uint32_t zero = now - (uint32_t)w.clock;
+        if (v.id != raceSeen_.id || raceSeen_.phase == kRaceNone || (int32_t)(raceZero_ - zero) > 0) raceZero_ = zero;
+        // (one that was overtaken on the way takes nothing back)
+        if (v.id == raceSeen_.id && raceSeen_.phase != kRaceNone && v.phase != kRaceNone) {
+            if (v.phase < raceSeen_.phase) return;
+            for (int n = 0; n < kMaxPlayers; ++n)
+                if (v.passed[n] < raceSeen_.passed[n]) return;
+        }
+        raceHeard_ = now;
+        raceSeen_ = v;
+        RaceNews(v);
+    }
+    // Tells this game's player what is new in the race. True: something is.
+    bool RaceNews(const RaceView& v) {
+        RaceView was = raceSaid_;
+        raceSaid_ = v;
+        if (v.id != was.id) {
+            was = RaceView();
+            if (v.phase == kRaceGather) Tell(NetEvent::kRaceCalled, v.course);
+            if (v.phase != kRaceGather) was.phase = v.phase;  // (joined in the middle: what went before is not told)
+            if (v.phase != kRaceGather)
+                for (int n = 0; n < kMaxPlayers; ++n) was.took[n] = v.took[n];
+        }
+        for (int n = 0; n < kMaxPlayers; ++n)
+            if (v.took[n] && !was.took[n]) {
+                NetEvent& e = Tell(NetEvent::kRaceDone, (int)v.took[n]);
+                e.who = n;
+                if (n != me_) NameOf(n, e.name);
+            }
+        if (v.phase != was.phase) {
+            if (v.phase == kRaceGrid) Tell(NetEvent::kRaceLined, 0);
+            if (v.phase == kRaceRun) Tell(NetEvent::kRaceGo, 0);
+            if (v.phase == kRaceOver) Tell(NetEvent::kRaceEnded, 0);
+            if (v.phase == kRaceNone && was.phase != kRaceOver && was.phase != kRaceNone) Tell(NetEvent::kRaceOff, 0);
+        }
+        return v.id != was.id || v.phase != was.phase;
+    }
+    NetEvent& Tell(NetEvent::RaceNews news, int value) {
+        NetEvent& e = Push(NetEvent::kRace);
+        e.a = news;
+        e.b = value;
+        return e;
+    }
+
     void OnState(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now, uint32_t clock) {
         WireState p;
         if (mode_ == kIdle || !As(data, size, &p) || !ValidState(p)) return;
@@ -2223,6 +2370,7 @@ private:
             e.a = (int)p.seq;
         }
         if (mode_ == kHost) {  // passed on to the other callers
+            race_.Move(who, AtTheWheel(v.last), v.last.carPos[0], v.last.carPos[2], now, v.ping);
             WireState q;
             const uint8_t present = roster_.Present();
             for (int n = 1; n < kMaxPlayers; ++n)
@@ -2315,6 +2463,12 @@ private:
     uint32_t downAt_[kMaxPlayers];
     bool downYet_[kMaxPlayers];
     uint8_t wins_[kMaxPlayers], falls_[kMaxPlayers];
+    // the race: the server's own, and what a caller was told of it
+    RaceRun race_;
+    RaceView raceSeen_, raceSaid_;
+    uint32_t raceZero_, raceHeard_, raceSent_;
+    int raceLast_;
+    Meter raceData_;
     // the time and the weather an administrator chose
     uint8_t dayId_, listDayId_, sky_, listSky_;
     uint16_t dayMinute_;

@@ -128,7 +128,7 @@ static void Drain(Node& n) {
         CHECK(Shown(e.text, 96) && Shown(e.name, 24));
         if (e.kind != NetEvent::kInfo && e.kind != NetEvent::kOtherVersion && e.kind != NetEvent::kFull && e.kind != NetEvent::kClosed &&
             e.kind != NetEvent::kServerLost && e.kind != NetEvent::kNoAnswer && e.kind != NetEvent::kOut && e.kind != NetEvent::kRights &&
-            e.kind != NetEvent::kFire && e.kind != NetEvent::kDaySet && e.kind != NetEvent::kSky)
+            e.kind != NetEvent::kFire && e.kind != NetEvent::kDaySet && e.kind != NetEvent::kSky && (e.kind != NetEvent::kRace || e.a == NetEvent::kRaceDone))
             CHECK(e.who >= 0 && e.who < kMaxPlayers);
         n.events.push_back(e);
     }
@@ -1668,7 +1668,7 @@ static void FightTests() {
         CHECK(g_n[1].S().Act(kActTime, 0, g_now, 1442) == Session::kActNoRight && g_n[1].S().Act(kActWeather, 0, g_now, 0) == Session::kActNoRight &&
               g_n[1].S().Act(kActWeather, 0, g_now, 5) == Session::kActNoRight && host.S().Act(kActLock, 0, g_now, 3) == Session::kActNoRight);
         const int acts = host.Count(NetEvent::kAct);
-        const uint32_t odd[][2] = {{kActTime, 1442}, {kActTime, 0xFFFFFFFFu}, {kActWeather, 0}, {kActWeather, 5}, {kActFireOn, 1}, {11, 0}, {255, 0}};
+        const uint32_t odd[][2] = {{kActTime, 1442}, {kActTime, 0xFFFFFFFFu}, {kActWeather, 0}, {kActWeather, 5}, {kActFireOn, 1}, {kActRace, 4}, {kLastAct + 1, 0}, {255, 0}};
         for (const auto& o : odd) {
             const WireAdmin a = {kAdminMark, kVersion, (uint8_t)o[0], 0, real.key, ++id, o[1]};
             Inject(host, &a, sizeof a, g_n[1].ip, g_n[1].port);
@@ -1715,6 +1715,367 @@ static void FightTests() {
         // a new session starts without any of it
         host.S().Host(g_now);
         CHECK(!host.S().Fire() && host.S().Sky() == 0 && host.S().Line(0, g_now, &line) && line.falls == 0);
+    }
+}
+
+// ---- the races
+// A driver of the tests: he goes from point to point in straight lines, `speed` units in a twentieth of a second.
+struct Driver {
+    int next = 0;
+    float speed = 10.f;
+    void Go(int course, NetPeerState* s) {
+        float left = speed;
+        while (left > 0.f && next < kRacePoints) {
+            const RaceCourse::Point& p = CourseOf(course).point[next];
+            const float dx = (float)p.x - s->carPos[0], dz = (float)p.z - s->carPos[2], d = sqrtf(dx * dx + dz * dz);
+            if (d <= left) {
+                s->carPos[0] = (float)p.x;
+                s->carPos[2] = (float)p.z;
+                left -= d;
+                ++next;
+            } else {
+                s->carPos[0] += dx / d * left;
+                s->carPos[2] += dz / d * left;
+                left = 0.f;
+            }
+        }
+    }
+};
+static int News(const Node& n, int news, int who = -2) {
+    int count = 0;
+    for (const NetEvent& e : n.events) count += e.kind == NetEvent::kRace && e.a == news && (who == -2 || e.who == who) ? 1 : 0;
+    return count;
+}
+static void AtStart(Node& n, int course, int slot) {
+    n.mine.inCar = true;
+    n.mine.zone[0] = 0;
+    float at[3];
+    RaceGrid(course, slot, sinf(CourseOf(course).yaw), cosf(CourseOf(course).yaw), at);
+    for (int i = 0; i < 3; ++i) n.mine.carPos[i] = at[i];
+}
+static void RaceTests() {
+    // the circuits: every place is on the map, neighbours are further apart than the reach, and the start looks to the first point
+    for (int c = 1; c <= kCourses; ++c) {
+        const RaceCourse& k = CourseOf(c);
+        float x = k.x, z = k.z, length = 0.f;
+        for (int i = 0; i < kRacePoints; ++i) {
+            const float dx = (float)k.point[i].x - x, dz = (float)k.point[i].z - z, d = sqrtf(dx * dx + dz * dz);
+            CHECK(d > 2.f * kRaceReach && d < 4500.f && fabsf(x) < 40000.f && fabsf(z) < 40000.f);
+            if (!i) CHECK(sinf(k.yaw) * dx + cosf(k.yaw) * dz > 0.f);
+            x = (float)k.point[i].x;
+            z = (float)k.point[i].z;
+            length += d;
+        }
+        CHECK(length > 12000.f && length < 30000.f);
+        for (int a = 0; a < 4; ++a)
+            for (int b = 0; b < a; ++b) {  // no two cars stand in one another
+                float p[3], q[3];
+                RaceGrid(c, a, sinf(k.yaw), cosf(k.yaw), p);
+                RaceGrid(c, b, sinf(k.yaw), cosf(k.yaw), q);
+                CHECK(sqrtf((p[0] - q[0]) * (p[0] - q[0]) + (p[2] - q[2]) * (p[2] - q[2])) > 25.f);
+            }
+    }
+    CHECK(&CourseOf(0) == &CourseOf(1) && &CourseOf(9) == &CourseOf(1));
+    CHECK(RaceSlot(0xD, 0) == 0 && RaceSlot(0xD, 2) == 1 && RaceSlot(0xD, 3) == 2);
+    CHECK(ActValueOk(kActRace, 0) && ActValueOk(kActRace, 3) && !ActValueOk(kActRace, 4) && !ActOnPlayer(kActRace));
+    // the server's side alone
+    {
+        RaceRun run;
+        run.Reset();
+        const RaceCourse::Point* p = CourseOf(1).point;
+        CHECK(!run.On());
+        run.Move(0, true, 0.f, 0.f, 1000, 0);
+        run.Start(1, 1000);
+        CHECK(run.View().phase == kRaceGather && run.Clock(1000) == -28000);
+        run.Tick(20999);
+        CHECK(run.View().phase == kRaceGather);
+        run.Tick(21000);
+        CHECK(run.View().phase == kRaceGrid && run.View().entrants == 1);
+        run.Move(0, true, (float)p[0].x, (float)p[0].z, 25000, 0);  // before the start nothing counts
+        CHECK(run.View().passed[0] == 0);
+        run.Tick(29000);
+        CHECK(run.View().phase == kRaceRun);
+        run.Move(1, true, (float)p[0].x, (float)p[0].z, 29050, 0);  // who takes no part passes nothing
+        CHECK(run.View().passed[1] == 0);
+        // a point is passed on the way between two states, and never two at once out of their order
+        run.Move(0, true, (float)p[0].x - 290.f, (float)p[0].z, 29100, 0);
+        CHECK(run.View().passed[0] == 0);
+        run.Move(0, true, (float)p[0].x + 290.f, (float)p[0].z, 29200, 0);
+        CHECK(run.View().passed[0] == 1);
+        run.Move(0, true, (float)p[2].x, (float)p[2].z, 29300, 0);  // (the third before the second)
+        CHECK(run.View().passed[0] == 1);
+        // on foot: no point, and the way back to the car is no way driven
+        run.Move(0, true, (float)p[1].x - 290.f, (float)p[1].z, 30000, 0);
+        run.Move(0, false, (float)p[1].x, (float)p[1].z, 30050, 0);
+        CHECK(run.View().passed[0] == 1);
+        run.Move(0, true, (float)p[1].x + 290.f, (float)p[1].z, 30100, 0);
+        CHECK(run.View().passed[0] == 1);
+        // a leap across a point is no way driven either
+        run.Move(0, true, (float)p[1].x - 400.f, (float)p[1].z, 30150, 0);
+        CHECK(run.View().passed[0] == 1);
+        for (int i = 1; i < kRacePoints; ++i) run.Move(0, true, (float)p[i].x, (float)p[i].z, 31000u + 100u * (uint32_t)i, 0);
+        CHECK(run.View().passed[0] == kRacePoints && run.View().took[0] == 32400u - 29000u && RaceViewOk(run.View()));
+        run.Tick(32400);
+        CHECK(run.View().phase == kRaceOver);
+        run.Tick(32400 + kRaceOverMs);
+        CHECK(!run.On() && run.View().took[0] == 3400u);
+    }
+    // the finish is timed between two states, and the driver's way to the server and back is taken off
+    {
+        RaceRun run;
+        run.Reset();
+        for (int n = 0; n < 2; ++n) run.Move(n, true, 0.f, 0.f, 0, 0);
+        run.Start(2, 0);
+        run.Tick(20000);
+        run.Tick(28000);
+        const RaceCourse::Point* p = CourseOf(2).point;
+        for (int i = 0; i + 1 < kRacePoints; ++i) run.Move(0, true, (float)p[i].x, (float)p[i].z, 30000, 0), run.Move(1, true, (float)p[i].x, (float)p[i].z, 30000, 0);
+        for (int n = 0; n < 2; ++n) {
+            run.Move(n, true, (float)p[14].x - 200.f, (float)p[14].z, 40000, 0);
+            run.Move(n, true, (float)p[14].x + 200.f, (float)p[14].z, 40100, n ? 60 : 0);
+        }
+        CHECK(run.View().took[0] == 12050u && run.View().took[1] == 11990u);
+    }
+    // nobody at the wheel: no race; the last one has a minute and a half after the first; nothing runs for ever
+    {
+        RaceRun run;
+        run.Reset();
+        run.Start(3, 0);
+        run.Tick(20000);
+        CHECK(!run.On());
+        for (int n = 0; n < 3; ++n) run.Move(n, true, 0.f, 0.f, 0, 0);
+        run.Start(3, 0);
+        run.Tick(20000);
+        run.Tick(28000);
+        run.Tick(28000 + kRaceLimitMs - 1);
+        CHECK(run.View().phase == kRaceRun);
+        run.Tick(28000 + kRaceLimitMs);
+        CHECK(run.View().phase == kRaceOver);
+        run.Start(3, 0);
+        run.Tick(20000);
+        run.Tick(28000);
+        for (int i = 0; i < kRacePoints; ++i) run.Move(1, true, (float)CourseOf(3).point[i].x, (float)CourseOf(3).point[i].z, 90000, 0);
+        run.Tick(90000 + kRaceLastMs - 1);
+        CHECK(run.View().phase == kRaceRun);
+        run.Gone(0);
+        run.Tick(90000 + kRaceLastMs - 1);
+        CHECK(run.View().phase == kRaceRun && run.View().gone == 1);
+        run.Tick(90000 + kRaceLastMs);
+        CHECK(run.View().phase == kRaceOver);
+        // everybody left has finished: over at once
+        run.Start(3, 0);
+        for (int n = 0; n < 3; ++n) run.Move(n, n < 2, 0.f, 0.f, 0, 0);
+        run.Tick(20000);
+        run.Tick(28000);
+        for (int i = 0; i < kRacePoints; ++i) run.Move(1, true, (float)CourseOf(3).point[i].x, (float)CourseOf(3).point[i].z, 90000, 0);
+        run.Tick(90001);
+        CHECK(run.View().phase == kRaceRun && run.View().entrants == 3);
+        run.Gone(0);
+        run.Tick(90002);
+        CHECK(run.View().phase == kRaceOver);
+        // the number of a race is never 0
+        for (int i = 0; i < 300; ++i) {
+            run.Start(1, 0);
+            CHECK(run.View().id != 0);
+        }
+    }
+    // the order of the drivers
+    {
+        RaceView v = {};
+        v.id = 1; v.course = 1; v.phase = kRaceRun; v.entrants = 15;
+        const RaceCourse::Point* p = CourseOf(1).point;
+        v.passed[0] = 3; v.passed[1] = kRacePoints; v.took[1] = 90000; v.passed[2] = 3; v.passed[3] = kRacePoints; v.took[3] = 80000;
+        const float x[4] = {(float)p[3].x + 500.f, 0.f, (float)p[3].x + 100.f, 0.f}, z[4] = {(float)p[3].z, 0.f, (float)p[3].z, 0.f};
+        bool known[4] = {true, true, true, true};
+        int order[4];
+        CHECK(RaceOrder(v, x, z, known, order) == 4 && order[0] == 3 && order[1] == 1 && order[2] == 2 && order[3] == 0);
+        known[2] = false;
+        CHECK(RaceOrder(v, x, z, known, order) == 4 && order[2] == 0 && order[3] == 2);
+        v.passed[2] = 4;
+        CHECK(RaceOrder(v, x, z, known, order) == 4 && order[2] == 2);
+        v.entrants = 5;
+        CHECK(RaceOrder(v, x, z, known, order) == 2 && order[0] == 2 && order[1] == 0);
+    }
+    // whole races over the wire: the server, two callers who drive and one on foot
+    for (int pass = 0; pass < 4; ++pass) {
+        const int course = pass % 3 + 1;
+        StartSession(3, pass == 1);
+        Node& host = g_n[0];
+        RaceView v;
+        int32_t clock;
+        CHECK(!host.S().Race(&v, &clock, g_now) && !g_n[1].S().Race(&v, &clock, g_now));
+        CHECK(g_n[1].S().Act(kActRace, 0, g_now, 1) == Session::kActNoRight && host.S().Act(kActRace, 0, g_now, 4) == Session::kActNoRight);
+        for (int n = 0; n < 3; ++n) AtStart(g_n[n], course, n);
+        Rounds(4);
+        if (pass == 2) {  // an administrator among the callers calls it
+            CHECK(host.S().SetAdmin(2, true));
+            Rounds(3);
+            CHECK(g_n[2].S().Act(kActRace, 0, g_now, (uint32_t)course) == Session::kActSent);
+            Rounds(2);
+        } else {
+            CHECK(host.S().Act(kActRace, 0, g_now, (uint32_t)course) == Session::kActDone);
+        }
+        Rounds(8);
+        for (int n = 0; n < 4; ++n) {
+            CHECK(News(g_n[n], NetEvent::kRaceCalled) == 1 && g_n[n].Last(NetEvent::kRace)->b == course);
+            CHECK(g_n[n].S().Race(&v, &clock, g_now) && v.phase == kRaceGather && v.course == course && clock < -(int32_t)kRaceGridMs);
+        }
+        Rounds(400);
+        for (int n = 0; n < 4; ++n) {
+            CHECK(News(g_n[n], NetEvent::kRaceLined) == 1 && g_n[n].S().Race(&v, &clock, g_now) && v.phase == kRaceGrid && v.entrants == 7);
+            int32_t theirs;
+            CHECK(host.S().Race(&v, &theirs, g_now) && abs(theirs - clock) <= 50);
+        }
+        for (int guard = 0; guard < 300 && !News(host, NetEvent::kRaceGo); ++guard) Rounds(1);
+        CHECK(News(host, NetEvent::kRaceGo) == 1 && host.S().Race(&v, &clock, g_now) && clock >= 0 && clock <= 100);
+        Driver d[3];
+        const float speed[3] = {10.f, 14.f, 12.f};
+        for (int n = 0; n < 3; ++n) d[n].speed = speed[n];
+        if (pass == 3) d[0].speed = 0.f;  // one never moves
+        for (int guard = 0; guard < 4000 && !News(host, NetEvent::kRaceEnded); ++guard) {
+            for (int n = 0; n < 3; ++n) d[n].Go(course, &g_n[n].mine);
+            const int done = News(host, NetEvent::kRaceDone);
+            Rounds(1);
+            if (News(host, NetEvent::kRaceDone) > done && host.S().Race(&v, &clock, g_now)) {  // the time is the server's clock at the finish
+                const int who = host.Last(NetEvent::kRace)->a == NetEvent::kRaceDone ? host.Last(NetEvent::kRace)->who : -1;
+                CHECK(who < 0 || abs((int)v.took[who] - clock) <= 150);
+            }
+            if (guard == 300) {  // on the way everybody sees the same order
+                int order[4];
+                for (int n = 0; n < 4; ++n) CHECK(g_n[n].S().Race(&v, &clock, g_now) && g_n[n].S().RacePlaces(v, order) == 3 && order[0] == 1 && order[1] == 2 && order[2] == 0);
+            }
+            if (pass == 3 && guard == 1200) g_n[1].on = g_n[1].on && !News(host, NetEvent::kRaceDone, 1);
+        }
+        Rounds(6);
+        for (int n = 0; n < 4; ++n) {
+            if (!g_n[n].on) continue;
+            CHECK(News(g_n[n], NetEvent::kRaceGo) == 1 && News(g_n[n], NetEvent::kRaceEnded) == 1 && News(g_n[n], NetEvent::kRaceOff) == 0);
+            for (int k = 0; k < 3; ++k) CHECK(News(g_n[n], NetEvent::kRaceDone, k) == (d[k].speed > 0.f ? 1 : 0));
+            CHECK(News(g_n[n], NetEvent::kRaceDone, 3) == 0);
+            RaceView w;
+            CHECK(host.S().Race(&v, &clock, g_now) && g_n[n].S().Race(&w, &clock, g_now) && !memcmp(v.took, w.took, sizeof v.took) && w.phase == kRaceOver && RaceViewOk(w));
+            CHECK(v.took[1] && v.took[2] && v.took[1] < v.took[2] && (pass == 3 ? !v.took[0] : v.took[2] < v.took[0]));
+        }
+        Rounds(400);
+        for (int n = 0; n < 4; ++n) CHECK(!g_n[n].on || (!g_n[n].S().Race(&v, &clock, g_now) && News(g_n[n], NetEvent::kRaceOff) == 0));
+        const size_t quiet = g_sent.size();
+        Rounds(100);
+        CHECK(CountSent(quiet, kRaceMark) == 0);  // no race: not a word about it
+    }
+    // called off, called anew, a driver who leaves, one who comes in the middle, a server that falls silent
+    {
+        StartSession(3);
+        Node& host = g_n[0];
+        RaceView v;
+        int32_t clock;
+        for (int n = 0; n < 3; ++n) AtStart(g_n[n], 1, n);
+        Rounds(4);
+        host.S().Act(kActRace, 0, g_now, 1);
+        Rounds(100);
+        host.S().Act(kActRace, 0, g_now, 0);
+        Rounds(30);
+        for (int n = 0; n < 4; ++n) CHECK(!g_n[n].S().Race(&v, &clock, g_now) && News(g_n[n], NetEvent::kRaceOff) == 1);
+        host.S().Act(kActRace, 0, g_now, 1);
+        Rounds(50);
+        host.S().Act(kActRace, 0, g_now, 2);  // another one instead
+        Rounds(20);
+        for (int n = 0; n < 4; ++n) CHECK(g_n[n].S().Race(&v, &clock, g_now) && v.course == 2 && clock < -26000 && News(g_n[n], NetEvent::kRaceCalled) == 3);
+        // a passenger and somebody elsewhere take no part
+        g_n[1].mine.passenger = true;
+        g_n[2].mine.zone[0] = 5;
+        Rounds(560);
+        CHECK(host.S().Race(&v, &clock, g_now) && v.phase == kRaceRun && v.entrants == 1);
+        g_n[3].S().Leave(g_now);
+        Rounds(10);
+        g_n[3].events.clear();
+        g_n[3].S().Join(host.ip, host.port, g_now);
+        Rounds(20);
+        CHECK(g_n[3].S().Race(&v, &clock, g_now) && v.phase == kRaceRun && News(g_n[3], NetEvent::kRaceCalled) == 0 && News(g_n[3], NetEvent::kRaceGo) == 0);
+        // forged: without the key, from elsewhere, with numbers that cannot be; and a caller cannot send the server one
+        const Datagram real = LastSent(0, 2, kRaceMark);
+        WireRace w;
+        memcpy(&w, real.data, sizeof w);
+        const auto refused = [&](WireRace f, uint32_t ip, uint16_t port) {
+            RaceView before, after;
+            int32_t a, b;
+            g_n[2].S().Race(&before, &a, g_now);
+            Inject(g_n[2], &f, sizeof f, ip, port);
+            g_n[2].S().Race(&after, &b, g_now);
+            g_now += 200;
+            return !memcmp(&before, &after, sizeof before) && a == b;
+        };
+        WireRace f = w;
+        f.passed[0] = 5;
+        f.key ^= 1u;
+        CHECK(refused(f, host.ip, host.port));
+        f.key = w.key;
+        CHECK(refused(f, g_n[1].ip, g_n[1].port));
+        f = w; f.course = 4; CHECK(refused(f, host.ip, host.port));
+        f = w; f.course = 0; CHECK(refused(f, host.ip, host.port));
+        f = w; f.id = 0; CHECK(refused(f, host.ip, host.port));
+        f = w; f.phase = 9; CHECK(refused(f, host.ip, host.port));
+        f = w; f.entrants = 0xFF; CHECK(refused(f, host.ip, host.port));
+        f = w; f.passed[0] = 200; CHECK(refused(f, host.ip, host.port));
+        f = w; f.passed[0] = kRacePoints; CHECK(refused(f, host.ip, host.port));  // at the finish without a time
+        f = w; f.took[0] = 5; CHECK(refused(f, host.ip, host.port));              // a time without the finish
+        f = w; f.passed[3] = 2; CHECK(refused(f, host.ip, host.port));            // a point of somebody who takes no part
+        f = w; f.passed[0] = 15; f.took[0] = 0xFFFFFFFFu; CHECK(refused(f, host.ip, host.port));
+        f = w; f.passed[0] = 3; f.clock = 0x7FFFFFFF; CHECK(refused(f, host.ip, host.port));
+        f = w; f.passed[0] = 3; f.clock = -100000; CHECK(refused(f, host.ip, host.port));
+        f = w; f.phase = kRaceGather; CHECK(refused(f, host.ip, host.port));      // back in time
+        const RaceView hostView = (host.S().Race(&v, &clock, g_now), v);
+        WireRace up = w;
+        up.phase = kRaceOver;
+        up.key = LastSent(2, 0, kStateMark).size ? [&] { WireState st; const Datagram d = LastSent(2, 0, kStateMark); memcpy(&st, d.data, sizeof st); return st.key; }() : 0u;
+        Inject(host, &up, sizeof up, g_n[2].ip, g_n[2].port);
+        CHECK(host.S().Race(&v, &clock, g_now) && !memcmp(&v, &hostView, sizeof v));
+        // a real one overtaken by a later one takes no point back
+        g_n[0].mine.carPos[0] = (float)CourseOf(2).point[0].x;
+        g_n[0].mine.carPos[2] = (float)CourseOf(2).point[0].z;
+        Rounds(10);
+        CHECK(g_n[2].S().Race(&v, &clock, g_now) && v.passed[0] == 1);
+        CHECK(refused(w, host.ip, host.port));
+        // a flood of them is cut short
+        for (int i = 0; i < 500; ++i) {
+            w.passed[0] = 1;
+            Inject(g_n[2], &w, sizeof w, host.ip, host.port);
+        }
+        w.passed[0] = 2;
+        Inject(g_n[2], &w, sizeof w, host.ip, host.port);
+        CHECK(g_n[2].S().Race(&v, &clock, g_now) && v.passed[0] == 1);
+        // silence: after four seconds there is no race for the caller
+        host.on = false;
+        Rounds(70);
+        CHECK(g_n[2].S().Race(&v, &clock, g_now));
+        Rounds(20);
+        CHECK(!g_n[2].S().Race(&v, &clock, g_now));
+    }
+    // the driver in front leaves: the race goes on without him, and whoever takes his number drives no race of his
+    {
+        StartSession(3);
+        Node& host = g_n[0];
+        RaceView v;
+        int32_t clock;
+        for (int n = 1; n < 3; ++n) AtStart(g_n[n], 3, n);
+        Rounds(4);
+        host.S().Act(kActRace, 0, g_now, 3);
+        Rounds(570);
+        CHECK(host.S().Race(&v, &clock, g_now) && v.phase == kRaceRun && v.entrants == 6);
+        g_n[1].S().Leave(g_now);
+        Rounds(8);
+        CHECK(host.S().Race(&v, &clock, g_now) && v.phase == kRaceRun && v.gone == 2);
+        g_n[4].S().Join(host.ip, host.port, g_now);
+        AtStart(g_n[4], 3, 1);
+        g_n[4].mine.carPos[0] = (float)CourseOf(3).point[0].x;
+        g_n[4].mine.carPos[2] = (float)CourseOf(3).point[0].z;
+        Rounds(20);
+        CHECK(g_n[4].S().me() == 1 && host.S().Race(&v, &clock, g_now) && v.passed[1] == 0);
+        g_n[2].S().Leave(g_now);
+        Rounds(8);
+        CHECK(host.S().Race(&v, &clock, g_now) && v.phase == kRaceOver);
+        // a session that ends takes its race with it
+        host.S().Host(g_now);
+        CHECK(!host.S().Race(&v, &clock, g_now));
     }
 }
 
@@ -2335,6 +2696,7 @@ int main() {
     ForgeryTests();
     AdminTests();
     FightTests();
+    RaceTests();
 
     if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }
     printf("netproto: all checks passed\n");

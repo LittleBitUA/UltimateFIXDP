@@ -657,6 +657,18 @@ bool NetTakeHit(int* by, int* item, int* rays);  // the next hit that came for Y
 void NetDowned(int by);                          // York was beaten by that player
 void NetFightFigure(u8* doll, int who, bool on);
 void NetFightStep(u8* player);
+// The races (net_race.cpp; netrace.h has the rules, the server judges).
+struct NetRaceNow {
+    net::RaceView v;
+    int clock;        // milliseconds since the start, below zero until it
+    int me;           // this game's number
+    int order[net::kMaxPlayers], count;  // the drivers from the first to the last
+};
+bool NetRace(NetRaceNow* out);                   // false = no race
+void NetRaceStep(u8* car);                       // the player's update: `car` = the one York drives
+bool NetRaceFrame();                             // each frame; true = NetRaceDraw has something to show
+void NetRaceDraw();
+void WaypointLend(const float* place);           // waypoint.cpp: the waypoint is a race's until null gives it back
 // The time and the weather an administrator chose (net_world.cpp): kept until York is in free play. minute 0..1439;
 // weather 1..3, 4 = the game's own.
 void NetDaySet(int minute);

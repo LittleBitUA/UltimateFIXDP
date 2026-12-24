@@ -19,6 +19,9 @@
 // gone, and answers each hit with a pistol shot a second later. On foot it also shoots at the player it follows every eight
 // seconds, so that being hit can be tried even when hitting does not work.
 //
+// A bot with a car (--car) takes part in the races (/race 1, 2, 3): it drives from point to point in straight lines, --speed N
+// units a second (150 = 54 km/h). A --host bot calls one itself with --race N, five seconds after it has a caller.
+//
 // --loss N: N per cent of datagrams are dropped both ways.
 // It prints what it hears every five seconds: every other player's place, the ping and the loss, and the chat lines.
 #ifdef _WIN32
@@ -118,6 +121,8 @@ struct Bot {
     bool haveCentre = false;
     int health = 100, shootAt = -1;
     unsigned shootWhen = 0, safeUntil = 0, ownShot = 0;
+    int raceId = 0, raceNext = 0;    // the race it drives, and the point it drives to
+    float raceAt[3] = {0.f, 0.f, 0.f}, raceYaw = 0.f, raceSpeed = 150.f;
 
     bool Heard(int n) const { return session.Heard(n); }
     // The York it copies and circles: the server's for one that joined, the first caller heard for a server.
@@ -169,6 +174,12 @@ struct Bot {
             case NetEvent::kAct: printf("%s: player %d did act %d (%d)\n", tag, e.who, e.a, e.b); break;
             case NetEvent::kFire: printf("%s: friendly fire is %s\n", tag, e.a ? "on" : "off"); break;
             case NetEvent::kDaySet: printf("%s: the time was set to %d:%02d\n", tag, e.a / 60, e.a % 60); break;
+            case NetEvent::kRace: {
+                static const char* const news[6] = {"is called on circuit", "the cars go to the grid", "the start", "finished", "is over", "is off"};
+                if (e.a == NetEvent::kRaceDone) printf("%s: race: player %d finished in %d ms\n", tag, e.who, e.b);
+                else printf("%s: race: %s %d\n", tag, news[e.a >= 0 && e.a < 6 ? e.a : 0], e.b);
+                break;
+            }
             case NetEvent::kSky: printf("%s: the weather was set to %d\n", tag, e.a); break;
             case NetEvent::kDown: printf("%s: player %d was beaten by player %d\n", tag, e.who, e.a); break;
             case NetEvent::kHit: {
@@ -307,12 +318,57 @@ struct Bot {
                 mine.carPos[0] += aside;
             }
         }
+        // Bots alone have nobody to take the place from: their cars are in the town.
+        if (car && mine.zone[0] == kNowhere) for (uint32_t& z : mine.zone) z = 0;
+        if (car) Race(&mine, heard ? last.pos[1] : 0.f, now, dt);
         if (!heard && !host) NowhereYet(&mine);  // (a walker has no circle to walk before it has heard the York it circles)
         if (kind == kCircle && session.Fire()) mine.weapon = 22;
         mine.suit = Suit(last.suit);
         uint16_t name[16];
         Text16(name, nick, 16);
         session.SendState(mine, name, now, now);
+    }
+
+    // A bot with a car drives the race: from the grid in straight lines from point to point (it knows no walls), a little slower
+    // than a good driver, each bot at its own speed.
+    void Race(NetPeerState* mine, float height, unsigned now, float dt) {
+        RaceView v;
+        int32_t clock;
+        const int me = session.me();
+        if (!session.Race(&v, &clock, now) || !RaceIn(v, me) || (v.phase != kRaceGrid && v.phase != kRaceRun)) {
+            raceId = 0;
+            return;
+        }
+        const RaceCourse& c = CourseOf(v.course);
+        if (raceId != v.id) {
+            raceId = v.id;
+            raceNext = 0;
+            RaceGrid(v.course, RaceSlot(v.entrants, me), sinf(c.yaw), cosf(c.yaw), raceAt);
+            raceYaw = c.yaw;
+            printf("%s: on the grid of circuit %d, place %d\n", tag, v.course, RaceSlot(v.entrants, me) + 1);
+        }
+        const float speed = raceSpeed + 12.f * (float)me;
+        float left = clock >= 0 ? speed * (dt < 0.2f ? dt : 0.2f) : 0.f;
+        const bool moves = left > 0.f && raceNext < kRacePoints;
+        while (left > 0.f && raceNext < kRacePoints) {
+            const RaceCourse::Point& p = c.point[raceNext];
+            const float dx = (float)p.x - raceAt[0], dz = (float)p.z - raceAt[2], d = sqrtf(dx * dx + dz * dz);
+            if (d <= left) {
+                ++raceNext;
+                left -= d;
+                continue;
+            }
+            raceYaw = atan2f(dx, dz);
+            raceAt[0] += dx / d * left;
+            raceAt[2] += dz / d * left;
+            raceAt[1] += ((p.y ? (float)p.y : height) - raceAt[1]) * (left / d);
+            left = 0.f;
+        }
+        for (int i = 0; i < 3; ++i) mine->pos[i] = mine->carPos[i] = raceAt[i];
+        mine->yaw = mine->carRot[1] = raceYaw;
+        mine->carSpeed = moves ? speed : 0.f;
+        mine->carSteer = 0.f;
+        mine->carLamps = moves ? 0x10u : 0x90u;
     }
 
     void Fight(unsigned now) {
@@ -361,12 +417,15 @@ int main(int argc, char** argv) {
 #endif
     bool host = false, fire = false;
     Kind first = kDouble;
-    int seconds = 0, port = 47900, players = 1;
+    int seconds = 0, port = 47900, players = 1, race = 0;
+    float speed = 150.f;
     const char* address = nullptr;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--host")) { host = true; if (i + 1 < argc && argv[i + 1][0] != '-') port = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--car")) first = kCar;
         else if (!strcmp(argv[i], "--ff")) fire = true;
+        else if (!strcmp(argv[i], "--race") && i + 1 < argc) race = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--circle")) first = kCircle;
         else if (!strcmp(argv[i], "--clock") && i + 1 < argc) { int h = 0, m = 0; if (sscanf(argv[++i], "%d:%d", &h, &m) >= 1) g_clockStart = (h % 24) * 3600 + (m % 60) * 60; }
         else if (!strcmp(argv[i], "--weather") && i + 1 < argc) g_weather = atoi(argv[++i]) & 15;
@@ -392,6 +451,7 @@ int main(int argc, char** argv) {
         bot.start = bot.lastStep = bot.lastChat = bot.lastAny = start;
         bot.angle = (float)b * 2.1f;        // each on its own part of the circle
         bot.aside = b ? -30.f : 30.f;
+        bot.raceSpeed = speed;
         if (host) snprintf(bot.nick, sizeof bot.nick, "HostBot");
         else if (b) snprintf(bot.nick, sizeof bot.nick, "Bot%d", b + 1);
         if (players > 1) snprintf(bot.tag, sizeof bot.tag, "netbot %d", b + 1);
@@ -446,6 +506,10 @@ int main(int argc, char** argv) {
             bot.Send(now);
             bot.Chat(now);
             bot.Fight(now);
+            if (host && race && bot.Follow() >= 0 && now - start > 5000u) {
+                bot.session.Act(kActRace, 0, now, (uint32_t)race);
+                race = 0;
+            }
             anyLeft = true;
         }
         if (!anyLeft) break;

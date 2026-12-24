@@ -11,7 +11,7 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop };
 struct Hit { float x, y, w, h; int action, row; };
 Hit g_hits[40];
 int g_hitCount = 0;
@@ -148,6 +148,10 @@ void Do(int action, int row) {
             break;
         case kJoinAddress: Join(g_address); break;
         case kLeave: Focus(-1); NetLeave(); StopBot(); break;
+        case kRace1:
+        case kRace2:
+        case kRace3: Focus(-1); NetAct(net::kActRace, 0, (u32)(action - kRace1 + 1)); break;
+        case kRaceStop: Focus(-1); NetAct(net::kActRace, 0, 0); break;
         case kFire: Focus(-1); NetAct(NetFire() ? net::kActFireOff : net::kActFireOn, 0); break;
         case kRefresh: NetDiscover(); g_askedAt = GetTickCount(); break;
         case kMirror: Focus(-1); if (g_cfg.netTest) NetMirrorStart(); break;
@@ -338,6 +342,17 @@ void NetPage(float left, float top, float right, float bottom) {
     // ---- by address
     Field(T(L"Адреса сервера", L"Server address"), g_address, L"10.0.0.2", left, y, col * 2 + gap, 2, kFocusAddress);
     if (mode == kNetOff) Button(T(L"Підключитись", L"Join"), left + (col + gap) * 2, y + 20, kJoinAddress);
+    else if (NetAmAdmin()) {
+        NetRaceNow race;
+        float x = left + (col + gap) * 2;
+        DrawText(T(L"Перегони для всіх", L"A race for everybody"), x, y, kMuted, 13);
+        if (NetRace(&race) && race.v.phase != net::kRaceOver) Button(T(L"Зупинити перегони", L"Stop the race"), x, y + 20, kRaceStop);
+        else {
+            x += Button(T(L"Траса 1", L"Circuit 1"), x, y + 20, kRace1) + 8;
+            x += Button(T(L"Траса 2", L"Circuit 2"), x, y + 20, kRace2) + 8;
+            Button(T(L"Траса 3", L"Circuit 3"), x, y + 20, kRace3);
+        }
+    }
     y += 20 + kFieldH + 8;
     if (g_error[0] && now - g_errorAt < 6000) DrawFitted(g_error, left, y, 0xFFFF8A8A, 13, w);
     y += 22;

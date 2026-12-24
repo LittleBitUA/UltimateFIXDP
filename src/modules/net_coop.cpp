@@ -429,7 +429,30 @@ void Events(DWORD now) {
                        lock ? L"The server lets no new players in now." : ban ? L"This server does not let you in any more." : L"You can come back in half a minute.", 8);
             break;
         }
+        case NetEvent::kRace: {
+            const bool eng = g_cfg.language == 1;
+            if (e.a == NetEvent::kRaceCalled) {
+                Log("race: circuit %d is called", e.b);
+                wsprintfW(uk, eng ? L"* A race on circuit %d: be at the wheel in the town, the start is near" : L"* Перегони, траса %d: сядьте за кермо в місті, скоро старт", e.b);
+                ChatOwn(uk);
+            } else if (e.a == NetEvent::kRaceDone) {
+                const wchar_t* who = e.who == g_s.me() ? g_cfg.netNick : name;
+                Log("race: player %d finished in %d ms", e.who, e.b);
+                wsprintfW(uk, eng ? L"* %s finished: %d:%02d.%d" : L"* %s: фініш за %d:%02d.%d", who, e.b / 60000, e.b / 1000 % 60, e.b / 100 % 10);
+                ChatOwn(uk);
+            } else if (e.a == NetEvent::kRaceOff) {
+                Log("race: called off, or nobody was at the wheel");
+                ChatOwn(eng ? L"* There is no race" : L"* Перегони не відбулися");
+            } else {
+                Log("race: %s", e.a == NetEvent::kRaceLined ? "the cars go to the grid" : e.a == NetEvent::kRaceGo ? "the start" : "over");
+            }
+            break;
+        }
         case NetEvent::kAct: {
+            if (e.a == net::kActRace) {  // (kRace tells it)
+                Log("multiplayer: player %d %s", e.who, e.b ? "called a race" : "called the race off");
+                break;
+            }
             static const wchar_t* const didUk[11] = {L"", L"вигнано", L"заблоковано", L"без чату", L"знову в чаті", L"Вхід закрито", L"Вхід відкрито",
                                                      L"Вогонь по своїх увімкнено", L"Вогонь по своїх вимкнено", L"", L""};
             static const wchar_t* const didEn[11] = {L"", L"kicked", L"banned", L"muted", L"unmuted", L"The door is closed", L"The door is open",
@@ -938,6 +961,15 @@ bool NetFire() { return g_mode >= kNetHost && g_s.Fire(); }
 bool NetStrike(int who, int item, int rays) {
     Lock lock;
     return g_mode >= kNetHost && g_s.Strike(who, item, rays, GetTickCount());
+}
+bool NetRace(NetRaceNow* out) {
+    Lock lock;
+    int32_t clock = 0;
+    if (g_mode < kNetHost || !g_s.Race(&out->v, &clock, GetTickCount())) return false;
+    out->clock = clock;
+    out->me = g_s.me();
+    out->count = g_s.RacePlaces(out->v, out->order);
+    return true;
 }
 bool NetTakeHit(int* by, int* item, int* rays) {
     Lock lock;

@@ -729,7 +729,7 @@ For mods, `dpquest` is one of the allowed kinds of file and `quests` one of the 
 
 **Change of 2026-12-24: the guarded connection, protocol 9** (first run in a game the same day; the session logic is tested on the development machine, see the end of this part).
 
-*What the connection carries.* Datagrams of eight fixed sizes (state 192 bytes, chat line 208, list question 96, list answer 92, goodbye 16, key 24, and since the administrators below an act of 20 and the players' list of 36) made of numbers and short texts. There is no message that carries a file, a path, a script or a command in words (an administrator's act is one of six fixed numbers), and nothing received is written to disk (except cleaned names in the log), loaded or run. What is left to guard is what a hostile number, text or flood could make the receiving game do.
+*What the connection carries.* Datagrams of eight fixed sizes (state 192 bytes, chat line 208, list question 96, list answer 92, goodbye 16, key 24, and since the administrators below an act of 20 and the players' list of 36) made of numbers and short texts. There is no message that carries a file, a path, a script or a command in words (an administrator's act is one of eleven fixed numbers; the hits and the races at the end of this section added two datagrams of numbers, 28 and 40 bytes), and nothing received is written to disk (except cleaned names in the log), loaded or run. What is left to guard is what a hostile number, text or flood could make the receiving game do.
 
 - **One session core.** `net::Session` in `src/netproto.h` decides everything about a datagram: whether it is taken, what it changes, what is answered. The game (`net_coop.cpp`) and the stand-in player (`tools/netbot.cpp`) only move bytes between it and their sockets, so the tests exercise the game's own path.
 - **Keys.** A server makes a random 128-bit secret for each session. The key of an address is the SipHash-2-4 of that address under the secret, so the server stores nothing for addresses that have not proved they receive there. The first state of a caller comes without a key; the server answers with the key alone and uses nothing of the state. Everything after that must carry it. The other way round the caller picks a key and the server must repeat it. Somebody who knows the addresses but cannot read the traffic can neither speak for a player nor end the session.
@@ -771,7 +771,7 @@ For mods, `dpquest` is one of the allowed kinds of file and `quests` one of the 
 | Who | Commands |
 | --- | --- |
 | everybody | `/nick name`, `/skin 1..20`, `/switch`, `/players`, `/tp player`, `/clear`, `/help` |
-| administrators and the server's player | `/kick`, `/ban`, `/mute`, `/unmute` and a player; `/lock`, `/unlock` |
+| administrators and the server's player | `/kick`, `/ban`, `/mute`, `/unmute` and a player; `/lock`, `/unlock`; `/ff`, `/time`, `/weather`, `/race` (see the end) |
 | the server's player alone | `/admin player` (a second time takes the right back), `/bans`, `/unban number` |
 
 `/switch` uses the game's own change of the playable character (`FUN_0044F360`, the "Play as" row of the Cheats page) between York and the last kind of that row. The other games see it, because the suit row they receive already carries the kind (`+10`). The game writes the kind into the save, and the chat says so.
@@ -786,3 +786,19 @@ A player is named by the number in the list or by the beginning of the name. Whi
 **Seen working in a game** (test25, 2026-12-24, one player with stand-in players): the list on Tab and `/kick`. The stand-in players wore the player's own suit until then; each has one of its own now.
 
 *How it was tested.* The new rules have tests of their own, with forged and played-back datagrams, under the sanitizers. Each rule was weakened in a copy to see a test fail. Three did not fail by themselves, because a second check stands behind each of them: the right is looked up twice, the server's player is also protected by having no seat, and the right is also cleared when a seat is given out.
+
+**Friendly fire, the time, the weather and races** (after 0.8.38, not run in a game yet). The protocol number stays 9; a game of 0.8.38 ignores the new datagrams. All of these are for the server's player and administrators, and the act that travels is one of eleven fixed numbers with one small value.
+
+- **`/ff`** (`src/modules/net_fight.cpp`). A shot or a blow that lands on another player's figure goes to the server as numbers: who, the weapon, how many rays. The server checks the distance, the place, the pace of the hits and whether friendly fire is on, and passes it to the one who was hit; that player's own game works out the damage. Being beaten is never a Game Over.
+- **`/time 18:30`, `/time stop`, `/time go`, `/weather clear|cloudy|rain|game`** (`src/modules/net_world.cpp`). The server's own game changes, and the others follow it as before (`[Coop] NetWorldSync`).
+- **`/race 1|2|3`, `/race stop`**, and buttons on the page. The three circuits are the game's own, with its own start places and its 14 markers and finish. In straight lines from marker to marker they are about 1.4, 1.8 and 2.6 km; the roads are longer.
+
+*How a race runs* (`src/netrace.h`, the same code in the game, the stand-in player and the tests). It is called, and 20 seconds are given to sit down at the wheel in the town. Whoever sits there then takes part: the cars go to a grid of two by two and are held for 8 seconds. After the start only the server judges. It takes the car places out of the players' ordinary states and counts a marker when the way driven between two states comes within 150 units (about 15 m) of it. A leap of 600 units or more is no driving, and on foot nothing counts. The player's ping is taken off the finishing time. The race ends when everybody is there or gone, 90 seconds after the first at the finish, or after 10 minutes. The server sends where the race stands four times a second (`net::WireRace`, 40 bytes, numbers only). A caller drops a race the server has not mentioned for 4 seconds.
+
+*What the game does not do.* Its race scripts are never started, so no flag, reward or time of a race gets into the save. The mod's own time limits are used, because those of the scripts were not decoded.
+
+*Holding a car on the grid* (`src/modules/net_race.cpp`), read in the code and not tried: `FUN_00541760` writes the place and angles; bits `20000400h` of `car+434h` make the car's update `FUN_005502C0` free its physics and lay it on the ground, and with the byte `car+12F0h` at 0 it stands idle. Bit `8000000h`, which York raises when he takes the wheel (`FUN_004DCED0`), builds the physics again. The same step lets the car go when the session ends in the middle of the count.
+
+*Where the circuits come from.* The race scripts name destinations by number. A destination is a record of type `4A7h` in `UPDATA/XOP/00_00.XOP`; its number is the dword at `block 3 + record[+38h] + name length (the byte at +7 there) + 14h` (code at `0x5B1822`). There are 140, all numbers different.
+
+*How it was tested.* The rules have tests under the sanitizers, with forged datagrams and players who leave; 41 rules were weakened one at a time in a copy, and each time a test failed. Three stand-in players raced each circuit over real sockets, one with 10 % of datagrams lost, and all three reported the same order and times. The stand-ins drive in straight lines, through houses.

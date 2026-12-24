@@ -394,6 +394,47 @@ constexpr int kMaxObjectives = 16;
 
 }  // namespace
 
+// A race of the multiplayer takes the waypoint for its next point; null gives the player's own back as it was. Called every frame:
+// the place is written only when it is another one, so the waypoint key still takes it away.
+void WaypointLend(const float* place) {
+    static bool lent = false, wasActive = false;
+    static float was[3], now[3];
+    static int wasArea = 0, wasFloor = 0, wasNode = -1;
+    if (!place) {
+        if (!lent) return;
+        lent = false;
+        g_x = was[0];
+        g_y = was[1];
+        g_z = was[2];
+        g_area = wasArea;
+        g_floor = wasFloor;
+        g_objNode = wasNode;
+        g_active = wasActive;
+        return;
+    }
+    if (!g_installed || !g_cfg.waypoint) return;
+    const bool other = !lent || now[0] != place[0] || now[2] != place[2];
+    if (!lent) {
+        lent = true;
+        was[0] = g_x;
+        was[1] = g_y;
+        was[2] = g_z;
+        wasArea = g_area;
+        wasFloor = g_floor;
+        wasNode = g_objNode;
+        wasActive = g_active;
+    }
+    if (other) {
+        for (int i = 0; i < 3; ++i) now[i] = place[i];
+        g_x = place[0];
+        g_z = place[2];
+        RememberArea();
+        g_objNode = -1;
+        g_active = true;
+    }
+    g_y = place[1] != 0.f ? place[1] : g_lastPy;
+}
+
 // The waypoint goes to the game's current objective; when it already stands on one, to the next one. False when the map has none.
 bool WaypointToObjective() {
     if (!g_installed || !g_cfg.waypoint) return false;
