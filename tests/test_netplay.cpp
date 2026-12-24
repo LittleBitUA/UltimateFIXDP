@@ -294,6 +294,29 @@ int main() {
     CHECK(Trigger(g_sim[1], kScripts[0]));
     Step(10);
     CHECK(g_sim[0].play.At(0).ended && g_sim[0].play.At(1).phase == StoryPlay::kRunning && !g_sim[0].play.At(1).ended);
+    // the skip and the end of a scene arrive together: the mirror is passed over all the same
+    Begin();
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    Step(20);
+    {
+        int own = -1, mirror = -1;
+        for (int i = 0; i < StoryPlay::kRuns; ++i) {
+            if (g_sim[0].play.At(i).phase == StoryPlay::kOwn) own = i;
+            if (g_sim[1].play.At(i).phase == StoryPlay::kRunning) mirror = i;
+        }
+        CHECK(own >= 0 && mirror >= 0);
+        CHECK(!g_sim[1].play.SkipsHere(mirror, false) && !g_sim[1].play.SkipsHere(mirror, true));
+        StoryMsg m = {};
+        m.who = 0;
+        m.a = g_sim[1].play.At(mirror).e.serial;
+        bool pass;
+        m.kind = kStEventEnd;
+        g_sim[1].play.Take(m, g_now, &pass);
+        CHECK(!g_sim[1].play.SkipsHere(mirror, false) && g_sim[1].play.SkipsHere(mirror, true));
+        m.kind = kStEventSkip;
+        g_sim[1].play.Take(m, g_now, &pass);
+        CHECK(g_sim[1].play.SkipsHere(mirror, false));
+    }
     // only his own events are told by a caller whose link broke
     Begin();
     CHECK(Trigger(g_sim[0], kScripts[1]));

@@ -377,6 +377,12 @@ public:
         run_[run].skipped = true;
         Tell(kStEventSkip, run_[run].e.serial);
     }
+    // A mirror's scene: is it passed over now? The word of the skip counts after the end too: both come together when the leader's
+    // script has nothing left to do. `asked` = this player's own button, which is good once the leader is out of it.
+    bool SkipsHere(int run, bool asked) const {
+        if (run < 0 || run_[run].phase != kRunning) return asked;
+        return run_[run].skipped || (run_[run].ended && asked);
+    }
     enum Answer { kValue, kWait, kNever };
     // What the leader decided at the command with this mark. kNever: he is past the end of the event and said nothing of it.
     Answer ValueFor(int run, uint32_t mark, PlayValue* out) {
