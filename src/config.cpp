@@ -785,10 +785,10 @@ static const char kDefaultIni[] =
     "; 1 = the other player is a point of the game's map while he is in the same area: the minimap's arrows point at him and\r\n"
     "; the pause map shows an objective icon where he is (needs [Waypoint] Minimap=1, which is the default).\r\n"
     "NetMinimap=1\r\n"
-    "; EXPERIMENTAL, not seen in the game yet. CoopStory: 1 = a server can play the whole story together (the Online entry of\r\n"
-    "; the main menu); 0 takes the entry and all of its hooks away. CoopFoes: 1 = enemies are common in that story, 0 = each\r\n"
+    "; A TEST, off unless you switch it on. CoopStory: 1 = a server can play the whole story together (the Online entry of\r\n"
+    "; the main menu); 0 = no entry and none of its hooks in the game. CoopFoes: 1 = enemies are common in that story, 0 = each\r\n"
     "; player has enemies of their own; it should be the same for everybody.\r\n"
-    "CoopStory=1\r\n"
+    "CoopStory=0\r\n"
     "CoopFoes=1\r\n";
 
 int g_clampedOutput = 0;
@@ -1354,7 +1354,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.netWeapons = (int)GetPrivateProfileIntW(L"Coop", L"NetWeapons", 1, ini);
     g_cfg.netFire = GetPrivateProfileIntW(L"Coop", L"FriendlyFire", 0, ini) ? 1 : 0;
     g_cfg.netFoes = GetPrivateProfileIntW(L"Coop", L"CoopFoes", 1, ini) ? 1 : 0;
-    g_cfg.netStory = GetPrivateProfileIntW(L"Coop", L"CoopStory", 1, ini) ? 1 : 0;
+    g_cfg.netStory = GetPrivateProfileIntW(L"Coop", L"CoopStory", 0, ini) ? 1 : 0;
     g_cfg.netWorldSync = (int)GetPrivateProfileIntW(L"Coop", L"NetWorldSync", 1, ini) ? 1 : 0;
     g_cfg.netRideCamera = (int)GetPrivateProfileIntW(L"Coop", L"NetRideCamera", 1, ini);
     g_cfg.netMinimap = GetPrivateProfileIntW(L"Coop", L"NetMinimap", 1, ini) != 0;

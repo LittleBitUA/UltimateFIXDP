@@ -2025,7 +2025,8 @@ void InstallNetStory() {
     // Looked at first, all of them: half of these hooks would be worse than none.
     const SiteDef* all[] = {&kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter,
                             &kSiteStorySceneSkip, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryMovieEnter, &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2],
-                            &kSiteStoryPage[3], &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry};
+                            &kSiteStoryPage[3], &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
+                            &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3]};
     for (const SiteDef* s : all)
         if (!BytesMatch(s->va, s->bytes, s->len)) {
             Log("story: %s at %08X differs from DP.exe 1.01b, no co-op story", s->name, s->va);

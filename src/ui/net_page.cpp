@@ -368,6 +368,11 @@ void NetPage(float left, float top, float right, float bottom) {
             const float bw = Button(T(L"Сервер: пройти гру разом", L"Server: play the story together"), left, y, kHostStory);
             DrawFitted(T(L"Експеримент. Те саме є в головному меню гри: «Онлайн».", L"Experimental. The game's main menu has the same: Online."), left + bw + 14, y + 7, kFaint, 13, w - bw - 14);
             y += kButtonH + 8;
+        } else if (!g_cfg.netStory) {  // (off by default: a test)
+            DrawFitted(T(L"Тест: пройти всю гру разом. Увімкніть «Кооператив: пройти гру разом» (Світ → Експериментальне) і перезапустіть гру.",
+                         L"A test: play the whole story together. Switch on \"Co-op: play the story together\" (World → Experimental) and restart the game."),
+                       left, y, kFaint, 13, w);
+            y += 24;
         }
     } else if (!story && NetAmAdmin()) {  // ---- what the server's player and the administrators set for everybody
         const bool fire = NetFire();
