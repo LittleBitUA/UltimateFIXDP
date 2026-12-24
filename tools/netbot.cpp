@@ -119,6 +119,14 @@ struct Bot {
     int ringAt = 0;
     float angle = 0.f, aside = 30.f, radius = 12.f, centre[3] = {0, 0, 0};
     bool haveCentre = false;
+    // The bot's own gun in a fight: York's as he last fired it, a pistol until then. It stops, turns to the one it shoots at, takes
+    // aim for a moment, and the flash comes with the shot that counts.
+    int gunItem = 22, gunStand = 0x2509, gunFire = 0x250A;
+    unsigned aimFrom = 0, aimUntil = 0, firedAt = 0;
+    uint32_t seenShots[kMaxPlayers] = {0};
+    uint32_t shots = 1, fires = 0, hisShots = 0, pastShots = 0, pastSeq = 0;
+    bool aims = false, hisShotsKnown = false;
+    float aimPos[3] = {0.f, 0.f, 0.f}, lastPos[3] = {0.f, 0.f, 0.f};
     int health = 100, shootAt = -1;
     unsigned shootWhen = 0, safeUntil = 0, ownShot = 0;
     int raceId = 0, raceNext = 0;    // the race it drives, and the point it drives to
@@ -224,9 +232,11 @@ struct Bot {
             for (int n = 0; n < kMaxPlayers; ++n) {
                 if (!Heard(n) || session.View(n).seq == lastSeq[n]) continue;
                 lastSeq[n] = session.View(n).seq;
+                Watch(n, session.View(n).last);
                 lastAny = now;
                 ++taken[n];
                 if (n != Follow()) continue;
+                Learn(session.View(n).last);
                 const NetPeerState& last = session.View(n).last;
                 ring[ringAt++ % 64] = {now, last};
                 // Only a motion that goes round. (Whatever he played at that speed was taken before: York got into his car, that
@@ -276,7 +286,7 @@ struct Bot {
             const float wx = cx + r * cosf(angle) - last.pos[0], wz = cz + r * sinf(angle) - last.pos[2];
             waits = wx * wx + wz * wz < 28.f * 28.f;
         }
-        const float speed = waits ? 0.f : car ? 22.f : moves == 1 ? 5.5f : moves == 2 ? 15.f : 0.f;  // units a second, as York's own
+        const float speed = waits || aims ? 0.f : car ? 22.f : moves == 1 ? 5.5f : moves == 2 ? 15.f : 0.f;  // units a second, as York's own
         angle += speed / r * dt;
         mine.pos[0] = cx + r * cosf(angle);
         mine.pos[1] = cy;
@@ -322,7 +332,7 @@ struct Bot {
         if (car && mine.zone[0] == kNowhere) for (uint32_t& z : mine.zone) z = 0;
         if (car) Race(&mine, heard ? last.pos[1] : 0.f, now, dt);
         if (!heard && !host) NowhereYet(&mine);  // (a walker has no circle to walk before it has heard the York it circles)
-        if (kind == kCircle && session.Fire()) mine.weapon = 22;
+        Aim(&mine, now);
         mine.suit = Suit(last.suit);
         uint16_t name[16];
         Text16(name, nick, 16);
@@ -371,15 +381,87 @@ struct Bot {
         mine->carLamps = moves ? 0x10u : 0x90u;
     }
 
+    // Another player fired: says how far beside this bot he was looking (to see that a shot is aimed).
+    void Watch(int n, const NetPeerState& s) {
+        if (s.shots != seenShots[n] && seenShots[n] && !s.inCar) {
+            const float turn = s.yaw - atan2f(lastPos[0] - s.pos[0], lastPos[2] - s.pos[2]);
+            printf("%s: player %d fires, %d degrees beside this bot\n", tag, n, (int)(fabsf(atan2f(sinf(turn), cosf(turn))) * 57.29578f));
+        }
+        seenShots[n] = s.shots;
+    }
+    // How York shoots: his gun, the motion he stands in with it and the one of the shot, taken the moment he fires.
+    void Learn(const NetPeerState& s) {
+        if (hisShotsKnown && s.shots != hisShots && s.weapon >= kFirstGun && s.kind == 0 && s.motion >= 0x2478 && s.motion <= 0x2519 && s.layerOn && s.layerMotion >= 0x2478 &&
+            s.layerMotion <= 0x2519) {
+            gunItem = s.weapon;
+            gunStand = s.motion;
+            gunFire = s.layerMotion;
+        }
+        hisShots = s.shots;
+        hisShotsKnown = true;
+    }
+    void Aim(NetPeerState* mine, unsigned now) {
+        // (the double outside a fight fires the player's shots after him; one count goes on through both)
+        if (kind == kDouble && !session.Fire()) {
+            if (mine->shots - pastShots < 8) shots += mine->shots - pastShots;
+            if (mine->layerSeq != pastSeq) ++fires;
+        }
+        pastShots = mine->shots;
+        pastSeq = mine->layerSeq;
+        mine->shots = shots;
+        aims = false;
+        if (kind != kCar && session.Fire() && !mine->inCar) {
+            // In a fight the double keeps the player's steps but not his gun: his shots, repeated 1.5 s late, went wherever he had aimed.
+            mine->weapon = gunItem;
+            mine->layerOn = mine->waistOn = false;
+            mine->layerMotion = -1;
+            if (mine->motion >= 0x2478 && mine->motion <= 0x2519) {
+                mine->motion = motionFor[0];
+                mine->motionFrame = -1.f;
+            }
+            const int f = shootAt >= 0 ? shootAt : Follow();
+            aims = aimFrom && (int)(now - aimFrom) >= 0 && (int)(aimUntil - now) > 0 && Heard(f);
+            if (aims) {
+                const NetPeerState& at = session.View(f).last;
+                const float* to = at.inCar ? at.carPos : at.pos;
+                for (int i = 0; i < 3; ++i) mine->pos[i] = mine->carPos[i] = aimPos[i];
+                mine->yaw = atan2f(to[0] - aimPos[0], to[2] - aimPos[2]);
+                mine->kind = 0;
+                mine->motion = gunStand;
+                mine->motionFrame = -1.f;
+                mine->motionRate = 1.f;
+                if (firedAt && now - firedAt < 500) {
+                    mine->layerOn = true;
+                    mine->layerMotion = gunFire;
+                }
+            }
+        }
+        mine->layerSeq = fires;
+        if (aims) return;
+        const int since = aimUntil ? (int)(now - aimUntil) : -1;  // (back to where it would be by now, not in one jump)
+        if (since >= 0 && since < 800 && !mine->inCar)
+            for (int i = 0; i < 3; ++i) mine->pos[i] = mine->carPos[i] = aimPos[i] + (mine->pos[i] - aimPos[i]) * ((float)since / 800.f);
+        for (int i = 0; i < 3; ++i) lastPos[i] = mine->pos[i];
+    }
+
     void Fight(unsigned now) {
         const int f = Follow();
-        if (!session.Fire() || f < 0) ownShot = now;
+        if (!session.Fire() || f < 0 || session.View(f).last.inCar) ownShot = now;  // (nobody is shot at in a race)
         else if (kind != kCar && shootAt < 0 && now - ownShot > 8000) {
-            ownShot = shootWhen = now;
+            ownShot = now;
+            shootWhen = now + 700;
             shootAt = f;
+        }
+        if (shootAt >= 0 && !aims && (!aimUntil || (int)(aimUntil - now) <= 0) && (int)(shootWhen - now) <= 700) {  // takes aim where it is now
+            aimFrom = now;
+            aimUntil = shootWhen + 600;
+            for (int i = 0; i < 3; ++i) aimPos[i] = lastPos[i];
         }
         if (shootAt < 0 || (int)(now - shootWhen) < 0) return;
         printf("%s: shoots at player %d%s\n", tag, shootAt, session.Strike(shootAt, 22, 1, now) ? "" : " (does not count)");
+        ++shots;
+        ++fires;
+        firedAt = now;
         shootAt = -1;
     }
 

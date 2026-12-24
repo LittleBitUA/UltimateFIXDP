@@ -28,6 +28,28 @@ u8 g_placed = 0;        // the race it was put there for
 u8* g_lookAt = nullptr; // a car just let go: what became of it is written to the log
 DWORD g_lookWhen = 0;
 
+// The light pillar and the arrows at the next point are the game's: every point of its circuits is a CObjectTarget that stands in the
+// town all the time and shows itself while a script flag is set. The flags are part of the save and wake the race scripts, so they
+// are left alone: only the object's own question "do I show" gets a yes for the point York drives to. The byte +49Ch keeps the
+// object from telling York that he arrived (005B1F14); it sets that byte itself after each arrival and clears it when he is away.
+volatile int g_wanted = -1;           // the destination York drives to
+u8* volatile g_light = nullptr;       // its object
+volatile DWORD g_lightAt = 0;
+typedef bool(__attribute__((thiscall)) * TargetFlagFn)(void* target);
+bool __attribute__((thiscall)) H_TargetShown(u8* target) {
+    const int want = g_wanted;
+    if (want >= 0 && *(volatile int*)(target + 0x494) == want) {
+        const u32 game = *(volatile u32*)(uintptr_t)kGameManagerPtrVa;
+        if (game && *(volatile u32*)(uintptr_t)(game + kAreaOff) == 0) {
+            *(volatile u8*)(target + 0x49C) = 1;
+            g_light = target;
+            g_lightAt = GetTickCount();
+            return true;
+        }
+    }
+    return ((TargetFlagFn)(uintptr_t)kTargetFlagFn)(target);
+}
+
 float Sine(float x) { float r; __asm__("fsin" : "=t"(r) : "0"(x)); return r; }
 float Cosine(float x) { float r; __asm__("fcos" : "=t"(r) : "0"(x)); return r; }
 float Root(float x) { float r; __asm__("fsqrt" : "=t"(r) : "0"(x)); return r; }
@@ -89,6 +111,11 @@ void Centred(const wchar_t* text, float y, u32 colour, int px, int weight) {
 
 }  // namespace
 
+void InstallNetRace() {
+    if (!PatchJump(kSiteTargetShown.va, kSiteTargetShown.bytes, kSiteTargetShown.len, (const void*)H_TargetShown))
+        Log("race: the objective code differs from DP.exe 1.01b: no light pillars at the points of a race, the waypoint's arrows only");
+}
+
 // Once an update of the player, in a session or not (a car on the grid is let go when the session ends). `car` = the car he drives, null otherwise.
 void NetRaceStep(u8* car) {
     NetRaceNow r;
@@ -123,8 +150,22 @@ bool NetRaceFrame() {
         const net::RaceCourse::Point& p = net::CourseOf(r.v.course).point[r.v.passed[r.me]];
         // (many of the game's markers lie at height 0 under a road that is higher: those stand at York's own height)
         const float place[3] = {(float)p.x, (float)p.y, (float)p.z};
-        WaypointLend(place);
+        const int want = net::RaceTarget(r.v.course, r.v.passed[r.me]);
+        static int told = -1;
+        g_wanted = want;
+        u8* light = g_light;
+        const bool lit = light && GetTickCount() - g_lightAt < 300 && *(volatile int*)(light + 0x494) == want;
+        if (lit && told != want) {
+            told = want;
+            Log("race: point %d is destination %d of the game: its light stands at %d %d %d, York at height %d, shown %d, icon %d, radius %d", r.v.passed[r.me] + 1, want,
+                (int)*(volatile float*)(light + 0x58), (int)*(volatile float*)(light + 0x5C), (int)*(volatile float*)(light + 0x60),
+                PlayerObjectNow() ? (int)*(volatile float*)(uintptr_t)(PlayerObjectNow() + 0x5C) : 0, *(volatile u8*)(light + 0x3B), *(volatile int*)(light + 0x460),
+                (int)*(volatile float*)(light + 0x498));
+        }
+        WaypointLend(place, lit ? *(volatile int*)(light + 0x14) : -1);
     } else {
+        g_wanted = -1;
+        g_light = nullptr;
         WaypointLend(nullptr);
     }
     return on && WorldActive() && !ui::IsOpen();

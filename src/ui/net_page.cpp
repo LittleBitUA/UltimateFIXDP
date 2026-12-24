@@ -268,7 +268,7 @@ void NetPage(float left, float top, float right, float bottom) {
         if (key) {
             const int was = g_focus;
             g_hold = true;
-            if (key == 3) Focus((was + 1) % 3);
+            if (key == 3) Focus((was + 1) % (NetMode() == kNetOff ? 3 : 2));
             else if (key == 1 && was == 2) Join(g_address);
             else Focus(-1);
         }
@@ -304,14 +304,14 @@ void NetPage(float left, float top, float right, float bottom) {
             }
             wchar_t names[80];
             if (NetNames(names, 80) > 1)  // several players: their names (the address shown for one would be only one of them)
-                wsprintfW(line, T(L"У грі з %s.%s Чат: T, гравці: Tab.", L"Playing with %s.%s Chat: T, players: Tab."), names, link);
+                wsprintfW(line, T(L"У грі з %s.%s", L"Playing with %s.%s"), names, link);
             else
-                wsprintfW(line, T(L"У грі з %s (%s).%s Чат: T, гравці: Tab.", L"Playing with %s (%s).%s Chat: T, players: Tab."), nick[0] ? nick : names[0] ? names : L"?", peer, link);
+                wsprintfW(line, T(L"У грі з %s (%s).%s", L"Playing with %s (%s).%s"), nick[0] ? nick : names[0] ? names : L"?", peer, link);
         } else if (mode == kNetHost) {
             dot = 0xFFE0B040;
             wchar_t own[100];
             if (NetOwnAddresses(own, 100))
-                wsprintfW(line, T(L"Сервер запущено. Ваша адреса для іншого гравця: %s", L"The server is up. Your address for the other player: %s"), own);
+                wsprintfW(line, T(L"Сервер працює. Ваша адреса: %s", L"The server is up. Your address: %s"), own);
             else
                 wsprintfW(line, T(L"Сервер «%s» запущено, порт %d. Чекає на гравця.", L"Server \"%s\" is up, port %d. Waiting for a player."), g_cfg.netServerName, g_cfg.netPort);
         } else {
@@ -332,39 +332,47 @@ void NetPage(float left, float top, float right, float bottom) {
         y += 46 + 18;
     }
     // ---- your name, your server
-    const float gap = 14, col = (w - gap * 2) / 3;
+    const float gap = 14, col = mode == kNetOff ? (w - gap * 2) / 3 : (w - gap) / 2;
     Field(T(L"Ваше ім'я", L"Your name"), g_cfg.netNick, L"York", left, y, col, 0, kFocusNick);
     Field(T(L"Назва сервера", L"Server name"), g_cfg.netServerName, L"Greenvale", left + col + gap, y, col, 1, kFocusName);
     if (mode == kNetOff) Button(T(L"Створити сервер", L"Start a server"), left + (col + gap) * 2, y + 20, kHost, true);
-    else if (NetAmAdmin())
-        Button(NetFire() ? T(L"Вогонь по своїх: увімкнено", L"Friendly fire: on") : T(L"Вогонь по своїх: вимкнено", L"Friendly fire: off"), left + (col + gap) * 2, y + 20, kFire);
     y += 20 + kFieldH + 16;
-    // ---- by address
-    Field(T(L"Адреса сервера", L"Server address"), g_address, L"10.0.0.2", left, y, col * 2 + gap, 2, kFocusAddress);
-    if (mode == kNetOff) Button(T(L"Підключитись", L"Join"), left + (col + gap) * 2, y + 20, kJoinAddress);
-    else if (NetAmAdmin()) {
+    if (mode == kNetOff) {  // ---- by address
+        Field(T(L"Адреса сервера", L"Server address"), g_address, L"10.0.0.2", left, y, col * 2 + gap, 2, kFocusAddress);
+        Button(T(L"Підключитись", L"Join"), left + (col + gap) * 2, y + 20, kJoinAddress);
+        y += 20 + kFieldH + 8;
+    } else if (NetAmAdmin()) {  // ---- what the server's player and the administrators set for everybody
+        const bool fire = NetFire();
+        DrawText(fire ? T(L"Вогонь по своїх: увімкнено", L"Friendly fire: on") : T(L"Вогонь по своїх: вимкнено", L"Friendly fire: off"), left, y, fire ? kText : kMuted, 13);
+        Button(fire ? T(L"Вимкнути", L"Turn off") : T(L"Увімкнути", L"Turn on"), left, y + 20, kFire);
         NetRaceNow race;
-        float x = left + (col + gap) * 2;
+        float x = left + w * 0.42f;
         DrawText(T(L"Перегони для всіх", L"A race for everybody"), x, y, kMuted, 13);
-        if (NetRace(&race) && race.v.phase != net::kRaceOver) Button(T(L"Зупинити перегони", L"Stop the race"), x, y + 20, kRaceStop);
-        else {
-            x += Button(T(L"Траса 1", L"Circuit 1"), x, y + 20, kRace1) + 8;
-            x += Button(T(L"Траса 2", L"Circuit 2"), x, y + 20, kRace2) + 8;
-            Button(T(L"Траса 3", L"Circuit 3"), x, y + 20, kRace3);
+        if (NetRace(&race) && race.v.phase != net::kRaceOver) {
+            Button(T(L"Зупинити перегони", L"Stop the race"), x, y + 20, kRaceStop);
+        } else {
+            const wchar_t* name[net::kCourses] = {T(L"Траса 1", L"Circuit 1"), T(L"Траса 2", L"Circuit 2"), T(L"Траса 3", L"Circuit 3")};
+            float all = 8.f * (net::kCourses - 1);
+            for (const wchar_t* n : name) all += TextWidth(n, 14, kSemibold) + 28;
+            if (x + all > right) name[0] = L"1", name[1] = L"2", name[2] = L"3";  // (a narrow window: the numbers alone)
+            for (int i = 0; i < net::kCourses; ++i) x += Button(name[i], x, y + 20, kRace1 + i) + 8;
         }
+        y += 20 + kFieldH + 8;
     }
-    y += 20 + kFieldH + 8;
     if (g_error[0] && now - g_errorAt < 6000) DrawFitted(g_error, left, y, 0xFFFF8A8A, 13, w);
-    y += 22;
+    else if (mode >= kNetHost) DrawFitted(T(L"У грі: чат на T, список гравців на Tab, усі команди: /help у чаті.", L"In the game: chat on T, the players on Tab, every command: /help in the chat."), left, y, kFaint, 13, w);
+    y += 24;
     // ---- the list
     DrawText(T(L"Сервери", L"Servers"), left, y, kText, 18, kSemibold);
     {
         const wchar_t* label = T(L"Оновити", L"Refresh");
         Button(label, right - TextWidth(label, 14, kSemibold) - 28, y - 5, kRefresh);
     }
-    y += 34;
+    y += 32;
     FillRect(left, y - 4, w, 1, kLine);
-    const float noteH = 58;
+    // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
+    const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
+    const float noteH = bot ? 82 : 58;
     int shown = 0;
     for (int i = 0; i < g_rowCount && y + kRowH <= bottom - noteH; ++i, ++shown) {
         const Row& r = g_rows[i];
@@ -386,35 +394,31 @@ void NetPage(float left, float top, float right, float bottom) {
     if (!g_rowCount) {
         DrawText(T(L"У вашій мережі серверів не знайдено.", L"No servers found in your network."), left + 14, y + 8, kFaint, 14);
         y += kRowH;
-    } else if (mode == kNetOff && shown) {
+    } else if (mode == kNetOff && shown && y + 18 <= bottom - noteH) {
         DrawText(T(L"Клацніть по вибраному рядку ще раз (або Enter), щоб підключитись.", L"Click the chosen row again (or Enter) to join."), left + 14, y + 4, kFaint, 12);
     }
     // ---- what the list is, and the test for one
     const float ny = bottom - noteH + 8;
     FillRect(left, ny - 8, w, 1, kLine);
-    const wchar_t* mirror = T(L"Тест наодинці", L"Test for one");
-    const bool test = mode == kNetOff && g_cfg.netTest;  // only for whoever asked for it in the ini: [Coop] NetTest=1
-    float mw = test ? TextWidth(mirror, 14, kSemibold) + 28 : 0;
-    // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
-    const wchar_t* botWalk = T(L"Бот-двійник", L"Bot: your double");
-    const wchar_t* botCar = T(L"Бот у машині", L"Bot in a car");
-    const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
-    const wchar_t* botHost = T(L"Бот-сервер (22:00)", L"Bot server (22:00)");
-    const wchar_t* botTwo = T(L"Два боти", L"Two bots");  // two players from one program: the server then has three
-    const float bw1 = TextWidth(botWalk, 14, kSemibold) + 28, bw2 = TextWidth(botCar, 14, kSemibold) + 28, bw3 = TextWidth(botHost, 14, kSemibold) + 28,
-                bw4 = TextWidth(botTwo, 14, kSemibold) + 28;
-    if (mode == kNetOff) Button(botHost, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8 - bw4 - 8 - bw3 - 8, ny + 6, kBotHost);
-    if (bot) {
-        Button(botCar, right - mw - bw2 - (mw > 0 ? 8 : 0), ny + 6, kBotCar);
-        Button(botWalk, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8, ny + 6, kBotWalk);
-        Button(botTwo, right - mw - bw2 - (mw > 0 ? 8 : 0) - bw1 - 8 - bw4 - 8, ny + 6, kBotTwo);
+    DrawLines(T(L"Тут сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса сервера й відкритий у нього UDP-порт 47900.",
+                L"Here are the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the server's address, with UDP port 47900 open there."),
+              left, ny, kFaint, 12, 16, w, 2, true);
+    if (!bot) {
+        DrawFitted(T(L"Між іграми йдуть лише числа й текст чату, жодних файлів. Розмову не зашифровано.", L"Only numbers and chat text go between the games, never a file. The talk is not encrypted."),
+                   left, ny + 32, kFaint, 12, w);
+        return;
     }
-    const float mirrorW = mw;
-    if (bot) mw += bw1 + bw2 + bw4 + 24 + (mw > 0 ? 8 : 0) + (mode == kNetOff ? bw3 + 8 : 0);
-    DrawLines(T(L"Список показує сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса того, хто створив сервер, і відкритий у нього UDP-порт 47900. До чотирьох гравців. Між іграми йдуть лише числа й текст чату, жодних файлів; розмову не зашифровано.",
-                L"The list shows the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the address of whoever runs the server, with UDP port 47900 open there. Up to four players. Only numbers and chat text go between the games, never a file; the talk is not encrypted."),
-              left, ny, kFaint, 12, 16, w - mw - 16, 3, true);
-    if (test) Button(mirror, right - mirrorW, ny + 6, kMirror);
+    // a row of its own: beside the note the buttons left no room for it
+    struct { const wchar_t* label; int action; bool show; } const row[5] = {
+        {T(L"Бот-двійник", L"Bot: your double"), kBotWalk, true},
+        {T(L"Бот у машині", L"Bot in a car"), kBotCar, true},
+        {T(L"Два боти", L"Two bots"), kBotTwo, true},  // two players from one program: the server then has three
+        {T(L"Бот-сервер (22:00)", L"Bot server (22:00)"), kBotHost, mode == kNetOff},
+        {T(L"Тест наодинці", L"Test for one"), kMirror, mode == kNetOff && g_cfg.netTest},  // only for whoever asked for it in the ini: [Coop] NetTest=1
+    };
+    float x = left;
+    for (const auto& b : row)
+        if (b.show && x + TextWidth(b.label, 14, kSemibold) + 28 <= right) x += Button(b.label, x, ny + 38, b.action) + 8;
 }
 
 }  // namespace ui

@@ -668,7 +668,8 @@ bool NetRace(NetRaceNow* out);                   // false = no race
 void NetRaceStep(u8* car);                       // the player's update: `car` = the one York drives
 bool NetRaceFrame();                             // each frame; true = NetRaceDraw has something to show
 void NetRaceDraw();
-void WaypointLend(const float* place);           // waypoint.cpp: the waypoint is a race's until null gives it back
+void InstallNetRace();
+void WaypointLend(const float* place, int node = -1);           // waypoint.cpp: the waypoint is a race's until null gives it back
 // The time and the weather an administrator chose (net_world.cpp): kept until York is in free play. minute 0..1439;
 // weather 1..3, 4 = the game's own.
 void NetDaySet(int minute);

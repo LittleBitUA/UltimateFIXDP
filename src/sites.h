@@ -357,6 +357,11 @@ constexpr SiteDef kSiteBeaconDraw = {"objective icon draw entry", 0x5B1120, 16,
     {0x83, 0xEC, 0x48, 0x56, 0x8B, 0xF1, 0x83, 0x7E, 0x04, 0x00, 0x0F, 0x84, 0x26, 0x04, 0x00, 0x00}};
 constexpr SiteDef kSiteBeaconMove = {"objective icon move entry", 0x5B0DD0, 16,
     {0x83, 0xEC, 0x14, 0x8B, 0x44, 0x24, 0x18, 0xD9, 0x40, 0x04, 0x56, 0xD9, 0x5C, 0x24, 0x1C, 0x8B}};
+// The last step of the objective object's "do I show" test FUN_005B1BD0 (thiscall, ECX = the CObjectTarget, answer in AL): a tail jump
+// to FUN_005B1A00, which looks at the script flag of the target's number (+494h). Only the object's own update comes through here; the
+// scripts, the map and York's arrival ask FUN_005B1A00 themselves. A race of the multiplayer answers here for its next point.
+constexpr SiteDef kSiteTargetShown = {"objective shown test (tail jump)", 0x5B1CA3, 5, {0xE9, 0x58, 0xFD, 0xFF, 0xFF}};
+constexpr uint32_t kTargetFlagFn = 0x5B1A00;
 constexpr uint32_t kTargetIconsDrawFn = 0x5EE3F0, kIconDrawFn = 0x5B1120, kIconMoveFn = 0x5B0DD0;
 // Story page of the menu (read-only, see story.h): the places in the game's own code that fix every offset the page reads. Nothing
 // here is patched or called; the page stays empty when one of them differs.
@@ -1170,7 +1175,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kSiteMissionViewClose, &kSiteMissionViewClosed, &kSiteMapPageExit,
     &kSiteMouseX, &kSiteMouseY, &kSiteLoaderSleep, &kSiteRouteCall1, &kSiteRouteCall2, &kSiteQteGauge, &kSitePlayerPhysicsCall, &kSiteReflectionChoice, &kSiteMaterialSlot, &kSiteLockOnDrop, &kSiteLockOnHeight, &kSiteFullQuad[0], &kSiteFullQuad[1], &kSiteFullQuad[2], &kSiteSetThreadWake, &kSiteRouteFlush1, &kSiteRouteFlush2, &kSiteRouteFlushFn,
     &kSiteGameFileBranch, &kSiteGameFileAddon, &kSiteGameFileArchive, &kSiteGameFileStore, &kSiteGameFileHave,
-    &kSiteBeaconCall, &kSiteBeaconDraw, &kSiteBeaconMove, &kStorySites[0], &kStorySites[1], &kStorySites[2], &kStorySites[3], &kStorySites[4],
+    &kSiteTargetShown, &kSiteBeaconCall, &kSiteBeaconDraw, &kSiteBeaconMove, &kStorySites[0], &kStorySites[1], &kStorySites[2], &kStorySites[3], &kStorySites[4],
     &kStorySites[5], &kStorySites[6], &kStorySites[7], &kStorySites[8], &kStorySites[9], &kStorySites[10],
     &kSiteZeroDelta, &kSiteHouseListFormat, &kSiteExtraJoyPoll, &kSiteSkipIntro,
     &kSiteResetRefresh, &kSitePresentCall, &kSitePreResetCall, &kSiteAniso1, &kSiteAniso2,

@@ -396,7 +396,8 @@ constexpr int kMaxObjectives = 16;
 
 // A race of the multiplayer takes the waypoint for its next point; null gives the player's own back as it was. Called every frame:
 // the place is written only when it is another one, so the waypoint key still takes it away.
-void WaypointLend(const float* place) {
+// `node` = the game's own objective object that stands there and shows its arrows now, -1 = none: the mod's arrows keep away then.
+void WaypointLend(const float* place, int node) {
     static bool lent = false, wasActive = false;
     static float was[3], now[3];
     static int wasArea = 0, wasFloor = 0, wasNode = -1;
@@ -429,9 +430,9 @@ void WaypointLend(const float* place) {
         g_x = place[0];
         g_z = place[2];
         RememberArea();
-        g_objNode = -1;
         g_active = true;
     }
+    g_objNode = node;
     g_y = place[1] != 0.f ? place[1] : g_lastPy;
 }
 

@@ -40,6 +40,15 @@ inline const RaceCourse& CourseOf(int course) {  // 1..3
     return kCourse[course >= 1 && course <= kCourses ? course - 1 : 0];
 }
 
+// The numbers of the game's own destinations at those points (CObjectTarget+494h).
+inline int RaceTarget(int course, int point) {
+    static const uint8_t kTarget[kCourses][kRacePoints] = {
+    {0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61, 0x64, 0x65, 0x62},
+    {0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76},
+    {0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88}};
+    return course >= 1 && course <= kCourses && point >= 0 && point < kRacePoints ? kTarget[course - 1][point] : -1;
+}
+
 // The place on the grid: two cars side by side, the next two behind them. `sine`, `cosine` of the course's heading.
 inline void RaceGrid(int course, int slot, float sine, float cosine, float out[3]) {
     const RaceCourse& c = CourseOf(course);
