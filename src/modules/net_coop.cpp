@@ -585,7 +585,7 @@ void Pump(DWORD now) {
     const u32 clock = NetClock();
     // (a flood is read away, not left in the way of the players' own datagrams, but only so much of it in one frame)
     for (int i = 0; i < 192; ++i) {
-        u8 data[256];  // larger than any datagram of ours; what does not fit is not ours and comes as an error
+        u8 data[704];  // larger than any datagram of ours; what does not fit is not ours and comes as an error
         sockaddr_in from = {};
         int fromLen = sizeof from;
         const int got = g_ws.recvfrom(g_sock, (char*)data, sizeof data, 0, (sockaddr*)&from, &fromLen);

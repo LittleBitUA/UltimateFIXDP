@@ -79,7 +79,7 @@ struct Datagram {
     uint32_t fromIp, toIp;
     uint16_t fromPort, toPort;
     int size;
-    unsigned char data[224];
+    unsigned char data[704];
 };
 static std::vector<Datagram> g_wire, g_sent;  // waiting; and every datagram ever sent (real ones for the hostile tests to bend)
 static bool g_keep = true;                     // ... while this is set
@@ -2172,6 +2172,57 @@ static void TrailTests() {
     CHECK(fabsf(Trail::Apart(t.at, inside) - 5.f) < 0.01f && !t.moves);
 }
 
+// The co-op story's channel inside a session (the channel itself has its own test).
+static void StoryTests() {
+    StartSession(3, false);
+    Node& host = g_n[0];
+    StoryMsg m = {};
+    int from = -1;
+    m.kind = 40;
+    CHECK(!g_n[1].S().StoryWith(0) && !host.S().TellStory(1, m) && !host.S().NextStory(&from, &m));   // off when a session starts
+    m.b = 5;
+    CHECK(g_n[1].S().TellStory(0, m));  // told early: it waits until the server opens the channel
+    Rounds(20);
+    CHECK(CountSent(0, kStoryMark) == 0);
+    host.S().SetStory(true, g_now);
+    Rounds(60);
+    for (int c = 1; c <= 3; ++c) CHECK(host.S().StoryWith(c) && g_n[c].S().StoryWith(0));
+    CHECK(host.S().NextStory(&from, &m) && from == 1 && m.who == 1 && m.b == 5 && !host.S().NextStory(&from, &m));
+    // a caller cannot speak for another one: the server writes whose it is
+    m.who = 3;
+    CHECK(g_n[2].S().TellStory(0, m));
+    for (int c = 1; c <= 3; ++c)
+        for (uint32_t k = 0; k < 500; ++k) { StoryMsg x = {}; x.kind = 41; x.b = k; x.c = (uint32_t)c; CHECK(host.S().TellStory(c, x)); }
+    int got[4] = {0};
+    for (int r = 0; r < 200; ++r) {
+        Rounds(1);
+        for (int c = 1; c <= 3; ++c)
+            while (g_n[c].S().NextStory(&from, &m)) { CHECK(from == 0 && m.b == (uint32_t)got[c] && m.c == (uint32_t)c); ++got[c]; }
+    }
+    CHECK(got[1] == 500 && got[2] == 500 && got[3] == 500);
+    CHECK(host.S().NextStory(&from, &m) && from == 2 && m.who == 2);
+    // a datagram without the key, from another address, cut short or claiming more than it holds
+    WireStory w = {};
+    w.mark = kStoryMark; w.version = kVersion; w.epoch = 99; w.first = 1; w.count = 1; w.msg[0].kind = 42;
+    const int one = (int)(sizeof w - sizeof w.msg + sizeof(StoryMsg));
+    Inject(host, &w, one, g_n[1].ip, g_n[1].port);
+    Inject(g_n[1], &w, one, host.ip, host.port);
+    WireState real;
+    memcpy(&real, LastSent(1, 0, kStateMark).data, sizeof real);
+    w.key = real.key;
+    Inject(host, &w, one, g_n[1].ip + 9, g_n[1].port);
+    Inject(host, &w, one - 3, g_n[1].ip, g_n[1].port);
+    w.count = 40;
+    Inject(host, &w, one, g_n[1].ip, g_n[1].port);
+    Rounds(10);
+    CHECK(!host.S().NextStory(&from, &m) && !g_n[1].S().NextStory(&from, &m));
+    CHECK(host.Count(NetEvent::kStoryLost) == 0 && host.Count(NetEvent::kFlood) == 0);
+    // a player leaves: nothing is told to an empty place
+    g_n[3].S().Leave(g_now);
+    Rounds(10);
+    CHECK(!host.S().StoryWith(3) && !host.S().TellStory(3, m) && host.S().StoryWith(1));
+}
+
 int main() {
     // ---- sizes are part of the protocol
     CHECK(sizeof(WireQuery) == 96 && sizeof(WireBye) == 16 && sizeof(WireKey) == 24);
@@ -2814,6 +2865,7 @@ int main() {
     FightTests();
     RaceTests();
     TrailTests();
+    StoryTests();
 
     if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }
     printf("netproto: all checks passed\n");

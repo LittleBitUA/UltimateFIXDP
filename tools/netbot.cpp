@@ -226,7 +226,7 @@ struct Bot {
 
     void Receive(unsigned now) {
         for (int k = 0; k < 192; ++k) {
-            unsigned char data[512];
+            unsigned char data[704];
             sockaddr_in from = {};
             socklen_t fromLen = sizeof from;
             const int got = (int)recvfrom(s, (char*)data, sizeof data, 0, (sockaddr*)&from, &fromLen);

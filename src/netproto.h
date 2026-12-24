@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "netrace.h"
 #include "netplace.h"
+#include "netstory.h"
 
 namespace ufx {
 
@@ -284,7 +285,7 @@ inline float HitReach(int item) {
 // The first eight bytes of every datagram: whose it is and which version wrote it.
 inline bool OurMark(uint32_t mark) {
     return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark || mark == kKeyMark || mark == kAdminMark ||
-           mark == kListMark || mark == kHitMark || mark == kRaceMark;
+           mark == kListMark || mark == kHitMark || mark == kRaceMark || mark == kStoryMark;
 }
 
 // ---- Texts ---------------------------------------------------------------------------------------------------------------------
@@ -1239,6 +1240,7 @@ struct NetEvent {
         kSky,           // a caller: an administrator chose the weather `a` (1..3), 0 = the game's own again
         kRace,          // a race moved on: a = RaceNews, b = the circuit (kRaceCalled) or the time in ms (kRaceDone; who = the driver)
         kGather,        // a caller: an administrator calls everybody to place `a` (netplace.h)
+        kStoryLost,     // the story's channel with player `who` begins anew: he has to be told everything again
         kRights,        // this game's player became an administrator (a = 1) or is one no longer (a = 0)
     };
     enum RaceNews : uint8_t { kRaceCalled, kRaceLined, kRaceGo, kRaceDone, kRaceEnded, kRaceOff };
@@ -1271,6 +1273,7 @@ public:
     static constexpr uint32_t kHitCopies = 3, kHitGapMs = 60, kHitsMilli = 15000, kHitsBurst = 20, kHitDataMilli = 60000, kHitDataBurst = 90;
     static constexpr uint32_t kDaysMilli = 500, kDaysBurst = 6;  // the time or the weather set by a server
     static constexpr uint32_t kRaceEveryMs = 250, kRaceSilentMs = 4000, kRaceMilli = 10000, kRaceBurst = 20;
+    static constexpr uint32_t kStoryMilli = 200000, kStoryBurst = 200;  // datagrams of the story's channel
     static constexpr uint32_t kDownMemoryMs = 10000, kDownGapMs = 3000;
     enum ActResult : uint8_t { kActDone, kActSent, kActNoRight, kActNoPlayer, kActProtected };
     enum Mode : uint8_t { kIdle = 0, kHost = 1, kClient = 2 };
@@ -1490,6 +1493,35 @@ public:
         out->falls = falls_[n];
         return true;
     }
+    // ---- the co-op story (netstory.h). A server that plays one opens the channel; a caller's game answers when it hears it.
+    void SetStory(bool on, uint32_t now) {
+        if (storyOn_ == on) return;
+        storyOn_ = on;
+        for (int n = 0; n < kMaxPlayers; ++n) StoryAnew(n, now);
+    }
+    // The other game speaks the channel: a server asks about a caller, a caller about its server (n = 0).
+    bool StoryWith(int n) const { return StoryPeer(n) && story_[n].Heard(); }
+    bool TellStory(int n, const StoryMsg& m) { return StoryPeer(n) && story_[n].Tell(m); }
+    uint32_t StoryWaiting(int n) const { return StoryPeer(n) ? story_[n].Waiting() : 0; }
+    // The next record that came: from the server's callers in turn, each one's in his order. `from` = the caller (a caller's
+    // game: 0). On a server `who` in the record is the caller's number, whatever the record said.
+    bool NextStory(int* from, StoryMsg* m) {
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            if (!StoryPeer(n) || !story_[n].Next(m)) continue;
+            *from = n;
+            if (mode_ == kHost) m->who = (uint8_t)n;
+            else if (m->who >= kMaxPlayers) continue;
+            return true;
+        }
+        return false;
+    }
+    // Begins the channel with that player anew (its queue ran full, or he lost the thread).
+    void StoryAnew(int n, uint32_t now) {
+        (void)now;
+        if (n < 0 || n >= kMaxPlayers) return;
+        story_[n].Reset(mixer_.NonZero());
+        storyData_[n].Reset();
+    }
     bool HelloSent() const { return helloSent_; }
     uint32_t Sent() const { return bytesOut_; }  // bytes handed to the socket so far (the tests weigh answers against questions)
 
@@ -1521,6 +1553,7 @@ public:
         else if (head.mark == kListMark) OnList(data, size, ip, port, now);
         else if (head.mark == kHitMark) OnHit(data, size, ip, port, now);
         else if (head.mark == kRaceMark) OnRace(data, size, ip, port, now);
+        else if (head.mark == kStoryMark) OnStory(data, size, ip, port, now);
         else if (head.mark == kStateMark) OnState(data, size, ip, port, now, clock);
     }
 
@@ -1604,6 +1637,7 @@ public:
                     }
                 }
         if (HaveTarget()) SendHits(now);
+        SendStory(now);
         if (mode_ == kHost) RaceTick(now);
         if (mode_ == kClient && raceSeen_.phase != kRaceNone && now - raceHeard_ > kRaceSilentMs) {  // the server speaks of it no more
             raceSeen_.phase = kRaceNone;
@@ -1748,6 +1782,8 @@ private:
         dayId_ = listDayId_ = sky_ = listSky_ = 0;
         placeId_ = listPlaceId_ = place_ = 0;
         dayMinute_ = 0;
+        storyOn_ = false;
+        for (int n = 0; n < kMaxPlayers; ++n) StoryAnew(n, now);
         for (HitOut& o : hitOut_) o.left = 0;
         for (uint32_t& id : hitSeen_) id = 0;
         hitSeenAt_ = 0;
@@ -1795,6 +1831,7 @@ private:
         }
         view_[n].Reset();
         told_[n] = false;
+        if (mode_ == kHost) StoryAnew(n, 0);
         if (mode_ == kHost) {  // the place is free for the next caller
             roster_.Free(n);
             theirs_[n] = 0;
@@ -1811,6 +1848,7 @@ private:
             told_[n] = false;
         }
         noAnswerSaid_ = true;
+        StoryAnew(0, 0);
     }
     bool Seen(int who, uint32_t id) const {
         for (int i = 0; i < kSeen; ++i)
@@ -1951,6 +1989,49 @@ private:
             Push(NetEvent::kSky).a = listSky_;
         }
         if (AmAdmin() != was) Push(NetEvent::kRights).a = was ? 0 : 1;
+    }
+
+    // ---- the co-op story
+    bool StoryPeer(int n) const {
+        if (n < 0 || n >= kMaxPlayers) return false;
+        return mode_ == kHost ? storyOn_ && n > 0 && roster_.Used(n) && told_[n] : mode_ == kClient && n == 0 && told_[0];
+    }
+    void SendStory(uint32_t now) {
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            if (!StoryPeer(n) || (mode_ == kClient && !story_[0].Heard())) continue;  // (a caller waits until its server speaks of it)
+            WireStory p;
+            for (int k = 0; k < 6 && story_[n].Due(now, &p); ++k) {
+                p.mark = kStoryMark;
+                p.version = kVersion;
+                p.key = theirs_[n];
+                // (what is not used stays at home: a datagram as long as its records)
+                Send(&p, (int)(sizeof p - sizeof p.msg + (unsigned)p.count * sizeof(StoryMsg)), mode_ == kHost ? seatIp_[n] : serverIp_, mode_ == kHost ? seatPort_[n] : serverPort_);
+            }
+            if (story_[n].TakeRestart()) {
+                StoryAnew(n, now);
+                Push(NetEvent::kStoryLost).who = n;
+            }
+        }
+    }
+    void OnStory(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireStory p = WireStory();
+        const int head = (int)(sizeof p - sizeof p.msg);
+        if (mode_ == kIdle || size < head || size > (int)sizeof p) return;
+        Bytes(&p, data, size);
+        if (p.count > kStoryPerPacket || size != head + (int)(p.count * sizeof(StoryMsg))) return;
+        int from = 0;
+        if (mode_ == kHost) {
+            from = roster_.Find(ip, port);
+            if (!from || p.key != KeyFor(ip, port)) return;
+        } else if (!FromServer(ip, port) || p.key != mine_) {
+            return;
+        }
+        if (!StoryPeer(from)) return;
+        if (!storyData_[from].Take(now, kStoryMilli, kStoryBurst)) {
+            ++dropped_[from];
+            return;
+        }
+        story_[from].Take(p);
     }
 
     // ---- hits
@@ -2495,6 +2576,10 @@ private:
     uint8_t dayId_, listDayId_, sky_, listSky_;
     uint16_t dayMinute_;
     uint8_t placeId_, listPlaceId_, place_;  // where an administrator called everybody to
+    // the co-op story: a server's channels with its callers; a caller's with its server is [0]
+    bool storyOn_;
+    StoryLink story_[kMaxPlayers];
+    Meter storyData_[kMaxPlayers];
     NetEvent events_[kEvents], spare_;
     int eventHead_, eventCount_;
     uint32_t bytesOut_;

@@ -1,0 +1,257 @@
+// Host test of src/netstory.h: the co-op story's channel over a bad network, and the shared state of one server and three callers.
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vector>
+#include "../src/netstory.h"
+
+using namespace ufx::net;
+
+static int g_failed = 0;
+#define CHECK(x) do { if (!(x)) { ++g_failed; printf("line %d: %s\n", __LINE__, #x); } } while (0)
+
+static unsigned g_rng = 7;
+static unsigned Rnd(unsigned n) {
+    g_rng = g_rng * 1664525u + 1013904223u;
+    return (g_rng >> 8) % n;
+}
+
+// A line between two links that loses, doubles and delays.
+struct Wire {
+    struct Item { unsigned at; WireStory p; };
+    std::vector<Item> air;
+    int loss = 0, far = 40;
+    void Send(const WireStory& p, unsigned now) {
+        for (int k = 0; k < (Rnd(50) == 0 ? 2 : 1); ++k)
+            if ((int)Rnd(100) >= loss) air.push_back({now + (unsigned)far + Rnd(30), p});
+    }
+    bool Take(unsigned now, WireStory* p) {
+        for (size_t i = 0; i < air.size(); ++i)
+            if ((int)(now - air[i].at) >= 0) { *p = air[i].p; air.erase(air.begin() + (long)i); return true; }
+        return false;
+    }
+};
+static void Carry(StoryLink& a, StoryLink& b, Wire& ab, Wire& ba, unsigned now) {
+    WireStory p;
+    while (a.Due(now, &p)) ab.Send(p, now);
+    while (b.Due(now, &p)) ba.Send(p, now);
+    while (ab.Take(now, &p)) b.Take(p);
+    while (ba.Take(now, &p)) a.Take(p);
+}
+
+static void LinkTests() {
+    static StoryLink a, b;
+    for (int loss : {0, 10, 35}) {
+        Wire ab, ba;
+        ab.loss = ba.loss = loss;
+        a.Reset(11u + (unsigned)loss);
+        b.Reset(500u + (unsigned)loss);
+        unsigned toldA = 0, toldB = 0, gotA = 0, gotB = 0, now = 1000;
+        for (int k = 0; k < 30000 && (gotB < 6000 || gotA < 900); ++k, now += 10) {
+            for (int i = 0; i < 30 && toldA < 6000; ++i) { StoryMsg m = {}; m.kind = 20; m.b = toldA; if (a.Tell(m)) ++toldA; else break; }
+            if (toldB < 900) { StoryMsg m = {}; m.kind = 21; m.b = toldB; if (b.Tell(m)) ++toldB; }
+            Carry(a, b, ab, ba, now);
+            StoryMsg m;
+            while (b.Next(&m)) { if (m.b != gotB || m.kind != 20) { CHECK(!"order"); return; } ++gotB; }
+            while (a.Next(&m)) { if (m.b != gotA || m.kind != 21) { CHECK(!"order back"); return; } ++gotA; }
+        }
+        CHECK(gotB == 6000 && gotA == 900 && a.Heard() && b.Heard());
+        printf("link: loss %d %%, %u records there and %u back in %.1f s\n", loss, gotB, gotA, (now - 1000) / 1000.0);
+        CHECK(!a.TakeRestart() && !b.TakeRestart());
+        // b's game is started again: a notices, and the two go on from the beginning
+        b.Reset(777u + (unsigned)loss);
+        for (int k = 0; k < 400; ++k, now += 10) Carry(a, b, ab, ba, now);
+        CHECK(a.TakeRestart());
+        a.Reset(12u + (unsigned)loss);
+        StoryMsg m = {};
+        m.kind = 30;
+        CHECK(a.Tell(m));
+        for (int k = 0; k < 600; ++k, now += 10) Carry(a, b, ab, ba, now);
+        CHECK(b.Next(&m) && m.kind == 30 && !b.Next(&m) && !a.Waiting());
+    }
+    // a queue nobody listens to is full in the end, and nothing is written past it
+    a.Reset(3);
+    StoryMsg m = {};
+    int n = 0;
+    while (a.Tell(m)) ++n;
+    CHECK(n == StoryLink::kQueue);
+    // nonsense
+    WireStory p = {};
+    p.count = 60000; p.epoch = 5; p.first = 1;
+    b.Take(p);
+    p.count = 1; p.epoch = 0;
+    b.Take(p);
+    CHECK(!b.Next(&m));
+}
+
+// ---- the state
+static const StoryField kTable[] = {
+    {0, 4, kFieldBits, 20, 0, 0, 0},
+    {100, 4, kFieldSet, 30, -1000000, 1000000, 0},
+    {300, 1, kFieldSet, 8, 0, 25, 0},
+    {320, 2, kFieldAdd, 20, 0, 99, 4},
+    {500, 4, kFieldAddFloat, 1, 0, 9999999, 0},
+    {600, 1, kFieldSet, 4, -1, 5, 0},
+};
+struct Game {
+    uint8_t mem[1024];
+    StoryState st;
+    StoryLink link[4];  // a server: to each caller; a caller: [0]
+    int me = 0, wrote = 0;
+};
+static Game g_game[4];
+static Wire g_up[4], g_down[4];
+
+static void TellCaller(void* ctx, const StoryMsg& m) {
+    Game* g = (Game*)ctx;
+    StoryMsg x = m;
+    x.who = (uint8_t)g->me;
+    CHECK(g->link[0].Tell(x));
+}
+static void TellEverybody(void* ctx, const StoryMsg& m) {
+    Game* g = (Game*)ctx;
+    for (int n = 1; n < 4; ++n) CHECK(g->link[n].Tell(m));
+}
+struct One { Game* g; int n; };
+static void TellOne(void* ctx, const StoryMsg& m) { CHECK(((One*)ctx)->g->link[((One*)ctx)->n].Tell(m)); }
+static void Wrote(void* ctx, int, uint32_t, uint32_t) { ++((Game*)ctx)->wrote; }
+
+static void Start(int loss) {
+    for (int n = 0; n < 4; ++n) {
+        Game& g = g_game[n];
+        memset(g.mem, n ? 0xAA : 0, sizeof g.mem);
+        for (int i = 0; i < 8; ++i) g.mem[300 + i] = 3;
+        g.me = n;
+        g.wrote = 0;
+        for (int k = 0; k < 4; ++k) g.link[k].Reset(100u * (unsigned)n + (unsigned)k + 1u);
+        CHECK(g.st.Bind(kTable, 6, g.mem, n == 0, n ? TellCaller : TellEverybody, Wrote, &g));
+        g_up[n].air.clear();
+        g_down[n].air.clear();
+        g_up[n].loss = g_down[n].loss = loss;
+        g_up[n].far = g_down[n].far = 10 + 40 * n;
+    }
+    for (int n = 1; n < 4; ++n) { One o = {&g_game[0], n}; g_game[0].st.TellAll(TellOne, &o); }
+}
+static void Step(unsigned now, bool look) {
+    if (look)
+        for (Game& g : g_game) g.st.Look();
+    for (int n = 1; n < 4; ++n) Carry(g_game[0].link[n], g_game[n].link[0], g_down[n], g_up[n], now);
+    StoryMsg m;
+    bool pass;
+    for (int n = 1; n < 4; ++n) {
+        while (g_game[0].link[n].Next(&m)) {
+            m.who = (uint8_t)n;
+            CHECK(g_game[0].st.Take(m, false, &pass));
+            if (pass) TellEverybody(&g_game[0], m);
+            if (g_game[0].st.TakeWantsFull()) { One o = {&g_game[0], n}; g_game[0].st.TellAll(TellOne, &o); }
+        }
+        while (g_game[n].link[0].Next(&m)) CHECK(g_game[n].st.Take(m, m.who == n && m.kind <= kStAdd, &pass) && !pass);
+    }
+}
+static uint32_t* U(Game& g, int off) { return (uint32_t*)(g.mem + off); }
+static void Change(Game& g) {
+    switch (Rnd(5)) {
+        case 0: *U(g, 4 * (int)Rnd(20)) ^= 1u << Rnd(32); break;
+        case 1: *U(g, 100 + 4 * (int)Rnd(30)) = Rnd(500000); break;
+        case 2: g.mem[300 + Rnd(8)] = (uint8_t)Rnd(26); break;
+        case 3: { uint16_t* v = (uint16_t*)(g.mem + 320 + 4 * Rnd(20)); if (Rnd(3)) { if (*v < 90) *v = (uint16_t)(*v + 1 + Rnd(3)); } else if (*v) --*v; break; }
+        default: { float* f = (float*)(g.mem + 500); *f += (float)Rnd(300); break; }
+    }
+}
+static bool Same(int a, int b) {
+    for (int c = 0; c < g_game[a].st.Cells(); ++c)
+        if (g_game[a].st.Value(c) != g_game[b].st.Value(c)) return false;
+    // and what the games hold, field by field
+    for (const StoryField& f : kTable)
+        for (int i = 0; i < f.count; ++i) {
+            const uint32_t at = f.offset + (uint32_t)i * (f.stride ? f.stride : f.size);
+            if (memcmp(g_game[a].mem + at, g_game[b].mem + at, f.size)) return false;
+        }
+    return true;
+}
+static void Settle(unsigned* now, int steps) {
+    for (int k = 0; k < steps; ++k, *now += 10) {
+        Step(*now, k % 10 == 0);
+        if (k % 300 == 299) g_game[0].st.TellAudit();
+    }
+}
+
+static void StateTests() {
+    unsigned now = 5000;
+    for (int loss : {0, 20}) {
+        Start(loss);
+        Settle(&now, 400);
+        for (int n = 1; n < 4; ++n) CHECK(g_game[n].st.Ready() && Same(0, n));
+        CHECK(g_game[1].mem[326] == 0xAA);  // between the elements of a field nothing is written
+        for (int k = 0; k < 6000; ++k, now += 10) {
+            if (Rnd(3) == 0) Change(g_game[Rnd(4)]);
+            Step(now, k % 10 == 0);
+            if (k % 300 == 0) g_game[0].st.TellAudit();
+        }
+        Settle(&now, 1500);
+        for (int n = 1; n < 4; ++n) CHECK(Same(0, n));
+        printf("state: loss %d %%, healed %u %u %u times, refused %u\n", loss, g_game[1].st.Healed(), g_game[2].st.Healed(), g_game[3].st.Healed(), g_game[0].st.Refused());
+        CHECK(g_game[0].st.Refused() == 0);
+    }
+    // two add to one count at once: both count
+    Start(0);
+    Settle(&now, 400);
+    uint16_t* item[4];
+    for (int n = 0; n < 4; ++n) item[n] = (uint16_t*)(g_game[n].mem + 320);
+    *item[1] = 5; *item[2] = 3; *item[0] = 1;
+    Settle(&now, 400);
+    for (int n = 0; n < 4; ++n) CHECK(*item[n] == 9);
+    CHECK(g_game[3].wrote > 0);
+
+    // An event: caller 1 owns it, the server and the others play it too. Each run gives the item and sets the flag; caller 1's
+    // player chose another answer than the mirrors' runs did.
+    for (int n : {0, 2, 3}) g_game[n].st.MirrorBegins();
+    for (int n = 0; n < 4; ++n) { *item[n] = (uint16_t)(*item[n] + 1); *U(g_game[n], 0) |= 4; *U(g_game[n], 100) = n == 1 ? 77 : 11; }
+    g_game[3].mem[301] = 9;  // something only a mirror's run did
+    Settle(&now, 100);
+    CHECK(*item[2] == 10 && *U(g_game[2], 100) == 11);   // the mirror still runs: its own picture stands
+    for (int n : {0, 2, 3}) g_game[n].st.MirrorEnds();
+    Settle(&now, 400);
+    for (int n = 0; n < 4; ++n) CHECK(*item[n] == 10 && (*U(g_game[n], 0) & 4) && *U(g_game[n], 100) == 77 && g_game[n].mem[301] == g_game[0].mem[301]);
+    CHECK(g_game[3].mem[301] != 9);
+
+    // What a hostile caller can say.
+    static Game& s = g_game[0];
+    uint8_t before[1024];
+    memcpy(before, s.mem, sizeof before);
+    bool pass;
+    const uint32_t refused = s.st.Refused();
+    StoryMsg m = {};
+    m.kind = kStSet; m.a = 60000; m.b = 1;
+    CHECK(s.st.Take(m, false, &pass) && !pass);
+    m.a = 50; m.b = 26;                      // the chapter-like field: 0..25 (cells 50..57)
+    CHECK(s.st.FieldOf(50).offset == 300);
+    s.st.Take(m, false, &pass);
+    m.b = 0x100; s.st.Take(m, false, &pass);
+    m.kind = kStAdd; m.b = 1; s.st.Take(m, false, &pass);       // an addition to what is not a count
+    m.a = 58; m.b = 100000; s.st.Take(m, false, &pass);         // more than there can be
+    m.a = 78; m.b = 0x7FC00000u; s.st.Take(m, false, &pass);    // not a number
+    m.b = 0x7F800000u; s.st.Take(m, false, &pass);              // endless
+    m.kind = kStFull; m.a = 50; m.b = 1; s.st.Take(m, false, &pass);  // only the server may say this
+    CHECK(!pass);
+    m.kind = kStFullEnd; s.st.Take(m, false, &pass);
+    CHECK(!memcmp(before, s.mem, sizeof before) && s.st.Refused() == refused + 7);
+    m.kind = kStSet; m.a = 79; m.b = 0xFF;                      // a signed byte that may be -1
+    CHECK(s.st.FieldOf(79).offset == 600);
+    s.st.Take(m, false, &pass);
+    CHECK(s.mem[600] == 0xFF);
+    m.b = 0xFE; s.st.Take(m, false, &pass);
+    CHECK(s.mem[600] == 0xFF);
+    // everybody comes back to one state after it
+    Settle(&now, 900);
+    for (int n = 1; n < 4; ++n) CHECK(Same(0, n));
+}
+
+int main() {
+    LinkTests();
+    StateTests();
+    if (g_failed) { printf("netstory: %d checks failed\n", g_failed); return 1; }
+    printf("netstory: all checks passed\n");
+    return 0;
+}

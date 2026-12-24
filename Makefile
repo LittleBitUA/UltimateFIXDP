@@ -152,17 +152,22 @@ $(OUT)/test_dpquest: tests/test_dpquest.cpp src/dpquest.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_dpquest.cpp
 
-$(OUT)/test_netproto: tests/test_netproto.cpp tools/nettrail.h src/netproto.h src/netrace.h src/netplace.h
+$(OUT)/test_netproto: tests/test_netproto.cpp tools/nettrail.h src/netproto.h src/netrace.h src/netplace.h src/netstory.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_netproto.cpp
 
 # netbot: a stand-in for the second player (tools/netbot.cpp), for trying the multiplayer with one running game.
 netbot: $(OUT)/netbot.exe
-$(OUT)/netbot.exe: tools/netbot.cpp tools/nettrail.h src/netproto.h src/netrace.h src/netplace.h
+$(OUT)/netbot.exe: tools/netbot.cpp tools/nettrail.h src/netproto.h src/netrace.h src/netplace.h src/netstory.h
 	@mkdir -p $(OUT)
 	$(CROSS)g++ -std=c++17 -O2 -Wall -Wextra -static -s -o $@ tools/netbot.cpp -lws2_32
 
-test: test-netproto
+test: test-netproto test-netstory
+test-netstory: $(OUT)/test_netstory
+	$(OUT)/test_netstory
+$(OUT)/test_netstory: tests/test_netstory.cpp src/netstory.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_netstory.cpp
 test-netproto: $(OUT)/test_netproto
 	$(OUT)/test_netproto
 
