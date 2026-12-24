@@ -16,7 +16,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.40";
+constexpr const char* kVersion = "0.8.41";
 
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start

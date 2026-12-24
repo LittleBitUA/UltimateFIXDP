@@ -2,8 +2,20 @@
 
 The two newest versions are in the [README](README.md). The Releases page keeps only the newest version; the source of every version is under its tag.
 
-## What's new in 0.8.10 to 0.8.38
+## What's new in 0.8.10 to 0.8.39
 
+- 0.8.39: **The multiplayer is still being tested, and we ask you to join in** (_experimental_). Below is everything new in it since 0.8.38.
+- 0.8.39: **A crash on changing the location is fixed**: with a session running, going into a building could crash the game, because the other players' figures outlived the old location. The mod now takes them away before the change and puts them back after it. Fixed from two logs and the game's code, not yet run in the game.
+- 0.8.39: **Places**: `/go` in the chat or the Multiplayer page takes you to 19 buildings of the town, inside or to the door; `/all` gathers every player there.
+- 0.8.39: **Friendly fire** (`/ff`): players can hurt each other. The beaten one gets no Game Over: he falls, his health comes back, and nobody can touch him for five seconds. Everybody has a health bar over the head. `/heal` restores your health, but not within ten seconds of the last hit.
+- 0.8.39: **Races** on the town's three circuits for all players: `/race 1`, `2` or `3`.
+- 0.8.39: **Time and weather for everybody**: `/time 18:30`, `/weather rain`.
+- 0.8.39: **Administrators**: `/kick`, `/ban`, `/mute`, `/lock`; the server's owner gives the rights with `/admin`. Hold **Tab** for the players' list with ping and health; `/help` shows the other commands.
+- 0.8.39: **Players on the big map** with a number and a name; `/skin` and `/switch` change the suit and the hero.
+- 0.8.39: **Riding in another player's car**: the car should no longer turn see-through, **E** leads straight to the passenger's seat, and Escape shows the usual pause.
+- 0.8.39: **Bots** wear suits of their own, aim at the one they shoot at, and no longer repeat your flinch as if they were hurt themselves.
+- 0.8.39: **What was checked in the game**: one player with bots on one computer. The players' list, `/kick`, fire both ways, the health bar, the time and the weather worked. Not checked: going into buildings after the fix, fights indoors, `/heal`, a race to its finish, and a game between different computers.
+- 0.8.39: **Every player of a session needs 0.8.39**: it connects to 0.8.38, but the new things are missing there. Outside the multiplayer nothing changes.
 - 0.8.38: **Multiplayer for up to four players** (_experimental, we ask you to test it_). One player starts a server, up to three join. Every player has a figure of their own, with their name, suit, weapon, shots and car. **F10 → Multiplayer**.
 - 0.8.38: **A ride together**: a car takes two passengers, one beside the driver and one behind, with a camera of their own.
 - 0.8.38: **Smoother and in step**: the other players' movement, the motions of their bodies, the clock and the weather follow the server; the car has its engine sound; the other players are on the minimap.

@@ -33,6 +33,7 @@ One DLL in the game folder instead of DPfix, a stability fix, a map fix and a cr
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
 > **Version 0.8.40.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>**0.8.41 is a pre-release for testing**: co-op, the whole story together, switched off until you switch it on.
 > <br>Newest: the experimental multiplayer for up to four players, now being tested, with fights, races, trips to the buildings and administrators — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
@@ -83,6 +84,7 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 - 🧰 **Cheats** — money, time of day, weather, ammunition, god mode, York flies (F3)
 - 👥 **Play as** another of the game's own playable characters, with its model and motions, in free play
 - 🚗 **Spawner** — any of the game's 16 cars by name in front of York; any item by number and name
+- 🤝 **Co-op: the whole story together** (_a test in the pre-release 0.8.41, off by default_) — common cutscenes, talks, quests, items and enemies; how it works: [11-co-op-story.md](docs/technical/11-co-op-story.md)
 - 🌐 **Multiplayer for up to four** (_experimental_) — your own server or joining by address; every other player is a York of their own with a name, weapon, shots and car; rides together, fights, races, chat and commands on T
 - 🎮 **A partner on the gamepad** (_experimental_) — a first try at local co-op: a second character walks by the gamepad while York keeps the keyboard and mouse
 
@@ -206,6 +208,21 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.41 (a test version)**
+
+- **A pre-release, only for testing.** The mod does not offer it as an update, 0.8.40 stays the current version. Everything new is in the multiplayer; without a session the game works as in 0.8.40.
+- **Co-op: play the whole story together** (_experimental, switched off_). The server's player starts a new game or loads a save, and the others go over into the same game. Switch it on for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. While it is off, there is neither the menu entry nor any code hook of it.
+- **"Online" in the game's main menu**: start a server or join one, in the game's own style and with the game's own buttons.
+- **Shared by everybody**: cutscenes, talks, answers, quests, chapters, items, money, time, weather, locks, things picked up or broken, enemies and their health. Suit, health, hunger and the weapon in the hand are each player's own. Players cannot hurt each other.
+- **Skipping**: any player can skip a scene, a film or the profiling, and it ends for everybody, part by part.
+- **Saving**: only the server's player saves, a guest's game never writes `dp.sav`. **Copy `savedata\dp.sav` before the first try.**
+- **You see more of the others**: in any session their torch and a mark over the name of who is in the menu, and players stop each other instead of walking through. In the co-op also how they pick up, look at things and talk; `/come` brings you to another player.
+- **A second game window** for trying it alone (_experimental_): one computer, two games, the pad in the first and the keyboard in the second. **F10 → Multiplayer**, once the co-op is on.
+- **One place is gone from `/go`**, because it gives the story away.
+- **Seen in the game**: two windows on one computer, the opening and the first forest scenes, talks in step, York stopped by another figure, a bot's hits on enemies. **Not yet**: skipping for all, gestures, the torch, the menu mark, common ambushes and weather; the rest of the story; a game between two computers.
+- **Known gaps**: open swing doors, opened cupboards and moved crates show to the others on the next visit; the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, his health is common.
+- **Every player needs the same version.** Please send `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
+
 **0.8.40**
 
 - **The game is no longer saved during the multiplayer** (_the multiplayer is still being tested_). A telephone, a bed and the end of a chapter do not open the save screen in a session, and the file `dp.sav` stays as it was. Before, a state the story does not expect could get into your only save.
@@ -214,21 +231,6 @@ port with the Xbox 360 original:
 - **Checked in the game**: going into buildings, alone or with everybody, no longer crashes the game, and the bot appears inside. That was one computer with a bot; a game between different computers has not been tried.
 - **The bot walks where you have walked**, a few steps behind. Before, it kept to your side and went through walls and furniture, because it does not see the game's geometry. A real player was never affected: his own game stops him. Checked outside the game only.
 - **Every player should have 0.8.40**: it connects to 0.8.38 and 0.8.39, but there the save is not protected during a session.
-
-**0.8.39**
-
-- **The multiplayer is still being tested, and we ask you to join in** (_experimental_). Below is everything new in it since 0.8.38.
-- **A crash on changing the location is fixed**: with a session running, going into a building could crash the game, because the other players' figures outlived the old location. The mod now takes them away before the change and puts them back after it. Fixed from two logs and the game's code, not yet run in the game.
-- **Places**: `/go` in the chat or the Multiplayer page takes you to 19 buildings of the town, inside or to the door; `/all` gathers every player there.
-- **Friendly fire** (`/ff`): players can hurt each other. The beaten one gets no Game Over: he falls, his health comes back, and nobody can touch him for five seconds. Everybody has a health bar over the head. `/heal` restores your health, but not within ten seconds of the last hit.
-- **Races** on the town's three circuits for all players: `/race 1`, `2` or `3`.
-- **Time and weather for everybody**: `/time 18:30`, `/weather rain`.
-- **Administrators**: `/kick`, `/ban`, `/mute`, `/lock`; the server's owner gives the rights with `/admin`. Hold **Tab** for the players' list with ping and health; `/help` shows the other commands.
-- **Players on the big map** with a number and a name; `/skin` and `/switch` change the suit and the hero.
-- **Riding in another player's car**: the car should no longer turn see-through, **E** leads straight to the passenger's seat, and Escape shows the usual pause.
-- **Bots** wear suits of their own, aim at the one they shoot at, and no longer repeat your flinch as if they were hurt themselves.
-- **What was checked in the game**: one player with bots on one computer. The players' list, `/kick`, fire both ways, the health bar, the time and the weather worked. Not checked: going into buildings after the fix, fights indoors, `/heal`, a race to its finish, and a game between different computers.
-- **Every player of a session needs 0.8.39**: it connects to 0.8.38, but the new things are missing there. Outside the multiplayer nothing changes.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -413,7 +415,7 @@ UltimateFix\mods\Ukrainian\
 
 ### Development
 
-Technical documentation: [docs/technical/](docs/technical/). The save file is mapped field by field in [10-save-format.md](docs/technical/10-save-format.md), with a reader in `tools/dpsave.py`. The newest one is [the comparison with the Xbox 360 build](docs/technical/09-xbox-360-comparison.md): what differs from the console, what the mod changes, and what is still unchecked. Its section 14 (December 2026) compares the console's own data files with the PC ones: the picture table (the same on both, read by `tools/screenpea.py`), the scripts (the same but for three bytes), the console's final shader in full, and why the console picture is blurrier. The scripts that read the game's formats (archives, event scripts, text, parameter tables, object placement, saves, the shaders of both versions, the console's packages) and the ones that took the measurements are in [tools/](tools/README.md); they hold no game data. The same story for players is on the site: [How it was fixed](https://ultimatefixdp.github.io/analysis.html).
+Technical documentation: [docs/technical/](docs/technical/). The save file is mapped field by field in [10-save-format.md](docs/technical/10-save-format.md), with a reader in `tools/dpsave.py`. How the game keeps its story, runs its scenes and enemies, and how the co-op shares them: [11-co-op-story.md](docs/technical/11-co-op-story.md). Another one is [the comparison with the Xbox 360 build](docs/technical/09-xbox-360-comparison.md): what differs from the console, what the mod changes, and what is still unchecked. Its section 14 (December 2026) compares the console's own data files with the PC ones: the picture table (the same on both, read by `tools/screenpea.py`), the scripts (the same but for three bytes), the console's final shader in full, and why the console picture is blurrier. The scripts that read the game's formats (archives, event scripts, text, parameter tables, object placement, saves, the shaders of both versions, the console's packages) and the ones that took the measurements are in [tools/](tools/README.md); they hold no game data. The same story for players is on the site: [How it was fixed](https://ultimatefixdp.github.io/analysis.html).
 
 ```bash
 make                                  # build/X3DAudio1_7.dll
@@ -432,6 +434,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
 > **Версія 0.8.40.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>**0.8.41 — попередній випуск для перевірки**: кооператив, уся історія разом, вимкнений, доки ви його не ввімкнете.
 > <br>Найновіше: експериментальний мультиплеєр до чотирьох гравців, який зараз тестуємо: бої, перегони, переходи в будівлі, адміністратори — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
@@ -482,6 +485,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - 🧰 **Читкоди** — гроші, час доби, погода, набої, невразливість, політ Йорка (F3)
 - 👥 **Грати за** іншого персонажа, за якого гра сама дає грати, з його моделлю й анімаціями, у вільній грі
 - 🚗 **Спавнер** — будь-яка з 16 машин гри за назвою перед Йорком; будь-який предмет за номером і назвою
+- 🤝 **Кооператив: уся історія разом** (_тест у попередньому випуску 0.8.41, типово вимкнено_) — спільні заставки, розмови, завдання, предмети й вороги; як це працює: [11-co-op-story.md](docs/technical/11-co-op-story.md)
 - 🌐 **Мультиплеєр до чотирьох гравців** (_експериментально_) — свій сервер або підключення за адресою; кожен інший гравець — окремий Йорк з ім'ям, зброєю, пострілами й машиною; спільні поїздки, бої, перегони, чат і команди на T
 - 🎮 **Напарник із ґеймпада** (_експериментально_) — перша проба локального кооперативу: другий персонаж ходить за ґеймпадом, а Йорк лишається на клавіатурі й миші
 
@@ -603,6 +607,21 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.41 (тестова)**
+
+- **Це попередній випуск, лише для перевірки.** Мод не пропонує його як оновлення, поточною лишається 0.8.40. Усе нове — у мультиплеєрі; без сеансу гра працює, як у 0.8.40.
+- **Кооператив: пройти всю історію разом** (_експериментально, вимкнено_). Гравець сервера починає нову гру або завантажує збереження, решта переходить у ту саму гру. Увімкніть у кожного гравця: **F10 → Світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру. Поки вимкнено, немає ні пункту меню, ні жодного перехоплення коду цього режиму.
+- **«Онлайн» у головному меню гри**: створити сервер або приєднатися, у стилі самої гри та її кнопками.
+- **Спільне для всіх**: заставки, розмови, відповіді, завдання, розділи, предмети, гроші, час, погода, замки, підібрані й розбиті речі, вороги та їхнє здоров'я. Костюм, здоров'я, голод і зброя в руках у кожного свої. Шкодити одне одному не можна.
+- **Пропуск**: заставку, ролик чи профілювання пропускає будь-хто, і вони закінчуються в усіх, частина за частиною.
+- **Збереження**: зберігає лише гравець сервера, гра гостя ніколи не пише `dp.sav`. **Перед першою спробою зробіть копію `savedata\dp.sav`.**
+- **Інших видно краще**: у будь-якому сеансі їхній ліхтарик і значок над тим, хто в меню, а гравці спиняють одне одного, а не проходять наскрізь. У кооперативі ще й те, як вони підбирають, оглядають і говорять; `/come` переносить вас до іншого гравця.
+- **Друге вікно гри**, щоб спробувати самому (_експериментально_): один комп'ютер, дві гри, ґеймпад у першій, клавіатура в другій. **F10 → Мультиплеєр**, коли кооператив увімкнено.
+- **Одну локацію прибрано з `/go`**, бо вона видає сюжет.
+- **Побачено в грі**: два вікна на одному комп'ютері, початок і перші лісові сцени, узгоджені розмови, Йорка спиняє інша фігура, бот шкодить ворогам. **Ще ні**: пропуск для всіх, жести, ліхтарик, значок меню, спільні засідки й погода; решта історії; гра між двома комп'ютерами.
+- **Відомі межі**: прочинені хитні двері, відчинені шафи й пересунуті ящики інші бачать після повторного входу; дрібні рухи мешканців у кожній грі свої; бос у кожного стоїть в іншому місці, здоров'я в нього спільне.
+- **Усім гравцям потрібна та сама версія.** Просимо `UltimateFix\ufx.log` від кожного гравця (друге вікно пише `ufx2.log`).
+
 **0.8.40**
 
 - **У мультиплеєрі гра більше не зберігається** (_мультиплеєр і далі тестуємо_). Телефон, ліжко й кінець розділу під час сеансу не відкривають збереження, а файл `dp.sav` лишається без змін. Раніше у єдине збереження міг потрапити стан, якого сюжет не чекає.
@@ -611,21 +630,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Перевірено в грі**: перехід у будівлі, для себе й для всіх, більше не обвалює гру, бот з'являється всередині. Це був один комп'ютер із ботом; гру між різними комп'ютерами ще ніхто не пробував.
 - **Бот ходить вашим слідом**, за кілька кроків позаду. Раніше він тримався збоку й проходив крізь стіни та меблі, бо не бачить геометрії гри. Справжнього гравця це не стосувалося: його зупиняє його власна гра. Перевірено лише поза грою.
 - **Поставте 0.8.40 усім гравцям**: з 0.8.38 і 0.8.39 вона з'єднується, але там збереження під час сеансу не захищене.
-
-**0.8.39**
-
-- **Мультиплеєр ще тестуємо, просимо приєднуватися** (_експериментально_). Нижче — усе, що в ньому нового після 0.8.38.
-- **Виправлено краш під час зміни локації**: коли сеанс уже йшов, перехід у будівлю міг обвалити гру, бо фігури інших гравців переживали стару локацію. Тепер мод прибирає їх перед переходом і ставить заново після нього. Виправлено за двома журналами й кодом гри, у самій грі ще не запускали.
-- **Локації**: `/go` у чаті або сторінка «Мультиплеєр» ведуть до 19 будівель міста, всередину чи до входу; `/all` збирає там усіх гравців.
-- **Вогонь по своїх** (`/ff`): гравці можуть шкодити одне одному. Переможений не бачить Game Over: він падає, здоров'я повертається, і п'ять секунд його ніхто не чіпає. Над головою кожного — смужка здоров'я. `/heal` відновлює ваше здоров'я, але не раніше ніж за десять секунд після останнього влучання.
-- **Перегони** трьома трасами міста для всіх гравців: `/race 1`, `2` або `3`.
-- **Час і погода для всіх**: `/time 18:30`, `/weather дощ`.
-- **Адміністратори**: `/kick`, `/ban`, `/mute`, `/lock`; власник сервера дає права командою `/admin`. Список гравців із пінгом і здоров'ям — на утриманні **Tab**, решта команд — `/help`.
-- **Гравці на великій мапі** з номером та ім'ям; `/skin` і `/switch` змінюють костюм і героя.
-- **Поїздка в чужій машині**: машина більше не має ставати прозорою, посадка на **E** одразу веде на пасажирське місце, Escape показує звичайну паузу.
-- **Боти** мають власні костюми, цілять у того, в кого стріляють, і більше не повторюють вашу реакцію на влучання, ніби поранені самі.
-- **Що перевірено в грі**: один гравець із ботами на одному комп'ютері. Працювали список гравців, `/kick`, вогонь в обидва боки, смужка здоров'я, час і погода. Не перевірено: перехід у будівлі після виправлення, бої в приміщеннях, `/heal`, перегони до фінішу та гра між різними комп'ютерами.
-- **Усім гравцям сеансу потрібна 0.8.39**: з 0.8.38 вона з'єднується, але нового там немає. Поза мультиплеєром нічого не змінюється.
 
 <img src="docs/screenshots/multiplayer.jpg" alt="Мультиплеєр: Йорк і фігура другого гравця"/>
 
@@ -797,7 +801,7 @@ UltimateFix\mods\Ukrainian\
 
 ### Розробка
 
-Технічна документація (англійською): [docs/technical/](docs/technical/). Файл збереження розписано по полях у [10-save-format.md](docs/technical/10-save-format.md), читає його `tools/dpsave.py`. Найновіший документ — [порівняння з версією для Xbox 360](docs/technical/09-xbox-360-comparison.md): що відрізняється від консолі, що змінює мод і що ще не перевірено. Його розділ 14 (грудень 2026) порівнює власні файли даних консолі з файлами ПК: таблицю картинки (однакова на обох, читає її `tools/screenpea.py`), скрипти (однакові, крім трьох байтів), фінальний шейдер консолі повністю і те, чому картинка на консолі розмитіша. Скрипти, що читають формати гри (архіви, сценарії подій, текст, таблиці параметрів, розстановку об'єктів, збереження, шейдери обох версій, пакети консолі), і ті, якими робили виміри, лежать у [tools/](tools/README.md); ігрових даних у них немає. Те саме простішою мовою — на сайті: [Як це виправлялося](https://ultimatefixdp.github.io/analysis.html).
+Технічна документація (англійською): [docs/technical/](docs/technical/). Файл збереження розписано по полях у [10-save-format.md](docs/technical/10-save-format.md), читає його `tools/dpsave.py`. Як гра тримає історію, веде сцени й ворогів і як кооператив робить їх спільними: [11-co-op-story.md](docs/technical/11-co-op-story.md). Ще один документ — [порівняння з версією для Xbox 360](docs/technical/09-xbox-360-comparison.md): що відрізняється від консолі, що змінює мод і що ще не перевірено. Його розділ 14 (грудень 2026) порівнює власні файли даних консолі з файлами ПК: таблицю картинки (однакова на обох, читає її `tools/screenpea.py`), скрипти (однакові, крім трьох байтів), фінальний шейдер консолі повністю і те, чому картинка на консолі розмитіша. Скрипти, що читають формати гри (архіви, сценарії подій, текст, таблиці параметрів, розстановку об'єктів, збереження, шейдери обох версій, пакети консолі), і ті, якими робили виміри, лежать у [tools/](tools/README.md); ігрових даних у них немає. Те саме простішою мовою — на сайті: [Як це виправлялося](https://ultimatefixdp.github.io/analysis.html).
 
 ```bash
 make                                  # build/X3DAudio1_7.dll

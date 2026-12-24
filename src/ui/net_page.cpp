@@ -488,7 +488,7 @@ void NetPage(float left, float top, float right, float bottom) {
     }
     // a row of its own: beside the note the buttons left no room for it
     struct { const wchar_t* label; int action; bool show; } const row[7] = {
-        {T(L"Друге вікно гри", L"Second game window"), kTwo, g_twoRole == 0},  // the pad here, the keyboard there (two_windows.cpp)
+        {T(L"Друге вікно гри", L"Second game window"), kTwo, g_twoRole == 0 && NetStoryHooks()},  // the pad here, the keyboard there; it joins from the main menu, by the co-op's hooks (two_windows.cpp)
         {T(L"Бот-двійник", L"Bot: your double"), kBotWalk, true},
         {T(L"Бот у машині", L"Bot in a car"), kBotCar, true},
         {T(L"Два боти", L"Two bots"), kBotTwo, true},  // two players from one program: the server then has three
