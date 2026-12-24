@@ -706,6 +706,7 @@ bool NetStoryWaits();                            // a story is on, this game is 
 void NetStoryWant(bool on);                      // the server that is about to start plays a story
 bool NetStoryWanted();
 int NetStoryTitle(bool idle);                    // the title's update: 0 = nothing, 1 = begin a new game now, 2 = go into the server's game now
+void NetFightGuard(u8* york, bool on);           // net_fight.cpp: nobody dies of a blow in a shared story
 bool NetStoryLeft();                             // this game was left for the shared one and is on its way
 void NetStoryGoing();                            // the title has begun to launch the server's game
 bool NetStoryAway();                             // a guest who went back to his title by himself

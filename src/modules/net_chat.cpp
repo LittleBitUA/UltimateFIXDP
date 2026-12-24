@@ -65,7 +65,7 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdGo, kCmdAll, kCmdHeal, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban };
+enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdGo, kCmdAll, kCmdHeal, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban, kCmdCome };
 // right: 0 everybody, 1 administrators, 2 the server's player
 struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
@@ -74,6 +74,7 @@ const Command kCommands[] = {
     {kCmdSwitch, L"/switch", false, 0, L"Йорк або інший герой (спойлер)", L"York or the other hero (spoiler)"},
     {kCmdPlayers, L"/players", false, 0, L"хто в грі та пінг (або утримуйте Tab)", L"who plays and the ping (or hold Tab)"},
     {kCmdTp, L"/tp", true, 0, L"перейти до гравця", L"go to a player"},
+    {kCmdCome, L"/come", true, 0, L"спільна історія: опинитися біля гравця", L"the shared story: go to where a player is"},
     {kCmdGo, L"/go", true, 0, L"перейти до будівлі: номер, «5 двір» або список", L"go to a building: a number, \"5 out\" or the list"},
     {kCmdHeal, L"/heal", false, 0, L"відновити здоров'я (не під час бою)", L"full health (not in a fight)"},
     {kCmdClear, L"/clear", false, 0, L"очистити чат", L"empty the chat"},
@@ -176,7 +177,23 @@ void Run(int id, const wchar_t* arg) {
     const int count = NetPlayers(list, net::kMaxPlayers);
     int number = 0;
     for (const wchar_t* c = arg; *c >= L'0' && *c <= L'9' && number < 1000; ++c) number = number * 10 + (*c - L'0');
+    if (NetStoryOn() && (id == kCmdGo || id == kCmdAll || id == kCmdSwitch || id == kCmdRace)) {
+        Own(L"* у спільному проходженні це вимкнено; /come гравець веде до нього", L"* not in the shared story; /come player goes to a player");
+        return;
+    }
     switch (id) {
+    case kCmdCome: {
+        int n = -1;
+        const int i = *arg ? PlayerBy(arg, list, count) : -1;
+        if (i >= 0 && !list[i].me) n = list[i].number;
+        for (int k = 0; !*arg && n < 0 && k < count; ++k)
+            if (!list[k].me) n = list[k].number;  // (no name: the first of the others)
+        if (!NetStoryLive()) Own(L"* /come діє лише у спільному проходженні", L"* /come works only in the shared story");
+        else if (n < 0) Own(L"* немає такого гравця: номери є в списку на Tab", L"* no such player: the numbers are in the Tab list");
+        else if (!OnFoot()) Own(L"* спершу вийдіть із машини", L"* get out of the car first");
+        else if (!NetStoryCome(n)) Own(L"* зараз не можна: триває подія або гравця не чути", L"* not now: an event runs, or the player is not heard");
+        break;
+    }
     case kCmdNick: {
         if (!*arg) {
             wsprintfW(line, En() ? L"* your name is %s; /nick name changes it" : L"* ваше ім'я %s; /nick ім'я змінює його", g_cfg.netNick);

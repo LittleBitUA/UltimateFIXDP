@@ -158,7 +158,57 @@ void HurtStep(u8* player) {
     }
 }
 
+// ---- the co-op story: a blow that would end York's game knocks him down instead, and he gets up with a third of his health
+constexpr DWORD kRiseMs = 3000;
+u8* g_guarded = nullptr;
+EventFn g_yorks = nullptr;
+DWORD g_fellAt = 0;
+void __cdecl YorkEvent(void* object, int event, void* data) {
+    const EventFn game = g_yorks;
+    if (!game) return;
+    u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    if (event != kHitEvent || !data || !gm || object != g_guarded) return game(object, event, data);
+    const int kind = *(volatile signed char*)(gm + 0x8CA12);
+    if (kind < 0 || kind > 4) return game(object, event, data);
+    if (g_fellAt && GetTickCount() - g_fellAt < kRiseMs) return;  // nothing touches him while he gets up
+    g_fellAt = 0;
+    volatile float* health = (volatile float*)(gm + 0xCEB88 + kind * 4);
+    const float have = *health, full = *(volatile float*)(gm + 0xCEB74 + kind * 4);
+    HitRecord h = *(const HitRecord*)data;
+    // (533294: the damage of the items 1Dh and 3Eh is multiplied; of every other hit it is taken as it is, 5332E5)
+    const float weight = h.item == 0x1D || h.item == 0x3E ? 4.f : 1.f;
+    if (!(have > 0.f) || !(full >= 1.f) || have - (float)h.damage * weight >= 1.f) return game(object, event, data);
+    h.damage = 1;
+    h.item = 0;
+    h.reaction = 0;
+    if (have < 2.f) *health = 2.f;
+    game(object, event, &h);
+    if (!(*(volatile u32*)((u8*)object + 0x638) & 0x20000000u)) {  // (the game did not take it)
+        *health = have;
+        return;
+    }
+    *health = full * 0.35f;
+    g_fellAt = GetTickCount() | 1u;
+    static int said = 0;
+    if (said < 40 && ++said) Log("story: York falls (%d of %d, a blow of %d) and gets up", (int)have, (int)full, (int)((const HitRecord*)data)->damage);
+}
+
 }  // namespace
+
+// Every update of a shared story: York's own handler of events goes through YorkEvent while others play with him.
+void NetFightGuard(u8* york, bool on) {
+    volatile u32* slot = york ? (volatile u32*)(york + 0x44) : nullptr;
+    const u32 ours = (u32)(uintptr_t)&YorkEvent;
+    if (!slot) return;
+    if (on && *slot != ours && Code(*slot)) {
+        g_yorks = (EventFn)(uintptr_t)*slot;
+        g_guarded = york;
+        *slot = ours;
+    } else if (!on && *slot == ours && g_yorks) {
+        *slot = (u32)(uintptr_t)g_yorks;
+        g_guarded = nullptr;
+    }
+}
 
 // From the figures' step, every update: the figure `doll` shows player `who`; `on` = he is on foot and to be seen.
 void NetFightFigure(u8* doll, int who, bool on) {

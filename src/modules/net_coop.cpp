@@ -472,6 +472,7 @@ void Events(DWORD now) {
             const bool en = g_cfg.language == 1;
             const wchar_t* by = e.who ? NickOf(e.who) : g_cfg.netNick;
             if (act == net::kActGather) {
+                if (NetStoryOn()) break;
                 GatherText(uk, e.b, by);
                 NetGoPlace(e.b);
             } else if (act == net::kActTime) {
@@ -1084,9 +1085,17 @@ void NetDowned(int by) {
     ChatOwn(line);
     Events(now);
 }
+// The story moves the clock, the weather and the players itself, and nobody hurts a friend there.
+bool NotInStory(int act) {
+    return act == net::kActFireOn || act == net::kActRace || act == net::kActGather || act == net::kActTime || act == net::kActWeather;
+}
 int NetAct(int act, int target, u32 value) {
     Lock lock;
     if (g_mode < kNetHost) return net::Session::kActNoRight;
+    if (NetStoryOn() && NotInStory(act)) {
+        ChatOwn(g_cfg.language == 1 ? L"* not in the shared story" : L"* у спільному проходженні це вимкнено");
+        return net::Session::kActNoRight;
+    }
     const DWORD now = GetTickCount();
     const int result = g_s.Act((net::AdminAct)act, target, now, value);
     Events(now);

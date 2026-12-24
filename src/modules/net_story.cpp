@@ -810,6 +810,7 @@ void Before() {
         }
     }
     g_state.Shift(kCarriedOff, (*(volatile u32*)(Game() + 0x8C5EC) & 0x2000u) ? (int32_t)(kCarriedAsideOff - kCarriedOff) : 0);
+    NetFightGuard(Player(), NetPeerHeard());
     g_play.Step(now);
     ChapterApply();
     PullStep();
