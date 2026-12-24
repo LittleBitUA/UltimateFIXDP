@@ -9,7 +9,7 @@
 // Every hook is a jump at the first instruction of a step; Hook() keeps the registers and either does that instruction and goes on,
 // or leaves the function by one of its two common ways out.
 //
-// Read in the code of DP.exe 1.01b; NOT yet seen in a game.
+// Read in the code of DP.exe 1.01b; The entry was seen in the game on 2026-12-24, the page behind it not yet.
 #include "../base.h"
 #include "../sites.h"
 
@@ -370,12 +370,14 @@ u32 __cdecl OnRow() {
         g_shown = true;
         Log("multiplayer: the main menu has the multiplayer's entry");
     }
-    Say(kIdEntry, L"КООПЕРАТИВ", L"MULTIPLAYER");
+    // A short word on purpose: the place between the two neighbours is some 210 wide, and "Кооператив" is 180 before it breathes
+    // (seen in the game: it lay on "Вийти з гри").
+    Say(kIdEntry, L"Онлайн", L"Online");
     Say(kIdHead, L"Гра з друзями", L"Play with friends");
     const bool on = Cursor() == kEntry;
     const float s = on ? Pulse() : 1.0f;
     Field(20);
-    Draw(474 - (s - 1.0f) * 160.0f, 574 - (s - 1.0f) * 16.0f, 4, on ? kRed : nullptr, kIdEntry, 1, s);
+    Draw(489 - (s - 1.0f) * 54.0f, 574 - (s - 1.0f) * 16.0f, 4, on ? kRed : nullptr, kIdEntry, 1, s);
     Field(20);
     return 0;
 }

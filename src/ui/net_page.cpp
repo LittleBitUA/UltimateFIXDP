@@ -360,7 +360,7 @@ void NetPage(float left, float top, float right, float bottom) {
         y += 20 + kFieldH + 12;
         if (NetStoryHooks()) {
             const float bw = Button(T(L"Сервер: пройти гру разом", L"Server: play the story together"), left, y, kHostStory);
-            DrawFitted(T(L"Експеримент. Те саме є в головному меню гри: «КООПЕРАТИВ».", L"Experimental. The game's main menu has the same: MULTIPLAYER."), left + bw + 14, y + 7, kFaint, 13, w - bw - 14);
+            DrawFitted(T(L"Експеримент. Те саме є в головному меню гри: «Онлайн».", L"Experimental. The game's main menu has the same: Online."), left + bw + 14, y + 7, kFaint, 13, w - bw - 14);
             y += kButtonH + 8;
         }
     } else if (!story && NetAmAdmin()) {  // ---- what the server's player and the administrators set for everybody
