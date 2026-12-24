@@ -582,6 +582,12 @@ void Receive() {
                 for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
             continue;
         }
+        if (NetFoeTake(m)) {
+            if (server)
+                for (int n = 1; n < net::kMaxPlayers; ++n)
+                    if (n != from) NetStoryTell(n, m);
+            continue;
+        }
         if (m.kind <= net::kStEventHere) {
             bool pass = false;
             if (!g_bound || !g_live) continue;
@@ -754,6 +760,7 @@ void SessionStep() {
         g_liveAt = 0;
         g_kind = 1;
         g_play.Clear();
+        NetFoeForget();
     }
     if (now < kNetHost) return;
     Talk();
@@ -813,6 +820,7 @@ void Before() {
     NetFightGuard(Player(), NetPeerHeard());
     g_play.Step(now);
     ChapterApply();
+    NetFoeStep();
     PullStep();
     FollowStep();
 }

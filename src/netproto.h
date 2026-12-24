@@ -7,6 +7,7 @@
 #include "netrace.h"
 #include "netplace.h"
 #include "netstory.h"
+#include "netfoe.h"
 
 namespace ufx {
 
@@ -285,7 +286,7 @@ inline float HitReach(int item) {
 // The first eight bytes of every datagram: whose it is and which version wrote it.
 inline bool OurMark(uint32_t mark) {
     return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark || mark == kKeyMark || mark == kAdminMark ||
-           mark == kListMark || mark == kHitMark || mark == kRaceMark || mark == kStoryMark;
+           mark == kListMark || mark == kHitMark || mark == kRaceMark || mark == kStoryMark || mark == kFoesMark;
 }
 
 // ---- Texts ---------------------------------------------------------------------------------------------------------------------
@@ -1273,6 +1274,8 @@ public:
     static constexpr uint32_t kHitCopies = 3, kHitGapMs = 60, kHitsMilli = 15000, kHitsBurst = 20, kHitDataMilli = 60000, kHitDataBurst = 90;
     static constexpr uint32_t kDaysMilli = 500, kDaysBurst = 6;  // the time or the weather set by a server
     static constexpr uint32_t kRaceEveryMs = 250, kRaceSilentMs = 4000, kRaceMilli = 10000, kRaceBurst = 20;
+    static constexpr int kFoesKept = 8;
+    static constexpr uint32_t kFoesMilli = 15000, kFoesBurst = 30;  // the enemies: ten datagrams a second from each who leads some
     static constexpr uint32_t kStoryMilli = 200000, kStoryBurst = 200;  // datagrams of the story's channel
     static constexpr uint32_t kDownMemoryMs = 10000, kDownGapMs = 3000;
     enum ActResult : uint8_t { kActDone, kActSent, kActNoRight, kActNoPlayer, kActProtected };
@@ -1515,12 +1518,28 @@ public:
         }
         return false;
     }
+    // The enemies this game leads (netfoe.h): to everybody in the story, unanswered; the next one says it better.
+    void SendFoes(WireFoes& p) {
+        if (me_ < 0 || p.count > kFoesPerPacket) return;
+        p.mark = kFoesMark;
+        p.version = kVersion;
+        p.who = (uint8_t)me_;
+        PassFoes(p, me_);
+    }
+    bool NextFoes(WireFoes* out) {
+        if (!foesCount_) return false;
+        *out = foes_[foesHead_];
+        foesHead_ = (foesHead_ + 1) % kFoesKept;
+        --foesCount_;
+        return true;
+    }
     // Begins the channel with that player anew (its queue ran full, or he lost the thread).
     void StoryAnew(int n, uint32_t now) {
         (void)now;
         if (n < 0 || n >= kMaxPlayers) return;
         story_[n].Reset(mixer_.NonZero());
         storyData_[n].Reset();
+        foesData_[n].Reset();
     }
     bool HelloSent() const { return helloSent_; }
     uint32_t Sent() const { return bytesOut_; }  // bytes handed to the socket so far (the tests weigh answers against questions)
@@ -1554,6 +1573,7 @@ public:
         else if (head.mark == kHitMark) OnHit(data, size, ip, port, now);
         else if (head.mark == kRaceMark) OnRace(data, size, ip, port, now);
         else if (head.mark == kStoryMark) OnStory(data, size, ip, port, now);
+        else if (head.mark == kFoesMark) OnFoes(data, size, ip, port, now);
         else if (head.mark == kStateMark) OnState(data, size, ip, port, now, clock);
     }
 
@@ -1783,6 +1803,7 @@ private:
         placeId_ = listPlaceId_ = place_ = 0;
         dayMinute_ = 0;
         storyOn_ = false;
+        foesHead_ = foesCount_ = 0;
         for (int n = 0; n < kMaxPlayers; ++n) StoryAnew(n, now);
         for (HitOut& o : hitOut_) o.left = 0;
         for (uint32_t& id : hitSeen_) id = 0;
@@ -2032,6 +2053,39 @@ private:
             return;
         }
         story_[from].Take(p);
+    }
+
+    // To everybody but `from`: a server to its callers, a caller to his server.
+    void PassFoes(WireFoes& p, int from) {
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            if (n == from || !StoryWith(n)) continue;
+            p.key = theirs_[n];
+            Send(&p, FoesSize(p.count), mode_ == kHost ? seatIp_[n] : serverIp_, mode_ == kHost ? seatPort_[n] : serverPort_);
+        }
+    }
+    void OnFoes(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireFoes p = WireFoes();
+        if (mode_ == kIdle || size < FoesSize(0) || size > (int)sizeof p) return;
+        Bytes(&p, data, size);
+        int from = 0;
+        if (mode_ == kHost) {
+            from = roster_.Find(ip, port);
+            if (!from || p.key != KeyFor(ip, port)) return;
+            p.who = (uint8_t)from;  // (whatever it said)
+        } else if (!FromServer(ip, port) || p.key != mine_) {
+            return;
+        }
+        if (!StoryPeer(from) || !FoesOk(p, size) || p.who == me_) return;
+        if (!foesData_[from].Take(now, mode_ == kHost ? kFoesMilli : 3 * kFoesMilli, kFoesBurst)) {
+            ++dropped_[from];
+            return;
+        }
+        if (mode_ == kHost) PassFoes(p, from);
+        if (foesCount_ == kFoesKept) {  // nobody takes them: the oldest goes
+            foesHead_ = (foesHead_ + 1) % kFoesKept;
+            --foesCount_;
+        }
+        foes_[(foesHead_ + foesCount_++) % kFoesKept] = p;
     }
 
     // ---- hits
@@ -2580,6 +2634,9 @@ private:
     bool storyOn_;
     StoryLink story_[kMaxPlayers];
     Meter storyData_[kMaxPlayers];
+    Meter foesData_[kMaxPlayers];
+    WireFoes foes_[kFoesKept];
+    int foesHead_, foesCount_;
     NetEvent events_[kEvents], spare_;
     int eventHead_, eventCount_;
     uint32_t bytesOut_;

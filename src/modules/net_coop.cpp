@@ -1041,6 +1041,14 @@ bool NetStoryNext(int* from, net::StoryMsg* m) {
     Lock lock;
     return g_mode >= kNetHost && g_s.NextStory(from, m);
 }
+void NetFoesSend(net::WireFoes& p) {
+    Lock lock;
+    if (g_mode >= kNetHost) g_s.SendFoes(p);
+}
+bool NetFoesNext(net::WireFoes* p) {
+    Lock lock;
+    return g_mode >= kNetHost && g_s.NextFoes(p);
+}
 u32 NetStoryWaiting(int n) {
     Lock lock;
     return g_mode >= kNetHost ? g_s.StoryWaiting(n) : 0;

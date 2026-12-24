@@ -2217,6 +2217,37 @@ static void StoryTests() {
     Rounds(10);
     CHECK(!host.S().NextStory(&from, &m) && !g_n[1].S().NextStory(&from, &m));
     CHECK(host.Count(NetEvent::kStoryLost) == 0 && host.Count(NetEvent::kFlood) == 0);
+    // the enemies: a caller's go through the server to the other two, under the number the server knows him by
+    {
+        WireFoes p = WireFoes(), q;
+        p.count = 2; p.area = 5; p.seq = 7; p.who = 3;
+        p.foe[0].key = 11; p.foe[1].key = 12; p.foe[0].to = p.foe[1].to = 0xFF; p.foe[1].pos[2] = 40.f;
+        g_n[1].S().SendFoes(p);
+        Rounds(3);
+        CHECK(host.S().NextFoes(&q) && q.who == 1 && q.count == 2 && q.foe[1].pos[2] == 40.f && !host.S().NextFoes(&q));
+        CHECK(g_n[2].S().NextFoes(&q) && q.who == 1 && q.seq == 7 && g_n[3].S().NextFoes(&q) && q.who == 1 && !g_n[1].S().NextFoes(&q));
+        host.S().SendFoes(p);
+        Rounds(3);
+        for (int c = 1; c <= 3; ++c) CHECK(g_n[c].S().NextFoes(&q) && q.who == 0 && !g_n[c].S().NextFoes(&q));
+        // without the key, cut short, with a place that is no number
+        WireFoes bad = p;
+        bad.mark = kFoesMark; bad.version = kVersion; bad.key = 0;
+        Inject(host, &bad, FoesSize(2), g_n[1].ip, g_n[1].port);
+        bad.key = real.key;
+        Inject(host, &bad, FoesSize(2) - 4, g_n[1].ip, g_n[1].port);
+        const uint32_t nan = 0x7FC00000u;
+        memcpy(&bad.foe[0].pos[0], &nan, 4);
+        Inject(host, &bad, FoesSize(2), g_n[1].ip, g_n[1].port);
+        CHECK(!host.S().NextFoes(&q));
+        // a flood of them does not reach the others
+        bad.foe[0].pos[0] = 0;
+        const int before = CountSent(0, kFoesMark);
+        for (int k = 0; k < 500; ++k) Inject(host, &bad, FoesSize(2), g_n[1].ip, g_n[1].port);
+        CHECK(CountSent(0, kFoesMark) - before <= 2 * 31);
+        int kept = 0;
+        while (host.S().NextFoes(&q)) ++kept;
+        CHECK(kept == 8);
+    }
     // a player leaves: nothing is told to an empty place
     g_n[3].S().Leave(g_now);
     Rounds(10);

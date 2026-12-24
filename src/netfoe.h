@@ -1,0 +1,285 @@
+// The enemies of a shared story: who leads which one, and what is told of him. Portable, tested by tests/test_netfoe.cpp.
+//
+// An enemy stands in the files of his place under a number of its own (`key`), the same in every game. Each is led by one game: it
+// runs him as ever and tells the others ten times a second where he is and what he does; theirs only show it. The lead goes to
+// whoever's York is clearly nearer, so that an enemy goes for the player beside him.
+//
+// Nobody hands out the leads. Every told enemy carries an `epoch`: the higher one wins, the lower player's number when they are
+// equal, and a leader who falls silent is replaced by the lowest number that is there. Games that thought differently for a moment
+// agree again with the next datagram.
+#pragma once
+#include <stdint.h>
+
+namespace ufx {
+namespace net {
+
+constexpr uint32_t kFoesMark = 0x46584655u;
+constexpr int kFoesPerPacket = 20, kFoesMax = 160;
+constexpr uint32_t kFoeSendMs = 100, kFoeSilentMs = 1500, kFoeWaitMs = 1000, kFoeGiveMs = 1500, kFoeLagMs = 130;
+enum FoeFlag : uint8_t { kFoeDead = 1 };
+
+struct FoeWire {
+    uint16_t key;
+    uint8_t epoch, to;      // `to` = the player the lead is offered to, FFh nobody
+    float pos[3];
+    uint16_t yaw;           // a turn = 65536
+    uint16_t motion;        // the number of his motion, 0 = not known
+    uint16_t frame;         // sixteenths
+    int16_t health;
+    uint8_t state, flags, rate, spare;  // rate: thirty-seconds
+};
+static_assert(sizeof(FoeWire) == 28, "the wire format of an enemy");
+struct WireFoes {
+    uint32_t mark;
+    uint16_t version;
+    uint8_t count, who;
+    uint32_t key;
+    uint32_t seq;
+    uint8_t area, variant, spare[2];
+    FoeWire foe[kFoesPerPacket];
+};
+static_assert(sizeof(WireFoes) == 20 + 28 * kFoesPerPacket, "the wire format of the enemies");
+
+inline bool FoeFinite(float v) { return v > -100000.f && v < 100000.f; }  // (false for what is not a number)
+inline bool FoeOk(const FoeWire& f) {
+    return f.key != 0xFFFF && (f.to == 0xFF || f.to < 4) && FoeFinite(f.pos[0]) && FoeFinite(f.pos[1]) && FoeFinite(f.pos[2]) && f.health >= 0 && f.health < 30000 && f.state < 0x40 &&
+           f.flags <= kFoeDead && f.motion < 0x5000;
+}
+// The length of a datagram of `count` enemies, and whether one that came is whole.
+inline int FoesSize(int count) { return 20 + 28 * count; }
+inline bool FoesOk(const WireFoes& p, int size) {
+    if (p.count > kFoesPerPacket || size != FoesSize(p.count) || p.area >= 0x60 || p.variant >= 8 || p.who >= 4) return false;
+    for (int i = 0; i < p.count; ++i)
+        if (!FoeOk(p.foe[i])) return false;
+    return true;
+}
+
+class FoeBook {
+public:
+    enum Role { kWait, kLead, kFollow };
+    struct Foe {
+        uint16_t key;
+        uint8_t leader, epoch, to;
+        bool used, heard, dead, told;
+        uint32_t since, heardAt, giveAt, movedAt, lossAt;
+        FoeWire last;
+        float from[3], at[3];   // the two last places told
+        uint16_t fromYaw, atYaw;
+        uint32_t fromMs, atMs;
+    };
+
+    void Clear() {
+        for (Foe& f : foe_) f = Foe();
+        for (uint32_t& s : seq_) s = 0;
+        area_ = variant_ = 0xFF;
+        cursor_ = deadCursor_ = 0;
+        sentAt_ = 0;
+    }
+    // The place this York is in; another one = everything about the last is forgotten.
+    bool Enter(uint8_t area, uint8_t variant) {
+        if (area == area_ && variant == variant_) return false;
+        Clear();
+        area_ = area;
+        variant_ = variant;
+        return true;
+    }
+    void SetMe(int me) { me_ = (uint8_t)me; }
+    int Me() const { return me_; }
+
+    // Who leads the enemy `key`, asked once an update for each that this game has. `others` = the players in this place, as bits.
+    Role Ask(uint16_t key, uint8_t others, uint32_t now) {
+        Foe* f = Get(key, now);
+        if (!f) return kLead;  // (no room: each game its own, as without a session)
+        others &= (uint8_t)~(1u << me_);
+        if (f->leader == me_) {
+            return kLead;
+        }
+        if (!others) {
+            Lead(*f, now);
+            return kLead;
+        }
+        const uint32_t patience = f->leader == 0xFF ? kFoeWaitMs : kFoeSilentMs;
+        const bool gone = f->leader != 0xFF && !(others & (1u << f->leader));
+        if (gone || now - (f->leader == 0xFF ? f->since : f->heardAt) >= patience) {
+            int lowest = me_;
+            for (int n = 0; n < 4; ++n)
+                if ((others & (1u << n)) && n < lowest) lowest = n;
+            if (lowest == me_ || f->leader == lowest) {  // (the lowest one is silent about him too)
+                Lead(*f, now);
+                return kLead;
+            }
+            f->leader = (uint8_t)lowest;
+            f->heardAt = now;
+        }
+        return f->heard ? kFollow : kWait;
+    }
+    // A leader offers the enemy to the player who is clearly nearer. `mine` and `dist[n]` = the distances, below 0 = not there.
+    // `busy` = he is in the middle of something that is about this York (a grip, a fall).
+    void Offer(uint16_t key, float mine, const float dist[4], bool busy, uint32_t now) {
+        Foe* f = Find(key);
+        if (!f || f->leader != me_) return;
+        if (f->to != 0xFF && now - f->giveAt >= kFoeGiveMs) f->to = 0xFF;
+        if (busy || f->to != 0xFF || now - f->movedAt < 2000u) {
+            if (busy) f->to = 0xFF;
+            return;
+        }
+        int best = -1;
+        for (int n = 0; n < 4; ++n)
+            if (n != me_ && dist[n] >= 0.f && (best < 0 || dist[n] < dist[best])) best = n;
+        if (best < 0 || dist[best] * 1.5f + 20.f >= mine) return;
+        f->to = (uint8_t)best;
+        f->giveAt = now;
+    }
+    void Died(uint16_t key, uint32_t now) {
+        if (Foe* f = Get(key, now)) f->dead = true;
+    }
+    bool Dead(uint16_t key) const {
+        const Foe* f = Find(key);
+        return f && f->dead;
+    }
+    const Foe* At(uint16_t key) const { return Find(key); }
+    // Health was lost here or somebody told of a loss: what the leader says of it is old for a moment.
+    void Loss(uint16_t key, uint32_t now) {
+        if (Foe* f = Get(key, now)) f->lossAt = now | 1u;
+    }
+    // The health a follower should have: his own, or the leader's when nothing is under way.
+    int Health(uint16_t key, int own, uint32_t now) const {
+        const Foe* f = Find(key);
+        if (!f || !f->heard || f->leader == me_ || f->last.health <= 0 || own <= 0 || (f->lossAt && now - f->lossAt < 1500u)) return own;
+        return f->last.health;
+    }
+
+    // What came. False: it is old, or about another place.
+    bool Take(const WireFoes& p, uint32_t now) {
+        if (p.who >= 4 || p.who == me_ || p.area != area_ || p.variant != variant_) return false;
+        if (seq_[p.who] && (int32_t)(p.seq - seq_[p.who]) <= 0 && seq_[p.who] - p.seq < 1000u) return false;
+        seq_[p.who] = p.seq;
+        for (int i = 0; i < p.count; ++i) {
+            const FoeWire& w = p.foe[i];
+            Foe* f = Get(w.key, now);
+            if (!f) continue;
+            if (w.flags & kFoeDead) {
+                f->dead = true;
+                continue;
+            }
+            const int8_t newer = (int8_t)(w.epoch - f->epoch);
+            const bool stale = f->leader != me_ && f->leader != p.who && f->leader != 0xFF && now - f->heardAt > kFoeSilentMs;
+            const bool theirs = f->leader == p.who ? newer >= 0 : f->leader == 0xFF || newer > 0 || (newer == 0 && p.who < f->leader) || stale;
+            if (!theirs) continue;
+            if (w.to == me_) {  // the lead is offered to this game
+                Note(*f, w, now);
+                f->epoch = w.epoch;
+                Lead(*f, now);
+                continue;
+            }
+            f->leader = p.who;
+            f->epoch = w.epoch;
+            f->to = 0xFF;
+            f->heardAt = now;
+            Note(*f, w, now);
+        }
+        return true;
+    }
+    // Where a followed enemy is now: between the two last places told, a little behind.
+    bool Where(uint16_t key, uint32_t now, float pos[3], float* yaw) const {
+        const Foe* f = Find(key);
+        if (!f || !f->heard) return false;
+        const uint32_t span = f->atMs - f->fromMs;
+        float t = 1.f;
+        if (span > 0 && span < 1000u) {
+            const int32_t into = (int32_t)(now - f->atMs);
+            t = (float)into / (float)span;
+            t = t < 0.f ? 0.f : t > 1.f ? 1.f : t;
+        }
+        const float dx = f->at[0] - f->from[0], dz = f->at[2] - f->from[2];
+        if (dx * dx + dz * dz > 60.f * 60.f) t = 1.f;  // (he was put somewhere else: no slide across the room)
+        for (int i = 0; i < 3; ++i) pos[i] = f->from[i] + (f->at[i] - f->from[i]) * t;
+        const int16_t turn = (int16_t)(f->atYaw - f->fromYaw);
+        *yaw = (float)(int16_t)(uint16_t)(f->fromYaw + (int)((float)turn * t)) * (6.28318531f / 65536.f);
+        return true;
+    }
+
+    // The datagrams of a leader: Begin, Add for each enemy he leads (those it returns true for go in), End when it is time.
+    bool Due(uint32_t now) const { return !sentAt_ || now - sentAt_ >= kFoeSendMs; }
+    void Sent(uint32_t now) { sentAt_ = now | 1u; }
+    // Which of this game's enemies are told in this datagram: all while they fit, else by turns.
+    int First(int leading) {
+        if (leading <= kFoesPerPacket - 2) return 0;
+        cursor_ = (cursor_ + kFoesPerPacket - 2) % leading;
+        return cursor_;
+    }
+    void Fill(uint16_t key, FoeWire* w) const {
+        const Foe* f = Find(key);
+        w->key = key;
+        w->epoch = f ? f->epoch : 0;
+        w->to = f ? f->to : 0xFF;
+    }
+    // Up to two of the dead, by turns: a player who comes later learns whom he will not meet.
+    int FillDead(FoeWire* w, int room) {
+        int n = 0;
+        for (int i = 0; i < kFoesMax && n < 2 && n < room; ++i) {
+            const Foe& f = foe_[(deadCursor_ + i) % kFoesMax];
+            if (!f.used || !f.dead) continue;
+            w[n] = FoeWire();
+            w[n].key = f.key;
+            w[n].to = 0xFF;
+            w[n].flags = kFoeDead;
+            ++n;
+            if (n == 2 || n == room) {
+                deadCursor_ = (deadCursor_ + i + 1) % kFoesMax;
+                return n;
+            }
+        }
+        deadCursor_ = 0;
+        return n;
+    }
+
+private:
+    const Foe* Find(uint16_t key) const {
+        for (const Foe& f : foe_)
+            if (f.used && f.key == key) return &f;
+        return nullptr;
+    }
+    Foe* Find(uint16_t key) { return const_cast<Foe*>(static_cast<const FoeBook*>(this)->Find(key)); }
+    Foe* Get(uint16_t key, uint32_t now) {
+        if (Foe* f = Find(key)) return f;
+        if (key == 0xFFFF) return nullptr;
+        for (Foe& f : foe_) {
+            if (f.used) continue;
+            f = Foe();
+            f.used = true;
+            f.key = key;
+            f.leader = f.to = 0xFF;
+            f.since = f.heardAt = now;
+            return &f;
+        }
+        return nullptr;
+    }
+    void Lead(Foe& f, uint32_t now) {
+        f.leader = me_;
+        ++f.epoch;
+        f.to = 0xFF;
+        f.movedAt = now;
+    }
+    static void Note(Foe& f, const FoeWire& w, uint32_t now) {
+        const bool first = !f.heard;
+        for (int i = 0; i < 3; ++i) {
+            f.from[i] = first ? w.pos[i] : f.at[i];
+            f.at[i] = w.pos[i];
+        }
+        f.fromYaw = first ? w.yaw : f.atYaw;
+        f.atYaw = w.yaw;
+        f.fromMs = first ? now - kFoeSendMs : f.atMs;
+        f.atMs = now;
+        f.last = w;
+        f.heard = true;
+    }
+
+    Foe foe_[kFoesMax];
+    uint32_t seq_[4], sentAt_;
+    uint8_t me_, area_, variant_;
+    int cursor_, deadCursor_;
+};
+
+}  // namespace net
+}  // namespace ufx

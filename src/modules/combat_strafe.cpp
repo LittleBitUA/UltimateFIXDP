@@ -2407,6 +2407,7 @@ bool InstallCombatStrafe() {
     InstallNetSave();
     InstallNetStory();
     InstallNetTitle();
+    InstallNetFoe();
     {   // multiplayer: the game's get-in and get-out calls (see NetGetInHook)
         const bool in = PatchCall(kSiteGetInCall.va, kSiteGetInCall.bytes, kSiteGetInCall.len, (const void*)NetGetInHook);
         const bool out = PatchCall(kSiteGetOutCall.va, kSiteGetOutCall.bytes, kSiteGetOutCall.len, (const void*)NetGetOutHook);

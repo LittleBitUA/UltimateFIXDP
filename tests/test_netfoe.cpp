@@ -1,0 +1,212 @@
+// The enemies of a shared story (src/netfoe.h): one leader each, whatever is lost on the way; the hand-over; the dead; bad datagrams.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <vector>
+#include "../src/netfoe.h"
+using namespace ufx::net;
+static int g_bad = 0, g_all = 0;
+#define CHECK(c) do { ++g_all; if (!(c)) { ++g_bad; std::printf("FAIL %d: %s\n", __LINE__, #c); } } while (0)
+
+struct Game {
+    FoeBook book;
+    bool here = true;
+    float pos[2] = {0, 0};
+    uint32_t seq = 0;
+};
+struct Mail { uint32_t at; int to; WireFoes p; };
+
+struct World {
+    std::unique_ptr<Game[]> g{new Game[4]()};
+    int players, foes;
+    float foe[40][2];
+    uint32_t now = 1000;
+    int loss = 0;
+    std::vector<Mail> post;
+    World(int p, int f, int l) : players(p), foes(f), loss(l) {
+        for (int n = 0; n < p; ++n) {
+            g[n].book.Clear();
+            g[n].book.SetMe(n);
+            g[n].book.Enter(5, 1);
+        }
+        for (int k = 0; k < f; ++k) foe[k][0] = (float)(k * 30), foe[k][1] = 0;
+    }
+    uint8_t Others(int me) const {
+        uint8_t m = 0;
+        for (int n = 0; n < players; ++n) if (n != me && g[n].here) m |= (uint8_t)(1 << n);
+        return m;
+    }
+    // returns the number of enemies that had not exactly one leader
+    int Step(uint32_t ms) {
+        now += ms;
+        for (size_t i = 0; i < post.size();) {
+            if ((int32_t)(now - post[i].at) < 0) { ++i; continue; }
+            if (g[post[i].to].here) g[post[i].to].book.Take(post[i].p, now);
+            post.erase(post.begin() + (long)i);
+        }
+        std::vector<int> leads((size_t)foes, 0);
+        for (int n = 0; n < players; ++n) {
+            if (!g[n].here) continue;
+            std::vector<uint16_t> mine;
+            for (int k = 0; k < foes; ++k) {
+                const uint16_t key = (uint16_t)(100 + k);
+                if (g[n].book.Ask(key, Others(n), now) != FoeBook::kLead) continue;
+                ++leads[(size_t)k];
+                float d[4];
+                for (int m = 0; m < 4; ++m) d[m] = m < players && m != n && g[m].here ? std::abs(g[m].pos[0] - foe[k][0]) : -1.f;
+                g[n].book.Offer(key, std::abs(g[n].pos[0] - foe[k][0]), d, false, now);
+                mine.push_back(key);
+            }
+            if (!g[n].book.Due(now)) continue;
+            g[n].book.Sent(now);
+            WireFoes p;
+            std::memset(&p, 0, sizeof p);
+            p.who = (uint8_t)n;
+            p.area = 5;
+            p.variant = 1;
+            p.seq = ++g[n].seq;
+            const int first = g[n].book.First((int)mine.size());
+            for (size_t i = 0; i < mine.size() && p.count < kFoesPerPacket - 2; ++i) {
+                const uint16_t key = mine[(i + (size_t)first) % mine.size()];
+                FoeWire& w = p.foe[p.count++];
+                w = FoeWire();
+                g[n].book.Fill(key, &w);
+                w.pos[0] = foe[key - 100][0];
+                w.health = 80;
+            }
+            p.count = (uint8_t)(p.count + g[n].book.FillDead(p.foe + p.count, kFoesPerPacket - p.count));
+            CHECK(FoesOk(p, FoesSize(p.count)));
+            for (int m = 0; m < players; ++m)
+                if (m != n && std::rand() % 100 >= loss) post.push_back({now + 20 + (uint32_t)(std::rand() % 60), m, p});
+        }
+        int odd = 0;
+        for (int k = 0; k < foes; ++k) odd += leads[(size_t)k] != 1;
+        return odd;
+    }
+};
+
+static void OneLeader(int players, int foes, int loss) {
+    World w(players, foes, loss);
+    w.g[1].pos[0] = (float)foes * 30.f;
+    int odd = 0, steps = 0;
+    for (int i = 0; i < 1200; ++i) {
+        const int o = w.Step(16);
+        if (i > 250) odd += o, steps += foes;
+    }
+    std::printf("%d players, %d enemies, loss %d %%: without exactly one leader %d of %d looks\n", players, foes, loss, odd, steps);
+    CHECK(odd * 100 <= steps * (loss ? 3 : 1));
+    // whoever is clearly nearer leads
+    if (foes >= 10) {
+        CHECK(w.g[0].book.Ask(100, w.Others(0), w.now) == FoeBook::kLead);
+        CHECK(w.g[1].book.Ask((uint16_t)(100 + foes - 1), w.Others(1), w.now) == FoeBook::kLead);
+    }
+    // two walk past each other again and again: the lead goes to and fro, and hardly ever is it nobody's or two players'
+    odd = steps = 0;
+    int moved = 0, was = -1;
+    for (int i = 0; i < 4000; ++i) {
+        const float x = (float)(i % 2000 < 1000 ? i % 1000 : 1000 - i % 1000) / 1000.f * (float)foes * 30.f;
+        w.g[0].pos[0] = x;
+        w.g[1].pos[0] = (float)foes * 30.f - x;
+        odd += w.Step(16);
+        steps += foes;
+        const int leads = w.g[0].book.At(100)->leader;
+        moved += was >= 0 && leads != was;
+        was = leads;
+    }
+    std::printf("    walking: %d changes of one enemy's leader, not exactly one %d of %d looks\n", moved, odd, steps);
+    if (players == 2) CHECK(moved >= 2);  // (else a third one stands beside him)
+    CHECK(odd * 100 <= steps * (loss ? 8 : 4));
+    w.g[0].pos[0] = 0;
+    w.g[1].pos[0] = (float)foes * 30.f;
+    for (int i = 0; i < 600; ++i) w.Step(16);
+    // the one who led goes away: somebody else does within two seconds
+    w.g[1].here = false;
+    for (int i = 0; i < 130; ++i) w.Step(16);
+    odd = 0;
+    for (int i = 0; i < 60; ++i) odd += w.Step(16);
+    CHECK(odd <= (loss ? foes * 2 : 0));
+}
+
+int main() {
+    std::srand(7);
+    for (int loss : {0, 10, 30}) {
+        OneLeader(2, 12, loss);
+        OneLeader(4, 12, loss);
+        OneLeader(3, 40, loss);
+    }
+    {   // alone: at once
+        World w(1, 3, 0);
+        CHECK(w.g[0].book.Ask(100, 0, 1000) == FoeBook::kLead);
+    }
+    {   // the dead are told to one who comes later, and stay dead
+        World w(2, 4, 0);
+        w.g[1].here = false;
+        for (int i = 0; i < 30; ++i) w.Step(16);
+        for (int k = 0; k < 4; ++k) w.g[0].book.Died((uint16_t)(200 + k), w.now);
+        w.g[1].here = true;
+        for (int i = 0; i < 60; ++i) w.Step(16);
+        for (int k = 0; k < 4; ++k) CHECK(w.g[1].book.Dead((uint16_t)(200 + k)));
+        CHECK(!w.g[1].book.Dead(100));
+        w.g[1].book.Enter(6, 1);
+        CHECK(!w.g[1].book.Dead(200));
+    }
+    {   // places between two datagrams, a turn over the seam, a jump without a slide
+        std::unique_ptr<FoeBook> b(new FoeBook());
+        b->Clear();
+        b->SetMe(1);
+        b->Enter(5, 1);
+        WireFoes p;
+        std::memset(&p, 0, sizeof p);
+        p.area = 5;
+        p.variant = 1;
+        p.count = 1;
+        p.foe[0].key = 9;
+        p.foe[0].to = 0xFF;
+        p.foe[0].health = 50;
+        p.foe[0].yaw = 65000;
+        p.seq = 1;
+        CHECK(b->Take(p, 1000));
+        p.foe[0].pos[0] = 10;
+        p.foe[0].yaw = 1000;
+        p.seq = 2;
+        CHECK(b->Take(p, 1100));
+        CHECK(!b->Take(p, 1100));  // the same one again
+        float pos[3], yaw;
+        CHECK(b->Where(9, 1150, pos, &yaw) && std::abs(pos[0] - 5.f) < 0.01f && std::abs(yaw) < 0.08f);
+        CHECK(b->Where(9, 1500, pos, &yaw) && std::abs(pos[0] - 10.f) < 0.01f);
+        CHECK(b->Health(9, 70, 1150) == 50);
+        b->Loss(9, 1150);
+        CHECK(b->Health(9, 40, 1200) == 40);
+        CHECK(b->Health(9, 40, 2700) == 50);
+        p.foe[0].pos[0] = 500;
+        p.seq = 3;
+        CHECK(b->Take(p, 1200));
+        CHECK(b->Where(9, 1210, pos, &yaw) && pos[0] == 500.f);
+        p.area = 6;
+        p.seq = 4;
+        CHECK(!b->Take(p, 1300));  // another place
+        // what is not whole or makes no sense
+        p.area = 5;
+        CHECK(FoesOk(p, FoesSize(1)) && !FoesOk(p, FoesSize(1) - 1) && !FoesOk(p, FoesSize(2)));
+        WireFoes q = p;
+        const uint32_t nan = 0x7FC00000u;
+        std::memcpy(&q.foe[0].pos[1], &nan, 4);
+        CHECK(!FoesOk(q, FoesSize(1)));
+        q = p; q.foe[0].to = 9; CHECK(!FoesOk(q, FoesSize(1)));
+        q = p; q.foe[0].health = -5; CHECK(!FoesOk(q, FoesSize(1)));
+        q = p; q.count = 200; CHECK(!FoesOk(q, FoesSize(200)));
+        q = p; q.who = 7; CHECK(!FoesOk(q, FoesSize(1)));
+    }
+    {   // more enemies than the book holds: no write past its end, the rest stay each game's own
+        std::unique_ptr<FoeBook> b(new FoeBook());
+        b->Clear();
+        b->SetMe(1);
+        b->Enter(5, 1);
+        for (int k = 0; k < 400; ++k) b->Ask((uint16_t)k, 1, 1000);
+        CHECK(b->Ask(399, 1, 1010) == FoeBook::kLead);
+        CHECK(b->Ask(3, 1, 1010) == FoeBook::kWait);
+    }
+    std::printf("netfoe: %d of %d checks failed\n", g_bad, g_all);
+    return g_bad ? 1 : 0;
+}

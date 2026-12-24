@@ -185,6 +185,7 @@ struct Config {
     int netMinimap;     // the other player as a point of the game's map: the minimap's arrows point at him (default on)
     int netRideCamera;  // a passenger's camera: 0 = left as the game leaves it, 1 = the mod's view from behind the car (default), 2 = the car's own camera, 3 = the walking camera
     int netFire;             // [Coop] FriendlyFire: a server of this game lets the players hurt each other from the start
+    int netFoes;             // [Coop] CoopFoes: the enemies of the co-op story are common
     int netStory;            // [Coop] CoopStory: the co-op story can be played (an experiment)
     int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
     int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
@@ -713,6 +714,12 @@ bool NetStoryAway();                             // a guest who went back to his
 void NetStoryBack();                             // ... and wants to be in it again
 bool NetStoryCome(int who);
 void InstallNetStory();
+void InstallNetFoe();                            // net_foe.cpp
+bool NetFoeTake(const net::StoryMsg& m);
+void NetFoeStep();
+void NetFoeForget();
+void NetFoesSend(net::WireFoes& p);              // net_coop.cpp
+bool NetFoesNext(net::WireFoes* p);
 void InstallNetTitle();                          // net_title.cpp: the MULTIPLAYER entry of the main menu
 // net_coop.cpp: the story's channel. n = a player, -1 = everybody it reaches
 void NetStoryOpen(bool on);
