@@ -1,0 +1,401 @@
+// The events of the co-op story: who leads a script, who shows it as well, and what of it the leader decides for all. No Windows
+// and no game in here, so that the build host can try it; modules/net_story.cpp gives it the game.
+//
+// Whoever's game starts an event leads it and says so (which script, which event, where, with whom). The other games start the same
+// event of their own copy of the game a moment later: a mirror. What the leader's player or his game's dice decide while it runs
+// (an answer, a button in time, a random number) comes as a value with the mark of the command it belongs to, and the mirror's
+// command takes it instead of deciding itself. When the leader's run is over he says that too; the shared state is taken from the
+// story once both runs are over (StoryState::MirrorEnds).
+//
+// The same event started in two games at once: the lower number leads it, which is the server when it is one of the two. Nothing
+// here waits for ever: a leader who left, a run that hangs and an event that cannot be started are let go.
+#pragma once
+#include <stdint.h>
+#include "netstory.h"
+
+namespace ufx {
+namespace net {
+
+enum PlayKind : uint8_t {
+    kStEvent = 16,     // a = serial, b = script | event << 16, c = the start's own number, d = its flags
+    kStEventMore = 17, // a = serial, b = actor | class << 16, c = area | variant << 16, d = sub-place | talk line << 16
+    kStEventTalk = 18, // a = serial, b c d = six of the talk's numbers (two in each)
+    kStEventAt = 19,   // a = serial, b c d = where the leader stands (floats); the last of the four: the event is told
+    kStEventEnd = 20,  // a = serial
+    kStEventValue = 21,// a = serial, b = the command's mark, c = the script's result, d = the buttons | condition << 31
+    kStEventSkip = 22, // a = serial: the leader skipped the scene
+};
+enum PlayClass : uint8_t {
+    kPlayScene = 1,    // takes the players' control away (event mode), or shows a scene or a film
+    kPlayStory = 2,    // changes the place, the chapter, or shows a film: nobody misses it, wherever he is
+    kPlayTalk = 4,     // began as a talk with somebody
+};
+
+struct PlayEvent {
+    uint8_t who;
+    uint8_t cls;
+    uint16_t serial;
+    uint16_t dsb, ev, actor, line;
+    uint32_t a, flags;
+    uint32_t zone[3];
+    uint16_t talk[6];
+    float pos[3];
+};
+
+struct PlayValue { uint32_t mark, result, buttons; bool condition; };
+
+class StoryPlay {
+public:
+    static constexpr int kRuns = 12, kValues = 96;
+    static constexpr uint32_t kAgainMs = 4000, kStartMs = 45000, kLongMs = 60000, kTailMs = 30000;
+    struct Game {
+        void* ctx;
+        void (*tell)(void* ctx, const StoryMsg& m);
+        int (*wish)(void* ctx, const PlayEvent& e);   // 1 = show it here too, 0 = only the state is taken
+        int (*ready)(void* ctx, const PlayEvent& e);  // 1 = it can start now, 0 = not yet, -1 = it cannot
+        int (*start)(void* ctx, const PlayEvent& e);  // the run's number in this game, -1 = refused now
+        bool (*alive)(void* ctx, int id);
+        void (*skip)(void* ctx, int id);
+        void (*mirror)(void* ctx, bool on);           // the first mirror begins, the last one is over
+    };
+    enum Phase : uint8_t { kFree = 0, kOwn, kQueued, kRunning, kGone };
+    struct Run {
+        PlayEvent e;
+        Phase phase;
+        bool ended;      // the leader's run is over
+        bool skipped, held;  // held = the shared state waits for this run
+        bool answered;
+        int id;
+        uint32_t since, endedAt;
+        int count;
+        PlayValue value[kValues];
+        bool used[kValues];
+    };
+
+    void Bind(const Game& g, int me) {
+        g_ = g;
+        me_ = me;
+        serial_ = 0;
+        mirror_ = false;
+        for (Run& r : run_) r.phase = kFree;
+        for (Part& p : part_) p.parts = 0;
+        for (Past& p : past_) p.at = 0;
+    }
+    void SetMe(int me) { me_ = me; }
+    // Everything running is let go (the story begins anew).
+    void Clear() {
+        for (Run& r : run_) r.phase = kFree;
+        for (Part& p : part_) p.parts = 0;
+        Mirrored();
+    }
+    bool Mirroring() const { return mirror_; }
+    bool Busy() const {
+        for (const Run& r : run_)
+            if (r.phase == kOwn || r.phase == kQueued || r.phase == kRunning) return true;
+        return false;
+    }
+    bool ScenePending() const {
+        for (const Run& r : run_)
+            if ((r.phase == kQueued || r.phase == kRunning) && (r.e.cls & kPlayScene)) return true;
+        return false;
+    }
+
+    enum Say { kAllow, kDeny };
+    // This game is about to start an event the others should see. kAllow: it goes on, and Started() is told the run's number.
+    Say Wants(const PlayEvent& e, uint32_t now) {
+        for (Run& r : run_)
+            if ((r.phase == kRunning || r.phase == kGone) && Same(r.e, e)) return kDeny;  // it runs here already, as a mirror
+        for (const Past& p : past_)
+            if (p.at && p.dsb == e.dsb && p.ev == e.ev && now - p.at < kAgainMs) return kDeny;  // both came to the same place
+        for (Run& r : run_)
+            if (r.phase == kQueued && Same(r.e, e)) return kAllow;  // told by another already: this start becomes the mirror
+        return ScenePending() ? kDeny : kAllow;
+    }
+    // The run of an event Wants() allowed: it is led from here, or it is the mirror that waited.
+    void Started(PlayEvent e, int id, uint32_t now) {
+        for (Run& r : run_)
+            if (r.phase == kQueued && Same(r.e, e)) {
+                r.phase = kRunning;
+                r.id = id;
+                r.since = now;
+                return;
+            }
+        Run* r = Room();
+        if (!r) return;
+        e.who = (uint8_t)me_;
+        e.serial = ++serial_;
+        Fresh(r, e, kOwn, now);
+        r->id = id;
+        TellStart(e, g_.tell, g_.ctx);
+    }
+    static void TellStart(const PlayEvent& e, void (*tell)(void*, const StoryMsg&), void* ctx) {
+        StoryMsg m = {};
+        m.who = e.who;
+        m.a = e.serial;
+        m.kind = kStEvent;
+        m.b = e.dsb | (uint32_t)e.ev << 16;
+        m.c = e.a;
+        m.d = e.flags;
+        tell(ctx, m);
+        m.kind = kStEventMore;
+        m.b = e.actor | (uint32_t)e.cls << 16;
+        m.c = (e.zone[0] & 0xFFFFu) | e.zone[1] << 16;
+        m.d = (e.zone[2] & 0xFFFFu) | (uint32_t)e.line << 16;
+        tell(ctx, m);
+        m.kind = kStEventTalk;
+        m.b = e.talk[0] | (uint32_t)e.talk[1] << 16;
+        m.c = e.talk[2] | (uint32_t)e.talk[3] << 16;
+        m.d = e.talk[4] | (uint32_t)e.talk[5] << 16;
+        tell(ctx, m);
+        m.kind = kStEventAt;
+        m.b = StoryBits(e.pos[0]);
+        m.c = StoryBits(e.pos[1]);
+        m.d = StoryBits(e.pos[2]);
+        tell(ctx, m);
+    }
+
+    // A record about an event from player `m.who`. `*pass`: a server passes it on to the others. False: not one of these.
+    bool Take(const StoryMsg& m, uint32_t now, bool* pass) {
+        *pass = false;
+        if (m.kind < kStEvent || m.kind > kStEventSkip) return false;
+        if (m.who >= kPeople || m.who == me_) return true;
+        if (m.kind <= kStEventAt) {
+            Part& p = part_[m.who];
+            if (m.kind == kStEvent) {
+                p.e = PlayEvent();
+                p.e.who = m.who;
+                p.e.serial = m.a;
+                p.e.dsb = (uint16_t)m.b;
+                p.e.ev = (uint16_t)(m.b >> 16);
+                p.e.a = m.c;
+                p.e.flags = m.d;
+                p.parts = 1;
+                return true;
+            }
+            if (p.parts != m.kind - kStEvent || p.e.serial != m.a) { p.parts = 0; return true; }
+            ++p.parts;
+            if (m.kind == kStEventMore) {
+                p.e.actor = (uint16_t)m.b;
+                p.e.cls = (uint8_t)(m.b >> 16) & 7u;
+                p.e.zone[0] = m.c & 0xFFFFu;
+                p.e.zone[1] = m.c >> 16;
+                p.e.zone[2] = m.d & 0xFFFFu;
+                p.e.line = (uint16_t)(m.d >> 16);
+            } else if (m.kind == kStEventTalk) {
+                const uint32_t w[3] = {m.b, m.c, m.d};
+                for (int i = 0; i < 6; ++i) p.e.talk[i] = (uint16_t)(w[i / 2] >> (i & 1 ? 16 : 0));
+            } else {
+                const uint32_t w[3] = {m.b, m.c, m.d};
+                for (int i = 0; i < 3; ++i) {
+                    const float f = StoryFloat(w[i]);
+                    p.e.pos[i] = f > -200000.f && f < 200000.f ? f : 0.f;
+                }
+                p.parts = 0;
+                *pass = Begin(p.e, now);
+            }
+            return true;
+        }
+        Run* r = Find(m.who, m.a);
+        if (!r) return true;
+        *pass = true;
+        if (m.kind == kStEventEnd) {
+            if (!r->ended) r->endedAt = now;
+            r->ended = true;
+        } else if (m.kind == kStEventSkip) {
+            r->skipped = true;
+        } else if (r->count < kValues) {
+            r->used[r->count] = false;
+            r->value[r->count++] = {m.b, m.c, m.d & 0x7FFFFFFFu, (m.d >> 31) != 0};
+        } else {  // a script that decides without end: the oldest are let go
+            for (int i = 1; i < kValues; ++i) { r->value[i - 1] = r->value[i]; r->used[i - 1] = r->used[i]; }
+            r->value[kValues - 1] = {m.b, m.c, m.d & 0x7FFFFFFFu, (m.d >> 31) != 0};
+            r->used[kValues - 1] = false;
+        }
+        return true;
+    }
+
+    // Once an update.
+    void Step(uint32_t now) {
+        for (Run& r : run_) {
+            if (r.phase == kOwn) {
+                if (g_.alive(g_.ctx, r.id)) continue;
+                Tell(kStEventEnd, r.e.serial);
+                Remember(r.e, now);
+                r.phase = kFree;
+            }
+        }
+        // Mirrors begin one after another, in the order they were told.
+        bool runs = false;
+        for (const Run& r : run_) runs = runs || (r.phase == kRunning && (r.e.cls & kPlayScene));
+        Run* next = nullptr;
+        for (Run& r : run_)
+            if (r.phase == kQueued && (!next || (int32_t)(r.since - next->since) < 0 || (r.since == next->since && r.e.serial < next->e.serial))) next = &r;
+        if (next && !runs) {
+            const int ready = g_.ready(g_.ctx, next->e);
+            if (ready > 0) {
+                const int id = g_.start(g_.ctx, next->e);
+                if (id != -1 && next->phase == kQueued) {  // (start may have gone through Started already)
+                    next->phase = kRunning;
+                    next->id = id;
+                    next->since = now;
+                }
+            }
+            if (next->phase == kQueued && (ready < 0 || now - next->since > kStartMs)) {
+                next->phase = next->ended ? kFree : kGone;  // only the state is taken, once the leader is done
+                next->since = now;
+                next->held = false;
+                ++missed_;
+            }
+        }
+        for (Run& r : run_) {
+            if (r.phase == kRunning) {
+                if (!g_.alive(g_.ctx, r.id)) {
+                    r.phase = r.ended ? kFree : kGone;
+                    r.since = now;
+                    Remember(r.e, now);
+                    continue;
+                }
+                if (r.skipped) g_.skip(g_.ctx, r.id);
+                // A script that goes on for minutes without holding the player, or long after its leader's, holds no state back.
+                if (r.held && ((!(r.e.cls & kPlayScene) && now - r.since > kLongMs) || (r.ended && now - r.endedAt > kTailMs && !(r.e.cls & kPlayScene)) ||
+                               (r.ended && now - r.endedAt > 6 * kTailMs)))
+                    r.held = false;
+            } else if (r.phase == kGone && (r.ended || now - r.since > (r.held ? kTailMs : 10 * kLongMs))) {
+                r.phase = kFree;
+            }
+        }
+        Mirrored();
+    }
+    // Player `who` left: his events are over.
+    void Left(int who, uint32_t now) {
+        for (Run& r : run_)
+            if (r.phase > kOwn && r.e.who == who && !r.ended) { r.ended = true; r.endedAt = now; }
+        if (who >= 0 && who < kPeople) part_[who].parts = 0;
+    }
+
+    // ---- for the script's commands: whose run is it?
+    int Own(int id) const {
+        for (int i = 0; i < kRuns; ++i)
+            if (run_[i].phase == kOwn && run_[i].id == id) return i;
+        return -1;
+    }
+    int Mirror(int id) const {
+        for (int i = 0; i < kRuns; ++i)
+            if (run_[i].phase == kRunning && run_[i].id == id) return i;
+        return -1;
+    }
+    const Run& At(int i) const { return run_[i]; }
+    void Decided(int run, const PlayValue& v) {
+        if (run < 0 || run_[run].phase != kOwn) return;
+        StoryMsg m = {};
+        m.kind = kStEventValue;
+        m.who = (uint8_t)me_;
+        m.a = run_[run].e.serial;
+        m.b = v.mark;
+        m.c = v.result;
+        m.d = (v.buttons & 0x7FFFFFFFu) | (v.condition ? 0x80000000u : 0u);
+        g_.tell(g_.ctx, m);
+    }
+    void Skipped(int run) {
+        if (run < 0 || run_[run].phase != kOwn || run_[run].skipped) return;
+        run_[run].skipped = true;
+        Tell(kStEventSkip, run_[run].e.serial);
+    }
+    enum Answer { kValue, kWait, kNever };
+    // What the leader decided at the command with this mark. kNever: he is past the end of the event and said nothing of it.
+    Answer ValueFor(int run, uint32_t mark, PlayValue* out) {
+        if (run < 0 || run_[run].phase != kRunning) return kNever;
+        Run& r = run_[run];
+        for (int i = 0; i < r.count; ++i)
+            if (!r.used[i] && r.value[i].mark == mark) {
+                r.used[i] = true;
+                *out = r.value[i];
+                return kValue;
+            }
+        return r.ended || r.skipped ? kNever : kWait;
+    }
+    uint32_t Missed() const { return missed_; }
+
+private:
+    static constexpr int kPeople = 4;
+    struct Part { PlayEvent e; int parts; };
+    struct Past { uint16_t dsb, ev; uint32_t at; };
+    static bool Same(const PlayEvent& a, const PlayEvent& b) { return a.dsb == b.dsb && a.ev == b.ev; }
+    // False: the event is led by this game (a server does not pass the other's start on).
+    bool Begin(const PlayEvent& e, uint32_t now) {
+        for (Run& r : run_)
+            if (r.phase == kOwn && Same(r.e, e)) {
+                if (me_ < e.who) return false;
+                // both started it, and the other leads: this game's run becomes the mirror
+                const int id = r.id;
+                Fresh(&r, e, kRunning, now);
+                r.id = id;
+                Mirrored();
+                return true;
+            }
+        for (const Past& p : past_)  // it has just been here, led by this game or by a third
+            if (p.at && p.dsb == e.dsb && p.ev == e.ev && now - p.at < kAgainMs && me_ < e.who) return false;
+        for (const Run& r : run_)
+            if (r.phase > kOwn && r.phase != kGone && Same(r.e, e) && r.e.who < e.who) return false;  // two callers at once: the first one leads
+        if (Run* r = Room()) {
+            Fresh(r, e, g_.wish(g_.ctx, e) ? kQueued : kGone, now);
+            if (r->phase == kGone) r->held = false;
+            Mirrored();
+        }
+        return true;
+    }
+    void Fresh(Run* r, const PlayEvent& e, Phase phase, uint32_t now) {
+        r->e = e;
+        r->phase = phase;
+        r->ended = r->skipped = false;
+        r->held = phase != kOwn;
+        r->answered = false;
+        r->id = -1;
+        r->since = now;
+        r->endedAt = 0;
+        r->count = 0;
+    }
+    Run* Room() {
+        for (Run& r : run_)
+            if (r.phase == kFree) return &r;
+        return nullptr;
+    }
+    Run* Find(int who, uint16_t serial) {
+        for (Run& r : run_)
+            if (r.phase > kOwn && r.e.who == who && r.e.serial == serial) return &r;
+        return nullptr;
+    }
+    void Remember(const PlayEvent& e, uint32_t now) {
+        Past* p = &past_[0];
+        for (Past& q : past_) {
+            if (q.dsb == e.dsb && q.ev == e.ev) { p = &q; break; }
+            if (q.at == 0 || (p->at && (int32_t)(q.at - p->at) < 0)) p = &q;
+        }
+        *p = {e.dsb, e.ev, now | 1u};
+    }
+    void Tell(uint8_t kind, uint16_t serial) {
+        StoryMsg m = {};
+        m.kind = kind;
+        m.who = (uint8_t)me_;
+        m.a = serial;
+        g_.tell(g_.ctx, m);
+    }
+    void Mirrored() {
+        bool on = false;
+        for (const Run& r : run_) on = on || (r.phase > kOwn && r.held);
+        if (on == mirror_) return;
+        mirror_ = on;
+        g_.mirror(g_.ctx, on);
+    }
+    Game g_ = {};
+    int me_ = 0;
+    uint16_t serial_ = 0;
+    bool mirror_ = false;
+    uint32_t missed_ = 0;
+    Run run_[kRuns];
+    Part part_[kPeople];
+    Past past_[8];
+};
+
+}  // namespace net
+}  // namespace ufx

@@ -162,7 +162,12 @@ $(OUT)/netbot.exe: tools/netbot.cpp tools/nettrail.h src/netproto.h src/netrace.
 	@mkdir -p $(OUT)
 	$(CROSS)g++ -std=c++17 -O2 -Wall -Wextra -static -s -o $@ tools/netbot.cpp -lws2_32
 
-test: test-netproto test-netstory
+test: test-netproto test-netstory test-netplay
+test-netplay: $(OUT)/test_netplay
+	$(OUT)/test_netplay
+$(OUT)/test_netplay: tests/test_netplay.cpp src/netplay.h src/netstory.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_netplay.cpp
 test-netstory: $(OUT)/test_netstory
 	$(OUT)/test_netstory
 $(OUT)/test_netstory: tests/test_netstory.cpp src/netstory.h

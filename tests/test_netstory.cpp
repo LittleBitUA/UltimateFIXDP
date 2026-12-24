@@ -207,14 +207,27 @@ static void StateTests() {
     // An event: caller 1 owns it, the server and the others play it too. Each run gives the item and sets the flag; caller 1's
     // player chose another answer than the mirrors' runs did.
     for (int n : {0, 2, 3}) g_game[n].st.MirrorBegins();
+    uint16_t* const other = (uint16_t*)(g_game[2].mem + 324);
+    const uint16_t had = *other;
     for (int n = 0; n < 4; ++n) { *item[n] = (uint16_t)(*item[n] + 1); *U(g_game[n], 0) |= 4; *U(g_game[n], 100) = n == 1 ? 77 : 11; }
     g_game[3].mem[301] = 9;  // something only a mirror's run did
+    for (int n : {0, 2, 3}) g_game[n].st.Swallow();
+    *other = (uint16_t)(had + 7);  // and what a mirror's player does himself meanwhile is the story's
     Settle(&now, 100);
+    CHECK(*(uint16_t*)(g_game[1].mem + 324) == had + 7);
     CHECK(*item[2] == 10 && *U(g_game[2], 100) == 11);   // the mirror still runs: its own picture stands
     for (int n : {0, 2, 3}) g_game[n].st.MirrorEnds();
     Settle(&now, 400);
     for (int n = 0; n < 4; ++n) CHECK(*item[n] == 10 && (*U(g_game[n], 0) & 4) && *U(g_game[n], 100) == 77 && g_game[n].mem[301] == g_game[0].mem[301]);
     CHECK(g_game[3].mem[301] != 9);
+    for (int n = 0; n < 4; ++n) CHECK(*(uint16_t*)(g_game[n].mem + 324) == had + 7 && Same(0, n));
+    {   // the state moves into a game started anew
+        static uint8_t fresh[1024];
+        memset(fresh, 0x55, sizeof fresh);
+        g_game[1].st.MoveTo(fresh);
+        CHECK(!memcmp(fresh, g_game[1].mem, 80) && fresh[326] == 0x55 && *(uint16_t*)(fresh + 324) == had + 7 && !g_game[1].st.Look());
+        g_game[1].st.MoveTo(g_game[1].mem);
+    }
 
     // What a hostile caller can say.
     static Game& s = g_game[0];
@@ -248,7 +261,85 @@ static void StateTests() {
     for (int n = 1; n < 4; ++n) CHECK(Same(0, n));
 }
 
+// ---- fields of the newer kinds, and the lists of keys
+static StoryMsg g_told[64];
+static int g_toldCount = 0, g_added = 0;
+static void Note(void*, const StoryMsg& m) { if (g_toldCount < 64) g_told[g_toldCount++] = m; }
+static void Added(void*, int, uint32_t, uint32_t) { ++g_added; }
+static void KindTests() {
+    static const StoryField table[] = {{0, 1, kFieldBits, 1, 0x0F, 0, 0}, {4, 4, kFieldFloat, 2, 0, 100, 0}, {16, 4, kFieldBytes, 2, 0, 59, 0}, {40, 4, kFieldAdd, 4, 0, 999, 0}};
+    static uint8_t mem[256];
+    static StoryState st;
+    CHECK(st.Bind(table, 4, mem, true, Note, nullptr, nullptr));
+    bool pass;
+    mem[0] = 0xF3;  // only the lower half is the story's
+    g_toldCount = 0;
+    CHECK(st.Look() == 1 && g_told[0].b == 3 && g_told[0].c == 3);
+    StoryMsg m = {};
+    m.kind = kStSet; m.b = 0x10; m.c = 0x10;
+    st.Take(m, false, &pass);
+    CHECK(mem[0] == 0xF3 && st.Refused() == 1);
+    m.b = 0x0F; m.c = 0x08;
+    st.Take(m, false, &pass);
+    CHECK(mem[0] == 0xF8 && pass);
+    m.a = 1; m.b = StoryBits(55.5f); m.c = 0;
+    st.Take(m, false, &pass);
+    CHECK(*(float*)(mem + 4) == 55.5f);
+    for (uint32_t bad : {0x7FC00000u, 0xFF800000u, StoryBits(100.5f), StoryBits(-1.f)}) { m.b = bad; st.Take(m, false, &pass); }
+    CHECK(*(float*)(mem + 4) == 55.5f && st.Refused() == 5);
+    m.a = 3; m.b = 0x3B171E08; st.Take(m, false, &pass);
+    CHECK(*(uint32_t*)(mem + 16) == 0x3B171E08);
+    m.b = 0x3C171E08; st.Take(m, false, &pass);
+    CHECK(*(uint32_t*)(mem + 16) == 0x3B171E08 && st.Refused() == 6);
+    // a list of counts that is kept elsewhere for a while
+    *(int*)(mem + 40) = 5;
+    st.Look();
+    memcpy(mem + 100, mem + 40, 16);
+    memset(mem + 40, 0, 16);
+    st.Shift(40, 60);
+    CHECK(st.Look() == 0);
+    m.kind = kStAdd; m.a = 5; m.b = 2;
+    st.Take(m, false, &pass);
+    CHECK(*(int*)(mem + 100) == 7 && *(int*)(mem + 40) == 0);
+    st.Shift(40, 0);
+    *(int*)(mem + 40) = 7;
+    CHECK(st.Look() == 0);
+
+    static const StoryList lists[] = {{0, 4, 8, 2, 0}, {64, 6, 4, 0, 0}, {96, 8, 2, 0, 0xFFFF}};
+    static uint8_t a[256], b[256];
+    static StoryLists la, lb;
+    memset(a, 0xFF, 32); memset(b, 0xFF, 32); memset(a + 64, 0, 24); memset(b + 64, 0, 24); memset(a + 96, 0xFF, 16); memset(b + 96, 0xFF, 16);
+    CHECK(la.Bind(lists, 3, a, Note, Added, nullptr) && lb.Bind(lists, 3, b, Note, Added, nullptr));
+    *(uint32_t*)(a + 8) = 0x00120304; *(uint32_t*)(a + 12) = 9;  // a door
+    *(uint32_t*)(a + 64) = 0x00050001;                           // an event that has been
+    *(uint16_t*)(a + 98) = 77;
+    g_toldCount = 0;
+    CHECK(la.Look() == 3 && la.Look() == 0 && g_toldCount == 3);
+    for (int i = 0; i < 3; ++i) CHECK(lb.Take(g_told[i]) && !lb.Take(g_told[i]));
+    CHECK(*(uint32_t*)(b + 0) == 0x00120304 && *(uint32_t*)(b + 4) == 9 && *(uint32_t*)(b + 64) == 0x00050001 && *(uint16_t*)(b + 96) == 77 && g_added == 3);
+    CHECK(lb.Look() == 0);
+    *(uint32_t*)(b + 4) = 10;  // the door again, from the other side
+    g_toldCount = 0;
+    CHECK(lb.Look() == 1 && la.Take(g_told[0]) && *(uint32_t*)(a + 12) == 10);
+    memset(a, 0xFF, 32);       // the place was left: the game clears its doors, and that is nobody else's
+    g_toldCount = 0;
+    CHECK(la.Look() == 0 && *(uint32_t*)(b + 0) == 0x00120304);
+    // nonsense: a list there is none of, a free key, more than there is room for
+    m = {};
+    m.kind = kStKey; m.a = 3; m.b = 5;
+    CHECK(!la.Take(m));
+    m.a = 0; m.b = 0xFFFF0000u;
+    CHECK(!la.Take(m));
+    m.a = 2; m.b = 0x10005;
+    CHECK(!la.Take(m));
+    uint8_t guard[128];
+    memcpy(guard, a + 128, 128);
+    for (uint32_t k = 0; k < 40; ++k) { m.a = (uint16_t)(k % 3); m.b = k + 200; la.Take(m); }
+    CHECK(!memcmp(guard, a + 128, 128) && la.Refused() > 3);
+}
+
 int main() {
+    KindTests();
     LinkTests();
     StateTests();
     if (g_failed) { printf("netstory: %d checks failed\n", g_failed); return 1; }

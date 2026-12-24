@@ -174,7 +174,14 @@ enum StoryKind : uint8_t {
     kStFirstOther = 16,  // everything above is for the layer above (events, enemies, the start)
 };
 
-enum StoryClass : uint8_t { kFieldSet = 0, kFieldBits = 1, kFieldAdd = 2, kFieldAddFloat = 3 };
+enum StoryClass : uint8_t {
+    kFieldSet = 0,
+    kFieldBits = 1,      // `low` = which bits are the story's, 0 = all of them
+    kFieldAdd = 2,
+    kFieldAddFloat = 3,
+    kFieldFloat = 4,     // the newer value holds, a float between the bounds
+    kFieldBytes = 5,     // the newer value holds, every byte of it at most `high` (hours and minutes)
+};
 
 struct StoryField {
     uint32_t offset;     // from the start of the game's state object
@@ -198,7 +205,7 @@ inline uint32_t StoryBits(float f) {
 
 class StoryState {
 public:
-    static constexpr int kMaxCells = 8192, kHeld = 4096;
+    static constexpr int kMaxCells = 8192, kMaxFields = 64;
     typedef void (*TellFn)(void* ctx, const StoryMsg& m);          // to the server, or (on the server) to every caller
     typedef void (*WroteFn)(void* ctx, int cell, uint32_t was, uint32_t now);  // a value of another player was written
 
@@ -212,7 +219,9 @@ public:
         wrote_ = wrote;
         ctx_ = ctx;
         cells_ = 0;
+        if (fields > kMaxFields) return false;
         for (int f = 0; f < fields; ++f) {
+            shift_[f] = 0;
             if (cells_ + table[f].count > kMaxCells) return false;
             for (int i = 0; i < table[f].count; ++i) {
                 field_[cells_] = (uint16_t)f;
@@ -221,7 +230,8 @@ public:
         }
         for (int c = 0; c < cells_; ++c) {
             pending_[c] = 0;
-            shadow_[c] = Read(c);
+            ownBits_[c] = 0;
+            shadow_[c] = picture_[c] = Read(c);
         }
         ready_ = server;   // a caller waits for the whole state first
         mirror_ = false;
@@ -233,56 +243,91 @@ public:
     bool Ready() const { return ready_; }
     uint32_t Refused() const { return wrong_; }
     void Rebase(uint8_t* base) { base_ = base; }
+    // The field that starts at `offset` in the table is kept `by` bytes further on for now (the game swaps a list for another one).
+    void Shift(uint32_t offset, int32_t by) {
+        for (int f = 0; f < fields_ && f < kMaxFields; ++f)
+            if (table_[f].offset == offset) shift_[f] = by;
+    }
     const StoryField& FieldOf(int cell) const { return table_[field_[cell]]; }
     int IndexOf(int cell) const { return index_[cell]; }
 
-    // What this game changed since the last time goes out. While a mirror runs nothing does: its writes are not the story's.
+    // Three pictures of a cell: what the game holds, what it is known to hold (picture_), and what the story says (shadow_).
+    // Outside a mirror the last two are one.
+    //
+    // What this game changed since the last time goes out.
     int Look() {
-        if (!ready_ || mirror_) return 0;
+        if (!ready_) return 0;
         int told = 0;
         for (int c = 0; c < cells_; ++c) {
-            const uint32_t now = Read(c), was = shadow_[c];
+            const uint32_t now = Read(c), was = picture_[c];
             if (now == was) continue;
             StoryMsg m = {};
             m.a = (uint16_t)c;
             const uint8_t cls = table_[field_[c]].cls;
+            uint32_t story = now;
             if (cls == kFieldAdd) {
+                const int32_t d = Signed(c, now) - Signed(c, was);
                 m.kind = kStAdd;
-                m.b = (uint32_t)(Signed(c, now) - Signed(c, was));
+                m.b = (uint32_t)d;
+                story = Plus(c, shadow_[c], m.b);
             } else if (cls == kFieldAddFloat) {
                 m.kind = kStAdd;
                 const float d = StoryFloat(now) - StoryFloat(was);
                 if (!(d > -1.0e9f && d < 1.0e9f)) continue;  // not a number: kept out of the story
                 m.b = StoryBits(d);
+                story = Plus(c, shadow_[c], m.b);
             } else if (cls == kFieldBits) {
                 m.kind = kStSet;
                 m.b = now ^ was;
                 m.c = now & m.b;
+                story = (shadow_[c] & ~m.b) | m.c;
             } else {
                 m.kind = kStSet;
                 m.b = now;
+                if (!ValueOk(c, now)) { picture_[c] = now; continue; }  // nobody would take it
             }
-            shadow_[c] = now;
+            picture_[c] = now;
+            shadow_[c] = story;
             if (!server_ && pending_[c] < 0xFFFF) ++pending_[c];
+            if (!server_ && cls == kFieldBits) ownBits_[c] |= m.b;
             tell_(ctx_, m);
             ++told;
         }
         return told;
     }
 
-    // ---- a mirror's run: between these two the writes of this game are nobody's
+    // ---- a mirror's run: the game keeps the picture the story had when the event began, and what others say of it waits in the
+    // copy. What the mirror's script writes is known (Swallow, after each of its commands) and told to nobody; what the player
+    // does himself meanwhile goes out as ever.
     void MirrorBegins() {
+        if (mirror_) return;
         Look();
         mirror_ = true;
     }
-    void MirrorEnds() {
+    void Swallow() {
         if (!mirror_) return;
+        for (int c = 0; c < cells_; ++c) picture_[c] = Read(c);
+    }
+    // The story's own state takes the place of the picture. `quiet`: what is not told yet is the mirror's too.
+    void MirrorEnds(bool quiet = false) {
+        if (!mirror_) return;
+        if (quiet) Swallow(); else Look();
         mirror_ = false;
         for (int c = 0; c < cells_; ++c) {
             const uint32_t held = Read(c);
+            picture_[c] = shadow_[c];
             if (held == shadow_[c]) continue;
             Write(c, shadow_[c]);
             if (wrote_) wrote_(ctx_, c, held, shadow_[c]);
+        }
+    }
+    // The story's state goes into another copy of the game's state object (the game was started anew under it).
+    void MoveTo(uint8_t* base) {
+        base_ = base;
+        mirror_ = false;
+        for (int c = 0; c < cells_; ++c) {
+            Write(c, shadow_[c]);
+            picture_[c] = shadow_[c];
         }
     }
     bool Mirror() const { return mirror_; }
@@ -299,6 +344,7 @@ public:
             if ((m.kind == kStAdd) != (cls == kFieldAdd || cls == kFieldAddFloat)) { ++wrong_; return true; }
             if (mine) {
                 if (pending_[c]) --pending_[c];
+                if (!pending_[c]) ownBits_[c] = 0;
                 return true;
             }
             if (!server_ && !ready_) return true;  // the whole state is on its way, and has this in it
@@ -317,6 +363,7 @@ public:
             const int c = m.a;
             if (c >= cells_ || !ValueOk(c, m.b)) { ++wrong_; return true; }
             pending_[c] = 0;
+            ownBits_[c] = 0;
             Put(c, m.b);
             return true;
         }
@@ -326,7 +373,7 @@ public:
             return true;
         }
         if (m.kind == kStAudit && !server_) {
-            if (!ready_ || asked_) return true;
+            if (!ready_ || asked_ || mirror_) return true;
             for (int c = 0; c < cells_; ++c)
                 if (pending_[c]) return true;  // on the way: the sums cannot agree now
             Look();
@@ -385,7 +432,7 @@ public:
     // Takes what the game holds now as told already (its state was replaced from outside, by a load).
     void Adopt() {
         for (int c = 0; c < cells_; ++c) {
-            shadow_[c] = Read(c);
+            shadow_[c] = picture_[c] = Read(c);
             pending_[c] = 0;
         }
     }
@@ -393,17 +440,26 @@ public:
 private:
     uint8_t* At(int c) const {
         const StoryField& f = table_[field_[c]];
-        return base_ + f.offset + (uint32_t)index_[c] * (f.stride ? f.stride : f.size);
+        return base_ + f.offset + shift_[field_[c]] + (uint32_t)index_[c] * (f.stride ? f.stride : f.size);
     }
     uint32_t Read(int c) const {
         const volatile uint8_t* p = At(c);
         uint32_t v = 0;
         const int size = table_[field_[c]].size;
         for (int i = 0; i < size; ++i) v |= (uint32_t)p[i] << (8 * i);
-        return v;
+        return v & Mask(c);
+    }
+    uint32_t Mask(int c) const {
+        const StoryField& f = table_[field_[c]];
+        return f.cls == kFieldBits && f.low ? (uint32_t)f.low : 0xFFFFFFFFu;
     }
     void Write(int c, uint32_t v) {
         volatile uint8_t* p = At(c);
+        if (const uint32_t others = ~Mask(c)) {  // the bits beside the story's stay as they are
+            uint32_t held = 0;
+            for (int i = 0; i < table_[field_[c]].size; ++i) held |= (uint32_t)p[i] << (8 * i);
+            v = (v & ~others) | (held & others);
+        }
         const int size = table_[field_[c]].size;
         for (int i = 0; i < size; ++i)
             if (p[i] != (uint8_t)(v >> (8 * i))) p[i] = (uint8_t)(v >> (8 * i));
@@ -417,8 +473,13 @@ private:
     bool ValueOk(int c, uint32_t v) const {
         const StoryField& f = table_[field_[c]];
         if (f.size < 4 && (v >> (8 * f.size))) return false;
-        if (f.cls == kFieldBits) return true;
-        if (f.cls == kFieldAddFloat) {
+        if (f.cls == kFieldBits) return !(v & ~Mask(c));
+        if (f.cls == kFieldBytes) {
+            for (int i = 0; i < 4; ++i)
+                if (((v >> (8 * i)) & 0xFFu) > (uint32_t)f.high) return false;
+            return true;
+        }
+        if (f.cls == kFieldAddFloat || f.cls == kFieldFloat) {
             const float x = StoryFloat(v);
             return x >= (float)f.low && x <= (float)f.high;
         }
@@ -427,7 +488,8 @@ private:
     }
     bool Allowed(int c, const StoryMsg& m) const {
         const uint8_t cls = table_[field_[c]].cls;
-        if (cls == kFieldSet) return ValueOk(c, m.b);
+        if (cls == kFieldSet || cls == kFieldFloat || cls == kFieldBytes) return ValueOk(c, m.b);
+        if (cls == kFieldBits && (m.b & ~Mask(c))) return false;
         if (cls == kFieldBits) return table_[field_[c]].size == 4 || !(m.b >> (8 * table_[field_[c]].size));
         if (cls == kFieldAdd) {
             const int32_t range = table_[field_[c]].high - table_[field_[c]].low;
@@ -442,31 +504,36 @@ private:
         if (!Allowed(c, m)) { ++wrong_; return; }
         // What this game changed itself and has not told yet stays on top.
         if (f.cls == kFieldAdd || f.cls == kFieldAddFloat) {
-            uint32_t s = shadow_[c];
-            if (f.cls == kFieldAdd) {
-                int32_t v = Signed(c, s) + (int32_t)m.b;
-                v = v < f.low ? f.low : v > f.high ? f.high : v;
-                s = (uint32_t)v;
-                if (f.size < 4) s &= (1u << (8 * f.size)) - 1u;
-            } else {
-                float v = StoryFloat(s) + StoryFloat(m.b);
-                v = v < (float)f.low ? (float)f.low : v > (float)f.high ? (float)f.high : v;
-                s = StoryBits(v);
-            }
+            const uint32_t s = Plus(c, shadow_[c], m.b);
             Put(c, s);
             return;
         }
-        if (pending_[c]) return;  // this game's own word is on its way to the server and comes after this one
-        if (f.cls == kFieldBits) Put(c, (shadow_[c] & ~m.b) | (m.c & m.b));
-        else Put(c, m.b);
+        // This game's own word that is on its way to the server comes after this one: of a value, or of those bits.
+        if (f.cls == kFieldBits) {
+            const uint32_t bits = m.b & ~(pending_[c] ? ownBits_[c] : 0u);
+            Put(c, (shadow_[c] & ~bits) | (m.c & bits));
+        } else if (!pending_[c]) {
+            Put(c, m.b);
+        }
     }
-    // `v` is the story's value of the cell now. What the game holds beyond the story's (a change of its own not told yet, or a
-    // mirror's) is kept apart: during a mirror only the copy changes.
+    uint32_t Plus(int c, uint32_t to, uint32_t what) const {
+        const StoryField& f = table_[field_[c]];
+        if (f.cls == kFieldAddFloat) {
+            float v = StoryFloat(to) + StoryFloat(what);
+            v = v < (float)f.low ? (float)f.low : v > (float)f.high ? (float)f.high : v;
+            return StoryBits(v);
+        }
+        int32_t v = Signed(c, to) + (int32_t)what;
+        v = v < f.low ? f.low : v > f.high ? f.high : v;
+        return f.size < 4 ? (uint32_t)v & ((1u << (8 * f.size)) - 1u) : (uint32_t)v;
+    }
+    // `v` is the story's value of the cell now. What the game holds beyond its picture (a change of its own not told yet) stays
+    // on top; during a mirror only the copy changes.
     void Put(int c, uint32_t v) {
-        const uint32_t was = shadow_[c];
-        if (mirror_) { shadow_[c] = v; return; }
-        const uint32_t held = Read(c);
         shadow_[c] = v;
+        if (mirror_) return;
+        const uint32_t was = picture_[c], held = Read(c);
+        picture_[c] = v;
         if (held == was) {
             if (v != was) {
                 Write(c, v);
@@ -476,11 +543,9 @@ private:
         }
         const StoryField& f = table_[field_[c]];
         if (f.cls == kFieldAdd) {
-            int32_t n = Signed(c, v) + (Signed(c, held) - Signed(c, was));
-            n = n < f.low ? f.low : n > f.high ? f.high : n;
-            Write(c, f.size < 4 ? (uint32_t)n & ((1u << (8 * f.size)) - 1u) : (uint32_t)n);
+            Write(c, Plus(c, v, (uint32_t)(Signed(c, held) - Signed(c, was))));
         } else if (f.cls == kFieldAddFloat) {
-            Write(c, StoryBits(StoryFloat(v) + (StoryFloat(held) - StoryFloat(was))));
+            Write(c, Plus(c, v, StoryBits(StoryFloat(held) - StoryFloat(was))));
         } else if (f.cls == kFieldBits) {
             const uint32_t own = held ^ was;
             Write(c, (v & ~own) | (held & own));
@@ -501,9 +566,154 @@ private:
     TellFn tell_ = nullptr;
     WroteFn wrote_ = nullptr;
     void* ctx_ = nullptr;
+    int32_t shift_[kMaxFields];
     uint16_t field_[kMaxCells], index_[kMaxCells], pending_[kMaxCells];
-    uint32_t shadow_[kMaxCells];
+    uint32_t shadow_[kMaxCells], picture_[kMaxCells], ownBits_[kMaxCells];
     uint32_t fullSum_ = 0, wrong_ = 0, healed_ = 0;
+};
+
+// ---- Lists of keys ----------------------------------------------------------------------------------------------------------------
+// What was taken from a place, which doors stand open, which events have been: tables of the game whose places are handed out in the
+// order each game meets the things, so a place's number means nothing to another game. An entry is a key of four bytes, with four
+// bytes of state behind it in some of the tables. Entries are added and their state changes; that one goes is each game's own
+// business (the game clears what belongs to a place when York leaves it) and is not told.
+
+struct StoryList {
+    uint32_t offset;
+    uint16_t count;
+    uint8_t size;       // 4 = a key only, 8 = a key and four bytes of state, 2 = a key of two bytes
+    uint8_t freeAt;     // where in the key the sign of a free place is: 2 = the upper half is FFFFh, 0 = the whole key is `freeKey`
+    uint32_t freeKey;
+};
+
+enum : uint8_t { kStKey = 7 };  // a = list | flags, b = the key, c = its state
+
+class StoryLists {
+public:
+    static constexpr int kMaxLists = 12, kMaxEntries = 2560;
+    typedef void (*TellFn)(void* ctx, const StoryMsg& m);
+    typedef void (*AddedFn)(void* ctx, int list, uint32_t key, uint32_t state);
+
+    bool Bind(const StoryList* table, int lists, uint8_t* base, TellFn tell, AddedFn added, void* ctx) {
+        table_ = table;
+        lists_ = 0;
+        base_ = base;
+        tell_ = tell;
+        added_ = added;
+        ctx_ = ctx;
+        refused_ = 0;
+        if (lists > kMaxLists) return false;
+        int at = 0;
+        for (int l = 0; l < lists; ++l) {
+            first_[l] = (uint16_t)at;
+            at += table[l].count;
+        }
+        if (at > kMaxEntries) return false;
+        lists_ = lists;
+        Adopt();
+        return true;
+    }
+    void Adopt() {
+        for (int l = 0; l < lists_; ++l)
+            for (int i = 0; i < table_[l].count; ++i) Read(l, i, &key_[first_[l] + i], &state_[first_[l] + i]);
+    }
+    // The known entries go into another copy of the game's state object.
+    void MoveTo(uint8_t* base) {
+        base_ = base;
+        for (int l = 0; l < lists_; ++l)
+            for (int i = 0; i < table_[l].count; ++i) Write(l, i, key_[first_[l] + i], state_[first_[l] + i]);
+    }
+    // What is new here goes out. `quiet`: a mirror ran, or the place has just been loaded: it is taken as known.
+    int Look(bool quiet = false) {
+        int told = 0;
+        for (int l = 0; l < lists_; ++l)
+            for (int i = 0; i < table_[l].count; ++i) {
+                uint32_t k, v;
+                Read(l, i, &k, &v);
+                const int at = first_[l] + i;
+                if (k == key_[at] && v == state_[at]) continue;
+                const bool moved = k != key_[at] && Known(l, k, v);
+                key_[at] = k;
+                state_[at] = v;
+                if (quiet || moved || Free(l, k)) continue;
+                Tell(l, k, v, tell_, ctx_);
+                ++told;
+            }
+        return told;
+    }
+    void TellAll(TellFn to, void* ctx) {
+        Look();
+        for (int l = 0; l < lists_; ++l)
+            for (int i = 0; i < table_[l].count; ++i)
+                if (!Free(l, key_[first_[l] + i])) Tell(l, key_[first_[l] + i], state_[first_[l] + i], to, ctx);
+    }
+    // Another game's entry. True: it was one, and it is new here (the server passes it on).
+    bool Take(const StoryMsg& m) {
+        const int l = m.a;
+        if (m.kind != kStKey || l >= lists_ || Free(l, m.b) || (table_[l].size == 2 && (m.b >> 16))) { ++refused_; return false; }
+        Look();
+        int room = -1;
+        for (int i = 0; i < table_[l].count; ++i) {
+            const int at = first_[l] + i;
+            if (key_[at] == m.b) {
+                if (state_[at] == m.c || table_[l].size != 8) return false;
+                Write(l, i, m.b, m.c);
+                if (added_) added_(ctx_, l, m.b, m.c);
+                return true;
+            }
+            if (room < 0 && Free(l, key_[at])) room = i;
+        }
+        if (room < 0) { ++refused_; return false; }  // full: the game itself writes past the table here
+        Write(l, room, m.b, m.c);
+        if (added_) added_(ctx_, l, m.b, m.c);
+        return true;
+    }
+    uint32_t Refused() const { return refused_; }
+
+private:
+    uint8_t* At(int l, int i) const { return base_ + table_[l].offset + (uint32_t)i * table_[l].size; }
+    static uint32_t Get(const volatile uint8_t* p, int size) {
+        uint32_t v = 0;
+        for (int i = 0; i < size; ++i) v |= (uint32_t)p[i] << (8 * i);
+        return v;
+    }
+    void Read(int l, int i, uint32_t* k, uint32_t* v) const {
+        const int size = table_[l].size;
+        *k = Get(At(l, i), size == 2 ? 2 : 4);
+        *v = size == 8 ? Get(At(l, i) + 4, 4) : 0;
+    }
+    void Write(int l, int i, uint32_t k, uint32_t v) {
+        volatile uint8_t* p = At(l, i);
+        const int size = table_[l].size;
+        if (size == 8)
+            for (int b = 0; b < 4; ++b) p[4 + b] = (uint8_t)(v >> (8 * b));
+        for (int b = 0; b < (size == 2 ? 2 : 4); ++b) p[b] = (uint8_t)(k >> (8 * b));
+        key_[first_[l] + i] = k;
+        state_[first_[l] + i] = size == 8 ? v : 0;
+    }
+    bool Free(int l, uint32_t k) const { return table_[l].freeAt == 2 ? (k >> 16) >= 0x8000u : k == table_[l].freeKey; }
+    bool Known(int l, uint32_t k, uint32_t v) const {
+        for (int i = 0; i < table_[l].count; ++i)
+            if (key_[first_[l] + i] == k && state_[first_[l] + i] == v) return true;
+        return false;
+    }
+    void Tell(int l, uint32_t k, uint32_t v, TellFn to, void* ctx) {
+        StoryMsg m = {};
+        m.kind = kStKey;
+        m.a = (uint16_t)l;
+        m.b = k;
+        m.c = v;
+        to(ctx, m);
+    }
+    const StoryList* table_ = nullptr;
+    int lists_ = 0;
+    uint8_t* base_ = nullptr;
+    TellFn tell_ = nullptr;
+    AddedFn added_ = nullptr;
+    void* ctx_ = nullptr;
+    uint32_t refused_ = 0;
+    uint16_t first_[kMaxLists];
+    uint32_t key_[kMaxEntries], state_[kMaxEntries];
 };
 
 }  // namespace net

@@ -1,0 +1,212 @@
+// Host test of src/netplay.h: three games that play one story. Each "game" here runs scripts of a few kinds of steps; what a
+// script gives, sets and decides must come out the same everywhere, once.
+#include <stdio.h>
+#include <string.h>
+#include <deque>
+#include <vector>
+#include "../src/netplay.h"
+
+using namespace ufx::net;
+static int g_failed = 0;
+#define CHECK(x) do { if (!(x)) { ++g_failed; printf("line %d: %s\n", __LINE__, #x); } } while (0)
+
+enum Op { kSay, kAsk, kDice, kGive, kFlagByAnswer, kOnce, kHang };
+struct Script { uint16_t dsb, ev; uint8_t cls; std::vector<std::pair<Op, int>> steps; };
+static const Script kScripts[] = {
+    {345, 6, kPlayScene | kPlayTalk, {{kSay, 40}, {kAsk, 2}, {kFlagByAnswer, 0}, {kGive, 3}, {kSay, 30}}},
+    {587, 1, kPlayScene | kPlayStory, {{kOnce, 9}, {kSay, 100}, {kDice, 6}, {kFlagByAnswer, 4}, {kGive, 5}, {kSay, 50}}},
+    {12, 2, 0, {{kHang, 1 << 30}}},
+};
+struct State { uint32_t flags; int32_t item; };
+static const StoryField kTable[] = {{0, 4, kFieldBits, 1, 0, 0, 0}, {4, 4, kFieldAdd, 1, 0, 999, 0}};
+struct Proc { int id; const Script* s; size_t at; int left; int result; };
+struct Sim {
+    int me;
+    State mem;
+    StoryState st;
+    StoryPlay play;
+    std::vector<Proc> procs;
+    int nextId, answers, zone, shown;
+    unsigned dice;
+    bool present;
+};
+static Sim g_sim[3];
+struct Msg { unsigned at; int to; StoryMsg m; };
+static std::deque<Msg> g_air;
+static unsigned g_now = 1000;
+static unsigned g_lag = 60;
+
+static void Send(int from, StoryMsg m) {
+    m.who = (uint8_t)(m.kind >= kStEvent ? m.who : from);
+    if (from) { g_air.push_back({g_now + g_lag, 0, m}); return; }
+    for (int n = 1; n < 3; ++n) g_air.push_back({g_now + g_lag, n, m});
+}
+static void TellIt(void* c, const StoryMsg& m) { Send(((Sim*)c)->me, m); }
+static int Run(Sim& s, const Script* sc) { s.procs.push_back({++s.nextId, sc, 0, 0, 0}); return s.nextId; }
+static const Script* Of(const PlayEvent& e) { for (const Script& s : kScripts) if (s.dsb == e.dsb && s.ev == e.ev) return &s; return nullptr; }
+static int Wish(void* c, const PlayEvent& e) { Sim& s = *(Sim*)c; return (e.cls & kPlayStory) || (int)e.zone[0] == s.zone; }
+static int Ready(void* c, const PlayEvent& e) { Sim& s = *(Sim*)c; if ((int)e.zone[0] != s.zone) { static int wait = 0; if (++wait % 50 == 0) s.zone = (int)e.zone[0]; return 0; } return s.present ? 1 : 0; }
+static int StartIt(void* c, const PlayEvent& e) { Sim& s = *(Sim*)c; ++s.shown; const Script* sc = Of(e); return sc ? Run(s, sc) : -1; }
+static bool AliveIt(void* c, int id) { for (const Proc& p : ((Sim*)c)->procs) if (p.id == id) return true; return false; }
+static void SkipIt(void* c, int id) { for (Proc& p : ((Sim*)c)->procs) if (p.id == id && p.left > 1) p.left = 1; }
+static void MirrorIt(void* c, bool on) { Sim& s = *(Sim*)c; if (on) s.st.MirrorBegins(); else s.st.MirrorEnds(); }
+
+static bool Trigger(Sim& s, const Script& sc) {
+    PlayEvent e = {};
+    e.dsb = sc.dsb; e.ev = sc.ev; e.cls = sc.cls; e.zone[0] = (uint32_t)s.zone;
+    if (s.play.Wants(e, g_now) == StoryPlay::kDeny) return false;
+    s.play.Started(e, Run(s, &sc), g_now);
+    return true;
+}
+static void Scripts(Sim& s) {
+    for (size_t i = 0; i < s.procs.size();) {
+        const int id = s.procs[i].id;
+        bool over = false;
+        for (;;) {
+            Proc& p = s.procs[i];
+            if (p.at >= p.s->steps.size()) { over = true; break; }
+            const auto step = p.s->steps[p.at];
+            const uint32_t mark = (uint32_t)(p.s->dsb * 100 + p.at);
+            const int own = s.play.Own(id), mirror = s.play.Mirror(id);
+            if (step.first == kSay || step.first == kHang) {
+                if (!p.left) p.left = step.second + 1;
+                if (--p.left > 0) break;
+            } else if (step.first == kAsk || step.first == kDice) {
+                PlayValue v = {};
+                if (mirror >= 0) {
+                    const auto a = s.play.ValueFor(mirror, mark, &v);
+                    if (a == StoryPlay::kWait) break;
+                    p.result = a == StoryPlay::kValue ? (int)v.result : -1;
+                } else {
+                    if (step.first == kAsk && !p.left) p.left = 90;     // the player thinks
+                    if (step.first == kAsk && --p.left > 0) break;
+                    p.result = step.first == kAsk ? s.answers % step.second : (int)(s.dice = s.dice * 1103515245u + 12345u) / 65536 % step.second;
+                    v.mark = mark; v.result = (uint32_t)p.result;
+                    s.play.Decided(own, v);
+                }
+            } else {
+                if (mirror >= 0) s.st.Look();
+                if (step.first == kGive) s.mem.item += step.second;
+                if (step.first == kFlagByAnswer) s.mem.flags |= 1u << (step.second + (p.result & 3));
+                if (step.first == kOnce) { if (s.mem.flags & (1u << step.second)) { over = true; } s.mem.flags |= 1u << step.second; }
+                if (mirror >= 0) s.st.Swallow();
+                if (over) break;
+            }
+            ++p.at;
+        }
+        if (over) s.procs.erase(s.procs.begin() + (long)i); else ++i;
+    }
+}
+static void Step(int n = 1) {
+    while (n--) {
+        g_now += 16;
+        for (Sim& s : g_sim) {
+            Scripts(s);
+            s.st.Look();
+            s.play.Step(g_now);
+        }
+        for (size_t k = 0; k < g_air.size();) {
+            if ((int)(g_now - g_air[k].at) < 0) { ++k; continue; }
+            const Msg x = g_air[k];
+            g_air.erase(g_air.begin() + (long)k);
+            Sim& s = g_sim[x.to];
+            bool pass = false;
+            if (s.play.Take(x.m, g_now, &pass)) {
+                if (!x.to && pass) for (int t = 1; t < 3; ++t) if (t != x.m.who) {
+                    if (x.m.kind == kStEventAt) {
+                        for (int r = 0; r < StoryPlay::kRuns; ++r)
+                            if (s.play.At(r).phase && s.play.At(r).e.who == x.m.who && s.play.At(r).e.serial == x.m.a) {
+                                struct To { int t; } to = {t};
+                                StoryPlay::TellStart(s.play.At(r).e, [](void* c, const StoryMsg& m) { g_air.push_back({g_now + g_lag, ((To*)c)->t, m}); }, &to);
+                            }
+                    } else g_air.push_back({g_now + g_lag, t, x.m});
+                }
+            } else if (s.st.Take(x.m, x.to && x.m.who == s.me, &pass) && pass) {
+                for (int t = 1; t < 3; ++t) g_air.push_back({g_now + g_lag, t, x.m});
+            }
+        }
+    }
+}
+static void Begin() {
+    g_air.clear();
+    g_now += 100000;
+    for (int n = 0; n < 3; ++n) {
+        Sim& s = g_sim[n];
+        s.me = n; s.mem = {}; s.procs.clear(); s.nextId = 100 * n; s.answers = n; s.zone = 0; s.shown = 0; s.dice = 77u + (unsigned)n; s.present = true;
+        s.st.Bind(kTable, 2, (uint8_t*)&s.mem, n == 0, TellIt, nullptr, &s);
+        s.play.Bind({&s, TellIt, Wish, Ready, StartIt, AliveIt, SkipIt, MirrorIt}, n);
+    }
+    // the callers have the whole state (both begin with nothing in it)
+    StoryMsg e = {}; e.kind = kStFullEnd; bool pass;
+    for (int n = 1; n < 3; ++n) g_sim[n].st.Take(e, false, &pass);
+}
+static bool Agree() {
+    for (int n = 1; n < 3; ++n) if (memcmp(&g_sim[n].mem, &g_sim[0].mem, sizeof(State))) return false;
+    for (Sim& s : g_sim) if (s.play.Busy() || s.play.Mirroring() || !s.procs.empty()) return false;
+    return true;
+}
+int main() {
+    for (int leader = 0; leader < 3; ++leader) {  // whoever talks: shown to all three, given once, answered as the leader answered
+        Begin();
+        CHECK(Trigger(g_sim[leader], kScripts[0]));
+        Step(400);
+        CHECK(Agree());
+        CHECK(g_sim[0].mem.item == 3 && g_sim[0].mem.flags == 1u << (leader % 2));
+        CHECK(g_sim[0].shown + g_sim[1].shown + g_sim[2].shown == 2);
+    }
+    // a story scene starts in two games, then in three, at once
+    for (int mask : {3, 5, 6, 7}) {
+        Begin();
+        for (int n = 0; n < 3; ++n) if (mask & (1 << n)) CHECK(Trigger(g_sim[n], kScripts[1]));
+        Step(500);
+        CHECK(Agree());
+        if (g_sim[0].mem.item != 5) printf("mask %d: item %d %d %d\n", mask, g_sim[0].mem.item, g_sim[1].mem.item, g_sim[2].mem.item);
+        CHECK(g_sim[0].mem.item == 5);
+    }
+    // one is elsewhere: a talk is not shown to him but its outcome comes, a story scene fetches him
+    Begin();
+    g_sim[2].zone = 7;
+    CHECK(Trigger(g_sim[1], kScripts[0]));
+    Step(400);
+    CHECK(Agree() && g_sim[2].shown == 0 && g_sim[2].mem.item == 3 && g_sim[2].zone == 7);
+    CHECK(Trigger(g_sim[1], kScripts[1]));
+    for (int k = 0; k < 900 && (k < 20 || g_sim[2].play.Busy()); ++k) Step();
+    Step(30);
+    CHECK(Agree() && g_sim[2].shown == 1 && g_sim[2].zone == 0 && g_sim[2].mem.item == 8);
+    // he walks into the same place a moment after the others are done: not again
+    CHECK(!Trigger(g_sim[2], kScripts[1]));
+    // his game does not come to it at all (a menu stands open): the state is taken in the end
+    Begin();
+    g_sim[2].present = false;
+    CHECK(Trigger(g_sim[0], kScripts[1]));
+    Step(3400);
+    CHECK(Agree() && g_sim[2].shown == 0 && g_sim[2].play.Missed() == 1 && g_sim[2].mem.item == 5);
+    // the leader goes away in the middle of his talk: the others end it alone
+    Begin();
+    CHECK(Trigger(g_sim[1], kScripts[0]));
+    Step(60);
+    g_sim[1].procs.clear();
+    g_sim[1].play.Clear();
+    g_air.clear();
+    for (int n : {0, 2}) g_sim[n].play.Left(1, g_now);
+    Step(300);
+    CHECK(!g_sim[0].play.Busy() && !g_sim[2].play.Busy() && !g_sim[0].play.Mirroring());
+    // a script that never ends keeps nobody's state back for long
+    Begin();
+    CHECK(Trigger(g_sim[0], kScripts[2]));
+    Step(30);
+    CHECK(g_sim[1].play.Mirroring());
+    g_sim[1].mem.item += 2;  // found meanwhile
+    Step(4200);
+    CHECK(!g_sim[1].play.Mirroring() && g_sim[0].mem.item == 2 && g_sim[2].mem.item == 2 && g_sim[1].mem.item == 2);
+    // nonsense from the wire
+    Begin();
+    bool pass;
+    StoryMsg m = {};
+    for (int k = 16; k < 24; ++k) for (int who = 0; who < 256; who += 51) { m.kind = (uint8_t)k; m.who = (uint8_t)who; m.a = 9; m.b = 0xFFFFFFFFu; m.c = 0x7FC00000u; m.d = 0xFFFFFFFFu; g_sim[0].play.Take(m, g_now, &pass); }
+    Step(10);
+    CHECK(!g_sim[0].play.Busy() && g_sim[0].procs.empty());
+    if (g_failed) { printf("netplay: %d checks failed\n", g_failed); return 1; }
+    printf("netplay: all checks passed\n");
+    return 0;
+}
