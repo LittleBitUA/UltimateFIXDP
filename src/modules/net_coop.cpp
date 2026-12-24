@@ -772,6 +772,14 @@ int NetNames(wchar_t* out, int max) {
 int NetMyNumber() { return g_mode == kNetOff ? -1 : g_mode == kNetMirror ? 0 : g_s.me(); }
 int NetFigureWho() { return g_mode == kNetOff ? -1 : g_figure; }
 
+// York's object in play, by the game's own handle; 0 = there is none.
+u32 YorkNow() {
+    void* table = *(void* volatile*)(uintptr_t)0xBD7670;
+    const u32 handle = *(volatile u32*)(uintptr_t)0x8A9BA4;
+    if (*(volatile u32*)(uintptr_t)kGameplayModeVa != 3 || !table || handle == 0xFFFFFFFFu) return 0;
+    return ((u32(__attribute__((thiscall))*)(void*, u32))(uintptr_t)0x6C5FD0)(table, handle);
+}
+
 // The picture's frame: what came in is read also while the game's own update does not run (the pause, the menu).
 void NetPumpFrame() {
     if (g_sock == INVALID_SOCKET) return;
@@ -785,6 +793,14 @@ void NetPumpFrame() {
         NetPeerState held = g_mineLast;
         if (!g_haveMine) {
             net::NowhereYet(&held);
+        } else if (const u32 york = YorkNow()) {
+            // A script may hold York from the moment he comes into a place: the state of the place before would go out for all that time.
+            const u8* game = *(const u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+            u32 zone[3];
+            for (int i = 0; game && i < 3; ++i) zone[i] = *(const volatile u32*)(game + 0x834FE0 + 4 * i);
+            if (game && !held.inCar && !net::SamePlace(held.zone, zone)) {
+                for (int i = 0; i < 3; ++i) held.zone[i] = zone[i], held.pos[i] = *(const volatile float*)(uintptr_t)(york + 0x58 + 4 * i);
+            }
         }
         held.paused = true;
         held.menu = ui::IsOpen() || *(volatile u8*)(uintptr_t)kMenuOpenVa != 0;

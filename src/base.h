@@ -692,6 +692,7 @@ void NetGoPlace(int value);
 void NetHeldTick();                              // combat_strafe.cpp: the game's event update; the players' step while a script holds York
 bool NetFreePlay();                              // combat_strafe.cpp: no scene, no script holds the player
 void NetPlaceStep(u8* player);                   // the player's update
+void NetSceneClears();                           // combat_strafe.cpp: a scene has begun: the figures, their cars and torches go
 void NetLevelGoes(const char* why);              // combat_strafe.cpp: the figures and borrowed cars go before the level does
 void NetHeal();                                  // net_fight.cpp: /heal, York's health made full in his next update
 void NetHealStep(u8* player);

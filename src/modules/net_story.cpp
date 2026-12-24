@@ -41,6 +41,7 @@ enum : u8 {
     kStRun = 41,        // a caller: a = the run he is in, 0 = none; b = bit 0 he plays in it now, bit 1 he stays at his title, bit 2 only news, he lacks nothing
     kStKeysBegin = 42,  // the lists of keys follow, from nothing
     kStSkipAsk = 53,    // a = serial, b = which scene or film (kWholeEvent: the event itself), c = its leader: a player who does not lead wants it skipped
+    kStDoorSwing = 55,  // a = the door (area | variant << 8 | number << 16), b = the side it is opened from | pushed << 8: a player goes through it
     kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
 constexpr u32 kChannelVersion = 2;
@@ -359,7 +360,7 @@ void LaterStep(DWORD now) {
 
 // ---- pages and skips of the leader
 struct Page { bool on; u16 serial; u8 who; u32 id, line; } g_page[24], g_filmSkip[8];
-struct SkipWish { DWORD at; u16 serial; u32 what; } g_skipWish;  // (this game leads: another player wants it skipped)
+struct SkipWish { DWORD at; u16 serial; u32 what, part; } g_skipWish;  // (this game leads: another player wants it skipped)
 struct SkipSent { DWORD first, last; u16 serial; u8 who; u32 what; } g_skipSent;  // (this game does not)
 DWORD g_skipPressed = 0;
 int g_pageAt = 0, g_filmAt = 0;
@@ -555,10 +556,11 @@ void MirrorOn(void*, bool on) {
 
 // ---- what another player changed in the place this York stands in: the tables alone work only when a thing is made anew
 constexpr int kThingBroke = 5;  // (not a list: a record of the things of the places)
+constexpr int kDoorSwing = 6;   // (not a list either: what a player does with a door just now)
 struct Change { int list; u32 key, state; } g_change[64];
 int g_changeCount = 0;
 void Changed(void*, int list, u32 key, u32 state) {  // (from the lists; done between two updates, ChangesStep)
-    if (list < 0 || list > kThingBroke) return;
+    if (list < 0 || list > kDoorSwing) return;
     for (int i = 0; i < g_changeCount; ++i)
         if (g_change[i].list == list && g_change[i].key == key) {
             g_change[i].state = state;
@@ -595,12 +597,12 @@ void LampTurned(u16 id, u32 state) {
 }
 // A door has two messages of its own for it, 68h locked and 69h unlocked (5711C0; the scripts send them, 436210): the sign, the
 // way through and its record follow. The record's key is the first word of what the files say of the door (56E200).
-void DoorTurned(u16 id, u32 state) {
-    if (!*(volatile u8*)(uintptr_t)0x1437A24) return;
+u8* DoorOf(u16 id) {
+    if (!*(volatile u8*)(uintptr_t)0x1437A24) return nullptr;
     const int count = *(volatile int*)(uintptr_t)0x1437A28;
     const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
     const u8* data = *(const u8* volatile*)(uintptr_t)0x1437A44;
-    if (!nodes || !data || count < 0 || count > 4000) return;
+    if (!nodes || !data || count < 0 || count > 4000) return nullptr;
     static const u32 doors[] = {0x77A87C, 0x77A944, 0x77AA0C, 0x77AAD4, 0x77AB9C, 0x77AC64};
     for (int i = 0; i < count; ++i) {
         u8* door = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
@@ -609,16 +611,67 @@ void DoorTurned(u16 id, u32 state) {
         for (u32 table : doors) is = is || *(volatile u32*)door == table;
         if (!is) continue;
         const u8* says = data + *(const volatile u32*)(nodes + i * 0x3C + 0x38);
-        if (*(const volatile u16*)(says + says[7] + 0x14) != id) continue;
-        const bool locked = (state >> 16 & 1) != 0;  // (the word before it is how far a swing door stands open)
-        if (((*(volatile u32*)(door + 0x434) & 1) != 0) == locked) return;
-        const u32 handler = *(volatile u32*)(door + 0x44);
-        if (!handler) return;
-        u32 say[6] = {0, locked ? 0x68u : 0x69u, 0, 0, 0, 0};
-        ((void(__cdecl*)(void*, int, void*))(uintptr_t)handler)(door, 0x19, say);
-        if (Say()) Log("story: door %u was %s by another player, here too", id, locked ? "locked" : "unlocked");
-        return;
+        if (*(const volatile u16*)(says + says[7] + 0x14) == id) return door;
     }
+    return nullptr;
+}
+void DoorSay(u8* door, u32 what, u32 more) {
+    const u32 handler = *(volatile u32*)(door + 0x44);
+    u32 say[6] = {0, what, more, 0, 0, 0};  // (the first word: how long it takes, 0 = at once)
+    if (handler) ((void(__cdecl*)(void*, int, void*))(uintptr_t)handler)(door, 0x19, say);
+}
+void DoorTurned(u16 id, u32 state) {
+    u8* door = DoorOf(id);
+    if (!door) return;
+    const auto is = [door](u32 bit) { return (*(volatile u32*)(door + 0x434) & bit) != 0; };
+    const u32 flags = state >> 16, word = state & 0xFFFF;
+    const bool locked = (flags & 1) != 0;
+    if (is(1) != locked) {
+        DoorSay(door, locked ? 0x68u : 0x69u, 0);
+        if (Say()) Log("story: door %u was %s by another player, here too", id, locked ? "locked" : "unlocked");
+    }
+    // What a script has left it like: standing open (64h, 65h; the word is side << 12 | leaf << 8 | degrees), and three marks more.
+    const u32 side = word >> 12, leaf = word >> 8 & 0xF;
+    if (is(0x10) != ((flags & 2) != 0) && (!(flags & 2) || (side <= 1 && leaf <= 2))) {
+        if (flags & 2) DoorSay(door, 0x64u | side << 16, leaf | (word & 0xFF) << 16);
+        else DoorSay(door, 0x65u, 0);
+        if (Say()) Log("story: door %u stands %s now, here too", id, (flags & 2) ? "open" : "closed");
+    }
+    if (!(flags & 0xC) && (is(0x40) || is(0x1000))) DoorSay(door, 0xC8u, 0);
+    if ((flags & 8) && !is(0x40)) DoorSay(door, 0xC9u, 0);
+    if ((flags & 4) && !is(0x1000)) DoorSay(door, 0x12Fu, 0);
+    if (is(0x400) != ((flags & 0x10) != 0)) DoorSay(door, (flags & 0x10) ? 0x12Eu : 0x12Du, 0);
+    // The game writes the record anew with each of these, and its degrees may come out one less: what was told stands.
+    u8* record = ((u8*(THISCALL*)(void*, int))(uintptr_t)0x454050)(Game(), id);
+    if (record) *(volatile u32*)(record + 4) = state;
+}
+// A door York goes through is moved by one function (56E6E0: the side he comes from, whether he pushes), called when he has taken the
+// handle; it falls shut by itself once its motion is over (570FC0). So the call is told and made in the other games as well.
+typedef void(THISCALL* SwingFn)(u8* door, u32 side, u32 push);
+void Tell(void*, const StoryMsg& m);
+bool SwingSide(u32 side) { return side <= 3 || side == 8; }  // (4 and 5: he only tries a locked one)
+void THISCALL SwingHook(u8* door, u32 side, u32 push) {
+    ((SwingFn)(uintptr_t)0x56E6E0)(door, side, push);
+    if (!g_on || !g_live || !SwingSide(side) || !InPlay()) return;
+    const u16 id = (u16)((u32(THISCALL*)(void*))(uintptr_t)0x56E200)(door);
+    if (DoorOf(id) != door) return;
+    StoryMsg m = {};
+    m.kind = kStDoorSwing;
+    m.a = (u32)Zone(0) | (u32)Zone(1) << 8 | (u32)id << 16;
+    m.b = side | (push ? 0x100u : 0u);
+    Tell(nullptr, m);
+}
+void DoorSwung(u16 id, u32 how) {
+    u8* door = DoorOf(id);
+    if (!door || *(volatile u32*)door == 0x77AC64u || !SwingSide(how & 0xFF)) return;  // (that kind has a way of its own, 5722D0)
+    if (*(volatile u32*)(door + 0x434) & 0x101Du) return;                               // locked, standing open, or on the move already
+    volatile float* blend = (volatile float*)(Player() + 0x644);                       // the function takes a time from York's own motion
+    const float was = *blend;
+    *blend = 0;
+    ((SwingFn)(uintptr_t)0x56E6E0)(door, how & 0xFF, how >> 8 & 1);
+    *blend = was;
+    *(volatile u32*)(door + 0x434) |= 4u;
+    if (Say()) Log("story: another player goes through door %u, it opens here too", id);
 }
 // Fences, crates, windows and the like. Every class of them has a message function (its table, +A4h) and in it a message of the
 // game's own that breaks the thing at once, 7Bh: the splinters, the sound, the way through, the record. It makes the blow itself and
@@ -767,6 +820,7 @@ void ChangesStep() {
         else if (c.list == 1 || c.list == 2) ItemGone(id, c.list == 2);
         else if (c.list == 3) locks = true;
         else if (c.list == kThingBroke) ThingBroke(id);
+        else if (c.list == kDoorSwing) DoorSwung(id, c.state);
         else LampTurned(id, c.state);
     }
     if (!locks) return;
@@ -1015,6 +1069,12 @@ void Receive() {
             p.line = m.c;
             break;
         }
+        case kStDoorSwing:
+            if (server)
+                for (int n = 1; n < net::kMaxPlayers; ++n)
+                    if (n != m.who) NetStoryTell(n, m);
+            if (g_live && InPlay() && (m.a & 0xFF) == (u32)Zone(0) && (m.a >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kDoorSwing, m.a, m.b & 0x1FFu);
+            break;
         case kStSkipAsk: {
             if (m.c >= (u32)net::kMaxPlayers) break;
             if ((int)m.c != NetMyNumber()) {
@@ -1024,6 +1084,7 @@ void Receive() {
             g_skipWish.at = StampNow();
             g_skipWish.serial = m.a;
             g_skipWish.what = m.b;
+            g_skipWish.part = m.d;
             if (Say()) Log("story: player %d wants the scene skipped", m.who);
             break;
         }
@@ -1327,9 +1388,11 @@ void After() {
 // ---- the hooks
 void THISCALL UpdateHook(void* ev) {
     Before();
+    NetSceneClears();
     for (int i = 0; i < StoryPlay::kRuns; ++i) g_partWas[i] = g_play.At(i).phase == StoryPlay::kFree ? 0 : g_play.At(i).part;
     ((void(THISCALL*)(void*))(uintptr_t)0x4474F0)(ev);
     After();
+    NetSceneClears();  // (a script has just begun one)
     NetHeldTick();
 }
 void THISCALL ScriptsHook(void* core, const float* step) {
@@ -1735,11 +1798,11 @@ bool SkipAsk(const StoryPlay::Run& r, u32 what) {
         if (Say()) Log("story: this player skips a scene that player %d leads: he is asked", r.e.who);
     }
     s.last = (now ? now : 1u);
-    Send(kStSkipAsk, r.e.serial, what, r.e.who, 0);
+    Send(kStSkipAsk, r.e.serial, what, r.e.who, what == kWholeEvent ? (u32)r.part : 0u);  // (which part he sees: the leader may be in the next)
     return same && now - s.first > 1000;
 }
-bool SkipWished(u16 serial, u32 what, DWORD ms) {
-    return g_skipWish.at && g_skipWish.serial == serial && g_skipWish.what == what && GetTickCount() - g_skipWish.at < ms;
+bool SkipWished(u16 serial, u32 what, u32 part, DWORD ms) {
+    return g_skipWish.at && g_skipWish.serial == serial && g_skipWish.what == what && g_skipWish.part == part && GetTickCount() - g_skipWish.at < ms;
 }
 int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's own test behind it is passed over: both are asked here)
     const bool asked = PadAsk(pad, which, mode, mask) != 0 || EnterDown();
@@ -1747,19 +1810,20 @@ int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's
     const int m = MirrorScene();
     if (m < 0) {
         const int own = OwnScene();
-        const bool all = asked || (own >= 0 && SkipWished(g_play.At(own).e.serial, kWholeEvent, 500));
+        const bool all = asked || (own >= 0 && SkipWished(g_play.At(own).e.serial, kWholeEvent, (u32)g_play.At(own).part, 500));
         if (all && own >= 0) g_skipPressed = StampNow();
         return all;
     }
     const StoryPlay::Run& r = g_play.At(m);
     // (a scene or a film on the screen has its own question, FilmSkip: one press is one wish)
-    if (asked && !r.ended && r.part >= r.skipTo && *(volatile int*)(uintptr_t)kEventModeVa >= 0 && *(volatile int*)(uintptr_t)0x8A721C >= 0 && *(volatile int*)(uintptr_t)0x8C4C14 >= 0) SkipAsk(r, kWholeEvent);
-    const bool skips = g_play.SkipsHere(m, asked);
+    const bool alone = asked && !r.ended && r.part >= r.skipTo && *(volatile int*)(uintptr_t)kEventModeVa >= 0 && *(volatile int*)(uintptr_t)0x8A721C >= 0 && *(volatile int*)(uintptr_t)0x8C4C14 >= 0 && SkipAsk(r, kWholeEvent);
+    if (alone) g_play.SkipAlone(m);  // (he sits in his menu, or is past this part)
+    const bool skips = alone || g_play.SkipsHere(m, asked);
     static u32 told = 0;
     const u32 now = r.e.serial + ((u32)r.part << 16) + ((u32)r.e.who << 28) + 1u;
     if (skips && told != now) {
         told = now;
-        if (Say()) Log("story: the scene %u/%u, part %d, is skipped here too (the leader: up to %d%s)", r.e.dsb, r.e.ev, r.part, r.skipTo, r.ended ? ", he is done with it" : "");
+        if (Say()) Log("story: the scene %u/%u, part %d, is skipped here too (the leader: up to %d%s%s)", r.e.dsb, r.e.ev, r.part, r.skipTo, alone ? ", he did not answer" : "", r.ended ? ", he is done with it" : "");
     }
     return skips;
 }
@@ -1777,7 +1841,7 @@ int FilmSkipOf(int asked, u32 film) {
     }
     static u32 told = 0;
     const int own = OwnScene();
-    if (!asked && own >= 0 && SkipWished(g_play.At(own).e.serial, film, 3000)) asked = 1;
+    if (!asked && own >= 0 && SkipWished(g_play.At(own).e.serial, film, 0, 3000)) asked = 1;
     static u32 alone = 0;
     if (asked && own < 0 && alone != film) {
         alone = film;
@@ -2025,7 +2089,7 @@ void InstallNetStory() {
     // Looked at first, all of them: half of these hooks would be worse than none.
     const SiteDef* all[] = {&kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter,
                             &kSiteStorySceneSkip, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryMovieEnter, &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2],
-                            &kSiteStoryPage[3], &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
+                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
                             &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3]};
     for (const SiteDef* s : all)
         if (!BytesMatch(s->va, s->bytes, s->len)) {
@@ -2050,6 +2114,7 @@ void InstallNetStory() {
          Call(kSiteStoryMovieSkip[1], (const void*)MovieSkipHook) && Call(kSiteStoryMovieEnter, (const void*)MovieEnterHook);
     for (const SiteDef& s : kSiteStoryProfileSkip) ok = ok && Call(s, (const void*)ProfileSkipHook);
     for (const SiteDef& s : kSiteStoryPage) ok = ok && Call(s, (const void*)PageHook);
+    ok = ok && Call(kSiteStoryDoor, (const void*)SwingHook);
     ok = ok && Call(kSiteStoryLoad, (const void*)LoadHook) && Call(kSiteStoryNew, (const void*)NewHook) && Call(kSiteStoryReplay, (const void*)ReplayHook) &&
          Call(kSiteStoryRetry, (const void*)RetryHook);
     g_hooks = ok;

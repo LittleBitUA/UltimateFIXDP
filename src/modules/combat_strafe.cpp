@@ -2390,6 +2390,15 @@ void NetLevelGoes(const char* why) {
     for (void*& m : g_partnerMotion) m = nullptr;  // (bare pointers into motions that are loaded anew)
     g_partnerState = -1;
 }
+// A scene of the game's own (8A6074h below zero) has no place for the other players' figures. DollTick would send them away, but it
+// hangs on the part of York's update that is not run in a scene at all (42D010, asked at 52F116): they stood in the picture, frozen,
+// with their torches lit. So this is asked around the event update. Free play makes them again.
+void NetSceneClears() {
+    static bool was = false;
+    const bool scene = (*(volatile u32*)(uintptr_t)kEventModeVa & 0x80000000u) != 0;
+    if (scene && NetCoopOn() && (!was || DollAlive())) NetLevelGoes("a scene began");
+    was = scene;
+}
 void __cdecl LevelClearHook() {
     NetLevelGoes("the level changes");
     typedef void(__attribute__((thiscall)) * ClearFn)(void*);

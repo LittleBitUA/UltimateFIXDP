@@ -84,7 +84,8 @@ void Kill(u8* npc) {
 // Two ways to lie in wait: +6A4h says how he comes out (80h, 100h, 200h) while +6A0h bit 40000000h stands, or +698h bit 4000h.
 bool Rises(const u8* npc) { return (*(volatile const u32*)(npc + 0x6A4) & 0x380u) && (*(volatile const u32*)(npc + 0x6A0) & 0x40000000u); }
 bool Waits(const u8* npc) { return Rises(npc) || (*(volatile const u32*)(npc + 0x698) & 0x4000u); }
-void ComeOut(u8* npc) {  // as the zone's message does it (49F090)
+void ComeOut(u8* npc) {  // as the zone's message does it (49F090), and with its own refusals
+    if ((*(volatile u32*)(npc + 0xD8) & 0x4000000u) || *(volatile u8*)(npc + 0x38)) return;
     if (Rises(npc)) {
         const u32 how = *(volatile u32*)(npc + 0x6A4);
         *(volatile u32*)(npc + 0x6A0) |= 0x10000000u;

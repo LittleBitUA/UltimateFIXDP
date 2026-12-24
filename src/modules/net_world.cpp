@@ -57,14 +57,17 @@ bool ClockNow(u8* timer, u32* seconds) {
 // for four seconds: this one fades to the server's, by the game's own function, the way its scripts and its hours do it.
 void NetSkyFollow(const NetPeerState& host) {
     static DWORD since = 0, changed = 0;
+    static bool ours = false;  // the sky here is held because the server's is, not by a script of this game
     static const u8 kBytes[8] = {0xD9, 0x05, 0xD0, 0x32, 0x77, 0x00, 0x53, 0xD9};
     u8* weather = Object(kWeatherPtrVa, 0x1460);
     const u8* game = *(const u8* volatile*)(uintptr_t)kGameManagerPtrVa;
     const DWORD now = GetTickCount();
     const int mine = weather ? *(volatile u8*)(weather + 0x1275) : 0;
+    const bool held = weather && (*(volatile u32*)(weather + 4) & 2u);
+    if (!held) ours = false;
     u32 zone[3] = {0, 0, 0};
     for (int i = 0; game && i < 3; ++i) zone[i] = *(const volatile u32*)(game + 0x834FE0 + 4 * i);
-    if (!weather || !game || host.paused || host.sky < 1 || host.sky > 4 || mine == host.sky || !net::SamePlace(host.zone, zone) ||
+    if (!weather || !game || host.paused || host.sky < 1 || host.sky > 4 || (mine == host.sky && held == host.skyForced) || (held && !ours) || !net::SamePlace(host.zone, zone) ||
         (changed && now - changed < 15000)) {
         since = 0;
         return;
@@ -79,6 +82,7 @@ void NetSkyFollow(const NetPeerState& host) {
     row[8] = host.skyForced ? 1u : 0u;   // held by the story
     row[11] = host.skyForced ? 0u : 1u;
     ((SkySetFn)(uintptr_t)kSkySetFn)(weather, row);
+    ours = host.skyForced;
     *(volatile u8*)(weather + 0x1270) = host.sky == 3;  // what the residents' timetables ask: does it rain
     Log("story: the sky follows the server's (%d -> %d%s)", mine, host.sky, host.skyForced ? ", held by the story" : "");
 }

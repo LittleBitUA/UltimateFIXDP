@@ -348,6 +348,10 @@ int main() {
         b.PartDone(mirror);
         CHECK(!b.SkipsHere(mirror, false) && !b.SkipsHere(mirror, true));   // part 2 is shown, and its answers are waited for
         CHECK(b.ValueFor(mirror, 77, &v) == StoryPlay::kWait);
+        b.SkipAlone(mirror);                                                // his leader does not answer: he passes this part over alone,
+        CHECK(!b.SkipsHere(mirror, false) && b.ValueFor(mirror, 77, &v) == StoryPlay::kNever);  // and waits for nothing more in it
+        b.PartDone(mirror);
+        CHECK(b.ValueFor(mirror, 77, &v) == StoryPlay::kWait);              // but in the next one he does
         a.PartDone(own);
         a.PartDone(own);
         CHECK(a.Skipped(own, 3));                                           // and a later one is skipped again

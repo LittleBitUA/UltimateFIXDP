@@ -70,6 +70,7 @@ public:
         bool held;       // the shared state waits for this run
         int part;        // the parts of the event done here: a skip goes to the end of one, and the next may be skipped again or not
         int skipTo;      // the leader has skipped the parts below this one
+        int aloneTo;     // this player passed over the parts below this one by himself: the leader was asked and did not answer
         bool gathered;
         uint8_t here, coming;  // (a leader's) the players whose games show it, and who are on their way
         int id;
@@ -392,6 +393,10 @@ public:
         if (run < 0 || run_[run].phase != kRunning) return asked;
         return run_[run].part < run_[run].skipTo || (run_[run].ended && asked);
     }
+    // This player skips the part on his screen alone. What the leader decides in it is not waited for any more; the next part is.
+    void SkipAlone(int run) {
+        if (run >= 0 && run_[run].phase == kRunning && run_[run].part < (int)kPartsMost) run_[run].aloneTo = run_[run].part + 1;
+    }
     enum Answer { kValue, kWait, kNever };
     // What the leader decided at the command with this mark. kNever: he is past the end of the event and said nothing of it.
     Answer ValueFor(int run, uint32_t mark, PlayValue* out) {
@@ -403,7 +408,7 @@ public:
                 *out = r.value[i];
                 return kValue;
             }
-        return r.ended || r.part < r.skipTo ? kNever : kWait;
+        return r.ended || r.part < r.skipTo || r.part < r.aloneTo ? kNever : kWait;
     }
     uint32_t Missed() const { return missed_; }
 
@@ -469,7 +474,7 @@ private:
         r->e = e;
         r->phase = phase;
         r->ended = false;
-        r->part = r->skipTo = 0;
+        r->part = r->skipTo = r->aloneTo = 0;
         r->shown = phase == kOwn || phase == kRunning;
         r->held = phase != kOwn;
         r->gathered = false;
