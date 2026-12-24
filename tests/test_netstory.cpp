@@ -394,19 +394,44 @@ static void ObjectTests() {
     // a crate is pushed for two seconds: nothing until it rests, then once
     put(a, 5, 0x00130304, 0x4000000);
     CHECK(oa.Look(3000) == 1); send(ob);
-    CHECK(ob.Broke() == 0);
+    CHECK(ob.Broke() == 0 && ob.Moved() == 0x00130304 && ob.Moved() == 0 && ob.Marked() == 0x4000000);
     int told = 0;
-    for (int t = 0; t < 20; ++t) { num(a, 5, 8, 100.f + (float)t * 3.f); num(a, 5, 0x24, 0.7f); told += oa.Look(3100 + (uint32_t)t * 100); }
-    CHECK(told == 0);
+    for (int t = 0; t < 20; ++t) { num(a, 5, 8, 100.f + (float)t * 3.f); num(a, 5, 0x24, 0.7f); told += oa.Look(3100 + (uint32_t)t * 100); send(ob); }
+    CHECK(told >= 5 && told <= 9 && ob.Moved() == 0x00130304);
+    float seen;
+    memcpy(&seen, b + 40 + 8, 4);
+    CHECK(seen > 140.f);
+    num(a, 5, 8, seen + 1.5f);                         // and where it comes to rest, to the hair
     for (int t = 0; t < 10; ++t) told += oa.Look(5100 + (uint32_t)t * 100);
-    CHECK(told == 1 && g_toldCount == 5 && send(ob) == 5 && !memcmp(b + 40, a + 5 * 40, 40));
+    CHECK(send(ob) == 5 && !memcmp(b + 40, a + 5 * 40, 40));
+    for (int t = 0; t < 10; ++t) CHECK(oa.Look(6100 + (uint32_t)t * 100) == 0);
     // there it settles by a hair and writes its own: no answer; moved in earnest: an answer
-    num(b, 1, 8, 158.f);
+    num(b, 1, 8, seen + 3.f);
     for (int t = 0; t < 10; ++t) CHECK(ob.Look(7000 + (uint32_t)t * 100) == 0);
     num(b, 1, 8, 190.f);
+    told = 0;
     for (int t = 0; t < 10; ++t) told += ob.Look(8000 + (uint32_t)t * 100);
-    CHECK(told == 2); send(oa);
+    CHECK(told >= 1 && told <= 2); send(oa);
     { float v; memcpy(&v, a + 5 * 40 + 8, 4); CHECK(v == 190.f); }
+    // a thing with a body of its own in both games: each writes its place at every update. One is shoved: the other game's body stays
+    // where it is, and the two do not go on contradicting each other
+    {
+        const auto body = [&](uint8_t* t, int i, float x) { num(t, i, 8, x); };
+        int all = 0;
+        body(a, 5, 400.f);
+        for (int t = 0; t < 60; ++t) {
+            const uint32_t now = 8900 + (uint32_t)t * 100;
+            body(a, 5, 400.f);
+            all += oa.Look(now); send(ob);
+            body(b, 1, 190.f);
+            all += ob.Look(now + 50); send(oa);
+        }
+        CHECK(all >= 1 && all <= 3);
+        body(b, 1, 400.f);                             // (the mod puts it there now)
+        all = 0;
+        for (int t = 0; t < 20; ++t) { all += ob.Look(15000 + (uint32_t)t * 100); send(oa); all += oa.Look(15050 + (uint32_t)t * 100); send(ob); }
+        CHECK(all <= 2 && !memcmp(b + 40, a + 5 * 40, 40));
+    }
     // a small whole number in place of a float
     put(a, 7, 0x00140304, 1);
     { const uint32_t whole = 3; memcpy(a + 7 * 40 + 8, &whole, 4); }

@@ -1573,12 +1573,13 @@ struct RideCand {
 // Which player each figure shows: figure 0 is the one in the plain globals, the others are g_figMore[0..].
 constexpr int kNetFigures = net::kMaxPlayers - 1;
 int g_figWho[kNetFigures] = {-1, -1, -1};
+float FRoot(float v) { __asm__("fsqrt" : "+t"(v)); return v; }
 // ---- The torch of another player's York. This York's own is two light objects of the game (player+848h and +84Ch, made in his
 // constructor at 507EEB and 50812A, led along the node PN_LIGHT of his model by 4FFF40 every update). A player whose torch is on
 // gets a pair of his own, with the numbers of this York's: the two Yorks carry the same torch. A light nobody asked for in the
 // last few updates goes: with its figure, with the session, before the level is taken down.
 constexpr u32 kObjMakeFn = 0x6C5930, kObjHandleFn = 0x6C5FB0;
-struct Torch { u8* obj[2]; u32 handle[2]; int idle; bool lit; } g_torch[net::kMaxPlayers];
+struct Torch { u8* obj[2]; u32 handle[2]; int idle; bool lit; float tilt; } g_torch[net::kMaxPlayers];
 u8* TorchLight(Torch& t, int i) {
     void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
     if (!t.obj[i]) return nullptr;
@@ -1607,7 +1608,16 @@ bool YorkTorchOn(const u8* player) {
     const u8* l = YorkLight(player, 1);
     return l && !(*(volatile const u32*)(l + 0xD8) & 0x40000000u);
 }
-void TorchStep(const u8* player, u8* doll, int who, bool on) {
+int YorkTorchTilt(const u8* player) {  // where the camera points it, as the state carries it
+    const u8* l = YorkLight(player, 1);
+    const volatile float* d = (const volatile float*)(l + 0x168);
+    if (!l) return 0;
+    const float x = d[0], y = d[1], z = d[2], all = x * x + y * y + z * z;
+    if (!(all > 0.01f && all < 100.f)) return 0;
+    const float up = y / FRoot(all) * 127.f;
+    return up > 127.f ? 127 : up < -127.f ? -127 : (int)up;
+}
+void TorchStep(const u8* player, u8* doll, int who, bool on, int tilt) {
     static const u8 kMake[8] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x62, 0x88}, kHandle[8] = {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x83},
                     kNode[8] = {0x53, 0x8B, 0x59, 0x04, 0x8B, 0x43, 0x68, 0x55}, kMatrix[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x89, 0x4D};
     if (who < 0 || who >= net::kMaxPlayers) return;
@@ -1639,7 +1649,9 @@ void TorchStep(const u8* player, u8* doll, int who, bool on) {
                 for (int i = 0; i < 3; ++i) at[i] = m[12 + i];
         }
     }
-    const float dir[4] = {Sinf(g_dollYaw), 0.f, Cosf(g_dollYaw), 0.f};
+    t.tilt += ((float)tilt / 127.f - t.tilt) * 0.25f;  // (the states come less often than the pictures)
+    const float up = t.tilt > 1.f ? 1.f : t.tilt < -1.f ? -1.f : t.tilt, flat = FRoot(1.f - up * up);
+    const float dir[4] = {Sinf(g_dollYaw) * flat, up, Cosf(g_dollYaw) * flat, 0.f};
     for (int i = 0; i < 2; ++i) {
         const u8* own = YorkLight(player, i);
         u8* l = TorchLight(t, i);
@@ -1794,6 +1806,7 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
         }
     }
     me.light = YorkTorchOn(player);
+    me.tilt = me.light ? YorkTorchTilt(player) : 0;
     if (gm && !me.inCar && NetArmsOk(doll)) NetArmsMine(player, gm, res, &me);
     NetWorldMine(&me);
     NetCoopExchange(me);
@@ -2056,7 +2069,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     else NetClothesWatch(player, doll, who);
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
     NetFightFigure(doll, who, onFoot && !peer.paused && !mine.withCar);
-    TorchStep(player, doll, who, onFoot && peer.light);
+    TorchStep(player, doll, who, onFoot && peer.light, peer.tilt);
     if (who >= 0) NetFigureAt(who, labelAt, onFoot || g_netSeated);
     if (who >= 0 && who < net::kMaxPlayers) {
         g_bodyOf[who].at = onFoot ? GetTickCount() | 1u : 0;

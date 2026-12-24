@@ -812,7 +812,8 @@ inline bool StoryWordNew(uint32_t a, uint32_t b) {
 class StoryObjects {
 public:
     static constexpr int kCount = 4608, kWords = 9, kParts = 5;
-    static constexpr uint32_t kRestMs = 400;
+    static constexpr uint32_t kRestMs = 400, kOnTheWayMs = 250;
+    static constexpr uint32_t kPlaced = 0x4000000;  // the record holds the thing's place and turn
     typedef void (*TellFn)(void* ctx, const StoryMsg& m);
 
     void Bind(uint8_t* records, TellFn tell, void* ctx) {
@@ -820,9 +821,12 @@ public:
         tell_ = tell;
         ctx_ = ctx;
         refused_ = 0;
-        broke_ = 0;
+        broke_ = moved_ = marked_ = 0;
+        for (Echo& e : echo_) e.on = false;
         for (Part& p : part_) p.next = 0;
         for (int i = 0; i < kCount; ++i) {
+            saidAt_[i] = 0;
+            going_[i] = false;
             Read(i, &seen_[i]);
             told_[i] = seen_[i];
             since_[i] = 0;
@@ -854,6 +858,11 @@ public:
             const bool same = Same(r, seen_[i]);
             if (same && !since_[i]) continue;
             if (!same) {
+                if (Echoes(i, r)) {  // (its body here put it back where it was: not this player's doing)
+                    seen_[i] = told_[i] = r;
+                    since_[i] = 0;
+                    continue;
+                }
                 if (r.key != told_[i].key) told_[i] = Blank(r.key);
                 seen_[i] = r;
                 since_[i] = (now ? now : 1u);
@@ -863,9 +872,15 @@ public:
                 since_[i] = 0;
                 continue;
             }
-            if (r.w[0] == told_[i].w[0] && now - since_[i] < kRestMs) continue;  // (the flags go out at once)
-            since_[i] = r.w[0] == told_[i].w[0] ? 0 : since_[i];
-            if (!News(r, told_[i])) continue;
+            const bool rests = r.w[0] != told_[i].w[0] || now - since_[i] >= kRestMs;  // (the flags go out at once)
+            // On its way: four times a second, so that the others see it go. Where it comes to rest is then told to the hair.
+            if (!rests && (!(r.w[0] & kPlaced) || (saidAt_[i] && now - saidAt_[i] < kOnTheWayMs))) continue;
+            if (rests) since_[i] = r.w[0] == told_[i].w[0] ? 0 : since_[i];
+            const bool exact = rests && going_[i];
+            if (rests) going_[i] = false;
+            if (!News(r, told_[i]) && !(exact && !Same(r, told_[i]))) continue;
+            if (!rests) going_[i] = true;
+            saidAt_[i] = (now ? now : 1u);
             told_[i] = r;
             Tell(r, tell_, ctx_);
             ++told;
@@ -919,7 +934,17 @@ public:
         if (found < 0) { ++refused_; return true; }
         Record was;
         Read(found, &was);
-        broke_ = (p.r.w[0] & kBroken) && !(was.key == p.r.key && (was.w[0] & kBroken)) ? p.r.key : 0;
+        if (was.key != p.r.key) was = Blank(p.r.key);
+        broke_ = (p.r.w[0] & kBroken) && !(was.w[0] & kBroken) ? p.r.key : 0;
+        moved_ = (p.r.w[0] & kPlaced) && News(p.r, was) ? p.r.key : 0;
+        marked_ = was.w[0] ^ p.r.w[0];
+        if ((was.w[0] & kPlaced) && moved_) {
+            Echo& e = echo_[echoAt_++ % kEchoes];
+            e.on = true;
+            e.at = found;
+            e.was = was;
+        }
+        going_[found] = false;
         Write(found, p.r);
         seen_[found] = told_[found] = p.r;
         since_[found] = 0;
@@ -931,12 +956,41 @@ public:
         broke_ = 0;
         return key;
     }
+    // The thing the last Take() gave another place, 0 = none; said once.
+    uint32_t Moved() {
+        const uint32_t key = moved_;
+        moved_ = 0;
+        return key;
+    }
+    // Which flags of its record the last Take() changed; said once.
+    uint32_t Marked() {
+        const uint32_t bits = marked_;
+        marked_ = 0;
+        return bits;
+    }
     uint32_t Refused() const { return refused_; }
 
 private:
     static constexpr uint32_t kBroken = 2;
-    uint32_t broke_;
+    static constexpr int kEchoes = 32;
+    uint32_t broke_, moved_ = 0, marked_ = 0;
     struct Record { uint32_t key, w[kWords]; };
+    // A thing with a body writes where it stands at every update. Told a new place it would answer with its old one, and two games
+    // would go on telling each other for ever.
+    struct Echo { bool on; int at; Record was; };
+    bool Echoes(int i, const Record& r) {
+        for (Echo& e : echo_)
+            if (e.on && e.at == i && e.was.key == r.key) {
+                const bool back = r.w[0] == seen_[i].w[0] && Near(r, e.was);
+                e.on = false;
+                if (back) return true;
+            }
+        return false;
+    }
+    static bool Near(const Record& a, const Record& b) {
+        for (int k = 1; k < kWords; ++k) if (StoryWordNew(a.w[k], b.w[k])) return false;
+        return true;
+    }
     struct Part { Record r; uint8_t next, all; };
     static bool IsFree(uint32_t key) { return (key >> 16) >= 0x8000u; }
     static Record Blank(uint32_t key) { Record r = Record(); r.key = key; return r; }
@@ -977,7 +1031,10 @@ private:
     uint32_t refused_ = 0;
     Part part_[4];
     Record seen_[kCount], told_[kCount];
-    uint32_t since_[kCount];
+    uint32_t since_[kCount], saidAt_[kCount];
+    bool going_[kCount];  // it was told on its way
+    Echo echo_[kEchoes];
+    uint32_t echoAt_ = 0;
 };
 static_assert(sizeof(uint32_t) * (1 + StoryObjects::kWords) == 40, "the game's record of a thing");
 

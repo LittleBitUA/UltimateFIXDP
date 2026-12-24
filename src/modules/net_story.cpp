@@ -557,13 +557,14 @@ void MirrorOn(void*, bool on) {
 // ---- what another player changed in the place this York stands in: the tables alone work only when a thing is made anew
 constexpr int kThingBroke = 5;  // (not a list: a record of the things of the places)
 constexpr int kDoorSwing = 6;   // (not a list either: what a player does with a door just now)
+constexpr int kThingMoved = 7, kThingMarked = 8;  // (nor these: a thing's new place, and the flags of its record that changed)
 struct Change { int list; u32 key, state; } g_change[64];
 int g_changeCount = 0;
 void Changed(void*, int list, u32 key, u32 state) {  // (from the lists; done between two updates, ChangesStep)
-    if (list < 0 || list > kDoorSwing) return;
+    if (list < 0 || list > kThingMarked) return;
     for (int i = 0; i < g_changeCount; ++i)
         if (g_change[i].list == list && g_change[i].key == key) {
-            g_change[i].state = state;
+            g_change[i].state = list == kThingMarked ? g_change[i].state | state : state;
             return;
         }
     if (g_changeCount < 64) g_change[g_changeCount++] = {list, key, state};
@@ -807,7 +808,84 @@ void BlowBy(int who) {
         Log("story: player %d strikes at %d %d %d and meets %s (kind %08X, sort %d)", who, (int)s.pos[0], (int)s.pos[1], (int)s.pos[2], odd ? "a thing that takes no hit" : "nothing",
             odd ? *(volatile u32*)odd : 0u, odd ? (int)*(volatile short*)(odd + 0x30) : -1);
 }
+// ---- things that stand elsewhere now
+u8* ThingOf(u16 id) {
+    if (!*(volatile u8*)(uintptr_t)0x1437A24) return nullptr;
+    const int count = *(volatile int*)(uintptr_t)0x1437A28;
+    const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
+    if (!nodes || count < 0 || count > 4000) return nullptr;
+    for (int i = 0; i < count; ++i)
+        if (*(const volatile u16*)(nodes + i * 0x3C + 0x2A) == id)
+            if (u8* thing = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i)) return thing;
+    return nullptr;
+}
+struct Moving { bool on; u16 id; u32 place; DWORD told; } g_moving[16];
+void ThingMoved(u32 key) {
+    Moving* spare = &g_moving[0];
+    for (Moving& m : g_moving) {
+        if (m.on && m.id == (u16)(key >> 16) && m.place == (key & 0xFFFF)) {
+            m.told = GetTickCount();
+            return;
+        }
+        if (!m.on) spare = &m;
+    }
+    *spare = {true, (u16)(key >> 16), key & 0xFFFF, GetTickCount()};
+}
+// The crates York pushes (53D960, 55FE10, 5A48F0) are moved by the game's own code and their bodies follow: here they glide to the
+// told place. A thing with a free body (59E380, 5C59E0) takes its place from the body. The game frees that body when York is far and
+// builds it anew where the thing stands: so the thing is put there and its body freed (718F00), once it lies still in the other game.
+bool MovingStep(const Moving& m) {  // false: done with it
+    u8* thing = ThingOf(m.id);
+    const u8* york = Player();
+    if (!thing || !york || m.place != ((u32)Zone(0) | (u32)Zone(1) << 8)) return false;
+    const u32 table = *(volatile u32*)thing;
+    const bool crate = table == 0x77C4B4, slides = crate || table == 0x77C6C4 || table == 0x77C354;
+    const bool body = table == 0x77C404 || (table == 0x77C144 && *(volatile u8*)(thing + 0x466) == 1);
+    const u8* record = (slides || body) ? ((const u8*(THISCALL*)(void*, void*))(uintptr_t)0x455620)(Game(), thing) : nullptr;
+    if (!record || !(*(const volatile u32*)(record + 4) & 0x4000000u) || (*(const volatile u32*)(record + 4) & 2u)) return false;
+    volatile float* at = (volatile float*)(thing + 0x58);
+    volatile float* turn = (volatile float*)(thing + 0x78);
+    float to[3], way[3], left = 0, near2 = 0;
+    for (int i = 0; i < 3; ++i) {
+        to[i] = *(const volatile float*)(record + 8 + 4 * i);
+        way[i] = to[i] - at[i];
+        left += way[i] * way[i];
+        if (i != 1) near2 += (to[i] - *(const volatile float*)(york + 0x58 + 4 * i)) * (to[i] - *(const volatile float*)(york + 0x58 + 4 * i));
+    }
+    const bool rested = GetTickCount() - m.told > 600;
+    if (left < 0.0001f) return !rested;
+    if (near2 < 10.f * 10.f && GetTickCount() - m.told < 20000) return true;  // York stands there: once he has gone
+    if (slides) {
+        if ((*(volatile u32*)(thing + 0x434) & (crate ? 7u : 3u)) != 1) return true;  // this York has his hands on it, or it falls
+        const float part = left > 60.f * 60.f || (rested && left < 0.04f) ? 1.f : 0.15f;
+        for (int i = 0; i < 3; ++i) at[i] = at[i] + way[i] * part, *(volatile float*)(thing + 0x3B0 + 4 * i) = at[i];
+        if (crate && part == 1.f) for (int i = 0; i < 3; ++i) turn[i] = *(const volatile float*)(record + 0x18 + 4 * i);
+        return true;
+    }
+    if (!rested) return true;
+    for (int i = 0; i < 3; ++i) at[i] = *(volatile float*)(thing + 0x3B0 + 4 * i) = to[i], turn[i] = *(const volatile float*)(record + 0x18 + 4 * i);
+    ((void(THISCALL*)(void*))(uintptr_t)0x718F00)(thing);
+    if (Say()) Log("story: the thing %u (kind %08X) lies elsewhere for another player, it is put there", m.id, table);
+    return false;
+}
+// The marks every kind of thing has in its record (5C8C40 reads them when a thing is made): gone, hidden, a lamp's colour and the like.
+void ThingMarked(u16 id, u32 bits) {
+    u8* thing = ThingOf(id);
+    if (!thing) return;
+    const u8* record = ((const u8*(THISCALL*)(void*, void*))(uintptr_t)0x455620)(Game(), thing);
+    if (!record) return;
+    const u32 now = *(const volatile u32*)(record + 4);
+    if ((bits & 0x200000u) && !(now & 0x200000u)) {  // hidden by a script, and shown again
+        ((void(THISCALL*)(void*, int))(uintptr_t)0x45FC80)(thing, 1);
+        ((void(THISCALL*)(void*, int))(uintptr_t)0x45FCC0)(thing, 1);
+    }
+    if (!(now & bits)) return;
+    if (Say()) Log("story: the thing %u (kind %08X) is marked %08X by another player, here too", id, *(volatile u32*)thing, now & bits);
+    ((void(THISCALL*)(void*))(uintptr_t)0x5C8C40)(thing);
+}
 void ChangesStep() {
+    for (Moving& m : g_moving)
+        if (m.on) m.on = MovingStep(m);
     const int n = g_changeCount;
     if (!n) return;
     g_changeCount = 0;
@@ -821,6 +899,8 @@ void ChangesStep() {
         else if (c.list == 3) locks = true;
         else if (c.list == kThingBroke) ThingBroke(id);
         else if (c.list == kDoorSwing) DoorSwung(id, c.state);
+        else if (c.list == kThingMoved) ThingMoved(c.key);
+        else if (c.list == kThingMarked) ThingMarked(id, c.state);
         else LampTurned(id, c.state);
     }
     if (!locks) return;
@@ -1002,8 +1082,12 @@ void Receive() {
         }
         if (m.kind == net::kStObject) {
             if (g_bound && g_objects.Take(m)) {
-                const u32 key = g_objects.Broke();
-                if (key && g_live && InPlay() && (key & 0xFF) == (u32)Zone(0) && (key >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kThingBroke, key, 0);
+                constexpr u32 kMarks = 0xF9F00000u;  // (what 5C8C40 reads)
+                const u32 key = g_objects.Broke(), moved = g_objects.Moved(), marks = g_objects.Marked() & kMarks;
+                const bool here = g_live && InPlay() && (m.b & 0xFF) == (u32)Zone(0) && (m.b >> 8 & 0xFF) == (u32)Zone(1);
+                if (here && key) Changed(nullptr, kThingBroke, key, 0);
+                if (here && marks) Changed(nullptr, kThingMarked, m.b, marks);
+                if (here && moved) Changed(nullptr, kThingMoved, moved, 0);
                 for (int n = 1; server && n < net::kMaxPlayers; ++n)
                     if (n != m.who) NetStoryTell(n, m);
             }

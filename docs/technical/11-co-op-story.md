@@ -70,7 +70,7 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 | `CBD68h` | locks | `FUN_00454110` writes them into the place's nodes, as at its beginning |
 | `CCD68h` | lamps | the lamp gets the message the place itself sends when it is made (`6Ah` on, `6Bh` off) |
 | `CAC68h` | doors: how far a swing door stands open (`+4`), flags (`+6`, bit 0 = locked) | a door gets its own message, `68h` locked or `69h` unlocked (`FUN_005711C0`; scripts send the same ones through `FUN_005EA350`); the open leaf and the other marks get theirs, see below |
-| `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn; flag 2 = opened or broken | a thing that breaks (eight classes, tables `77C564`, `77C614`, `77C824`, `77C404`, `77F1EC`, `77C1F4`, `77C144`, `77F3A4`) gets its own message `7Bh`, "break at once", through its function table (`+A4h`); class `77B9B4` (`FUN_005A2BB0`, three models that are swapped for broken ones) has none and is given an ordinary hit; the rest show on the next visit |
+| `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn; flag 2 = opened or broken | a thing that breaks (eight classes, tables `77C564`, `77C614`, `77C824`, `77C404`, `77F1EC`, `77C1F4`, `77C144`, `77F3A4`) gets its own message `7Bh`, "break at once", through its function table (`+A4h`); class `77B9B4` (`FUN_005A2BB0`, three models that are swapped for broken ones) has none and is given an ordinary hit; cupboards show on the next visit; a new place and the common marks are described below |
 
 **What a door understands** (message kind `19h`, handled in `FUN_005711C0`; the number is the low half of the second word). Its flags are at `+434h`, its record in the table above:
 
@@ -85,13 +85,20 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 
 A door York walks through is another matter. In its own update the door offers itself to him (`FUN_005C6E00`, kinds `45h` to `4Ch`); when he takes the handle, `FUN_005716E0` calls `FUN_0056E6E0` with the side he comes from (0 to 3, 8; 4 and 5 are a locked one being tried) and whether he pushes, and sets bit 4 of `+434h`. When the motion is over the door shuts by itself (`FUN_00570FC0`). The mod tells that one call (kind 55) and makes it in the other games, so the door opens there as well. (By reading, not seen in the game yet. One class, `77AC64h`, has a way of its own and is left out; lifts, `77AB9Ch`, open by another path.)
 
-A thing that is being pushed writes its record at every update. It is told once it has rested for 0.4 s, and only when it moved by more than a hair.
+**A thing's new place.** Flag `4000000h` of the record says that the eight words after the flags are its place (`+58h` of the object) and turn (`+78h`). Two sorts write it:
+
+- The crates York pushes (tables `77C4B4h`, `77C6C4h`, `77C354h`; `FUN_0053D960`, `FUN_0055FE10`, `FUN_005A48F0`) are moved by the game's own code. Their state is the low bits of `+434h`: 1 at rest, 2 pushed. In the other games they glide after the record while they are at rest there.
+- Things with a free body (`77C144h`, `77C404h`; `FUN_0059E380`, `FUN_005C59E0`) read their place from the body at every update. The game frees that body when York is far and builds it anew where the thing stands. The mod uses just that: once the thing lies still for the others it is put there and its body is freed (`FUN_00718F00`).
+
+A moving thing is told four times a second and once more, exactly, when it has rested for 0.4 s. A thing with a body would answer every such word with its own old place; that one answer is recognised and not told, or two games would contradict each other for ever. A crate waits while a York stands where it should go.
+
+**Marks every thing has** (`FUN_005C8C40` reads them when a thing is made; the mod calls it when another player's game has set one): `100000h` gone, `200000h` hidden and let through, `400000h` without its body, `10000000h`, `20000000h`, `40000000h` a lamp green, red, dark, `8000000h` stopped, and three bits for its `+1Ch`. (All of this by reading, not seen in the game yet.)
 
 ### What the others see of a player
 
 - **Gestures.** The step this mod works from runs only while the player leads York (`FUN_00503C60`, called at `52F4BB`). While a script holds him (he picks something up, looks at something, talks) it did not run and his figure froze. The step is now run from the game's event update (`5D3E1D`) then. Not in a scene, where the figures are away.
 - **The menu.** The pause menu's own "open" is the byte `1476A1Eh`. A state sent while it is set says so, and a mark stands over the name.
-- **The torch.** York's is two light objects (`player+848h`, `+84Ch`), led along the node `PN_LIGHT` by `FUN_004FFF40`. A figure whose player has it on gets a pair with the same numbers. It points where the figure faces, not up or down.
+- **The torch.** York's is two light objects (`player+848h`, `+84Ch`), led along the node `PN_LIGHT` by `FUN_004FFF40`. A figure whose player has it on gets a pair with the same numbers. It points where the figure faces; up or down it follows his camera (the upright part of the direction, `+16Ch`, goes with the state as one byte).
 - **The sky.** Outside the town the weather is set once, by a script or by the hour, so two games could differ (rain in one window only). The row of the game's table a sky went to (`CWeather+1275h`) goes with the server's state; a game in the same place that differs for four seconds fades to it with `FUN_00471E30`.
 
 ### Skipping
@@ -125,7 +132,7 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 ## 10. What is not shared
 
 - Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
-- Opened cupboards and crates that were moved show on the next visit. A thing that is broken breaks for everybody at once.
+- Opened cupboards show on the next visit; so do a few kinds of moved things. A thing that is broken breaks for everybody at once.
 - Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
 - A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
 - Positions and phases of bosses.
