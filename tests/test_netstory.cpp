@@ -390,7 +390,16 @@ static void ObjectTests() {
     CHECK(oa.Look(2100) == 1 && g_toldCount == 1 && send(ob) == 1 && ob.Look(2100) == 0);
     CHECK(!memcmp(b, a + 3 * 40, 40));
     CHECK(ob.Broke() == 0x00120304 && ob.Broke() == 0);        // it breaks there now, once
-    { StoryMsg again = g_told[0]; again.who = 1; CHECK(ob.Take(again) && ob.Broke() == 0); }  // told again: it is broken already
+    CHECK(ob.Told() == 0x00120304 && ob.Told() == 0);
+    { StoryMsg again = g_told[0]; again.who = 1; CHECK(ob.Take(again) && ob.Broke() == 0 && ob.Told() == 0 && ob.Marked() == 0); }  // told again: it is broken already
+    // a thing without a flag of its own turns: its word alone is news, and the record says which flags are new (none)
+    put(a, 7, 0x00140304, 0);
+    num(a, 7, 8, 1.5f);
+    oa.Look(2200); oa.Look(2700); send(ob);
+    CHECK(ob.Told() == 0x00140304 && ob.Marked() == 0 && ob.Moved() == 0 && ob.Broke() == 0);
+    { float v; memcpy(&v, b + 40 + 8, 4); CHECK(v == 1.5f); }
+    memset(a + 7 * 40, 0, 40); memset(a + 7 * 40, 0xFF, 4); memset(b + 40, 0, 40); memset(b + 40, 0xFF, 4);
+    oa.Look(2800); oa.Look(2900); ob.Look(2800); ob.Look(2900); g_toldCount = 0;
     // a crate is pushed for two seconds: nothing until it rests, then once
     put(a, 5, 0x00130304, 0x4000000);
     CHECK(oa.Look(3000) == 1); send(ob);

@@ -557,14 +557,14 @@ void MirrorOn(void*, bool on) {
 // ---- what another player changed in the place this York stands in: the tables alone work only when a thing is made anew
 constexpr int kThingBroke = 5;  // (not a list: a record of the things of the places)
 constexpr int kDoorSwing = 6;   // (not a list either: what a player does with a door just now)
-constexpr int kThingMoved = 7, kThingMarked = 8;  // (nor these: a thing's new place, and the flags of its record that changed)
+constexpr int kThingMoved = 7, kThingMarked = 8, kThingTold = 9;  // (nor these: a thing's new place, the marks that changed, its record as such)
 struct Change { int list; u32 key, state; } g_change[64];
 int g_changeCount = 0;
 void Changed(void*, int list, u32 key, u32 state) {  // (from the lists; done between two updates, ChangesStep)
-    if (list < 0 || list > kThingMarked) return;
+    if (list < 0 || list > kThingTold) return;
     for (int i = 0; i < g_changeCount; ++i)
         if (g_change[i].list == list && g_change[i].key == key) {
-            g_change[i].state = list == kThingMarked ? g_change[i].state | state : state;
+            g_change[i].state = list == kThingMarked || list == kThingTold ? g_change[i].state | state : state;
             return;
         }
     if (g_changeCount < 64) g_change[g_changeCount++] = {list, key, state};
@@ -627,6 +627,21 @@ void DoorTurned(u16 id, u32 state) {
     const auto is = [door](u32 bit) { return (*(volatile u32*)(door + 0x434) & bit) != 0; };
     const u32 flags = state >> 16, word = state & 0xFFFF;
     const bool locked = (flags & 1) != 0;
+    if (*(volatile u32*)door == 0x77AC64) {
+        // The heavy one a player pushes along and lets fall shut: its word is the angle in degrees, written while it moves (5722D0,
+        // 572040), and read when it is made (571EA0). It is turned as it is there: its leaf's own turn, about the upright.
+        if (is(1) != locked) DoorSay(door, locked ? 0x68u : 0x69u, 0);
+        const int leaf = *(volatile int*)(door + 0x478), degrees = (short)word;
+        u8* bones = *(u8* volatile*)(door + 0x1E4);
+        if (is(0x10000090) || leaf < 0 || leaf > 255 || !bones || degrees > 180 || degrees < -180) return;  // (this York has hold of it)
+        const float a = (float)degrees * 0.0174532925f, h = a * 0.5f, q = h * h;
+        *(volatile float*)(door + 0x46C) = a;
+        volatile float* turn = (volatile float*)(bones + leaf * 0xA0);
+        turn[0] = turn[2] = 0;
+        turn[1] = h * (1.f - q / 6.f * (1.f - q / 20.f * (1.f - q / 42.f)));
+        turn[3] = 1.f - q / 2.f * (1.f - q / 12.f * (1.f - q / 30.f * (1.f - q / 56.f)));
+        return;
+    }
     if (is(1) != locked) {
         DoorSay(door, locked ? 0x68u : 0x69u, 0);
         if (Say()) Log("story: door %u was %s by another player, here too", id, locked ? "locked" : "unlocked");
@@ -662,8 +677,51 @@ void THISCALL SwingHook(u8* door, u32 side, u32 push) {
     m.b = side | (push ? 0x100u : 0u);
     Tell(nullptr, m);
 }
+// A lift's door goes up when York asks for it (message 46h, its word 3Ch = 0: 5747C0), waits and comes down by itself; where it is in
+// that is its word +4A8h: -1 at rest, 0 up, 1 waits, 2 down (56EC60).
+constexpr u32 kLiftSide = 9;
+struct Lift { u8* door; int was; } g_lift[8];
+void LiftsStep() {
+    static DWORD last = 0;
+    const DWORD now = GetTickCount();
+    if (now - last < 200) return;
+    last = now;
+    const int count = *(volatile int*)(uintptr_t)0x1437A28;
+    if (!*(volatile u8*)(uintptr_t)0x1437A24 || count < 0 || count > 4000) return;
+    int n = 0;
+    Lift seen[8] = {};
+    for (int i = 0; i < count && n < 8; ++i) {
+        u8* door = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
+        if (!door || *(volatile u32*)door != 0x77AB9C) continue;
+        seen[n] = {door, *(volatile int*)(door + 0x4A8)};
+        for (const Lift& l : g_lift)
+            if (l.door == door && l.was == -1 && (seen[n].was == 0 || seen[n].was == 1)) {
+                StoryMsg m = {};
+                m.kind = kStDoorSwing;
+                m.a = (u32)Zone(0) | (u32)Zone(1) << 8 | (u32)(u16)((u32(THISCALL*)(void*))(uintptr_t)0x56E200)(door) << 16;
+                m.b = kLiftSide;
+                Tell(nullptr, m);
+            }
+        ++n;
+    }
+    for (int i = 0; i < 8; ++i) g_lift[i] = seen[i];
+}
+void LiftCalled(u8* door, u16 id) {
+    if (*(volatile int*)(door + 0x4A8) != -1 || (*(volatile u32*)(door + 0x434) & 1u)) return;
+    static u32 ask[24];  // (its word 3Ch is 0: "he has asked for it")
+    const u32 handler = *(volatile u32*)(door + 0x44);
+    if (!handler) return;
+    ((void(__cdecl*)(void*, int, void*))(uintptr_t)handler)(door, 0x46, ask);
+    for (Lift& l : g_lift)
+        if (l.door == door) l.was = *(volatile int*)(door + 0x4A8);  // (told by another: not told back)
+    if (Say()) Log("story: another player asks for the lift %u, it opens here too", id);
+}
 void DoorSwung(u16 id, u32 how) {
     u8* door = DoorOf(id);
+    if (door && *(volatile u32*)door == 0x77AB9Cu) {
+        if ((how & 0xFF) == kLiftSide) LiftCalled(door, id);
+        return;
+    }
     if (!door || *(volatile u32*)door == 0x77AC64u || !SwingSide(how & 0xFF)) return;  // (that kind has a way of its own, 5722D0)
     if (*(volatile u32*)(door + 0x434) & 0x101Du) return;                               // locked, standing open, or on the move already
     volatile float* blend = (volatile float*)(Player() + 0x644);                       // the function takes a time from York's own motion
@@ -746,7 +804,6 @@ void ThingBroke(u16 id) {
             HitThing(thing, &h);
             if (Say()) Log("story: the thing %u (kind %08X) is broken by another player and is hit here too", id, *(volatile u32*)thing);
         }
-        else if (Say()) Log("story: the thing %u (kind %08X) is opened or broken for another player, here on the next visit", id, *(volatile u32*)thing);
         return;
     }
 }
@@ -840,7 +897,9 @@ bool MovingStep(const Moving& m) {  // false: done with it
     if (!thing || !york || m.place != ((u32)Zone(0) | (u32)Zone(1) << 8)) return false;
     const u32 table = *(volatile u32*)thing;
     const bool crate = table == 0x77C4B4, slides = crate || table == 0x77C6C4 || table == 0x77C354;
-    const bool body = table == 0x77C404 || (table == 0x77C144 && *(volatile u8*)(thing + 0x466) == 1);
+    const bool plain = table == 0x77CC44;  // (its record has a place and no turn, and it writes it only when it is put down)
+    const bool body = table == 0x77C404 || (table == 0x77C144 && *(volatile u8*)(thing + 0x466) == 1) || table == 0x77CAE4 || table == 0x77CE54 || plain ||
+                      (table == 0x77CCF4 && !*(volatile u8*)(thing + 0x51B)) || table == 0x778B9C;
     const u8* record = (slides || body) ? ((const u8*(THISCALL*)(void*, void*))(uintptr_t)0x455620)(Game(), thing) : nullptr;
     if (!record || !(*(const volatile u32*)(record + 4) & 0x4000000u) || (*(const volatile u32*)(record + 4) & 2u)) return false;
     volatile float* at = (volatile float*)(thing + 0x58);
@@ -863,7 +922,13 @@ bool MovingStep(const Moving& m) {  // false: done with it
         return true;
     }
     if (!rested) return true;
-    for (int i = 0; i < 3; ++i) at[i] = *(volatile float*)(thing + 0x3B0 + 4 * i) = to[i], turn[i] = *(const volatile float*)(record + 0x18 + 4 * i);
+    for (int i = 0; i < 3; ++i) {
+        at[i] = *(volatile float*)(thing + 0x3B0 + 4 * i) = to[i];
+        if (!plain) turn[i] = *(const volatile float*)(record + 0x18 + 4 * i);
+    }
+    ((void(THISCALL*)(void*, int, int))(uintptr_t)0x6BABF0)(thing, 1, 0);  // its matrices first: the new body is built from them
+    ((void(THISCALL*)(void*, int))(uintptr_t)0x6C1430)(thing, 0);
+    ((void(THISCALL*)(void*, int))(uintptr_t)0x6C2020)(thing, 0);
     ((void(THISCALL*)(void*))(uintptr_t)0x718F00)(thing);
     if (Say()) Log("story: the thing %u (kind %08X) lies elsewhere for another player, it is put there", m.id, table);
     return false;
@@ -883,6 +948,105 @@ void ThingMarked(u16 id, u32 bits) {
     if (Say()) Log("story: the thing %u (kind %08X) is marked %08X by another player, here too", id, *(volatile u32*)thing, now & bits);
     ((void(THISCALL*)(void*))(uintptr_t)0x5C8C40)(thing);
 }
+// What the rest of a record says is each kind's own affair. Most kinds have a message for it, the one the scripts send (19h with a number:
+// 64h open, 65h close, 6Ah on, 6Bh off), and it is sent here only when this game's thing is not that way already. The others keep a
+// plain number, or are taken out of the world. `bits`: which flags of the record are new.
+void ThingSay(u8* thing, u32 time, u32 what, u32 third = 0, u32 fourth = 0) {
+    const u32 handler = *(volatile u32*)(thing + 0x44);
+    u32 say[6] = {time, what, third, fourth, 0, 0};
+    if (handler) ((void(__cdecl*)(void*, int, void*))(uintptr_t)handler)(thing, 0x19, say);
+}
+void ThingTold(u16 id, u32 bits) {
+    u8* thing = ThingOf(id);
+    if (!thing) return;  // (not made yet: it will be made so)
+    u8* record = ((u8*(THISCALL*)(void*, void*))(uintptr_t)0x455620)(Game(), thing);
+    if (!record) return;
+    const u32 table = *(volatile u32*)thing, flags = *(volatile u32*)(record + 4), word = *(volatile u32*)(record + 8);
+    const auto state = [thing] { return *(volatile u32*)(thing + 0x434); };
+    const auto byteAt = [thing](u32 off) { return *(volatile u8*)(thing + off); };
+    const bool on = (flags & 1) != 0;
+    switch (table) {
+        case 0x77ADDC: {  // two wings that open: a cupboard; how far, in degrees
+            const bool open = (state() & 5) && !(state() & 2);
+            if (on == open) return;
+            *(volatile u32*)(thing + 0x434) &= on ? ~2u : ~1u;  // (the game itself never turns one round half-way)
+            ThingSay(thing, 0, on ? 0x64u | (word & 0xFFFF) << 16 : 0x65u);
+            break;
+        }
+        case 0x77DE84: {  // goes up, and down
+            const float up = *(volatile float*)(thing + 0x458), full = *(volatile float*)(thing + 0x460);
+            const bool risen = !(state() & 2) && ((state() & 1) || (full > 0 && up >= full * 0.5f));
+            if (on == risen) return;
+            ThingSay(thing, 60, on ? 0x64u : 0x65u);
+            break;
+        }
+        case 0x77AE8C:  // the way barred, and free
+            if (on == (byteAt(0x4B1) != 0)) return;
+            ThingSay(thing, 0, on ? 0x6Au : 0x6Bu);
+            break;
+        case 0x77AF3C:  // the same, over a door
+            if (on == (byteAt(0x466) != 0)) return;
+            ThingSay(thing, 0, on ? 0x6Au : 0x6Bu);
+            break;
+        case 0x77D7A4:  // runs, and stands
+            if (on == ((state() & 1) != 0)) return;
+            ThingSay(thing, 0, on ? 0x6Au : 0x6Bu);
+            break;
+        case 0x77DB14: {  // a set that is on or off (10h) and shows one of four pictures
+            const bool lit = (flags & 0x10) != 0;
+            if ((bits & 0x10) && lit != ((state() & 2) != 0)) ThingSay(thing, 0, lit ? 0x6Au : 0x6Bu);
+            for (u32 k = 0; k < 4; ++k)
+                if (bits & flags & 1u << k) ThingSay(thing, 0, 0x6Fu | k << 16);
+            break;
+        }
+        case 0x7787FC: {  // turned by so much, once
+            const float by = *(volatile float*)(record + 8);
+            if (!on || !(bits & 1) || (state() & 1) || by > 6.3f || by < -6.3f) return;
+            const int degrees = (int)(by * 57.29578f + (by < 0 ? -0.5f : 0.5f));
+            if (degrees) ThingSay(thing, 30, 0x6Au | (u32)(degrees & 0xFFFF) << 16);
+            break;
+        }
+        case 0x77D6F4: *(volatile u32*)(thing + 0x7C) = word; return;  // which way it is turned
+        case 0x77DA64: *(volatile u32*)(thing + 0x80) = word; return;  // how it hangs
+        case 0x77D644:                                                 // goes where the thing it belongs to is
+            for (int i = 0; i < 3; ++i) *(volatile u32*)(thing + 0x58 + 4 * i) = *(volatile u32*)(record + 8 + 4 * i);
+            *(volatile u32*)(thing + 0x458) = 1;
+            return;
+        case 0x77B7A4:  // tilted, for good (596830 does it by degrees and calls its script at the end: that one is told by itself)
+            if (!(flags & 0x4000000u) || (state() & 2)) return;
+            *(volatile u32*)(thing + 0x78) = *(const volatile u32*)(uintptr_t)0x76E86C;
+            *(volatile u32*)(thing + 0x470) = 0;
+            break;
+        case 0x77BB14:  // comes to be seen
+            if (!(flags & 0x4000000u) || (state() & 2) || *(volatile float*)(thing + 0x458) >= 1.f) return;
+            ThingSay(thing, 0, 0x64u);
+            break;
+        case 0x77E094: {  // hangs until it is hit: the hit itself, which looks at the record first (5A1820)
+            if (!(flags & 0x4000000u) || (state() & 7)) return;
+            static u32 nothing[24];
+            *(volatile u32*)(record + 4) = flags & ~0x4000000u;
+            ((void(THISCALL*)(void*, u32, void*))(uintptr_t)0x5A1820)(thing, 0x1C, nothing);
+            break;
+        }
+        case 0x77BD24:
+            if (*(volatile u32*)(thing + 0x424) == 1) return;  // (that one stays for good)
+            [[fallthrough]];
+        case 0x77CB94:
+        case 0x77CAE4:
+        case 0x77CDA4:
+        case 0x77CCF4:
+        case 0x778B9C:  // knocked over and gone after a while: the thing leaves the world as it does by itself (57BFA0 and its like)
+            if (!(bits & flags & 2u) || (*(volatile u32*)(thing + 0xDC) & 0x60u) == 0x60u) return;
+            ((void(THISCALL*)(void*))(uintptr_t)0x718F00)(thing);
+            ((void(THISCALL*)(void*))(uintptr_t)0x6BAB20)(thing);
+            break;
+        default:
+            if ((bits & 0xFFFF) && !Breaks(thing) && table != 0x77B9B4 && Say())
+                Log("story: the thing %u (kind %08X) is changed (%X) by another player, here on the next visit", id, table, flags);
+            return;
+    }
+    if (Say()) Log("story: the thing %u (kind %08X) is changed (%X) by another player, here too", id, table, flags);
+}
 void ChangesStep() {
     for (Moving& m : g_moving)
         if (m.on) m.on = MovingStep(m);
@@ -901,6 +1065,7 @@ void ChangesStep() {
         else if (c.list == kDoorSwing) DoorSwung(id, c.state);
         else if (c.list == kThingMoved) ThingMoved(c.key);
         else if (c.list == kThingMarked) ThingMarked(id, c.state);
+        else if (c.list == kThingTold) ThingTold(id, c.state);
         else LampTurned(id, c.state);
     }
     if (!locks) return;
@@ -1083,10 +1248,11 @@ void Receive() {
         if (m.kind == net::kStObject) {
             if (g_bound && g_objects.Take(m)) {
                 constexpr u32 kMarks = 0xF9F00000u;  // (what 5C8C40 reads)
-                const u32 key = g_objects.Broke(), moved = g_objects.Moved(), marks = g_objects.Marked() & kMarks;
+                const u32 key = g_objects.Broke(), moved = g_objects.Moved(), changed = g_objects.Told(), all = g_objects.Marked(), marks = all & kMarks;
                 const bool here = g_live && InPlay() && (m.b & 0xFF) == (u32)Zone(0) && (m.b >> 8 & 0xFF) == (u32)Zone(1);
                 if (here && key) Changed(nullptr, kThingBroke, key, 0);
                 if (here && marks) Changed(nullptr, kThingMarked, m.b, marks);
+                if (here && changed) Changed(nullptr, kThingTold, changed, all);
                 if (here && moved) Changed(nullptr, kThingMoved, moved, 0);
                 for (int n = 1; server && n < net::kMaxPlayers; ++n)
                     if (n != m.who) NetStoryTell(n, m);
@@ -1421,6 +1587,7 @@ void Before() {
     ChapterApply();
     NetFoeStep();
     ChangesStep();
+    if (g_live && InPlay()) LiftsStep();
     PullStep();
     FollowStep();
 }

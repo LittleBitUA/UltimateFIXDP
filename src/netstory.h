@@ -821,7 +821,7 @@ public:
         tell_ = tell;
         ctx_ = ctx;
         refused_ = 0;
-        broke_ = moved_ = marked_ = 0;
+        broke_ = moved_ = marked_ = changed_ = 0;
         for (Echo& e : echo_) e.on = false;
         for (Part& p : part_) p.next = 0;
         for (int i = 0; i < kCount; ++i) {
@@ -938,6 +938,7 @@ public:
         broke_ = (p.r.w[0] & kBroken) && !(was.w[0] & kBroken) ? p.r.key : 0;
         moved_ = (p.r.w[0] & kPlaced) && News(p.r, was) ? p.r.key : 0;
         marked_ = was.w[0] ^ p.r.w[0];
+        changed_ = News(p.r, was) ? p.r.key : 0;
         if ((was.w[0] & kPlaced) && moved_) {
             Echo& e = echo_[echoAt_++ % kEchoes];
             e.on = true;
@@ -968,12 +969,18 @@ public:
         marked_ = 0;
         return bits;
     }
+    // The thing whose record the last Take() changed in any way, 0 = none; said once.
+    uint32_t Told() {
+        const uint32_t key = changed_;
+        changed_ = 0;
+        return key;
+    }
     uint32_t Refused() const { return refused_; }
 
 private:
     static constexpr uint32_t kBroken = 2;
     static constexpr int kEchoes = 32;
-    uint32_t broke_, moved_ = 0, marked_ = 0;
+    uint32_t broke_ = 0, moved_ = 0, marked_ = 0, changed_ = 0;
     struct Record { uint32_t key, w[kWords]; };
     // A thing with a body writes where it stands at every update. Told a new place it would answer with its old one, and two games
     // would go on telling each other for ever.
