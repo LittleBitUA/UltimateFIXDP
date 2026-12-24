@@ -218,6 +218,10 @@ void Choose(const Row& r) {
 
 void PageUpdate() {
     if (!g_address[0] && !g_typing) lstrcpynW(g_address, NetRecent(0), 24);
+    if (g_typing && GetForegroundWindow() != GameWindowHandle()) {  // what is typed now is meant for another window
+        for (int vk = 0; vk < 256; ++vk) g_prev[vk] = (GetAsyncKeyState(vk) & 0x8000) != 0;
+        return;
+    }
     if (g_typing) {
         const int key = NetTypeInto(g_typing == 1 ? g_address : g_cfg.netNick, &g_length, g_typing == 1 ? 21 : 15, g_prev);
         const int what = g_typing;

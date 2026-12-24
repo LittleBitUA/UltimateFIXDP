@@ -1530,7 +1530,10 @@ int THISCALL ButtonsHook(u8* thread) {
 
 typedef int(THISCALL* PadFn)(void* pad, u32 which, int mode, u32 mask);
 int PadAsk(void* pad, u32 which, int mode, u32 mask) { return ((PadFn)(uintptr_t)0x708910)(pad, which, mode, mask); }
-bool EnterDown() { return GetAsyncKeyState(0x0D) != 0 && *(volatile u8*)(uintptr_t)0x14810F0 == 0; }
+// Enter as the game asks for it, through its own import: the menu's rule lies there (ui/menu.cpp: no keys for a game that is not in
+// front, or while the menu, the chat or the free camera has them).
+bool EnterAsked() { return ((SHORT(WINAPI*)(int))(*(void* volatile*)(uintptr_t)0x76E248))(0x0D) != 0; }
+bool EnterDown() { return EnterAsked() && *(volatile u8*)(uintptr_t)0x14810F0 == 0; }
 int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's own test behind it is passed over: both are asked here)
     const bool asked = PadAsk(pad, which, mode, mask) != 0 || EnterDown();
     if (!g_on || !g_live) return asked;
@@ -1558,7 +1561,7 @@ int FilmSkip(int asked, bool scene) {
 }
 int THISCALL SceneSkipHook(void* pad, u32 which, int mode, u32 mask) { return FilmSkip(PadAsk(pad, which, mode, mask), true); }
 int THISCALL MovieSkipHook(void* pad, u32 which, int mode, u32 mask) { return FilmSkip(PadAsk(pad, which, mode, mask), false); }
-int __cdecl MovieEnterHook() { return FilmSkip(GetAsyncKeyState(0x0D) ? 1 : 0, false); }
+int __cdecl MovieEnterHook() { return FilmSkip(EnterAsked() ? 1 : 0, false); }
 
 int THISCALL PageHook(void* game, u32 mask) {
     const int asked = ((int(THISCALL*)(void*, u32))(uintptr_t)0x4547B0)(game, mask);
