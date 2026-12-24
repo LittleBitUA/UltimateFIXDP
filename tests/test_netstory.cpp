@@ -395,6 +395,7 @@ static void ObjectTests() {
     m.kind = kStObject; m.a = 0x100; m.b = 0xFFFF0304u;
     CHECK(!ob.Take(m));
     m.b = 0x00120370; CHECK(!ob.Take(m));                    // no such area
+    m.b = 0x00120804; m.a = 0x100; CHECK(!ob.Take(m));       // a variant the game does not have
     m.b = 0x00120304; m.a = 0x600; CHECK(!ob.Take(m));       // more parts than a record has
     m.a = 0x201; CHECK(!ob.Take(m));                         // the second without the first
     m.a = 0x100; m.d = 0x7FC00000; CHECK(!ob.Take(m));       // not a number
