@@ -70,7 +70,7 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 | `CBD68h` | locks | `FUN_00454110` writes them into the place's nodes, as at its beginning |
 | `CCD68h` | lamps | the lamp gets the message the place itself sends when it is made (`6Ah` on, `6Bh` off) |
 | `CAC68h` | doors: how far a swing door stands open (`+4`), flags (`+6`, bit 0 = locked) | a door gets its own message, `68h` locked or `69h` unlocked (`FUN_005711C0`; scripts send the same ones through `FUN_005EA350`); the open leaf and the other marks get theirs, see below |
-| `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn; flag 2 = opened or broken | a thing that breaks (eight classes, tables `77C564`, `77C614`, `77C824`, `77C404`, `77F1EC`, `77C1F4`, `77C144`, `77F3A4`) gets its own message `7Bh`, "break at once", through its function table (`+A4h`); class `77B9B4` (`FUN_005A2BB0`, three models that are swapped for broken ones) has none and is given an ordinary hit; cupboards show on the next visit; a new place and the common marks are described below |
+| `9DC68h` | crates, cupboards, windows: 4608 records of 40 bytes: area, variant, number, flags (`+4`), then what the kind needs, mostly place and turn; flag 2 = opened or broken | a thing that breaks (eight classes, tables `77C564`, `77C614`, `77C824`, `77C404`, `77F1EC`, `77C1F4`, `77C144`, `77F3A4`) gets its own message `7Bh`, "break at once", through its function table (`+A4h`); class `77B9B4` (`FUN_005A2BB0`, three models that are swapped for broken ones) has none and is given an ordinary hit; the other kinds are listed under "What each kind keeps"; a new place and the common marks are described below |
 
 **What a door understands** (message kind `19h`, handled in `FUN_005711C0`; the number is the low half of the second word). Its flags are at `+434h`, its record in the table above:
 
@@ -83,7 +83,10 @@ The game's tables of a place are read when a thing is **made**, so a changed tab
 | `C8h` | takes the two before away | | |
 | `12Eh` / `12Dh` | a mark set / taken away, not understood | `400h` | `10h` |
 
-A door York walks through is another matter. In its own update the door offers itself to him (`FUN_005C6E00`, kinds `45h` to `4Ch`); when he takes the handle, `FUN_005716E0` calls `FUN_0056E6E0` with the side he comes from (0 to 3, 8; 4 and 5 are a locked one being tried) and whether he pushes, and sets bit 4 of `+434h`. When the motion is over the door shuts by itself (`FUN_00570FC0`). The mod tells that one call (kind 55) and makes it in the other games, so the door opens there as well. (By reading, not seen in the game yet. One class, `77AC64h`, has a way of its own and is left out; lifts, `77AB9Ch`, open by another path.)
+A door York walks through is another matter. In its own update the door offers itself to him (`FUN_005C6E00`, kinds `45h` to `4Ch`); when he takes the handle, `FUN_005716E0` calls `FUN_0056E6E0` with the side he comes from (0 to 3, 8; 4 and 5 are a locked one being tried) and whether he pushes, and sets bit 4 of `+434h`. When the motion is over the door shuts by itself (`FUN_00570FC0`). The mod tells that one call (kind 55) and makes it in the other games, so the door opens there as well. (By reading, not seen in the game yet. Two classes go another way:
+
+- The heavy door `77AC64h` is pushed along by the player and falls shut (`FUN_005722D0`, `FUN_00572040`). While it moves the game writes its angle in degrees into the word of its record, and reads it when the door is made (`FUN_00571EA0`). The other games turn the leaf (node `N_SDOOR`, quaternion about the upright) to the same angle.
+- The door of a lift, `77AB9Ch`, answers message `46h` with its word `3Ch` = 0 (`FUN_005747C0`): up, a wait, down, by itself. Its state is `+4A8h`: -1 at rest, 0 up, 1 waits, 2 down (`FUN_0056EC60`). A door that leaves rest is told as kind 55 with side 9.)
 
 **A thing's new place.** Flag `4000000h` of the record says that the eight words after the flags are its place (`+58h` of the object) and turn (`+78h`). Two sorts write it:
 
@@ -94,7 +97,42 @@ A moving thing is told four times a second and once more, exactly, when it has r
 
 **Marks every thing has** (`FUN_005C8C40` reads them when a thing is made; the mod calls it when another player's game has set one): `100000h` gone, `200000h` hidden and let through, `400000h` without its body, `10000000h`, `20000000h`, `40000000h` a lamp green, red, dark, `8000000h` stopped, and three bits for its `+1Ch`. (All of this by reading, not seen in the game yet.)
 
+**What each kind keeps.** `FUN_005E7620` makes a thing by its sort (`+30h`), the constructors set the function table, `FUN_005C92C0` hands every message on (table `+84h` when it is made, `+A4h` for a message, a function of the sort for each update). These are all the sorts that use the record at all; "made" is what the game does when the thing is made, "told" is what the mod does when the record changes in another player's game.
+
+| Sort | Table | Record (flags `+4`, words from `+8`) | At once in the other games |
+| --- | --- | --- | --- |
+| 48h | `77B4E4` | 1 and 2: two stages of damage; `4000000h` place | next visit |
+| 49h, 74h, 83h, 88h, 94h, 96h | `77F3A4`, `77C1F4`, `77C564`, `77C614`, `77F1EC`, `77C824` | 1 damaged, 2 broken | broken: message `7Bh`; only damaged: next visit |
+| 73h, 7Fh | `77C144`, `77C404` | the same, and `4000000h` place and turn | the same; the place by its body, see above |
+| 4Ah | `77B7A4` | `4000000h`: tilted for good, `+78h` = 45 degrees | `+78h` set |
+| 4Ch | `77B854` | `4000000h`: has moved | next visit |
+| 4Dh, 4Eh | `77F454`, `77F504` | `4000000h`: its five parts are done | next visit |
+| 50h | `77B9B4` | 2 broken | an ordinary hit |
+| 5Bh | `77BB14` | `4000000h`: has appeared (fades in, `+458h` to 1) | message `64h` |
+| 60h | `77D7A4` | 1 runs | `6Ah` / `6Bh` |
+| 68h | `77ADDC` | 1 open, the word: degrees (0 = 90) | `64h` with the degrees / `65h`; both wings swing by themselves (`FUN_0056F840`) |
+| 69h | `77DA64` | the word: turn `+80h` | set |
+| 6Dh | `77DE84` | 1 raised by twice its own height | `64h` / `65h`, 60 ticks |
+| 70h | `77BD24` | 2 gone | taken out |
+| 79h, AAh | `77CC44` | `4000000h` place only, written when it is put down (`1Bh`) | placed, body freed |
+| 7Ah | `77AE8C` | 1: the way is barred (8 or 16 parts, the door locked with it) | `6Ah` / `6Bh` |
+| ACh | `77AF3C` | 1: the same over one door | `6Ah` / `6Bh` |
+| 7Eh, 82h, 89h | `77C354`, `77C4B4`, `77C6C4` | crates York pushes | glide, see above |
+| 80h, 81h | `77DFE4`, `77E094` | `4000000h`: what hung there was shot down (the pair is marked together) | the hit itself, sent to 81h |
+| 86h | `77D644` | three words: place, follows another thing | set |
+| 8Fh | `77DB14` | `10h` a set that is on; 1, 2, 4, 8: the picture shown | `6Ah` / `6Bh`, `6Fh` with the picture |
+| 90h | `77C774` | only cleared | |
+| 98h | `7787FC` | 1 turned, the word: by how much (radians) | `6Ah` with the degrees, 30 ticks |
+| A8h, A9h, ABh, B4h | `77CAE4`, `77CB94`, `77CDA4`, `77CCF4` | 2 gone (it fades out some time after it was knocked away) | taken out of the world as by itself |
+| B3h | `77CE54` | `4000000h` place and turn | placed, body freed |
+| 84h | `778B9C` | 2 gone, `4000000h` place and turn | both of the above |
+| BCh | `77D6F4` | the word: turn `+7Ch` | set |
+
+A thing is changed only when it is not that way already, so nothing swings or sounds twice. (By reading; not seen in the game yet.)
+
 ### What the others see of a player
+
+- **Steps.** The game sounds a step when a foot node (`N_FOOTL2`, `N_FOOTR2`) comes within half a unit of the ground (`FUN_00417020`), with a sound of `50h` + twice the row of the ground (`FUN_004154D0`, `FUN_00469590`, from the mask at `+420h`). The figures' type is left out at `4761B8h`. The row goes with the player's state (bits 20 to 23), the rest is done on the figure.
 
 - **Gestures.** The step this mod works from runs only while the player leads York (`FUN_00503C60`, called at `52F4BB`). While a script holds him (he picks something up, looks at something, talks) it did not run and his figure froze. The step is now run from the game's event update (`5D3E1D`) then. Not in a scene, where the figures are away.
 - **The menu.** The pause menu's own "open" is the byte `1476A1Eh`. A state sent while it is set says so, and a mark stands over the name.
@@ -132,7 +170,8 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 ## 10. What is not shared
 
 - Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
-- Opened cupboards show on the next visit; so do a few kinds of moved things. A thing that is broken breaks for everybody at once.
+- A few kinds of things (the "next visit" rows of the table in section 5) show their change only after a player has left and come back. A thing that is only damaged looks whole until it is broken.
+- A barrel that blows up does so in the game of the player who shot it; in the others it is gone a little later.
 - Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
 - A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
 - Positions and phases of bosses.

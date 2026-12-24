@@ -1682,6 +1682,45 @@ void TorchStep(const u8* player, u8* doll, int who, bool on, int tilt) {
     }
 }
 
+// ---- The steps of the other players. The game sounds a step when a foot of the model comes within half a unit of the ground
+// (417020), and the sound follows what is underfoot (4154D0: 50h + twice the row 469590 gives). It leaves the figures' kind out
+// (4761B8), and knows no ground for them: so the row comes with the player's state and the rest is done here as there.
+int YorkFloor(const u8* player) {
+    const u64 on = ((u64(__attribute__((thiscall)) *)(const void*))(uintptr_t)0x413F90)(player);  // (rain on open ground included)
+    if (!on) return 3;
+    void* sounds = ((void*(__cdecl*)())(uintptr_t)0x4183D0)();
+    return (int)(((u32(__attribute__((thiscall)) *)(void*, u32, u32))(uintptr_t)0x469590)(sounds, (u32)on, (u32)(on >> 32)) & 15u);
+}
+void StepsStep(u8* doll, int who, bool walks, int floor) {
+    struct Feet { bool up[2]; DWORD at; };
+    static Feet feet[net::kMaxPlayers];
+    if (who < 0 || who >= net::kMaxPlayers) return;
+    Feet& f = feet[who];
+    void* model = walks ? *(void* volatile*)(doll + 0x160) : nullptr;
+    if (!model) {
+        f.up[0] = f.up[1] = false;
+        return;
+    }
+    static const char* const kFoot[2] = {"N_FOOTL2", "N_FOOTR2"};
+    for (int i = 0; i < 2; ++i) {
+        const int node = ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, kFoot[i]);
+        const float* m = node >= 0 ? ((NodeMatrixFn)(uintptr_t)kNodeMatrixFn)(doll, node, 0) : nullptr;
+        if (!m || !CarReadable(m)) continue;
+        const float dx = m[12] - g_dollBase[0], dz = m[14] - g_dollBase[2], high = m[13] - g_dollBase[1];
+        if (dx * dx + dz * dz > 15.f * 15.f || high > 10.f || high < -10.f) continue;  // (a figure just moved: the node is still where it was)
+        if (high > 0.5f || high < -0.5f) {
+            f.up[i] = true;
+            continue;
+        }
+        if (!f.up[i]) continue;
+        f.up[i] = false;
+        const DWORD now = GetTickCount();
+        if (now - f.at < 120) continue;
+        f.at = now;
+        ((u32(__attribute__((thiscall)) *)(void*, u32, u32))(uintptr_t)0x4608C0)(doll, 0x50u + 2u * ((u32)floor & 15u), 9);
+    }
+}
+
 struct FigKeep {  // the plain globals of one figure while another one has them
     u8* doll = nullptr;
     u32 handle = 0;
@@ -1807,6 +1846,7 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
     }
     me.light = YorkTorchOn(player);
     me.tilt = me.light ? YorkTorchTilt(player) : 0;
+    me.floor = YorkFloor(player);
     if (gm && !me.inCar && NetArmsOk(doll)) NetArmsMine(player, gm, res, &me);
     NetWorldMine(&me);
     NetCoopExchange(me);
@@ -2070,6 +2110,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
     NetFightFigure(doll, who, onFoot && !peer.paused && !mine.withCar);
     TorchStep(player, doll, who, onFoot && peer.light, peer.tilt);
+    StepsStep(doll, who, onFoot && !peer.paused, peer.floor);
     if (who >= 0) NetFigureAt(who, labelAt, onFoot || g_netSeated);
     if (who >= 0 && who < net::kMaxPlayers) {
         g_bodyOf[who].at = onFoot ? GetTickCount() | 1u : 0;

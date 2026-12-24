@@ -2659,6 +2659,7 @@ int main() {
                 h.sky = sky;
                 h.light = bits & 1;
                 h.tilt = sky * 40 - 100;
+                h.floor = (sky * 5 + 3) & 15;
                 h.menu = bits & 2;
                 h.paused = bits & 4;
                 h.skyForced = bits & 8;
@@ -2666,6 +2667,7 @@ int main() {
                 FromWire(w, &back);
                 const int known = sky >= 1 && sky <= 4 ? sky : 0;
                 CHECK(ValidState(w) && back.health == 77 && back.light == h.light && back.paused == h.paused && back.menu == (h.menu && h.paused));
+                CHECK(back.floor == h.floor);
                 CHECK(back.tilt == (h.light ? (h.tilt < -127 ? -127 : h.tilt > 127 ? 127 : h.tilt) : 0));
                 CHECK(back.sky == known && back.skyForced == (known && h.skyForced) && !back.inCar && !back.passenger);
             }
