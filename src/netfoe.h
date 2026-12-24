@@ -59,6 +59,41 @@ inline bool FoesOk(const WireFoes& p, int size) {
     return true;
 }
 
+// A boss is fought by every game for itself, against one health. The blows are told one by one; that alone does not bring in a player
+// who comes when the fight has begun, nor what a boss heals of himself. So each game also says now and then how much of him is left,
+// as a share of the whole, and since when it fights him. The longest fight is right, the lower number when they are equal.
+class BossShare {
+public:
+    static constexpr uint32_t kTellMs = 2000, kQuietMs = 1500, kEvenS = 3;
+    static constexpr uint32_t kFar = 65535 / 20;  // so far apart, he is put right in the middle of the blows too
+    void Begin(uint32_t now) { began_ = now; told_ = now; struck_ = now - kQuietMs; }
+    void Struck(uint32_t now) { struck_ = now; }
+    bool Due(uint32_t now) {
+        if (now - told_ < kTellMs) return false;
+        told_ = now;
+        return true;
+    }
+    uint32_t Age(uint32_t now) const { return (now - began_) / 1000u; }
+    static uint16_t Of(float has, float whole) {
+        const float s = has / whole * 65535.f;
+        return s >= 65535.f ? (uint16_t)65535 : s > 0.f ? (uint16_t)s : (uint16_t)0;
+    }
+    // Is `share` of player `who`, who has fought him for `age` seconds, right for this game, where `mine` is left?
+    bool Take(int who, uint32_t age, uint16_t share, int me, uint16_t mine, uint32_t now) {
+        const uint32_t own = Age(now);
+        if (age > 86400u || !share || who == me) return false;
+        if (age + kEvenS < own || (age <= own + kEvenS && who > me)) return false;
+        const uint32_t d = share > mine ? (uint32_t)(share - mine) : (uint32_t)(mine - share);
+        if (d < 66u) return false;  // (a thousandth)
+        if (d < kFar && now - struck_ < kQuietMs) return false;
+        began_ = now - age * 1000u;  // one fight from now on
+        return true;
+    }
+
+private:
+    uint32_t began_ = 0, told_ = 0, struck_ = 0;
+};
+
 class FoeBook {
 public:
     enum Role { kWait, kLead, kFollow };

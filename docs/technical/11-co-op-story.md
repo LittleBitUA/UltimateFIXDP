@@ -145,6 +145,12 @@ The other players' figures, their cars and torches go away when a scene of modul
 
 A scene may be cut into parts by its script (command `11h`, "wait for the skip"), and each part is skipped by itself. The number of the part goes with a skip, so a skip of the first part does not end the second. Films, the scenes of module `8A6074h` and the profiling (`FUN_00627AB0`, four places that ask for the button) have a number of their own. Any player's button counts: one who does not lead the scene asks the one who does.
 
+### Three traps of the records
+
+- **A thing writes its own place back.** The update of a pushed crate (`FUN_0055FE10`, label `5604AAh`) and of every thing with a body copies where it stands into the record at each step. A place that comes from another game is gone from the record one frame later, so it is kept apart until the thing stands there, and what the thing writes on its way is told to nobody.
+- **An empty record can mean something.** A barrier (`77AE8Ch`) that the files switch on counts as free as soon as it has a record without flag 1 (`FUN_005754D0`). Two more kinds (`77AF3Ch`, `77DB14h`) are switched off with nothing left in the flags either. The mod sets a mark of its own there, bit `40000h`, which none of the constants the game passes to its flag functions (`FUN_00455690`, `FUN_004556C0`, `FUN_004556F0`) uses; it is only ever set in a shared story.
+- **A heavy door pushed as far as it goes stays open for good** (`+434h` bit `20000000h`, `FUN_005722D0`): nobody can take hold of it again. The mark goes with the angle, or another player's York could let the door fall shut for the one who opened it.
+
 ## 6. Enemies
 
 `src/netfoe.h`, `src/modules/net_foe.cpp`. Each enemy is **led** by one game, which runs him as ever: he sees, chases and grips that game's York. The lead goes to whoever's York is clearly nearer, so an enemy turns on the player beside him. The others call the game's own step for him with the enemy paused, then put him where the leader's stands, in the same motion.
@@ -152,7 +158,8 @@ A scene may be cut into parts by its script (command `11h`, "wait for the skip")
 - An enemy in the files of a place has the game's own number for his save record; the same number means the same enemy everywhere.
 - The ones the open country makes at night have none. `FUN_004B3570` makes them by chance (kind, weapon). The game that made one gives him a number and tells what he is, and the others make the same one where he stands. He counts towards the game's own limit in every game, so more players do not mean more enemies.
 - A hit works at once where it was made; the health it took is taken off everywhere. A death is final everywhere.
-- A boss is fought by every game for itself, with common health.
+- A boss is fought by every game for itself, with common health. `CGame+CEB20h` holds the boss, `boss+624h` his block (`+2Ch` the whole, `+34h` what is left, `+4` what he heals of himself, `FUN_0069F160`), `CGame+CEB5Ch` which one he is, `CGame+CEB60h` and `+CEB64h` the bar on the screen. The blows are told one by one (kind 50); every two seconds each game says what share is left and how long it has fought (kind 56), and the longest fight is right, so one who joins late does not meet a fresh boss.
+- For two of the bosses the stage of the fight is worked out from the share that is left (`FUN_0068D280`, `FUN_006981D0`), and others compare it with fixed bounds, so common health gives a common stage. What a boss does (`boss+698h`, his own table of states; the motion through his method `+88h`) and where he stands is each game's own, because every state looks at that game's York.
 - Many enemies are made with the place and lie hidden until a York walks into their zone (message `277Eh`, `FUN_0049F090`). Every game asks only its own York, so one player had an enemy the other did not see. Now whoever's York wakes him first says so (kind 54) and he comes out in every game.
 
 ## 7. Rules of the mode
@@ -174,7 +181,7 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 - A barrel that blows up does so in the game of the player who shot it; in the others it is gone a little later.
 - Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
 - A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
-- Positions and phases of bosses.
+- Where a boss stands and which blow he is in.
 - Fishing, shops and most small games are played by one player; their results (items, money, flags) are common.
 
 ## 11. How it was tested

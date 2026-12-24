@@ -25,7 +25,7 @@ using net::FoeBook;
 using net::FoeWire;
 using net::StoryMsg;
 
-enum : u8 { kStFoeHit = 48, kStFoeDead = 49, kStBossHit = 50, kStFoeMade = 51, kStFoeUp = 54 };
+enum : u8 { kStFoeHit = 48, kStFoeDead = 49, kStBossHit = 50, kStFoeMade = 51, kStFoeUp = 54, kStBossHas = 56 };
 constexpr u32 kAreaOff = 0x834FE0;
 constexpr int kNear = 64;
 
@@ -58,6 +58,7 @@ bool g_ready = false;
 int g_said = 0;
 u8* g_boss = nullptr;
 float g_bossHealth = 0;
+net::BossShare g_share;
 u8 g_others = 0;
 float g_place[4][3];
 
@@ -419,6 +420,7 @@ void Bosses() {
         if (!(has > 0.f && has < 1.0e6f) || !(d > -1.f && d < 1.f)) return;  // (another kind of block: left alone)
         g_boss = boss;
         g_bossHealth = has;
+        g_share.Begin(GetTickCount());
         if (Say()) Log("enemies: a big one, health %d of %d", (int)has, (int)*(volatile float*)(game + 0xCEB64));
         return;
     }
@@ -427,8 +429,12 @@ void Bosses() {
         u32 bits;
         __builtin_memcpy(&bits, &loss, 4);
         Tell(kStBossHit, 0, 0, bits);
+        g_share.Struck(GetTickCount());
     }
     g_bossHealth = has;
+    const DWORD now = GetTickCount();
+    const float whole = *(volatile float*)(game + 0xCEB64);
+    if (g_others && has > 1.f && whole > 1.f && g_share.Due(now)) Tell(kStBossHas, net::BossShare::Of(has, whole), *(volatile u32*)(game + 0xCEB5C) & 0xFFu, g_share.Age(now));
 }
 
 // For the log alone: an enemy another game tells of who should be beside this York and is not here at all.
@@ -456,7 +462,7 @@ void AbsentStep(DWORD now) {
 
 // From the story's channel (net_story.cpp), on the game's thread between two updates. False: not a record of this module.
 bool NetFoeTake(const StoryMsg& m) {
-    if ((m.kind < kStFoeHit || m.kind > kStFoeMade) && m.kind != kStFoeUp) return false;
+    if ((m.kind < kStFoeHit || m.kind > kStFoeMade) && m.kind != kStFoeUp && m.kind != kStBossHas) return false;
     if (!Active() || (m.b & 0xFFFF) != ((u32)Area() | (u32)Variant() << 8) || m.d >> 16 != NetStoryRun()) return true;
     const DWORD now = GetTickCount();
     EnterPlace();
@@ -485,6 +491,23 @@ bool NetFoeTake(const StoryMsg& m) {
         if (left < 1.f) left = *has < 1.f ? *has : 1.f;  // the last blow is the game's own
         *has = left;
         *(volatile float*)(Game() + 0xCEB60) = left;
+        g_bossHealth = left;
+        g_share.Struck(now);
+        return true;
+    }
+    if (m.kind == kStBossHas) {
+        u8* game = Game();
+        u8* boss = *(u8* volatile*)(game + 0xCEB20);
+        if (!g_boss || boss != g_boss || (m.b >> 16) != (*(volatile u32*)(game + 0xCEB5C) & 0xFFu)) return true;
+        volatile float* has = (volatile float*)(*(u8* volatile*)(boss + 0x624) + 0x34);
+        const float whole = *(volatile float*)(game + 0xCEB64);
+        if (!(whole > 1.f && whole < 1.0e6f) || !(*has > 1.f)) return true;  // (he is at his end here: the game's own last blow)
+        if (!g_share.Take(m.who, m.c, m.a, g_book.Me(), net::BossShare::Of(*has, whole), now)) return true;
+        float left = whole * (float)m.a / 65535.f;
+        if (left < 1.f) left = 1.f;
+        if (Say()) Log("enemies: the big one has %d here and %d in player %u's game, taken over", (int)*has, (int)left, m.who);
+        *has = left;
+        *(volatile float*)(game + 0xCEB60) = left;
         g_bossHealth = left;
         return true;
     }

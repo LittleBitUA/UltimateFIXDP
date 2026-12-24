@@ -414,6 +414,25 @@ static void ObjectTests() {
     for (int t = 0; t < 10; ++t) told += oa.Look(5100 + (uint32_t)t * 100);
     CHECK(send(ob) == 5 && !memcmp(b + 40, a + 5 * 40, 40));
     for (int t = 0; t < 10; ++t) CHECK(oa.Look(6100 + (uint32_t)t * 100) == 0);
+    CHECK(ob.Moved() == 0x00130304);                   // that last word counts too, though it is nearly the same place
+    {   // the crate there is on its way to the told place, and its own update writes where it stands: said to nobody, and not forgotten
+        static bool held;
+        held = true;
+        ob.HeldBy([](uint32_t key) { return held && key == 0x00130304; });
+        uint32_t w[StoryObjects::kWords];
+        g_toldCount = 0;
+        for (int t = 0; t < 12; ++t) { num(b, 1, 8, 20.f + (float)t * 9.f); CHECK(ob.Look(6200 + (uint32_t)t * 50) == 0); }
+        CHECK(ob.Said(0x00130304, w, false) && !memcmp(w, a + 5 * 40 + 4, 36) && memcmp(b + 40, a + 5 * 40, 40));
+        CHECK(ob.Said(0x00130304, w, true) && !memcmp(b + 40, a + 5 * 40, 40));
+        CHECK(!ob.Said(0x00770304, w, true) && !ob.Said(0xFFFFFFFFu, w, true));
+        num(b, 1, 8, 20.f);
+        put(b, 1, 0x00130304, 0x4000002);              // but that it is gone is said, on its way or not
+        CHECK(ob.Look(6900) == 1);
+        g_toldCount = 0;
+        memcpy(b + 40, a + 5 * 40, 40);
+        ob.Look(6910); ob.Look(6990); g_toldCount = 0;
+        held = false;
+    }
     // there it settles by a hair and writes its own: no answer; moved in earnest: an answer
     num(b, 1, 8, seen + 3.f);
     for (int t = 0; t < 10; ++t) CHECK(ob.Look(7000 + (uint32_t)t * 100) == 0);

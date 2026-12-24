@@ -266,6 +266,26 @@ int main() {
         p.foe[0].flags = 3;
         CHECK(!FoeOk(p.foe[0]));
     }
+    {   // a boss: one health for all
+        BossShare a, b;
+        a.Begin(10000);          // player 1 has fought for a minute, player 0 comes in now
+        b.Begin(70000);
+        CHECK(!a.Due(11999) && a.Due(12000) && !a.Due(12001));
+        CHECK(a.Age(70000) == 60 && b.Age(70000) == 0);
+        CHECK(!a.Take(0, 0, 65535, 1, 30000, 70000));    // the new one does not make him whole again
+        b.Struck(69999);
+        CHECK(b.Take(1, 60, 30000, 0, 65535, 70000));    // he takes what is left, in the middle of the blows too
+        CHECK(b.Age(70000) == 60);
+        CHECK(!b.Take(1, 61, 30500, 0, 30000, 71000));   // even now: the lower number is right
+        CHECK(a.Take(0, 61, 30500, 1, 30000, 72000));
+        CHECK(!b.Take(1, 62, 40000, 0, 30000, 72000));   // and the higher one is not, however far apart
+        a.Struck(80000);
+        CHECK(!a.Take(0, 71, 31000, 1, 30000, 80100));   // a blow may be on its way
+        CHECK(a.Take(0, 72, 31000, 1, 30000, 81500));
+        CHECK(!a.Take(0, 72, 30050, 1, 30000, 81500));   // as good as the same
+        CHECK(!a.Take(0, 72, 0, 1, 30000, 81500) && !a.Take(0, 0xFFFFFFFFu, 40000, 1, 30000, 81500));
+        CHECK(BossShare::Of(50.f, 100.f) == 32767 && BossShare::Of(120.f, 100.f) == 65535 && BossShare::Of(-1.f, 100.f) == 0);
+    }
     std::printf("netfoe: %d of %d checks failed\n", g_bad, g_all);
     return g_bad ? 1 : 0;
 }

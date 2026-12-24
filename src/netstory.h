@@ -814,7 +814,13 @@ public:
     static constexpr int kCount = 4608, kWords = 9, kParts = 5;
     static constexpr uint32_t kRestMs = 400, kOnTheWayMs = 250;
     static constexpr uint32_t kPlaced = 0x4000000;  // the record holds the thing's place and turn
+    // A mark of the mod's own in the flags (the game never reads that bit): switched off, where the files say on. The game keeps that by
+    // having an empty record at all, and an empty one is not told.
+    static constexpr uint32_t kOffMark = 0x40000;
     typedef void (*TellFn)(void* ctx, const StoryMsg& m);
+    // A thing this game is carrying to the place it was told: what its own code writes into the record meanwhile is nobody's doing.
+    typedef bool (*HeldFn)(uint32_t key);
+    void HeldBy(HeldFn held) { held_ = held; }
 
     void Bind(uint8_t* records, TellFn tell, void* ctx) {
         base_ = records;
@@ -858,6 +864,11 @@ public:
             const bool same = Same(r, seen_[i]);
             if (same && !since_[i]) continue;
             if (!same) {
+                if (held_ && r.key == told_[i].key && !((r.w[0] ^ told_[i].w[0]) & ~kPlaced) && held_(r.key)) {
+                    seen_[i] = r;  // (told_ stays what the other game said: that is where it goes)
+                    since_[i] = 0;
+                    continue;
+                }
                 if (Echoes(i, r)) {  // (its body here put it back where it was: not this player's doing)
                     seen_[i] = told_[i] = r;
                     since_[i] = 0;
@@ -936,10 +947,10 @@ public:
         Read(found, &was);
         if (was.key != p.r.key) was = Blank(p.r.key);
         broke_ = (p.r.w[0] & kBroken) && !(was.w[0] & kBroken) ? p.r.key : 0;
-        moved_ = (p.r.w[0] & kPlaced) && News(p.r, was) ? p.r.key : 0;
+        moved_ = (p.r.w[0] & kPlaced) && Elsewhere(p.r, was) ? p.r.key : 0;  // (to the hair: the last word is the exact place)
         marked_ = was.w[0] ^ p.r.w[0];
         changed_ = News(p.r, was) ? p.r.key : 0;
-        if ((was.w[0] & kPlaced) && moved_) {
+        if ((was.w[0] & kPlaced) && moved_ && News(p.r, was)) {
             Echo& e = echo_[echoAt_++ % kEchoes];
             e.on = true;
             e.at = found;
@@ -976,8 +987,26 @@ public:
         return key;
     }
     uint32_t Refused() const { return refused_; }
+    // What was told last of a thing (its nine words), whatever this game's own copy of it has written since. `back`: into the record too.
+    bool Said(uint32_t key, uint32_t w[kWords], bool back) {
+        for (int i = 0; i < kCount; ++i) {
+            if (told_[i].key != key || IsFree(key)) continue;
+            Record r;
+            Read(i, &r);
+            if (r.key != key) return false;
+            for (int k = 0; k < kWords; ++k) w[k] = told_[i].w[k];
+            if (back) {
+                Write(i, told_[i]);
+                seen_[i] = told_[i];
+                since_[i] = 0;
+            }
+            return true;
+        }
+        return false;
+    }
 
 private:
+    HeldFn held_ = nullptr;
     static constexpr uint32_t kBroken = 2;
     static constexpr int kEchoes = 32;
     uint32_t broke_ = 0, moved_ = 0, marked_ = 0, changed_ = 0;
@@ -1006,6 +1035,11 @@ private:
         if (a.key != b.key) return false;
         for (int k = 0; k < kWords; ++k) if (a.w[k] != b.w[k]) return false;
         return true;
+    }
+    static bool Elsewhere(const Record& a, const Record& b) {
+        if ((a.w[0] ^ b.w[0]) & kPlaced) return true;
+        for (int k = 1; k < kWords; ++k) if (a.w[k] != b.w[k]) return true;
+        return false;
     }
     static bool News(const Record& a, const Record& b) {
         if (a.w[0] != b.w[0]) return true;
