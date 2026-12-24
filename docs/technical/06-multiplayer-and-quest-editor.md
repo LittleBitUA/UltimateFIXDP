@@ -770,9 +770,11 @@ For mods, `dpquest` is one of the allowed kinds of file and `quests` one of the 
 
 | Who | Commands |
 | --- | --- |
-| everybody | `/nick name`, `/skin 1..20`, `/players`, `/tp player`, `/clear`, `/help` |
+| everybody | `/nick name`, `/skin 1..20`, `/switch`, `/players`, `/tp player`, `/clear`, `/help` |
 | administrators and the server's player | `/kick`, `/ban`, `/mute`, `/unmute` and a player; `/lock`, `/unlock` |
 | the server's player alone | `/admin player` (a second time takes the right back), `/bans`, `/unban number` |
+
+`/switch` uses the game's own change of the playable character (`FUN_0044F360`, the "Play as" row of the Cheats page) between York and the last kind of that row. The other games see it, because the suit row they receive already carries the kind (`+10`). The game writes the kind into the save, and the chat says so.
 
 A player is named by the number in the list or by the beginning of the name. While **Tab** is held the list is on the screen: number, name, role, what the player does, ping, losses, time in the session.
 
@@ -780,5 +782,7 @@ A player is named by the number in the list or by the beginning of the name. Whi
 - **Kick** keeps the address out for 30 seconds. **Ban** goes by the IP address, up to 32, kept in the server's `UltimateFix.ini` (`[Coop] Ban1..32`). Everybody behind the same address is banned with that player, and a player whose provider gives a new address can come back. It is a tool against a nuisance, not a proof of who somebody is.
 - **Mute** is done by the server: it does not pass the lines on. **Lock** refuses new players; those inside stay.
 - **The list** (`net::WireList`) goes from the server to every caller once a second with each player's ping, losses, minutes, rights and the lock. A caller takes it only from the server's address with the caller's key, and numbers outside their range are refused.
+
+**Seen working in a game** (test25, 2026-12-24, one player with stand-in players): the list on Tab and `/kick`. The stand-in players wore the player's own suit until then; each has one of its own now.
 
 *How it was tested.* The new rules have tests of their own, with forged and played-back datagrams, under the sanitizers. Each rule was weakened in a copy to see a test fail. Three did not fail by themselves, because a second check stands behind each of them: the right is looked up twice, the server's player is also protected by having no seat, and the right is also cleared when a seat is given out.

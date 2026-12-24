@@ -7,6 +7,7 @@
 //
 //   /nick name the name the others see (kept in the ini as [Coop] NetNick)
 //   /skin N    York's suit, 1..20 as the photo mode counts them; the others see it
+//   /switch    York or the other hero, back and forth (not named: he is a spoiler); the others see it
 //   /players   the list of players as lines of the chat
 //   /tp who    York goes to a player (the same location only); alone: to the one the figure shows
 //   /clear, /help
@@ -60,12 +61,13 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-enum CommandId { kCmdNick, kCmdSkin, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdAdmin, kCmdBans, kCmdUnban };
+enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdAdmin, kCmdBans, kCmdUnban };
 // right: 0 everybody, 1 administrators, 2 the server's player
 struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
     {kCmdNick, L"/nick", true, 0, L"ім'я, яке бачать інші", L"the name the others see"},
     {kCmdSkin, L"/skin", true, 0, L"костюм Йорка, від 1 до 20", L"York's suit, 1 to 20"},
+    {kCmdSwitch, L"/switch", false, 0, L"Йорк або інший герой (спойлер)", L"York or the other hero (spoiler)"},
     {kCmdPlayers, L"/players", false, 0, L"хто в грі та пінг (або утримуйте Tab)", L"who plays and the ping (or hold Tab)"},
     {kCmdTp, L"/tp", true, 0, L"перейти до гравця", L"go to a player"},
     {kCmdClear, L"/clear", false, 0, L"очистити чат", L"empty the chat"},
@@ -165,6 +167,26 @@ void Run(int id, const wchar_t* arg) {
             wornAt = GetTickCount() | 1u;
             wsprintfW(line, En() ? L"* suit %d" : L"* костюм %d", number);
             AddLine(line, kOwnLine);
+        }
+        break;
+    }
+    case kCmdSwitch: {
+        // (the others' games take a new figure once in five seconds)
+        static DWORD switchedAt = 0;
+        if (!OnFoot() || !WorldActive()) Own(L"* лише у вільній грі, пішки", L"* only in free play, on foot");
+        else if (switchedAt && GetTickCount() - switchedAt < 6000) Own(L"* зачекайте кілька секунд", L"* wait a few seconds");
+        else {
+            const int who = ui::SwitchHero();
+            if (who < 0) {
+                Own(L"* попередня зміна ще триває", L"* the last change is still being made");
+                break;
+            }
+            switchedAt = GetTickCount() | 1u;
+            if (who) {
+                Own(L"* інший герой; ще раз /switch поверне Йорка", L"* the other hero; /switch again brings York back");
+                Own(L"* гра записує героя у збереження: перед записом поверніть Йорка", L"* the game saves who you play: bring York back before saving");
+            }
+            else Own(L"* знову Йорк", L"* York again");
         }
         break;
     }

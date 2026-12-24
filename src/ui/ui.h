@@ -7,6 +7,7 @@ namespace ui {
 
 // Saves the device state and prepares drawing into the back buffer in 1280x720 layout units. Returns false on
 // failure, in which case nothing was changed and OverlayEnd must not be called.
+int SwitchHero();           // menu.cpp: York or the other hero; -1 = still changing
 bool WearSuit(int number);  // menu.cpp: 1..20 as the photo mode counts York's suits
 bool OverlayBegin(void* device);
 void OverlayEnd();

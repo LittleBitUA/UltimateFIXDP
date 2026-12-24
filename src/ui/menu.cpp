@@ -1026,6 +1026,14 @@ bool WearSuit(int number) {
     RequestSuit((number - 1) % 10 + 1);
     return true;
 }
+// The chat's /switch: the game's own change of the player, between York and the last of the "Play as" row. PlayAsTick asks the
+// game for it in free play, on foot. Returns who is wanted now, or -1 while an earlier change is still being made.
+int SwitchHero() {
+    if (g_cfg.playAsOn) return -1;
+    g_cfg.photoPlayAs = g_cfg.photoPlayAs == 4 ? 0 : 4;
+    PlayAsChanged();
+    return g_cfg.photoPlayAs;
+}
 namespace {
 
 // The suit is worn as it is scrolled to, with no "Wear" button. A suit loads from disk (up to a second), so the one the row

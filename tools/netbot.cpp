@@ -4,7 +4,7 @@
 //
 //   netbot <address[:port]> [--circle] [--car] [--players N] [--loss N] [--seconds N]
 //       joins a game's server (F10 -> Multiplayer -> start a server). By default it is that game's York once more: everything he
-//       does (his motions, weapon, shots, suit, car) is sent back a second and a half later, 30 units aside, so the figure shows
+//       does (his motions, weapon, shots, car) is sent back a second and a half later, 30 units aside, so the figure shows
 //       exactly what a second player would send. --circle: it walks, runs and stands on a circle around him instead (motions as
 //       far as it has learnt them from him); --car: it drives a circle in car number 7.
 //       --players N (2 or 3): that many players join from this one program, each from its own port: the first as asked, the
@@ -104,8 +104,7 @@ struct Bot {
     unsigned start = 0, lastSend = 0, lastChat = 0, lastStep = 0, lastAny = 0;
     uint32_t lastSeq[kMaxPlayers] = {0};
     bool done = false;
-    // What the bot wears and how it moves is copied from the York it follows: his suit, and the motions he plays while he
-    // stands, walks, runs and sits at the wheel (York's own by number until learnt).
+    // How the bot moves is copied from the York it follows: the motions he plays while he stands, walks, runs and sits at the wheel (York's own by number until learnt).
     int motionFor[4] = {0x2413, 0x241E, 0x2421, 0x2590};
     CycleWatch watch;
     struct Past { unsigned at; NetPeerState s; };
@@ -121,6 +120,14 @@ struct Bot {
         for (int n = 1; n < kMaxPlayers; ++n)
             if (Heard(n)) return n;
         return -1;
+    }
+    // A suit of its own (a row of the game's suit tables, 2..9: York's third to tenth), another one for every bot, and the next
+    // row while the York it follows wears that one: three men in one suit could not be told apart. (Row 1 is the add-on's.)
+    int Suit(int his) const {
+        static const int rows[kMaxPlayers] = {2, 4, 6, 8};
+        const int n = session.me();
+        const int own = rows[n > 0 && n < kMaxPlayers ? n : 0];
+        return own == his ? own + 1 : own;
     }
     static void SendRaw(void* ctx, const void* data, int size, uint32_t ip, uint16_t port) {
         if (Drop()) return;
@@ -242,7 +249,6 @@ struct Bot {
         mine.carRot[1] = mine.yaw;
         mine.kind = moves;
         mine.motion = motionFor[moves];
-        mine.suit = heard ? last.suit : 0;
         mine.inCar = car;
         mine.car = car ? 7 : 0;
         mine.carSpeed = car ? speed : 0.f;
@@ -276,6 +282,7 @@ struct Bot {
             }
         }
         if (!heard && !host) NowhereYet(&mine);  // (a walker has no circle to walk before it has heard the York it circles)
+        mine.suit = Suit(last.suit);
         uint16_t name[16];
         Text16(name, nick, 16);
         session.SendState(mine, name, now, now);
