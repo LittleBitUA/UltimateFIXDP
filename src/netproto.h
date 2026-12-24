@@ -39,7 +39,7 @@ struct NetPeerState {
 namespace net {
 
 constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark = 0x51584655u, kInfoMark = 0x49584655u,
-                   kByeMark = 0x42584655u, kKeyMark = 0x4B584655u;
+                   kByeMark = 0x42584655u, kKeyMark = 0x4B584655u, kAdminMark = 0x41584655u, kListMark = 0x4C584655u;
 // 7: sender's clock and an echo of the other clock in every state (smooth movement, ping), the "paused" flag, the goodbye packet
 // 8: more than two players. Every state says whose it is (`who`), the server tells each caller his number (`you`) and who is in
 //    the session (`present`), and passes every caller's states and chat lines on to the others; a passenger says whose car he
@@ -53,7 +53,13 @@ constexpr uint16_t kVersion = 9;
 constexpr int kMaxPlayers = 4;
 // The seats a car has for passengers: beside the driver (the model's node PM_SEAT_MR or FR) and behind (PM_SEAT_MB or FB).
 constexpr int kPassengerSeats = 2;
-enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1 };
+// (2 to 4 came after 0.8.38, with the two datagrams of the administrators and of the players' list; a game of 0.8.38 leaves all
+// of them alone, so the version did not have to change.)
+enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1, kByeKicked = 2, kByeBanned = 3, kByeLocked = 4 };
+// What an administrator may do, all there is: a number from this list about a player's number. Nothing else can be asked for
+// over the wire, and the server alone decides (Session::DoAct).
+enum AdminAct : uint8_t { kActNone = 0, kActKick = 1, kActBan = 2, kActMute = 3, kActUnmute = 4, kActLock = 5, kActUnlock = 6 };
+enum PlayerFlag : uint8_t { kIsAdmin = 1, kIsMuted = 2 };
 // Bits of a car's flags (car+434h) that are shown on the other player's car: winkers 2 and 4, headlights 10h, the back lamp
 // 40h, the brake lamp 80h, the siren 40000h. Nothing else of that field is ever written from the network.
 constexpr uint32_t kCarLampBits = 0x2u | 0x4u | 0x10u | 0x40u | 0x80u | 0x40000u;
@@ -71,6 +77,9 @@ constexpr uint32_t kCarLampBits = 0x2u | 0x4u | 0x10u | 0x40u | 0x80u | 0x40000u
 //    pretend to come from somebody else;
 //  - every source has a budget (Meter): a flood of datagrams, of chat lines or of changes that make the game work (another suit,
 //    another car) is cut off, and a player who keeps it up is not shown for a while (PeerView::Muted);
+//  - the players themselves can put somebody out: the server's player, and those he makes administrators, can remove a player,
+//    ban his address, silence his chat and close the door. A caller asks with a number out of a list of six; the server checks
+//    that the asker is an administrator now, and nobody can touch the server's player or another administrator;
 //  - what a server sends to an address outside its session is never heavier than what came from there (the question of the
 //    list is padded for that), and the list is answered eight times a second at most: a server cannot be used to flood a third
 //    computer.
@@ -151,10 +160,30 @@ struct WireKey {       // a server's answer to a state that came without its key
     uint32_t give;     // the server's key for this address
     uint32_t spare2[2];
 };
+struct WireAdmin {     // a caller whom the server made an administrator asks for one of AdminAct
+    uint32_t mark;     // 'UFXA'
+    uint16_t version;
+    uint8_t act;
+    uint8_t target;    // the player's number (0 with kActLock and kActUnlock)
+    uint32_t key;      // as in a state
+    uint32_t id;       // sent several times, done once
+    uint32_t spare;
+};
+struct WireList {      // once a second from the server to each caller: what only the server knows about the players
+    uint32_t mark;     // 'UFXL'
+    uint16_t version;
+    uint8_t locked;    // 1 = nobody new is let in
+    uint8_t spare;
+    uint32_t key;      // as in a state
+    uint16_t ping[4];  // milliseconds between the server and the player, FFFFh = not measured
+    uint16_t minutes[4];  // how long he has been in the session
+    uint8_t loss[4];   // percent of his states that did not reach the server
+    uint8_t flags[4];  // PlayerFlag
+};
 #pragma pack(pop)
 // The datagrams are told apart by their size as well as by their mark: the sizes are part of the protocol.
 static_assert(sizeof(WireState) == 192 && sizeof(WireChat) == 208 && sizeof(WireQuery) == 96 && sizeof(WireInfo) == 92 && sizeof(WireBye) == 16 &&
-              sizeof(WireKey) == 24, "wire sizes");
+              sizeof(WireKey) == 24 && sizeof(WireAdmin) == 20 && sizeof(WireList) == 36 && kMaxPlayers == 4, "wire sizes");
 // What a server sends to an address it has not taken into the session is never heavier than what came from there.
 static_assert(sizeof(WireInfo) <= sizeof(WireQuery) && sizeof(WireKey) <= sizeof(WireState) && sizeof(WireBye) <= sizeof(WireState), "no answer outweighs its question");
 
@@ -184,7 +213,8 @@ inline bool WeaponItem(int id) { return (id >= 1 && id <= 30) || (id >= 34 && id
 
 // The first eight bytes of every datagram: whose it is and which version wrote it.
 inline bool OurMark(uint32_t mark) {
-    return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark || mark == kKeyMark;
+    return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark || mark == kKeyMark || mark == kAdminMark ||
+           mark == kListMark;
 }
 
 // ---- Texts ---------------------------------------------------------------------------------------------------------------------
@@ -1125,8 +1155,11 @@ struct NetEvent {
         kInfo,          // a server answered the list's question: ip, port, a = players, name = its name, text = its player's name
         kMuted,         // who is not shown for `a` seconds: his game sends changes faster than a player makes them
         kFlood,         // who (a caller's number; 0 = the server): `a` datagrams of his were dropped for their number
+        kOut,           // this game was put out of the session or not let in (a = ByeReason: kicked, banned, locked)
+        kAct,           // a server: who (0 = its own player) did `a` (AdminAct) to player `b`; name = that player's name
+        kRights,        // this game's player became an administrator (a = 1) or is one no longer (a = 0)
     };
-    enum Why : uint8_t { kLeft, kSilent, kNotNamed, kSeatSilent };
+    enum Why : uint8_t { kLeft, kSilent, kNotNamed, kSeatSilent, kPutOut };
     Kind kind = kNone;
     int who = -1;
     int a = 0, b = 0;
@@ -1136,8 +1169,20 @@ struct NetEvent {
     uint16_t name[24] = {0};
 };
 
+// One line of the players' list.
+struct PlayerLine {
+    int ping;       // -1 = not known
+    int loss;       // percent, -1 = not known
+    int minutes;    // -1 = not known
+    bool admin, muted;
+};
+
 class Session {
 public:
+    static constexpr int kMaxBans = 32;
+    static constexpr uint32_t kKickHoldMs = 30000, kListEveryMs = 1000, kListFreshMs = 5000;
+    static constexpr uint32_t kActsMilli = 1000, kActsBurst = 5, kActDataMilli = 20000, kActDataBurst = 40;
+    enum ActResult : uint8_t { kActDone, kActSent, kActNoRight, kActNoPlayer, kActProtected };
     enum Mode : uint8_t { kIdle = 0, kHost = 1, kClient = 2 };
     // Addresses are whatever the socket gives (an IPv4 address and a port, both as they come): they are only compared, hashed
     // and handed back.
@@ -1169,6 +1214,7 @@ public:
         eventCount_ = 0;
         mode_ = kHost;
         me_ = 0;
+        since_[0] = now;
         for (int i = 0; i < 2; ++i) {
             const uint64_t v = mixer_.Next();
             for (int k = 0; k < 8; ++k) secret_[i * 8 + k] = (uint8_t)(v >> (8 * k));
@@ -1216,6 +1262,87 @@ public:
         *port = seatPort_[n];
         return true;
     }
+    // ---- the administrators
+    // This game's player may use AdminAct: a server's always, a caller's while the server says so.
+    bool AmAdmin() const { return mode_ == kHost || (mode_ == kClient && me_ > 0 && (listFlags_[me_] & kIsAdmin)); }
+    bool Locked() const { return mode_ == kHost ? locked_ : mode_ == kClient && listLocked_; }
+    // A server's player gives and takes the right; nobody can ask for it over the wire.
+    bool SetAdmin(int n, bool on) {
+        if (mode_ != kHost || !roster_.Used(n) || !told_[n]) return false;
+        admin_[n] = on;
+        listNow_ = true;
+        return true;
+    }
+    // One act of this game's player. A server does it at once; a caller asks its server four times over (Tick).
+    ActResult Act(AdminAct act, int target, uint32_t now) {
+        if (!AmAdmin()) return kActNoRight;
+        if (mode_ == kHost) return DoAct(0, act, target, now);
+        if (act != kActLock && act != kActUnlock) {
+            if (target == 0 || target == me_) return kActProtected;
+            if (!Heard(target)) return kActNoPlayer;
+            if (listFlags_[target] & kIsAdmin) return kActProtected;
+        }
+        ask_.act = act;
+        ask_.target = (uint8_t)(act == kActLock || act == kActUnlock ? 0 : target);
+        ask_.id = mixer_.NonZero();
+        ask_.left = 4;
+        ask_.next = now;
+        return kActSent;
+    }
+    // The banned addresses (a server's; the game keeps them in its settings, so they are not part of what a new session forgets).
+    void ClearBans() { banCount_ = 0; }
+    bool AddBan(uint32_t ip) {
+        if (!ip || Banned(ip)) return false;
+        if (banCount_ == kMaxBans) {  // the oldest makes room
+            for (int i = 1; i < kMaxBans; ++i) bans_[i - 1] = bans_[i];
+            --banCount_;
+        }
+        bans_[banCount_++] = ip;
+        return true;
+    }
+    bool RemoveBan(int i) {
+        if (i < 0 || i >= banCount_) return false;
+        for (--banCount_; i < banCount_; ++i) bans_[i] = bans_[i + 1];
+        return true;
+    }
+    int BanCount() const { return banCount_; }
+    uint32_t BanAt(int i) const { return i >= 0 && i < banCount_ ? bans_[i] : 0; }
+    bool Banned(uint32_t ip) const {
+        for (int i = 0; i < banCount_; ++i)
+            if (bans_[i] == ip) return true;
+        return false;
+    }
+    // What the list of players says about player `n` (this game's own number too). False: he is not in the session.
+    bool Line(int n, uint32_t now, PlayerLine* out) const {
+        *out = PlayerLine{-1, -1, -1, false, false};
+        if (mode_ == kIdle || n < 0 || n >= kMaxPlayers || (n != me_ && !Heard(n))) return false;
+        if (mode_ == kHost) {
+            if (n) {
+                out->ping = view_[n].ping;
+                out->loss = view_[n].loss.Percent();
+            }
+            out->minutes = (int)((now - since_[n]) / 60000u);
+            out->admin = n == 0 || admin_[n];
+            out->muted = silenced_[n];
+            return true;
+        }
+        out->admin = n == 0;
+        if (n == 0) {  // this game's own link to the server, measured here
+            out->ping = view_[0].ping;
+            out->loss = view_[0].loss.Percent();
+        }
+        if (!haveList_ || now - listAt_ > kListFreshMs) return true;  // (a server of 0.8.38 sends no list)
+        if (n) {
+            out->ping = listPing_[n] == 0xFFFFu ? -1 : (int)listPing_[n];
+            out->loss = listLoss_[n];
+            out->admin = (listFlags_[n] & kIsAdmin) != 0;
+            out->muted = (listFlags_[n] & kIsMuted) != 0;
+        } else {
+            out->ping = out->loss = -1;  // the server has no way to itself; the caller's own way to it stands in the caller's line
+        }
+        out->minutes = listMinutes_[n];
+        return true;
+    }
     bool HelloSent() const { return helloSent_; }
     uint32_t Sent() const { return bytesOut_; }  // bytes handed to the socket so far (the tests weigh answers against questions)
 
@@ -1243,6 +1370,8 @@ public:
         else if (head.mark == kKeyMark) OnKey(data, size, ip, port);
         else if (head.mark == kByeMark) OnBye(data, size, ip, port, now);
         else if (head.mark == kChatMark) OnChat(data, size, ip, port, now);
+        else if (head.mark == kAdminMark) OnAdmin(data, size, ip, port, now);
+        else if (head.mark == kListMark) OnList(data, size, ip, port, now);
         else if (head.mark == kStateMark) OnState(data, size, ip, port, now, clock);
     }
 
@@ -1322,6 +1451,13 @@ public:
                         Send(&c, sizeof c, serverIp_, serverPort_);
                     }
                 }
+        if (mode_ == kHost && (listNow_ || now - listAt_ >= kListEveryMs)) SendList(now);
+        if (mode_ == kClient && ask_.left && (int32_t)(now - ask_.next) >= 0) {
+            --ask_.left;
+            ask_.next = now + 150;
+            const WireAdmin a = {kAdminMark, kVersion, ask_.act, ask_.target, theirs_[0], ask_.id, 0};
+            Send(&a, sizeof a, serverIp_, serverPort_);
+        }
         if (mode_ == kClient && helloSent_ && !view_[0].heard && !told_[0] && !noAnswerSaid_ && (int32_t)(now - joinAt_) > (int32_t)kNoAnswerMs) {
             noAnswerSaid_ = true;
             Push(NetEvent::kNoAnswer);
@@ -1430,7 +1566,19 @@ private:
             chatData_[n].Reset();
             lines_[n].Reset();
             dropped_[n] = 0;
+            acts_[n].Reset();
+            actData_[n].Reset();
+            admin_[n] = silenced_[n] = false;
+            since_[n] = now;
+            actSeen_[n] = 0;
+            listPing_[n] = 0xFFFFu;
+            listMinutes_[n] = 0;
+            listLoss_[n] = listFlags_[n] = 0;
+            held_[n].ip = 0;
         }
+        locked_ = listLocked_ = haveList_ = listNow_ = false;
+        listAt_ = now;
+        ask_.left = 0;
         linesAll_.Reset();
         keys_.Reset();
         full_.Reset();
@@ -1476,6 +1624,7 @@ private:
         if (mode_ == kHost) {  // the place is free for the next caller
             roster_.Free(n);
             theirs_[n] = 0;
+            admin_[n] = silenced_[n] = false;  // (the right was his, not the place's)
         }
     }
     // A caller lost its server: nobody is heard any more. It keeps calling the server's address. (Its player has just been told
@@ -1491,6 +1640,105 @@ private:
         for (int i = 0; i < kSeen; ++i)
             if (seenId_[i] == id && seenWho_[i] == who) return true;
         return false;
+    }
+
+    // Player `n` of a server is told why and put out. His address is not let in again for half a minute (a ban: until it is lifted).
+    void PutOut(int n, uint16_t reason, uint32_t now) {
+        const WireBye b = {kByeMark, kVersion, reason, theirs_[n], 0};
+        for (int i = 0; i < 3; ++i) Send(&b, sizeof b, seatIp_[n], seatPort_[n]);
+        Held* slot = &held_[0];
+        for (Held& h : held_) {
+            if (!h.ip || h.ip == seatIp_[n] || (int32_t)(now - h.until) >= 0) {
+                slot = &h;
+                break;
+            }
+            if ((int32_t)(slot->until - h.until) > 0) slot = &h;
+        }
+        slot->ip = seatIp_[n];
+        slot->until = now + kKickHoldMs;
+        Gone(n, NetEvent::kPutOut);
+    }
+    bool HeldOut(uint32_t ip, uint32_t now) const {
+        for (const Held& h : held_)
+            if (h.ip == ip && (int32_t)(now - h.until) < 0) return true;
+        return false;
+    }
+    // The one place where an act is done, for the server's own player (by = 0) and for an administrator among the callers.
+    ActResult DoAct(int by, uint8_t act, int target, uint32_t now) {
+        if (mode_ != kHost || by < 0 || by >= kMaxPlayers || (by && !admin_[by])) return kActNoRight;
+        if (act == kActLock || act == kActUnlock) {
+            target = 0;
+            locked_ = act == kActLock;
+        } else {
+            if (act < kActKick || act > kActUnmute) return kActNoRight;
+            if (target == 0 || target == by) return kActProtected;
+            if (!roster_.Used(target) || !told_[target]) return kActNoPlayer;
+            if (by && admin_[target]) return kActProtected;
+        }
+        NetEvent& e = Push(NetEvent::kAct);
+        e.who = by;
+        e.a = act;
+        e.b = target;
+        if (target) {
+            NameOf(target, e.name);
+            e.ip = seatIp_[target];
+        }
+        if (act == kActMute || act == kActUnmute) silenced_[target] = act == kActMute;
+        if (act == kActBan) AddBan(seatIp_[target]);
+        if (act == kActKick || act == kActBan) PutOut(target, act == kActBan ? kByeBanned : kByeKicked, now);
+        listNow_ = true;
+        return kActDone;
+    }
+    void OnAdmin(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireAdmin a;
+        if (mode_ != kHost || !As(data, size, &a) || !a.id) return;
+        const int who = roster_.Find(ip, port);
+        if (!who || a.key != KeyFor(ip, port)) return;
+        if (!actData_[who].Take(now, kActDataMilli, kActDataBurst)) {
+            ++dropped_[who];
+            return;
+        }
+        if (a.id == actSeen_[who] || !admin_[who]) return;
+        if (!acts_[who].Take(now, kActsMilli, kActsBurst)) return;
+        actSeen_[who] = a.id;
+        DoAct(who, a.act, a.target < kMaxPlayers ? a.target : 0, now);
+    }
+    void SendList(uint32_t now) {
+        listAt_ = now;
+        listNow_ = false;
+        WireList l = {};
+        l.mark = kListMark;
+        l.version = kVersion;
+        l.locked = locked_ ? 1 : 0;
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            PlayerLine line;
+            const bool here = Line(n, now, &line);
+            l.ping[n] = (uint16_t)(here && line.ping >= 0 ? line.ping : 0xFFFF);
+            l.minutes[n] = (uint16_t)(here && line.minutes < 0xFFFF ? line.minutes : 0);
+            l.loss[n] = (uint8_t)(here && line.loss > 0 ? line.loss : 0);
+            l.flags[n] = (uint8_t)(here ? (line.admin ? kIsAdmin : 0) | (line.muted ? kIsMuted : 0) : 0);
+        }
+        for (int n = 1; n < kMaxPlayers; ++n)
+            if (roster_.Used(n)) {
+                l.key = theirs_[n];
+                Send(&l, sizeof l, seatIp_[n], seatPort_[n]);
+            }
+    }
+    void OnList(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireList l;
+        if (!As(data, size, &l) || !FromServer(ip, port) || l.key != mine_) return;
+        if (!acts_[0].Take(now, kActDataMilli, kActDataBurst)) return;
+        const bool was = AmAdmin();
+        haveList_ = true;
+        listAt_ = now;
+        listLocked_ = l.locked == 1;
+        for (int n = 0; n < kMaxPlayers; ++n) {
+            listPing_[n] = l.ping[n] < 5000 ? l.ping[n] : (uint16_t)0xFFFF;
+            listMinutes_[n] = l.minutes[n];
+            listLoss_[n] = l.loss[n] <= 100 ? l.loss[n] : (uint8_t)100;
+            listFlags_[n] = l.flags[n] & (kIsAdmin | kIsMuted);
+        }
+        if (AmAdmin() != was) Push(NetEvent::kRights).a = was ? 0 : 1;
     }
 
     void OnQuery(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
@@ -1539,6 +1787,12 @@ private:
                 mode_ = kIdle;
                 return;
             }
+            if (b.reason == kByeKicked || b.reason == kByeBanned || (b.reason == kByeLocked && !view_[0].heard && !told_[0])) {
+                Push(NetEvent::kOut).a = b.reason;
+                Forget(now);
+                mode_ = kIdle;
+                return;
+            }
             if (b.reason != kByeLeft) return;
             if (told_[0]) Push(NetEvent::kClosed);
             ServerGone();
@@ -1559,6 +1813,7 @@ private:
                 ++dropped_[who];
                 return;
             }
+            if (silenced_[who]) return;  // an administrator took his voice: neither shown nor passed on
         } else if (mode_ == kClient) {
             if (!FromServer(ip, port) || c.key != mine_) return;
             if (!chatData_[0].Take(now, kServerChatDataMilli, kServerChatDataBurst)) {
@@ -1621,6 +1876,14 @@ private:
             who = roster_.Find(ip, port);
             if (!who) {  // a new caller, or one the server has from another port
                 bool moved = false;
+                const uint16_t shut = Banned(ip) ? kByeBanned : HeldOut(ip, now) ? kByeKicked : locked_ ? kByeLocked : kByeLeft;
+                if (shut != kByeLeft) {
+                    if (full_.Take(now, kFullMilli, kFullBurst)) {
+                        const WireBye b = {kByeMark, kVersion, shut, p.give, 0};
+                        Send(&b, sizeof b, ip, port);
+                    }
+                    return;
+                }
                 who = roster_.Admit(ip, port, now, &moved);
                 if (!who) {  // every place is taken: told so (twice a second at most), so his game can say it
                     if (full_.Take(now, kFullMilli, kFullBurst)) {
@@ -1636,7 +1899,13 @@ private:
                     e.b = seatPort_[who];
                 } else {
                     told_[who] = false;
+                    since_[who] = now;
                 }
+                // Known by his address alone here, and several people can be behind one address: the right to put others out is
+                // not carried over to whoever calls from there now. That he was silenced is.
+                admin_[who] = false;
+                if (!moved) silenced_[who] = false;
+                actSeen_[who] = 0;
                 seatIp_[who] = ip;
                 seatPort_[who] = port;
                 view_[who].Reset();
@@ -1738,6 +2007,24 @@ private:
     bool asked_;                      // the list's question: when it went out and the number its answers must repeat
     uint32_t askedAt_, nonce_;
     uint16_t name_[24], nick_[16];    // a server: what it says about itself in the list
+    // the administrators and the players' list
+    struct Held {
+        uint32_t ip, until;
+    } held_[kMaxPlayers];             // addresses put out a moment ago
+    uint32_t bans_[kMaxBans];
+    int banCount_;
+    bool admin_[kMaxPlayers], silenced_[kMaxPlayers], locked_;
+    uint32_t since_[kMaxPlayers], actSeen_[kMaxPlayers];
+    Meter acts_[kMaxPlayers], actData_[kMaxPlayers];
+    struct {
+        uint8_t act, target;
+        int left;
+        uint32_t id, next;
+    } ask_;                           // a caller: the act that goes out
+    bool haveList_, listLocked_, listNow_;
+    uint32_t listAt_;                 // a server: when the list last went out; a caller: when it came
+    uint16_t listPing_[kMaxPlayers], listMinutes_[kMaxPlayers];
+    uint8_t listLoss_[kMaxPlayers], listFlags_[kMaxPlayers];
     NetEvent events_[kEvents], spare_;
     int eventHead_, eventCount_;
     uint32_t bytesOut_;

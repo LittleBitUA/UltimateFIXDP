@@ -3,10 +3,18 @@
 //
 //   T          opens the line (while a session runs, in the game window, with the F10 menu closed)
 //   Enter      sends, Esc closes, Backspace erases, Tab completes a command
-//   /nick name the name the friend sees (kept in the ini as [Coop] NetNick)
-//   /tp        York goes to the friend (the same location only)
-//   /clear     empties the list
-//   /help      the commands
+//   Tab (held) the list of players: number, name, who is an administrator, what he does, ping, losses, how long he plays
+//
+//   /nick name the name the others see (kept in the ini as [Coop] NetNick)
+//   /skin N    York's suit, 1..20 as the photo mode counts them; the others see it
+//   /players   the list of players as lines of the chat
+//   /tp who    York goes to a player (the same location only); alone: to the one the figure shows
+//   /clear, /help
+// and for the server's player and the administrators he names (net::Session decides, never this file):
+//   /kick who, /ban who, /mute who, /unmute who, /lock, /unlock
+// for the server's player alone:
+//   /admin who gives the right, a second time takes it back; /bans, /unban N
+// `who` is the number of the list or the beginning of a name.
 //
 // While the line is open the game sees no keys (the hooks of ui/menu.cpp ask NetChatBlocksInput). Letters come from the key state
 // through ToUnicodeEx with the layout of the game window, so the layout switch of Windows works.
@@ -52,13 +60,27 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-struct Command { const wchar_t* name; const wchar_t* uk; const wchar_t* en; };
+enum CommandId { kCmdNick, kCmdSkin, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdAdmin, kCmdBans, kCmdUnban };
+// right: 0 everybody, 1 administrators, 2 the server's player
+struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
-    {L"/nick", L"ім'я, яке бачить друг", L"the name the friend sees"},
-    {L"/tp", L"перейти до друга", L"go to the friend"},
-    {L"/clear", L"очистити чат", L"empty the chat"},
-    {L"/help", L"список команд", L"the commands"},
+    {kCmdNick, L"/nick", true, 0, L"ім'я, яке бачать інші", L"the name the others see"},
+    {kCmdSkin, L"/skin", true, 0, L"костюм Йорка, від 1 до 20", L"York's suit, 1 to 20"},
+    {kCmdPlayers, L"/players", false, 0, L"хто в грі та пінг (або утримуйте Tab)", L"who plays and the ping (or hold Tab)"},
+    {kCmdTp, L"/tp", true, 0, L"перейти до гравця", L"go to a player"},
+    {kCmdClear, L"/clear", false, 0, L"очистити чат", L"empty the chat"},
+    {kCmdHelp, L"/help", false, 0, L"список команд", L"the commands"},
+    {kCmdKick, L"/kick", true, 1, L"вигнати гравця", L"put a player out"},
+    {kCmdBan, L"/ban", true, 1, L"вигнати й більше не пускати", L"put a player out for good"},
+    {kCmdMute, L"/mute", true, 1, L"вимкнути гравцеві чат", L"silence a player's chat"},
+    {kCmdUnmute, L"/unmute", true, 1, L"повернути гравцеві чат", L"give the chat back"},
+    {kCmdLock, L"/lock", false, 1, L"не пускати нових гравців", L"let no new players in"},
+    {kCmdUnlock, L"/unlock", false, 1, L"знову пускати нових", L"let new players in again"},
+    {kCmdAdmin, L"/admin", true, 2, L"дати або забрати права", L"give or take the rights"},
+    {kCmdBans, L"/bans", false, 2, L"кого заблоковано", L"who is banned"},
+    {kCmdUnban, L"/unban", true, 2, L"зняти блокування за номером", L"lift a ban by its number"},
 };
+bool MayUse(const Command& c) { return c.right == 0 || (c.right == 1 ? NetAmAdmin() : NetMode() == kNetHost); }
 
 bool En() { return g_cfg.language == 1; }
 bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -85,47 +107,193 @@ bool StartsWith(const wchar_t* text, const wchar_t* head) {
     return true;
 }
 
+void Own(const wchar_t* uk, const wchar_t* en) { AddLine(En() ? en : uk, kOwnLine); }
+
+// The player a command is about: the number of the list (1..4) or the beginning of a name, whatever the case. -1 = none, or
+// several names begin that way.
+int PlayerBy(const wchar_t* who, const NetPlayer* list, int count) {
+    if (who[0] >= L'1' && who[0] <= L'9' && !who[1])
+        for (int i = 0; i < count; ++i)
+            if (list[i].number == who[0] - L'1') return i;
+    const int length = lstrlenW(who);
+    int found = -1, hits = 0;
+    for (int i = 0; length && i < count; ++i) {
+        if (lstrcmpiW(list[i].nick, who) == 0) return i;
+        wchar_t begin[16];
+        lstrcpynW(begin, list[i].nick, length + 1 < 16 ? length + 1 : 16);
+        if (length < 16 && lstrcmpiW(begin, who) == 0) {
+            found = i;
+            ++hits;
+        }
+    }
+    return hits == 1 ? found : -1;
+}
+
+// York walks: a suit or another place while he sits in a car is asking for trouble.
+bool OnFoot() {
+    const u32 york = PlayerObjectNow();
+    if (!york) return false;
+    const u32 state = *(volatile u32*)(uintptr_t)(york + 0x654);
+    return state != 0x87 && state != 0x88 && state != 0x38;
+}
+
+void Run(int id, const wchar_t* arg) {
+    wchar_t line[kLineLen];
+    NetPlayer list[net::kMaxPlayers];
+    const int count = NetPlayers(list, net::kMaxPlayers);
+    int number = 0;
+    for (const wchar_t* c = arg; *c >= L'0' && *c <= L'9' && number < 1000; ++c) number = number * 10 + (*c - L'0');
+    switch (id) {
+    case kCmdNick: {
+        if (!*arg) {
+            wsprintfW(line, En() ? L"* your name is %s; /nick name changes it" : L"* ваше ім'я %s; /nick ім'я змінює його", g_cfg.netNick);
+        } else {
+            wchar_t clean[16];
+            if (net::CleanCopy((uint16_t*)clean, (const uint16_t*)arg, 16)) lstrcpyW(g_cfg.netNick, clean);  // as the others will see it
+            WritePrivateProfileStringW(L"Coop", L"NetNick", g_cfg.netNick, g_paths.iniFile);
+            wsprintfW(line, En() ? L"* your name is now %s" : L"* тепер ваше ім'я %s", g_cfg.netNick);
+        }
+        AddLine(line, kOwnLine);
+        break;
+    }
+    case kCmdSkin: {
+        static DWORD wornAt = 0;
+        if (number < 1 || number > 20) Own(L"* /skin і номер костюма від 1 до 20 (2 і 12 потребують доповнення)", L"* /skin and a suit from 1 to 20 (2 and 12 need the add-on)");
+        else if (!OnFoot()) Own(L"* спершу вийдіть із машини", L"* get out of the car first");
+        else if (wornAt && GetTickCount() - wornAt < 2000) Own(L"* зачекайте дві секунди", L"* wait two seconds");
+        else if (ui::WearSuit(number)) {
+            wornAt = GetTickCount() | 1u;
+            wsprintfW(line, En() ? L"* suit %d" : L"* костюм %d", number);
+            AddLine(line, kOwnLine);
+        }
+        break;
+    }
+    case kCmdPlayers:
+        for (int i = 0; i < count; ++i) {
+            wchar_t ping[24] = L"";
+            if (list[i].ping >= 0) wsprintfW(ping, En() ? L", ping %d ms" : L", пінг %d мс", list[i].ping);
+            wsprintfW(line, L"* %d. %s%s%s", list[i].number + 1, list[i].nick, list[i].admin ? (En() ? L" (administrator)" : L" (адміністратор)") : L"", ping);
+            AddLine(line, kOwnLine);
+        }
+        break;
+    case kCmdTp: {
+        int n = -1;
+        if (*arg) {
+            const int i = PlayerBy(arg, list, count);
+            if (i < 0) {
+                Own(L"* немає такого гравця: номери є в списку на Tab", L"* no such player: the numbers are in the Tab list");
+                break;
+            }
+            n = list[i].me ? -1 : list[i].number;
+        } else {
+            n = NetFigureWho();
+        }
+        float place[4];
+        if (!OnFoot()) {
+            Own(L"* спершу вийдіть із машини", L"* get out of the car first");
+        } else if (n >= 0 && WorldActive() && NetPlaceOf(n, place)) {
+            place[0] += 8.f;
+            place[1] += 1.f;
+            CheatYorkTo(place);
+            wsprintfW(line, En() ? L"* York goes to %s" : L"* Йорк переходить до гравця %s", NetNickOf(n));
+            AddLine(line, kOwnLine);
+        } else {
+            Own(L"* гравця не чути або він в іншій локації", L"* the player is not heard or is in another location");
+        }
+        break;
+    }
+    case kCmdClear: g_lineCount = 0; break;
+    case kCmdHelp:
+        for (const Command& c : kCommands) {
+            if (c.right) continue;
+            wsprintfW(line, L"* %s  %s", c.name, En() ? c.en : c.uk);
+            AddLine(line, kOwnLine);
+        }
+        if (NetAmAdmin()) {
+            Own(L"* /kick, /ban, /mute, /unmute і гравець: ім'я або номер зі списку", L"* /kick, /ban, /mute, /unmute and a player: a name or a number of the list");
+            Own(L"* /lock, /unlock  закрити й відкрити вхід", L"* /lock, /unlock  close and open the door");
+        }
+        if (NetMode() == kNetHost) Own(L"* /admin гравець  дати або забрати права; /bans, /unban номер", L"* /admin player  give or take the rights; /bans, /unban number");
+        break;
+    case kCmdLock:
+    case kCmdUnlock: NetAct(id == kCmdLock ? net::kActLock : net::kActUnlock, 0); break;
+    case kCmdKick:
+    case kCmdBan:
+    case kCmdMute:
+    case kCmdUnmute:
+    case kCmdAdmin: {
+        const int i = PlayerBy(arg, list, count);
+        if (i < 0) {
+            Own(L"* немає такого гравця: номери є в списку на Tab", L"* no such player: the numbers are in the Tab list");
+            break;
+        }
+        const NetPlayer& p = list[i];
+        if (id == kCmdAdmin) {
+            if (p.me || !NetSetAdmin(p.number, !p.admin)) {
+                Own(L"* права сервера не змінюються", L"* the server's rights do not change");
+                break;
+            }
+            wsprintfW(line, p.admin ? (En() ? L"* %s is no longer an administrator" : L"* %s більше не адміністратор") : (En() ? L"* %s is an administrator now" : L"* %s тепер адміністратор"), p.nick);
+            AddLine(line, kOwnLine);
+            break;
+        }
+        const int act = id == kCmdKick ? net::kActKick : id == kCmdBan ? net::kActBan : id == kCmdMute ? net::kActMute : net::kActUnmute;
+        const int result = NetAct(act, p.number);
+        if (result == net::Session::kActProtected) Own(L"* себе, сервер та іншого адміністратора чіпати не можна", L"* not yourself, the server or another administrator");
+        else if (result == net::Session::kActNoPlayer) Own(L"* цього гравця вже немає", L"* that player is gone");
+        else if (result == net::Session::kActSent) {
+            wsprintfW(line, En() ? L"* asked the server about %s" : L"* запит серверу про гравця %s", p.nick);
+            AddLine(line, kOwnLine);
+        }
+        break;
+    }
+    case kCmdBans: {
+        wchar_t bans[9][40];
+        const int n = NetBans(bans, 9);
+        if (!n) Own(L"* нікого не заблоковано", L"* nobody is banned");
+        for (int i = 0; i < n; ++i) {
+            wsprintfW(line, L"* %d. %s", i + 1, bans[i]);
+            AddLine(line, kOwnLine);
+        }
+        break;
+    }
+    case kCmdUnban:
+        if (NetUnban(number - 1)) Own(L"* блокування знято", L"* the ban is lifted");
+        else Own(L"* /unban і номер зі списку /bans", L"* /unban and a number of the /bans list");
+        break;
+    default: break;
+    }
+}
+
 void Submit() {
     g_input[g_inputLen] = 0;
     if (!g_inputLen) return;
     wchar_t line[kLineLen];
     if (g_input[0] != L'/') {
         wsprintfW(line, L"%s: %s", g_cfg.netNick, g_input);  // (15 + 2 + 80 characters at most)
+        NetPlayer list[net::kMaxPlayers];
+        const int count = NetPlayers(list, net::kMaxPlayers);
+        for (int i = 0; i < count; ++i)
+            if (list[i].me && list[i].muted) {
+                Own(L"* адміністратор вимкнув вам чат", L"* an administrator has silenced your chat");
+                return;
+            }
         AddLine(line);
         NetChatSay(g_input);  // the line alone: the others put the name they know in front of it
         return;
     }
-    const u32 grey = kOwnLine;
-    if (StartsWith(g_input, L"/nick")) {
-        const wchar_t* name = g_input + 5;
-        while (*name == L' ') ++name;
-        if (!*name) {
-            wsprintfW(line, En() ? L"* your name is %s; /nick name changes it" : L"* ваше ім'я %s; /nick ім'я змінює його", g_cfg.netNick);
-        } else {
-            wchar_t clean[16];
-            if (net::CleanCopy((uint16_t*)clean, (const uint16_t*)name, 16)) lstrcpyW(g_cfg.netNick, clean);  // as the others will see it
-            WritePrivateProfileStringW(L"Coop", L"NetNick", g_cfg.netNick, g_paths.iniFile);
-            wsprintfW(line, En() ? L"* your name is now %s" : L"* тепер ваше ім'я %s", g_cfg.netNick);
-        }
-        AddLine(line, grey);
-    } else if (StartsWith(g_input, L"/tp")) {
-        NetPeerState s;
-        float x, z;
-        if (NetCoopPeer(&s) && NetPeerOnMap(&x, &z) && WorldActive()) {
-            const float place[4] = {x + 8.f, s.pos[1] + 1.f, z, s.yaw};
-            CheatYorkTo(place);
-            AddLine(En() ? L"* York goes to the friend" : L"* Йорк переходить до друга", grey);
-        } else {
-            AddLine(En() ? L"* the friend is not heard or is in another location" : L"* друга не чути або він в іншій локації", grey);
-        }
-    } else if (StartsWith(g_input, L"/clear")) {
-        g_lineCount = 0;
-    } else {
-        for (const Command& c : kCommands) {
-            wsprintfW(line, L"* %s  %s", c.name, En() ? c.en : c.uk);
-            AddLine(line, grey);
-        }
+    // the command is the first word, whatever follows is its argument
+    int head = 0;
+    while (g_input[head] && g_input[head] != L' ') ++head;
+    const wchar_t* arg = g_input + head;
+    while (*arg == L' ') ++arg;
+    for (const Command& c : kCommands) {
+        if (lstrlenW(c.name) != head || !StartsWith(g_input, c.name)) continue;
+        if (MayUse(c)) Run(c.id, arg);
+        else Own(L"* ця команда лише для адміністратора", L"* this command is an administrator's");
+        return;
     }
+    Own(L"* немає такої команди: /help покаже всі", L"* no such command: /help shows them all");
 }
 
 // The keys of the line: each key once per press (Backspace repeats while held).
@@ -136,10 +304,10 @@ void Typing() {
     if (key == 3) {  // the first command that begins this way
         g_input[g_inputLen] = 0;
         for (const Command& c : kCommands)
-            if (g_input[0] == L'/' && StartsWith(c.name, g_input)) {
+            if (g_input[0] == L'/' && MayUse(c) && StartsWith(c.name, g_input)) {
                 lstrcpyW(g_input, c.name);
                 g_inputLen = lstrlenW(g_input);
-                if (g_inputLen < kInputMax && c.name[1] == L'n') g_input[g_inputLen++] = L' ';
+                if (g_inputLen < kInputMax && c.argument) g_input[g_inputLen++] = L' ';
                 break;
             }
     }
@@ -151,6 +319,56 @@ void Shadowed(const wchar_t* text, float x, float y, u32 colour, int px, int wei
     const auto draw = own ? ui::DrawText : ui::DrawPlain;
     draw(text, x + 1, y + 1, a, px, weight);
     draw(text, x, y, colour, px, weight);
+}
+
+// The list of players, while Tab is held: over the game's picture, nothing of it is a button.
+void PlayersPanel() {
+    NetPlayer list[net::kMaxPlayers];
+    const int count = NetPlayers(list, net::kMaxPlayers);
+    const float w = 760.f, rowH = 34.f, headH = 78.f, h = headH + rowH * (float)count + 14.f, left = 640.f - w * 0.5f, top = 150.f;
+    const u32 text = 0xFFF2F4F7, muted = 0xFFB8C0CC, line = 0x30FFFFFF;
+    ui::FillRoundFramed(left, top, w, h, 10, 0xE0101216, 0x40FFFFFF, 1.f);
+    wchar_t t[64];
+    wsprintfW(t, En() ? L"Players: %d of %d" : L"Гравці: %d з %d", count, net::kMaxPlayers);
+    ui::DrawText(t, left + 22, top + 14, text, 19, ui::kSemibold);
+    if (NetLocked()) {
+        const wchar_t* door = En() ? L"The door is closed" : L"Вхід закрито";
+        ui::DrawText(door, left + w - 22 - ui::TextWidth(door, 14), top + 18, 0xFFE0B040, 14);
+    }
+    const float cName = left + 58, cRole = left + 250, cDoes = left + 390, cPing = left + 590, cLoss = left + 665, cTime = left + w - 22;
+    const auto right = [](const wchar_t* s, float x, float y, u32 colour, int px) { ui::DrawPlain(s, x - ui::PlainWidth(s, px), y, colour, px); };
+    const auto head = [&](const wchar_t* s, float x, bool atRight) { ui::DrawText(s, atRight ? x - ui::TextWidth(s, 13) : x, top + 50, muted, 13); };
+    head(L"№", left + 22, false);
+    head(En() ? L"Name" : L"Ім'я", cName, false);
+    head(En() ? L"Role" : L"Роль", cRole, false);
+    head(En() ? L"Now" : L"Зараз", cDoes, false);
+    head(En() ? L"Ping" : L"Пінг", cPing, true);
+    head(En() ? L"Loss" : L"Втрати", cLoss, true);
+    head(En() ? L"Time" : L"Час", cTime, true);
+    for (int i = 0; i < count; ++i) {
+        const NetPlayer& p = list[i];
+        const float y = top + headH + rowH * (float)i;
+        ui::FillRect(left + 14, y - 4, w - 28, 1, line);
+        if (p.me) ui::FillRect(left + 14, y - 3, w - 28, rowH - 1, 0x18FFFFFF);
+        wsprintfW(t, L"%d", p.number + 1);
+        ui::DrawPlain(t, left + 22, y + 4, muted, 15);
+        ui::DrawPlain(p.nick, cName, y + 3, text, 16, ui::kSemibold);
+        ui::DrawText(p.number == 0 ? (En() ? L"server" : L"сервер") : p.admin ? (En() ? L"administrator" : L"адміністратор") : (En() ? L"player" : L"гравець"), cRole, y + 4,
+                     p.admin ? 0xFFE0B040 : muted, 15);
+        const wchar_t* does = p.paused ? (En() ? L"paused" : L"на паузі") : !p.here ? (En() ? L"in another place" : L"в іншій локації") : p.inCar ? (En() ? L"in a car" : L"у машині") : (En() ? L"on foot" : L"пішки");
+        if (p.muted) wsprintfW(t, En() ? L"%s, no chat" : L"%s, без чату", does);
+        else lstrcpyW(t, does);
+        ui::DrawFitted(t, cDoes, y + 4, muted, 15, 160.f);
+        if (p.ping >= 0) wsprintfW(t, En() ? L"%d ms" : L"%d мс", p.ping);
+        else lstrcpyW(t, L"·");
+        right(t, cPing, y + 4, p.ping < 0 ? muted : p.ping < 80 ? 0xFF3CC46A : p.ping < 160 ? 0xFFE0B040 : 0xFFFF8A8A, 15);
+        if (p.loss >= 0) wsprintfW(t, L"%d %%", p.loss);
+        else lstrcpyW(t, L"·");
+        right(t, cLoss, y + 4, p.loss > 4 ? 0xFFFF8A8A : muted, 15);
+        if (p.minutes >= 0) wsprintfW(t, L"%d:%02d", p.minutes / 60, p.minutes % 60);
+        else lstrcpyW(t, L"·");
+        right(t, cTime, y + 4, muted, 15);
+    }
 }
 
 }  // namespace
@@ -220,7 +438,10 @@ void NetChatFrame(void* device) {
     }
     const DWORD now = GetTickCount();
     wchar_t got[kLineLen];
-    while (NetChatTake(got, kLineLen)) AddLine(got, 0xFFFFE9A8);
+    while (NetChatTake(got, kLineLen)) {
+        if (got[0] == 1) AddLine(got + 1, kOwnLine);  // the mod's own: who was put out, who is an administrator
+        else AddLine(got, 0xFFFFE9A8);
+    }
     const bool front = Front();
     if (g_open) {
         if (!front || ui::IsOpen()) g_open = false;
@@ -237,6 +458,9 @@ void NetChatFrame(void* device) {
     // the game sees no keys while the line is open, and none of the keys that closed it until they are up
     if (g_open) g_block = true;
     else if (g_block && !Down(VK_ESCAPE) && !Down(VK_RETURN)) g_block = false;
+
+    // Tab held: the players (not with Alt, Shift or Ctrl: those are Windows' and Steam's)
+    const bool panel = front && !g_open && !g_block && !ui::IsOpen() && Down(VK_TAB) && !Down(VK_MENU) && !Down(VK_SHIFT) && !Down(VK_CONTROL);
 
     // what there is to draw
     int visible = 0;
@@ -269,7 +493,7 @@ void NetChatFrame(void* device) {
     }
     bool mark = false;
     for (const Mark& k : g_marks) mark = mark || (now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f);
-    if (!visible && !g_open && !name && !mark && !otherCount) return;
+    if (!visible && !g_open && !name && !mark && !otherCount && !panel) return;
     if (!ui::OverlayBegin(device)) return;
     for (int i = 0; i < nameCount; ++i) {
         const float w = ui::PlainWidth(nameOf[i], 16, ui::kSemibold);
@@ -309,20 +533,22 @@ void NetChatFrame(void* device) {
         if (g_input[0] == L'/') {  // the commands that begin this way; Tab takes the first
             float rowY = boxY + boxH + 2;
             bool first = true;
+            int rows = 0;
             for (const Command& c : kCommands) {
                 int head = 0;
                 while (g_input[head] && g_input[head] != L' ') ++head;
                 wchar_t typed[kInputMax + 1];
                 lstrcpynW(typed, g_input, head + 1);
-                if (!StartsWith(c.name, typed)) continue;
+                if (!MayUse(c) || !StartsWith(c.name, typed) || ++rows > 10) continue;
                 ui::FillRect(left - 8, rowY, boxW, 22, first ? 0xE0B4202A : 0xD0101216);
                 ui::DrawText(c.name, left, rowY + 3, 0xFFFFFFFF, 14, ui::kSemibold);
-                ui::DrawText(En() ? c.en : c.uk, left + 70, rowY + 3, first ? 0xFFFFFFFF : 0xFFB8C0CC, 14);
+                ui::DrawText(En() ? c.en : c.uk, left + 84, rowY + 3, first ? 0xFFFFFFFF : 0xFFB8C0CC, 14);
                 rowY += 22;
                 first = false;
             }
         }
     }
+    if (panel) PlayersPanel();
     ui::OverlayEnd();
 }
 

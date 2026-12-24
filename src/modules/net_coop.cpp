@@ -14,6 +14,7 @@
 //   [Coop] NetPartner=1        start at once with the game: NetPeer=address joins it, NetPeer=mirror is the test for one player
 //                              (the figure repeats this York a second and a half late, 30 units aside), no NetPeer = a server
 //   [Coop] NetTest=1           shows the "test for one" button on the page (the mirror); off by default
+//   [Coop] Ban1..32            the addresses this game's server lets in no more ("a.b.c.d name"; /ban, /bans and /unban in the chat)
 //   [Coop] NetCarCollision=1, NetWeapons=1   switches for the two riskiest parts (see combat_strafe.cpp)
 //
 // The list of servers is the local network's: a broadcast question on NetPort, answered by every server there (virtual networks
@@ -23,7 +24,8 @@
 // This file is the shell: the socket, the notices, the log, the server list and the chat lines. What is decided about a datagram
 // (whose it is, whether it is taken, what is answered) is net::Session in netproto.h, which the build host tests with hostile
 // datagrams; what the connection is guarded against is written there. Nothing that comes from the network is a file, a path, a
-// command or a format string anywhere in here: numbers go to the figures, cleaned texts to the screen and the log.
+// command in words or a format string anywhere in here (an administrator's act is one of six fixed numbers): numbers go to the
+// figures, cleaned texts to the screen and the log.
 // ws2_32 is loaded at run time.
 // The socket is used from the game's update and from the picture's frame: one small lock around all of it.
 #include "../base.h"
@@ -123,6 +125,59 @@ void ChatIn(int who, const wchar_t* name, const wchar_t* text) {  // under the l
     if (!name[0]) wsprintfW(slot, g_cfg.language == 1 ? L"Player %d: %s" : L"Гравець %d: %s", who + 1, text);
     else if (twice) wsprintfW(slot, L"%s (%d): %s", name, who + 1, text);
     else wsprintfW(slot, L"%s: %s", name, text);
+}
+
+// A line of the mod's own for the chat window (who was put out, who is an administrator now). The first character marks it: no
+// player's line can begin with it (net::CleanChar), so none can pass for one of these.
+void ChatOwn(const wchar_t* text) {  // under the lock
+    wchar_t* slot = g_in[(g_inHead + g_inCount) % 8];
+    if (g_inCount == 8) g_inHead = (g_inHead + 1) % 8; else ++g_inCount;
+    slot[0] = 1;
+    lstrcpynW(slot + 1, text, kInLen - 1);
+}
+
+// The names that go with the banned addresses.
+struct BanName { u32 ip; wchar_t nick[16]; } g_banNames[net::Session::kMaxBans];
+const wchar_t* BanNameOf(u32 ip) {
+    for (const BanName& b : g_banNames)
+        if (b.ip == ip) return b.nick;
+    return L"";
+}
+void BanNamed(u32 ip, const wchar_t* nick) {
+    int at = 0;
+    for (int i = net::Session::kMaxBans - 1; i >= 0; --i)
+        if (!g_banNames[i].ip || g_banNames[i].ip == ip || !g_s.Banned(g_banNames[i].ip)) at = i;
+    g_banNames[at].ip = ip;
+    CopyClean(g_banNames[at].nick, nick, 16);
+}
+void SaveBans() {
+    for (int i = 0; i < net::Session::kMaxBans; ++i) {
+        wchar_t key[12], text[48];
+        wsprintfW(key, L"Ban%d", i + 1);
+        const u32 ip = g_s.BanAt(i);
+        if (ip) wsprintfW(text, L"%u.%u.%u.%u %s", ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, BanNameOf(ip));
+        else GetPrivateProfileStringW(L"Coop", key, L"", text, 48, g_paths.iniFile);
+        if (ip || text[0]) WritePrivateProfileStringW(L"Coop", key, ip ? text : nullptr, g_paths.iniFile);
+    }
+}
+u32 ParseAddress(const wchar_t* text, int* port, bool* ok);
+void LoadBans() {
+    g_s.ClearBans();
+    for (BanName& b : g_banNames) b.ip = 0;
+    for (int i = 0; i < net::Session::kMaxBans; ++i) {
+        wchar_t key[12], text[48];
+        wsprintfW(key, L"Ban%d", i + 1);
+        GetPrivateProfileStringW(L"Coop", key, L"", text, 48, g_paths.iniFile);
+        if (!text[0]) continue;
+        bool ok = false;
+        int port = 0;
+        const u32 ip = ParseAddress(text, &port, &ok);
+        if (!ok || !g_s.AddBan(ip)) continue;
+        const wchar_t* nick = text;
+        while (*nick && *nick != L' ') ++nick;
+        BanNamed(ip, nick);
+    }
+    if (g_s.BanCount()) Log("multiplayer: %d banned address(es) from the settings", g_s.BanCount());
 }
 
 // a.b.c.d[:port] -> the address in network order; the port only when it is written
@@ -333,8 +388,9 @@ void Events(DWORD now) {
             if (MayLog(now)) Log("multiplayer: player %d now calls from port %d (was %d): taken as the same player", e.who, HostOrder((u_short)e.a), HostOrder((u_short)e.b));
             break;
         case NetEvent::kGone: {
-            static const char* const why[4] = {"he left", "nothing from him for 5 s", "the server no longer names him", "silent"};
-            if (MayLog(now)) Log("multiplayer: player %d (%S) is gone: %s", e.who, name, why[e.a & 3]);
+            static const char* const why[5] = {"he left", "nothing from him for 5 s", "the server no longer names him", "silent", "put out"};
+            if (MayLog(now)) Log("multiplayer: player %d (%S) is gone: %s", e.who, name, why[e.a >= 0 && e.a < 5 ? e.a : 3]);
+            if (e.a == NetEvent::kPutOut) break;  // (said by kAct already)
             // (a caller hears the other callers through the server, which says itself when one of them is gone: no notice for silence)
             if (e.a == NetEvent::kSeatSilent || (e.a == NetEvent::kSilent && g_mode != kNetHost) || !MayTell(now)) break;
             wsprintfW(uk, L"%s більше не в грі.", name);
@@ -345,6 +401,35 @@ void Events(DWORD now) {
         case NetEvent::kFull:
             Log("multiplayer: the server is full");
             ShowNotice(L"Сервер зайнятий", L"The server is full", L"Усі місця на ньому зайняті.", L"Every place on it is taken.", 6);
+            break;
+        case NetEvent::kOut: {
+            Log("multiplayer: this game was put out of the session (reason %d)", e.a);
+            const bool ban = e.a == net::kByeBanned, lock = e.a == net::kByeLocked;
+            ShowNotice(lock ? L"Вхід закрито" : ban ? L"Вас заблоковано" : L"Вас вигнали", lock ? L"The door is closed" : ban ? L"You are banned" : L"You were kicked",
+                       lock ? L"Сервер зараз не пускає нових гравців." : ban ? L"Цей сервер більше не пускає вас." : L"Повернутися можна за пів хвилини.",
+                       lock ? L"The server lets no new players in now." : ban ? L"This server does not let you in any more." : L"You can come back in half a minute.", 8);
+            break;
+        }
+        case NetEvent::kAct: {
+            static const wchar_t* const didUk[7] = {L"", L"вигнано", L"заблоковано", L"без чату", L"знову в чаті", L"Вхід закрито", L"Вхід відкрито"};
+            static const wchar_t* const didEn[7] = {L"", L"kicked", L"banned", L"muted", L"unmuted", L"The door is closed", L"The door is open"};
+            const int act = e.a >= 0 && e.a < 7 ? e.a : 0;
+            Log("multiplayer: player %d did act %d to player %d (%S)", e.who, act, e.b, e.b ? name : L"-");
+            const bool en = g_cfg.language == 1;
+            const wchar_t* by = e.who ? NickOf(e.who) : g_cfg.netNick;
+            if (e.b) wsprintfW(uk, L"* %s: %s (%s)", name, en ? didEn[act] : didUk[act], by);
+            else wsprintfW(uk, L"* %s (%s)", en ? didEn[act] : didUk[act], by);
+            ChatOwn(uk);
+            if (act == net::kActBan) {
+                BanNamed(e.ip, name);
+                SaveBans();
+            }
+            break;
+        }
+        case NetEvent::kRights:
+            Log("multiplayer: this game's player is %s", e.a ? "an administrator now" : "an administrator no longer");
+            ChatOwn(e.a ? (g_cfg.language == 1 ? L"* You are an administrator now: /help" : L"* Ви тепер адміністратор: /help")
+                        : (g_cfg.language == 1 ? L"* You are no longer an administrator" : L"* Ви більше не адміністратор"));
             break;
         case NetEvent::kClosed:
             g_figure = -1;
@@ -452,6 +537,7 @@ bool NetHostStart() {
     EndSession();
     if (!EnsureSocket(true)) return false;
     SeedSession();
+    LoadBans();
     g_s.Host(GetTickCount());
     g_mode = kNetHost;
     Log("multiplayer: server \"%S\" on UDP port %d, waiting for players (up to %d with this game)", g_cfg.netServerName, g_boundPort, kPlayers);
@@ -749,6 +835,76 @@ int NetOthers(NetOther* out, int max) {
         CopyClean(o.nick, NickOf(n)[0] ? NickOf(n) : L"?", 16);
     }
     return count;
+}
+
+int NetPlayers(NetPlayer* out, int max) {
+    Lock lock;
+    if (g_mode == kNetOff) return 0;
+    const DWORD now = GetTickCount();
+    const int me = NetMyNumber();
+    int count = 0;
+    for (int n = 0; n < kPlayers && count < max; ++n) {
+        const bool mine = n == me;
+        if (!mine && !(g_mode == kNetMirror ? n == 1 : Heard(n))) continue;
+        NetPlayer& o = out[count++];
+        o.number = n;
+        o.me = mine;
+        CopyClean(o.nick, mine ? g_cfg.netNick : NickOf(n), 16);
+        if (!o.nick[0]) lstrcpyW(o.nick, L"?");
+        net::PlayerLine line;
+        g_s.Line(n, now, &line);
+        o.ping = line.ping;
+        o.loss = line.loss;
+        o.minutes = line.minutes;
+        o.admin = line.admin;
+        o.muted = line.muted;
+        const NetPeerState& s = mine ? g_mineLast : g_s.View(n).last;
+        o.paused = !mine && s.paused;
+        o.inCar = (!mine || g_haveMine) && (s.inCar || s.passenger);
+        o.here = mine || (g_mode != kNetMirror && net::SamePlace(s.zone, g_mineZone)) || g_mode == kNetMirror;
+        // the caller's own way to the server, measured in this game, is the better number for his own line
+        if (mine && g_mode == kNetClient && Heard(0)) o.ping = g_s.View(0).ping;
+    }
+    return count;
+}
+bool NetAmAdmin() { return g_mode >= kNetHost && g_s.AmAdmin(); }
+bool NetLocked() { return g_mode >= kNetHost && g_s.Locked(); }
+int NetAct(int act, int target) {
+    Lock lock;
+    if (g_mode < kNetHost) return net::Session::kActNoRight;
+    const DWORD now = GetTickCount();
+    const int result = g_s.Act((net::AdminAct)act, target, now);
+    Events(now);
+    return result;
+}
+bool NetSetAdmin(int n, bool on) {
+    Lock lock;
+    if (!g_s.SetAdmin(n, on)) return false;
+    Log("multiplayer: player %d (%S) is %s", n, NickOf(n), on ? "an administrator now" : "an administrator no longer");
+    return true;
+}
+int NetBans(wchar_t (*out)[40], int max) {
+    Lock lock;
+    int count = 0;
+    for (int i = 0; i < g_s.BanCount() && count < max; ++i) {
+        const u32 ip = g_s.BanAt(i);
+        const wchar_t* nick = BanNameOf(ip);
+        wsprintfW(out[count++], L"%s (%u.%u.%u.%u)", nick[0] ? nick : L"?", ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24);
+    }
+    return count;
+}
+bool NetUnban(int i) {
+    Lock lock;
+    if (g_mode != kNetHost || !g_s.RemoveBan(i)) return false;
+    SaveBans();
+    return true;
+}
+bool NetPlaceOf(int n, float place[4]) {
+    NetPeerState s;
+    if (!NetCoopPlayer(n, &s) || !net::SamePlace(s.zone, g_mineZone)) return false;
+    for (int i = 0; i < 3; ++i) place[i] = s.inCar ? s.carPos[i] : s.pos[i];
+    place[3] = s.inCar ? s.carRot[1] : s.yaw;
+    return true;
 }
 
 const wchar_t* NetPeerNick() { return g_mode == kNetOff ? L"" : NickOf(g_figure); }

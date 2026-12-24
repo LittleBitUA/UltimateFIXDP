@@ -1018,6 +1018,16 @@ void ApplyCostumeNow() {
     RequestSuit((g_cfg.photoCostume - 1) % 10 + 1);
 }
 
+}  // namespace (the chat's /skin)
+bool WearSuit(int number) {
+    if (number < 1 || number > 20) return false;
+    g_cfg.photoSuitSet = (number - 1) / 10 + 1;
+    if (g_cfg.photoCostume > 0) g_cfg.photoCostume = number;  // the photo mode's row shows it too, instead of putting its own back
+    RequestSuit((number - 1) % 10 + 1);
+    return true;
+}
+namespace {
+
 // The suit is worn as it is scrolled to, with no "Wear" button. A suit loads from disk (up to a second), so the one the row
 // has stood on for a third of a second is worn, not every one passed on the way. Called every frame (BatchTick's place).
 void CostumeTick() {

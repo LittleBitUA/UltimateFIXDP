@@ -636,6 +636,21 @@ struct NetOther {
     bool inCar;
 };
 int NetOthers(NetOther* out, int max);           // the players in this York's place whom the figure does not show
+// The players' list (the Tab key) and the administrators (chat commands), net_coop.cpp.
+struct NetPlayer {
+    int number;
+    wchar_t nick[16];
+    int ping, loss, minutes;  // -1 = not known
+    bool me, admin, muted, paused, inCar, here;  // here = in this York's place
+};
+int NetPlayers(NetPlayer* out, int max);         // everybody in the session, this game's player too, by their numbers
+bool NetAmAdmin();
+bool NetLocked();                                // nobody new is let in
+int NetAct(int act, int target);                 // a net::AdminAct of this game's player; returns net::Session::ActResult
+bool NetSetAdmin(int n, bool on);                // the server's player only
+int NetBans(wchar_t (*out)[40], int max);        // the server's banned addresses, "name (a.b.c.d)"
+bool NetUnban(int i);
+bool NetPlaceOf(int n, float place[4]);          // player n's place and heading while he is in this York's place
 const wchar_t* NetPeerNick();                    // the name of the player the figure shows ("" while not known)
 bool NetPeerOnMap(float* x, float* z, float* y = nullptr);           // the friend's place while he is in the same area as this York
 void NetChatSay(const wchar_t* text);            // a chat line to the friend (net_coop.cpp)

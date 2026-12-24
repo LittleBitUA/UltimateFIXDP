@@ -282,6 +282,16 @@ void RideCamera() {
     static bool was = false;
     static float yaw = 0.f;
     static u64 last = 0;
+    static float game[11], ours[11];  // the camera as the game left it, and as it was written here (eye 4, target 4, up 3)
+    static bool written = false;
+    float* const cam = (float*)(uintptr_t)(kRenderCameraVa + 0x04);
+    if (written) {  // still ours: the game has written none since (a menu sets its camera once), so its own goes back first
+        bool same = true;
+        for (int i = 0; i < 11; ++i) same = same && (i == 3 || i == 7 || cam[i] == ours[i]);
+        if (same)
+            for (int i = 0; i < 11; ++i) cam[i] = game[i];
+        written = false;
+    }
     float pos[3], heading = 0.f;
     const bool ride = g_cfg.netRideCamera == 1 && !g_cfg.safeMode && !g_active && !g_jobSwapped && !InCutscene() && RideCarPose(pos, &heading);
     if (!ride) {
@@ -306,9 +316,8 @@ void RideCamera() {
         while (yaw < -kPi) yaw += 2.f * kPi;
     }
     was = true;
-    float* eye = (float*)(uintptr_t)(kRenderCameraVa + 0x04);
-    float* tgt = (float*)(uintptr_t)(kRenderCameraVa + 0x14);
-    float* up = (float*)(uintptr_t)(kRenderCameraVa + 0x24);
+    for (int i = 0; i < 11; ++i) game[i] = cam[i];
+    float *eye = cam, *tgt = cam + 4, *up = cam + 8;
     const float fx = Sin(yaw), fz = Cos(yaw);  // the way the car faces, as York's own heading reads (player+7Ch)
     eye[0] = pos[0] - fx * kRideBack;
     eye[1] = pos[1] + kRideUp;
@@ -317,6 +326,8 @@ void RideCamera() {
     tgt[1] = pos[1] + kRideLook;
     tgt[2] = pos[2] + fz * 8.f;
     up[0] = 0.f, up[1] = 1.f, up[2] = 0.f;
+    for (int i = 0; i < 11; ++i) ours[i] = cam[i];
+    written = true;
 }
 
 void SceneCamera() {

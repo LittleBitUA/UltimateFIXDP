@@ -1212,7 +1212,11 @@ bool RideEnter(u8* player, u8* car) {
 }
 
 // For the passenger's camera (freecam.cpp): where the car York rides in is and which way it faces. False = no ride.
+// (In the pause the game shows a room of its own through the same camera: the mod's view from behind the car stood in its way,
+// and the player saw the car in the room's colours instead of the room. The player's own update stands still there, and that
+// is the test; a frame's picture follows its update at once, however slow the computer is.)
 bool RideCarPose(float* pos, float* heading) {
+    if (!g_playerTickMs || GetTickCount() - g_playerTickMs > 60) return false;
     if (!g_ride.on || !g_ride.car || !CarReadable(g_ride.car) || *(volatile u32*)g_ride.car != kCarVtable) return false;
     for (int i = 0; i < 3; ++i) pos[i] = *(volatile float*)(g_ride.car + 0x58 + i * 4);
     *heading = *(volatile float*)(g_ride.car + 0x7C);
@@ -1222,6 +1226,14 @@ bool RideCarPose(float* pos, float* heading) {
 // The ride ended from outside the figure's own update (the session closed, a scene began, the figure was made again): the car
 // may be gone already, so it is looked at before anything of it is touched.
 DWORD g_rideSeen = 0;  // when RideStep last ran
+DWORD g_rideResumed = 0;  // when the game's update ran again after standing still (the pause)
+
+// The game makes a car see-through while it stands between the camera and York: every update it compares the camera's distance
+// to the car's middle with that to York plus one unit, and takes from the car's opacity (car+1344h, 0..1) when the car is the
+// nearer one (005468A2..00546A40). A passenger sits farther from the camera behind the car than the car's middle is, so his
+// own car faded. Two here stays above one after the update's step and is brought back to exactly one by the game's own limit.
+constexpr u32 kCarOpacity = 0x1344;
+void RideOpaque(u8* car) { *(volatile float*)(car + kCarOpacity) = 2.f; }
 void RideEnd(u8* player, const char* why) {
     if (!g_ride.on) return;
     const bool alive = CarReadable(g_ride.car) && *(volatile u32*)g_ride.car == kCarVtable;
@@ -1314,6 +1326,7 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
         }
         *(volatile u32*)(ev + 0xC) = *(volatile u32*)(car + 0x3C);  // scripts may rewrite both
         MaskHold();
+        RideOpaque(car);
         ((PlayerAttachUpdateFn)(uintptr_t)kPlayerAttachUpdateFn)(player, 0);  // York with the car, this very update
         // The camera. State 87h selects the car camera (mode 9), which nobody runs for a car moved by hand. Running it from
         // here froze the game in the first test (0.8.6-test8: York sat, the car drove off, the game hung), so by default the
@@ -1331,8 +1344,27 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     }
     g_rideOutAsked = false;
     // The game's get-in at this car (its own prompt and button) was turned into a request a moment ago: York is at the door.
-    const bool asked = g_rideAsked && (int)(GetTickCount() - g_rideAsked) < 1000;
+    bool asked = g_rideAsked && (int)(GetTickCount() - g_rideAsked) < 1000;
     if (g_rideAsked && !asked) g_rideAsked = 0;
+    // State 38h plays York getting in through the driver's door, and only its end asks for the seat (NetGetInHook): he was seen
+    // taking the wheel and sat beside it a moment later. The game has no motion for the other door, so the seat is taken as soon
+    // as the state begins at this car. (After 87h and 88h the same state is getting out of his own car. The car of the state is
+    // CGame+8C57Ch.)
+    static u32 stateWas = 0;
+    static bool fromCar = false;
+    if (st != stateWas) fromCar = st == 0x38 && (stateWas == 0x87 || stateWas == 0x88);
+    stateWas = st;
+    if (!asked && st == 0x38 && !fromCar && car && friendDrives && !(g_rideOutAt && (int)(GetTickCount() - g_rideOutAt) < 3000) && RideFnsOk() && RideFreePlay()) {
+        u8* gm = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+        u8* ev = EventObject();
+        if (gm && ev && *(u8* volatile*)(gm + 0x8C57C) == car) {
+            asked = true;
+            // what the state may have set by now and takes back itself at its end (004DE840..004DE8BE)
+            *(volatile u32*)(ev + 4) &= ~0x100000u;
+            *(volatile u32*)(gm + 0x8C5CC) &= ~0x4004000u;
+            *(volatile u8*)(player + 0xA8C) = 0;
+        }
+    }
     const bool onFoot = st != 0x87 && st != 0x88;
     float d2 = 1.0e12f;
     if (car) {
@@ -1359,6 +1391,7 @@ void RideStep(u8* player, u8* car, bool friendDrives, const float yp[3]) {
     if ((pressed || asked) && can) {
         g_rideAsked = 0;
         Log("net partner: the seat is asked for (%s), York's state %u", asked ? "the game's get-in" : "the G key", st);
+        stateWas = 0x87;
         if (!RideEnter(player, car) && *(volatile u32*)(player + 0x654) == 0x38) ((SetStateFn)(uintptr_t)kSetStateFn)(player, 0);  // not left at the door
     }
 }
@@ -1761,7 +1794,10 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
         const float k = jump ? 1.f : (dt * 30.f > 1.f ? 1.f : dt * 30.f);  // the place comes smoothed already (netproto.h)
         // A car that is suddenly somewhere else altogether (its driver used the map, or his game sends nonsense) does not take
         // this York along: he is let out where it was.
-        const bool ride = ridingThis && !(f.carShown && (ex * ex + ez * ez > 300.f * 300.f || ey > 100.f || ey < -100.f));
+        // (After a pause of this game the friend is simply farther along his road, up to three hundred metres are taken as that.)
+        const bool resumed = g_rideResumed && GetTickCount() - g_rideResumed < 300;
+        const float maxAway = resumed ? 3000.f : 300.f, maxUp = resumed ? 600.f : 100.f;
+        const bool ride = ridingThis && !(f.carShown && (ex * ex + ez * ez > maxAway * maxAway || ey > maxUp || ey < -maxUp));
         if (ridingThis && !ride) RideEnd(player, "the car is suddenly somewhere else");
         f.carAt[0] += ex * k;
         f.carAt[1] += ey * k;
@@ -2154,6 +2190,18 @@ void DollTick(void* playerPtr) {
     {
         static bool wasNet = false;
         const bool net = NetCoopOn();
+        // The pause stops this whole update: that time is not the ride's. (Every pause of more than half a second put the
+        // passenger out on the road.)
+        static DWORD ranAt = 0;
+        const DWORD now = GetTickCount();
+        if (ranAt && now - ranAt > 250) {
+            if (g_ride.on) {
+                g_rideSeen += now - ranAt;
+                Log("net partner: the game stood for %u ms, the ride goes on", now - ranAt);
+            }
+            g_rideResumed = now;
+        }
+        ranAt = now;
         // A ride never outlives what carries it: the session, free play, or the figure's update itself (which runs RideStep and
         // has stood still for half a second when the figure is gone for any other reason).
         if (g_ride.on && (!net || !free || (int)(GetTickCount() - g_rideSeen) > 500))

@@ -299,9 +299,9 @@ void NetPage(float left, float top, float right, float bottom) {
             }
             wchar_t names[80];
             if (NetNames(names, 80) > 1)  // several players: their names (the address shown for one would be only one of them)
-                wsprintfW(line, T(L"У грі з %s.%s Чат: клавіша T.", L"Playing with %s.%s Chat: the T key."), names, link);
+                wsprintfW(line, T(L"У грі з %s.%s Чат: T, гравці: Tab.", L"Playing with %s.%s Chat: T, players: Tab."), names, link);
             else
-                wsprintfW(line, T(L"У грі з %s (%s).%s Чат: клавіша T.", L"Playing with %s (%s).%s Chat: the T key."), nick[0] ? nick : names[0] ? names : L"?", peer, link);
+                wsprintfW(line, T(L"У грі з %s (%s).%s Чат: T, гравці: Tab.", L"Playing with %s (%s).%s Chat: T, players: Tab."), nick[0] ? nick : names[0] ? names : L"?", peer, link);
         } else if (mode == kNetHost) {
             dot = 0xFFE0B040;
             wchar_t own[100];

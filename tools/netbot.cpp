@@ -144,13 +144,16 @@ struct Bot {
                 break;
             case NetEvent::kRestarted: printf("%s: player %d's game was started again\n", tag, e.who); lastSeq[e.who] = 0; break;
             case NetEvent::kGone: {
-                static const char* const why[4] = {"he left", "nothing for 5 s", "the server no longer names him", "silent"};
-                printf("%s: player %d is gone (%s)\n", tag, e.who, why[e.a & 3]);
+                static const char* const why[5] = {"he left", "nothing for 5 s", "the server no longer names him", "silent", "put out"};
+                printf("%s: player %d is gone (%s)\n", tag, e.who, why[e.a >= 0 && e.a < 5 ? e.a : 3]);
                 break;
             }
             case NetEvent::kNumber: printf("%s: this bot is player %d\n", tag, e.who); break;
             case NetEvent::kMoved: printf("%s: player %d calls from port %d now (was %d)\n", tag, e.who, ntohs((unsigned short)e.a), ntohs((unsigned short)e.b)); break;
             case NetEvent::kFull: printf("%s: the server is full\n", tag); done = true; break;
+            case NetEvent::kOut: printf("%s: put out of the session (%s)\n", tag, e.a == kByeBanned ? "banned" : e.a == kByeLocked ? "the door is closed" : "kicked"); done = true; break;
+            case NetEvent::kRights: printf("%s: this bot is %s\n", tag, e.a ? "an administrator now" : "an administrator no longer"); break;
+            case NetEvent::kAct: printf("%s: player %d did act %d to player %d\n", tag, e.who, e.a, e.b); break;
             case NetEvent::kClosed: printf("%s: the server closed the session\n", tag); done = true; break;
             case NetEvent::kServerLost: printf("%s: nothing from the server for 5 s\n", tag); break;
             case NetEvent::kNoAnswer: printf("%s: no answer from the server in 6 s\n", tag); break;

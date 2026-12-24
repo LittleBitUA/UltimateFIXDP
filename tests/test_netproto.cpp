@@ -127,7 +127,7 @@ static void Drain(Node& n) {
         // whatever a session tells its game is fit to be shown and to be used as an index
         CHECK(Shown(e.text, 96) && Shown(e.name, 24));
         if (e.kind != NetEvent::kInfo && e.kind != NetEvent::kOtherVersion && e.kind != NetEvent::kFull && e.kind != NetEvent::kClosed &&
-            e.kind != NetEvent::kServerLost && e.kind != NetEvent::kNoAnswer)
+            e.kind != NetEvent::kServerLost && e.kind != NetEvent::kNoAnswer && e.kind != NetEvent::kOut && e.kind != NetEvent::kRights)
             CHECK(e.who >= 0 && e.who < kMaxPlayers);
         n.events.push_back(e);
     }
@@ -1367,6 +1367,154 @@ static void ForgeryTests() {
     }
 }
 
+// ---- the administrators, the bans, the players' list
+static void AdminTests() {
+    for (int pass = 0; pass < 2; ++pass) {
+        StartSession(3, pass == 1);
+        Node& host = g_n[0];
+        PlayerLine line;
+        Rounds(30);
+        // the list: every game knows every player's line; the server's player is an administrator, the others are not
+        CHECK(host.S().AmAdmin() && host.S().Line(0, g_now, &line) && line.admin && host.S().Line(2, g_now, &line) && !line.admin && line.ping >= 0);
+        for (int c = 1; c <= 3; ++c) {
+            CHECK(!g_n[c].S().AmAdmin() && !g_n[c].Count(NetEvent::kRights));
+            for (int n = 0; n < 4; ++n) CHECK(g_n[c].S().Line(n, g_now, &line) && line.admin == (n == 0) && !line.muted && line.minutes == 0 && (n == 0) == (line.ping < 0));
+            CHECK(!g_n[c].S().Line(4, g_now, &line) && !g_n[c].S().Line(-1, g_now, &line));
+        }
+        // who is no administrator can ask for nothing: his own game says so, and a datagram he makes by hand is left alone
+        CHECK(g_n[1].S().Act(kActKick, 2, g_now) == Session::kActNoRight && !g_n[1].S().SetAdmin(1, true));
+        const WireState real = [] { const Datagram d = LastSent(1, 0, kStateMark); WireState w; memcpy(&w, d.data, sizeof w); return w; }();
+        for (int act = 0; act < 8; ++act) {
+            const WireAdmin a = {kAdminMark, kVersion, (uint8_t)act, 2, real.key, 1000u + (uint32_t)act, 0};
+            Inject(host, &a, sizeof a, g_n[1].ip, g_n[1].port);
+        }
+        CHECK(!host.Count(NetEvent::kAct) && host.S().roster().Count() == 4 && !host.S().Locked());
+        // the server makes player 1 an administrator: his game is told
+        CHECK(!host.S().SetAdmin(0, true) && !host.S().SetAdmin(9, true) && host.S().SetAdmin(1, true));
+        Rounds(3);
+        CHECK(g_n[1].S().AmAdmin() && g_n[1].Count(NetEvent::kRights) == 1 && g_n[1].Last(NetEvent::kRights)->a == 1 && !g_n[2].S().AmAdmin());
+        CHECK(g_n[2].S().Line(1, g_now, &line) && line.admin);
+        // the same datagram from another address, or without the key, still does nothing
+        WireAdmin forged = {kAdminMark, kVersion, kActKick, 2, real.key, 77, 0};
+        Inject(host, &forged, sizeof forged, g_n[3].ip, g_n[3].port);
+        Inject(host, &forged, sizeof forged, 0x0B000001u, 5);
+        forged.key ^= 1;
+        Inject(host, &forged, sizeof forged, g_n[1].ip, g_n[1].port);
+        CHECK(!host.Count(NetEvent::kAct) && host.S().roster().Count() == 4);
+        // nobody touches the server's player, himself or another administrator
+        CHECK(g_n[1].S().Act(kActKick, 0, g_now) == Session::kActProtected && g_n[1].S().Act(kActBan, 1, g_now) == Session::kActProtected);
+        host.S().SetAdmin(2, true);
+        Rounds(3);
+        CHECK(g_n[1].S().Act(kActKick, 2, g_now) == Session::kActProtected);
+        for (int t = 0; t < 256; t = t < 5 ? t + 1 : t + 50) {
+            if (t == 3) continue;
+            const WireAdmin a = {kAdminMark, kVersion, kActKick, (uint8_t)t, real.key, 2000u + (uint32_t)t, 0};
+            Inject(host, &a, sizeof a, g_n[1].ip, g_n[1].port);
+            g_now += 1000;
+            Rounds(1);
+        }
+        CHECK(!host.Count(NetEvent::kAct) && host.S().roster().Count() == 4);
+        host.S().SetAdmin(2, false);
+        Rounds(3);
+        CHECK(g_n[2].Count(NetEvent::kRights) == 2 && g_n[2].Last(NetEvent::kRights)->a == 0);
+        // the voice: taken by the administrator, once however many copies come, and given back
+        uint16_t text[96];
+        U16(text, "hello", 96);
+        CHECK(g_n[1].S().Act(kActMute, 3, g_now) == Session::kActSent);
+        Rounds(16);
+        CHECK(host.Count(NetEvent::kAct, 1) == 1 && host.Last(NetEvent::kAct)->a == kActMute && host.Last(NetEvent::kAct)->b == 3 && Is(host.Last(NetEvent::kAct)->name, "Caller3"));
+        CHECK(g_n[2].S().Line(3, g_now, &line) && line.muted);
+        g_n[3].S().Say(text, g_now);
+        Rounds(25);
+        CHECK(!host.Count(NetEvent::kChat, 3) && !g_n[1].Count(NetEvent::kChat, 3));
+        CHECK(host.S().Act(kActUnmute, 3, g_now) == Session::kActDone);
+        g_n[3].S().Say(text, g_now);
+        Rounds(25);
+        CHECK(host.Count(NetEvent::kChat, 3) == 1 && g_n[1].Count(NetEvent::kChat, 3) == 1);
+        // the door: a newcomer is refused and told why, those inside stay
+        CHECK(g_n[1].S().Act(kActKick, 3, g_now) == Session::kActSent);
+        Rounds(16);
+        CHECK(host.Count(NetEvent::kGone, 3) == 1 && host.Last(NetEvent::kGone)->a == NetEvent::kPutOut && host.S().roster().Count() == 3);
+        CHECK(g_n[3].S().mode() == Session::kIdle && g_n[3].Count(NetEvent::kOut) == 1 && g_n[3].Last(NetEvent::kOut)->a == kByeKicked);
+        CHECK(!g_n[2].S().Line(3, g_now, &line));
+        g_n[3].S().Join(host.ip, host.port, g_now);  // back at once: not for half a minute
+        Rounds(10);
+        CHECK(g_n[3].S().mode() == Session::kIdle && g_n[3].Count(NetEvent::kOut) == 2 && host.S().roster().Count() == 3);
+        Rounds((int)Session::kKickHoldMs / 50);
+        CHECK(host.S().Act(kActLock, 0, g_now) == Session::kActDone && host.S().Locked());
+        Rounds(3);
+        CHECK(g_n[2].S().Locked());
+        g_n[3].S().Join(host.ip, host.port, g_now);
+        Rounds(10);
+        CHECK(g_n[3].Count(NetEvent::kOut) == 3 && g_n[3].Last(NetEvent::kOut)->a == kByeLocked && host.S().roster().Count() == 3 && g_n[2].S().View(0).heard);
+        CHECK(g_n[1].S().Act(kActUnlock, 0, g_now) == Session::kActSent);
+        Rounds(16);
+        CHECK(!host.S().Locked());
+        g_n[3].S().Join(host.ip, host.port, g_now);
+        Rounds(10);
+        CHECK(g_n[3].S().me() == 3 && host.S().roster().Count() == 4);
+        // the right belongs to the player and not to his place, nor to whoever calls from his address
+        g_n[1].port = 50999;
+        Rounds(40);
+        CHECK(host.Count(NetEvent::kMoved, 1) == 1 && !g_n[1].S().AmAdmin() && host.S().Line(1, g_now, &line) && !line.admin);
+        host.S().SetAdmin(3, true);
+        Rounds(3);
+        g_n[3].S().Leave(g_now);
+        Rounds(2);
+        g_n[4].S().Join(host.ip, host.port, g_now);
+        Rounds(8);
+        CHECK(g_n[4].S().me() == 3 && !g_n[4].S().AmAdmin());
+        // the ban: the address stays out, in the next session too, until it is lifted
+        CHECK(host.S().Act(kActBan, 2, g_now) == Session::kActDone && host.S().BanCount() == 1 && host.S().BanAt(0) == g_n[2].ip && !host.S().AddBan(g_n[2].ip));
+        Rounds(2);
+        CHECK(g_n[2].Last(NetEvent::kOut) && g_n[2].Last(NetEvent::kOut)->a == kByeBanned);
+        Rounds((int)Session::kKickHoldMs / 50 + 10);
+        g_n[2].S().Join(host.ip, host.port, g_now);
+        Rounds(10);
+        CHECK(g_n[2].S().mode() == Session::kIdle && !host.S().roster().Used(2));
+        host.S().Host(g_now);
+        CHECK(host.S().BanCount() == 1);
+        g_n[2].S().Join(host.ip, host.port, g_now);
+        Rounds(10);
+        CHECK(g_n[2].S().mode() == Session::kIdle);
+        CHECK(!host.S().RemoveBan(1) && !host.S().RemoveBan(-1) && host.S().RemoveBan(0) && host.S().BanCount() == 0);
+        g_n[2].S().Join(host.ip, host.port, g_now);
+        Rounds(10);
+        CHECK(g_n[2].S().mode() == Session::kClient && g_n[2].S().me() > 0);
+        for (uint32_t i = 1; i <= 40; ++i) host.S().AddBan(i);
+        CHECK(host.S().BanCount() == Session::kMaxBans && host.S().BanAt(0) == 9 && host.S().Banned(40) && !host.S().Banned(8) && !host.S().AddBan(0));
+        host.S().ClearBans();
+        // a caller takes "out" and the list from its server only, and only with its own key
+        Rounds(25);
+        Node& c = g_n[2];
+        const Datagram list = LastSent(0, 2, kListMark);
+        WireList l;
+        memcpy(&l, list.data, sizeof l);
+        for (uint8_t& f : l.flags) f = 0xFF;
+        for (uint16_t& v : l.ping) v = 60000;
+        for (uint8_t& v : l.loss) v = 255;
+        WireList bad = l;
+        bad.key ^= 0x10;
+        Inject(c, &bad, sizeof bad, host.ip, host.port);
+        Inject(c, &l, sizeof l, 0x0B000001u, 9);
+        CHECK(!c.S().AmAdmin());
+        WireBye out = {kByeMark, kVersion, kByeBanned, l.key ^ 1, 0};
+        Inject(c, &out, sizeof out, host.ip, host.port);
+        out.key = l.key;
+        Inject(c, &out, sizeof out, 0x0B000001u, 9);
+        out.reason = kByeLocked;  // the door is for those outside
+        Inject(c, &out, sizeof out, host.ip, host.port);
+        CHECK(c.S().mode() == Session::kClient);
+        Inject(c, &l, sizeof l, host.ip, host.port);  // the server's own, with nonsense in it: narrowed to what can be shown
+        for (int n = 0; n < 4; ++n)
+            if (c.S().Line(n, g_now, &line) && n) CHECK(line.ping >= -1 && line.ping < 5000 && line.loss <= 100);
+        CHECK(c.S().AmAdmin());  // (it did arrive)
+        // a server of 0.8.38 sends no list: the lines are there, the numbers are "not known"
+        c.S().Join(host.ip, host.port, g_now);
+        CHECK(!c.S().AmAdmin() && !c.S().Line(0, g_now, &line));
+    }
+}
+
 int main() {
     // ---- sizes are part of the protocol
     CHECK(sizeof(WireQuery) == 96 && sizeof(WireBye) == 16 && sizeof(WireKey) == 24);
@@ -1982,6 +2130,7 @@ int main() {
     SessionTests();
     HostileTests();
     ForgeryTests();
+    AdminTests();
 
     if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }
     printf("netproto: all checks passed\n");
