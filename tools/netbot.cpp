@@ -15,6 +15,10 @@
 //       its own that starts at HH:MM and runs as the game's does (3 game seconds a second), and with --weather a weather profile
 //       0..15: the games that joined should follow both.
 //
+// With friendly fire on (the server's /ff; a --host bot allows it with --ff) a bot takes hits, says "beaten" when its health is
+// gone, and answers each hit with a pistol shot a second later. On foot it also shoots at the player it follows every eight
+// seconds, so that being hit can be tried even when hitting does not work.
+//
 // --loss N: N per cent of datagrams are dropped both ways.
 // It prints what it hears every five seconds: every other player's place, the ping and the loss, and the chat lines.
 #ifdef _WIN32
@@ -112,6 +116,8 @@ struct Bot {
     int ringAt = 0;
     float angle = 0.f, aside = 30.f, radius = 12.f, centre[3] = {0, 0, 0};
     bool haveCentre = false;
+    int health = 100, shootAt = -1;
+    unsigned shootWhen = 0, safeUntil = 0, ownShot = 0;
 
     bool Heard(int n) const { return session.Heard(n); }
     // The York it copies and circles: the server's for one that joined, the first caller heard for a server.
@@ -160,7 +166,27 @@ struct Bot {
             case NetEvent::kFull: printf("%s: the server is full\n", tag); done = true; break;
             case NetEvent::kOut: printf("%s: put out of the session (%s)\n", tag, e.a == kByeBanned ? "banned" : e.a == kByeLocked ? "the door is closed" : "kicked"); done = true; break;
             case NetEvent::kRights: printf("%s: this bot is %s\n", tag, e.a ? "an administrator now" : "an administrator no longer"); break;
-            case NetEvent::kAct: printf("%s: player %d did act %d to player %d\n", tag, e.who, e.a, e.b); break;
+            case NetEvent::kAct: printf("%s: player %d did act %d (%d)\n", tag, e.who, e.a, e.b); break;
+            case NetEvent::kFire: printf("%s: friendly fire is %s\n", tag, e.a ? "on" : "off"); break;
+            case NetEvent::kDaySet: printf("%s: the time was set to %d:%02d\n", tag, e.a / 60, e.a % 60); break;
+            case NetEvent::kSky: printf("%s: the weather was set to %d\n", tag, e.a); break;
+            case NetEvent::kDown: printf("%s: player %d was beaten by player %d\n", tag, e.who, e.a); break;
+            case NetEvent::kHit: {
+                const unsigned now = NowMs();
+                if ((int)(safeUntil - now) > 0 && safeUntil) break;
+                health -= HitPercent(e.a, e.b);
+                printf("%s: hit by player %d with item %d (%d rays), health %d\n", tag, e.who, e.a, e.b, health > 0 ? health : 0);
+                if (health <= 0) {
+                    session.Down(e.who, now);
+                    health = 100;
+                    safeUntil = (now + 5000u) | 1u;
+                    shootAt = -1;
+                } else if (shootAt < 0) {
+                    shootAt = e.who;
+                    shootWhen = now + 1000;
+                }
+                break;
+            }
             case NetEvent::kClosed: printf("%s: the server closed the session\n", tag); done = true; break;
             case NetEvent::kServerLost: printf("%s: nothing from the server for 5 s\n", tag); break;
             case NetEvent::kNoAnswer: printf("%s: no answer from the server in 6 s\n", tag); break;
@@ -282,10 +308,23 @@ struct Bot {
             }
         }
         if (!heard && !host) NowhereYet(&mine);  // (a walker has no circle to walk before it has heard the York it circles)
+        if (kind == kCircle && session.Fire()) mine.weapon = 22;
         mine.suit = Suit(last.suit);
         uint16_t name[16];
         Text16(name, nick, 16);
         session.SendState(mine, name, now, now);
+    }
+
+    void Fight(unsigned now) {
+        const int f = Follow();
+        if (!session.Fire() || f < 0) ownShot = now;
+        else if (kind != kCar && shootAt < 0 && now - ownShot > 8000) {
+            ownShot = shootWhen = now;
+            shootAt = f;
+        }
+        if (shootAt < 0 || (int)(now - shootWhen) < 0) return;
+        printf("%s: shoots at player %d%s\n", tag, shootAt, session.Strike(shootAt, 22, 1, now) ? "" : " (does not count)");
+        shootAt = -1;
     }
 
     void Chat(unsigned now) {
@@ -320,13 +359,14 @@ int main(int argc, char** argv) {
     if (const HMODULE m = LoadLibraryA("winmm.dll"))
         if (const BeginPeriod begin = (BeginPeriod)(void*)GetProcAddress(m, "timeBeginPeriod")) begin(1);
 #endif
-    bool host = false;
+    bool host = false, fire = false;
     Kind first = kDouble;
     int seconds = 0, port = 47900, players = 1;
     const char* address = nullptr;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--host")) { host = true; if (i + 1 < argc && argv[i + 1][0] != '-') port = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--car")) first = kCar;
+        else if (!strcmp(argv[i], "--ff")) fire = true;
         else if (!strcmp(argv[i], "--circle")) first = kCircle;
         else if (!strcmp(argv[i], "--clock") && i + 1 < argc) { int h = 0, m = 0; if (sscanf(argv[++i], "%d:%d", &h, &m) >= 1) g_clockStart = (h % 24) * 3600 + (m % 60) * 60; }
         else if (!strcmp(argv[i], "--weather") && i + 1 < argc) g_weather = atoi(argv[++i]) & 15;
@@ -336,7 +376,7 @@ int main(int argc, char** argv) {
         else address = argv[i];
     }
     if (!host && !address) {
-        printf("netbot <address[:port]> [--circle] [--car] [--players N] [--loss N] [--seconds N]\nnetbot --host [port] [--clock HH:MM] [--weather N] [--seconds N]\n");
+        printf("netbot <address[:port]> [--circle] [--car] [--players N] [--loss N] [--seconds N]\nnetbot --host [port] [--clock HH:MM] [--weather N] [--ff] [--seconds N]\n");
         return 2;
     }
     if (host || players < 1) players = 1;
@@ -367,6 +407,7 @@ int main(int argc, char** argv) {
             Text16(name, bot.nick, 16);
             bot.session.SetNames(server, name);
             bot.session.Host(start);
+            if (fire) bot.session.Act(kActFireOn, 0, start);
             me.sin_port = htons((unsigned short)port);
             if (bind(bot.s, (sockaddr*)&me, sizeof me) != 0) { printf("port %d is taken\n", port); return 1; }
             printf("netbot: a server on UDP port %d, waiting for up to %d callers\n", port, kMaxPlayers - 1);
@@ -404,6 +445,7 @@ int main(int argc, char** argv) {
             }
             bot.Send(now);
             bot.Chat(now);
+            bot.Fight(now);
             anyLeft = true;
         }
         if (!anyLeft) break;

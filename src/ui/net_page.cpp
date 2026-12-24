@@ -11,7 +11,7 @@ namespace {
 
 using namespace theme;
 constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo };
+enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire };
 struct Hit { float x, y, w, h; int action, row; };
 Hit g_hits[40];
 int g_hitCount = 0;
@@ -148,6 +148,7 @@ void Do(int action, int row) {
             break;
         case kJoinAddress: Join(g_address); break;
         case kLeave: Focus(-1); NetLeave(); StopBot(); break;
+        case kFire: Focus(-1); NetAct(NetFire() ? net::kActFireOff : net::kActFireOn, 0); break;
         case kRefresh: NetDiscover(); g_askedAt = GetTickCount(); break;
         case kMirror: Focus(-1); if (g_cfg.netTest) NetMirrorStart(); break;
         case kBotWalk: Focus(-1); StartBot(false); break;
@@ -331,6 +332,8 @@ void NetPage(float left, float top, float right, float bottom) {
     Field(T(L"Ваше ім'я", L"Your name"), g_cfg.netNick, L"York", left, y, col, 0, kFocusNick);
     Field(T(L"Назва сервера", L"Server name"), g_cfg.netServerName, L"Greenvale", left + col + gap, y, col, 1, kFocusName);
     if (mode == kNetOff) Button(T(L"Створити сервер", L"Start a server"), left + (col + gap) * 2, y + 20, kHost, true);
+    else if (NetAmAdmin())
+        Button(NetFire() ? T(L"Вогонь по своїх: увімкнено", L"Friendly fire: on") : T(L"Вогонь по своїх: вимкнено", L"Friendly fire: off"), left + (col + gap) * 2, y + 20, kFire);
     y += 20 + kFieldH + 16;
     // ---- by address
     Field(T(L"Адреса сервера", L"Server address"), g_address, L"10.0.0.2", left, y, col * 2 + gap, 2, kFocusAddress);

@@ -13,6 +13,7 @@ namespace {
 
 volatile int g_money = 0;      // 0 none, > 0 add that much, -1 the maximum
 volatile int g_timeHour = -1;  // jump to this hour
+volatile int g_timeMinute = 0; // ... and this minute of it
 volatile int g_weatherSet = 0; // 1 clear, 2 cloudy, 3 rain (applied), 4 give the weather back to the game
 volatile int g_weatherInstant = 0;  // 1 = no 4 second fade (after a time jump)
 volatile int g_ammo = 0;
@@ -56,7 +57,8 @@ void ApplyWeather(u8* game, u8* timer, u32 weatherAddr, int w, int instant) {
 }  // namespace
 
 void CheatMoney(int amount) { g_money = amount; PhotoThaw(20); }
-void CheatSetHour(int hour) { g_timeHour = hour; PhotoThaw(20); }
+void CheatSetTime(int hour, int minute) { g_timeMinute = minute >= 0 && minute <= 59 ? minute : 0; g_timeHour = hour; PhotoThaw(20); }
+void CheatSetHour(int hour) { CheatSetTime(hour, 0); }
 void CheatWeather(int type) { g_weatherSet = type; PhotoThaw(20); }
 void CheatAmmo() { g_ammo = 1; PhotoThaw(20); }
 // The spawner. Cars: the player's cars are numbered objects of the open world; FUN_005F1840 (thiscall on 0143C078h: number,
@@ -210,17 +212,17 @@ void CheatsTick(void* player) {
     }
 
     if (g_timeHour >= 0 && timer) {
-        int h = g_timeHour;
+        int h = g_timeHour, m = g_timeMinute;
         g_timeHour = -1;
         if (h <= 23) {
             // SetTimeOfDay (470950h) passes its time on with "may roll over" set (470320h), which adds a day when the new time is
             // earlier than the current one: an earlier hour is the next day
             int nowSecs = (*(volatile int*)(timer + 0xC) * 60 + *(volatile int*)(timer + 0x10)) * 60 + *(volatile int*)(timer + 0x14);
-            bool nextDay = h * 3600 < nowSecs;
+            bool nextDay = h * 3600 + m * 60 < nowSecs;
             // flag 1 as the game's sleep does (004F364A push 1/-1/-1): only then SetTimeOfDay calls 0043F890, which starts the
             // town's day/night switch (events 3Fh/40h) when the new time crosses 0:00 or 6:00
-            ((SetTimeFn)(uintptr_t)0x470950)(timer, h, 0, 1);
-            Log("cheat: the time is set to %d:00%s", h, nextDay ? " of the next day" : "");
+            ((SetTimeFn)(uintptr_t)0x470950)(timer, h, m, 1);
+            Log("cheat: the time is set to %d:%02d%s", h, m, nextDay ? " of the next day" : "");
             // SetTimeOfDay drops the weather override (day or part of the day changed) and puts the scripted weather in at once:
             // put the chosen weather back, also at once
             if (g_lastWeatherApplied && !g_weatherSet) { g_weatherSet = g_lastWeatherApplied; g_weatherInstant = 1; }

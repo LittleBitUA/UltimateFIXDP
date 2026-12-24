@@ -184,6 +184,7 @@ struct Config {
     int photoFaceOn;         // 1 = the face page drives York's face
     int netMinimap;     // the other player as a point of the game's map: the minimap's arrows point at him (default on)
     int netRideCamera;  // a passenger's camera: 0 = left as the game leaves it, 1 = the mod's view from behind the car (default), 2 = the car's own camera, 3 = the walking camera
+    int netFire;             // [Coop] FriendlyFire: a server of this game lets the players hurt each other from the start
     int netWorldSync, netCarSound, netFigureSounds;  // [Coop]: the server's clock and weather on the client; the engine of the friend's car; the sounds of his motions
     int netPartner, netPort, netPeerPort, netCarCollision, netWeapons, netTest;   // [Coop]: the partner figure shows the York of a friend's game on another computer (net_coop.cpp)
     wchar_t netServerName[24]; // the name of this game's server in the other players' lists
@@ -418,6 +419,7 @@ bool InstallGlyphIndexFix();
 void CheatsTick(void* player);
 void CheatMoney(int amount);
 void CheatSetHour(int hour);
+void CheatSetTime(int hour, int minute);
 void CheatWeather(int type);
 void CheatAmmo();
 void CheatSpawnCarAt(int number, int where, const float place[4]);  // where: 0 close in front of York, 1 behind him, 2 well ahead of him, 3 at place (x y z yaw)
@@ -641,12 +643,26 @@ struct NetPlayer {
     int number;
     wchar_t nick[16];
     int ping, loss, minutes;  // -1 = not known
+    int wins, falls;          // fights: how often he beat somebody, and was beaten
     bool me, admin, muted, paused, inCar, here;  // here = in this York's place
 };
 int NetPlayers(NetPlayer* out, int max);         // everybody in the session, this game's player too, by their numbers
 bool NetAmAdmin();
 bool NetLocked();                                // nobody new is let in
-int NetAct(int act, int target);                 // a net::AdminAct of this game's player; returns net::Session::ActResult
+int NetAct(int act, int target, u32 value = 0);  // a net::AdminAct of this game's player; returns net::Session::ActResult
+// Friendly fire (net_fight.cpp; the connection's part in net_coop.cpp).
+bool NetFire();                                  // the players can hurt each other now
+bool NetStrike(int who, int item, int rays);     // York hit that player; false: it does not count
+bool NetTakeHit(int* by, int* item, int* rays);  // the next hit that came for York
+void NetDowned(int by);                          // York was beaten by that player
+void NetFightFigure(u8* doll, int who, bool on);
+void NetFightStep(u8* player);
+// The time and the weather an administrator chose (net_world.cpp): kept until York is in free play. minute 0..1439;
+// weather 1..3, 4 = the game's own.
+void NetDaySet(int minute);
+void NetDayStop(bool stop);
+void NetSkySet(int weather);
+void NetDayRelease();                            // the session ended: the game has its weather and its clock back
 bool NetSetAdmin(int n, bool on);                // the server's player only
 int NetBans(wchar_t (*out)[40], int max);        // the server's banned addresses, "name (a.b.c.d)"
 bool NetUnban(int i);

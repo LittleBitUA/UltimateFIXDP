@@ -294,7 +294,11 @@ void SeedSession() {
 }
 
 // The session's part of this file starts anew (the session itself is reset by its own Host, Join and Leave).
+struct Pain { int by, item, rays; } g_painIn[16];
+int g_painCount = 0;
 void ResetShell() {
+    g_painCount = 0;
+    NetDayRelease();
     g_figure = -1;
     g_lastSend = NetClock() - 1000u;  // (not 0: "a quarter of a second since the last one" is asked of the difference)
     g_linkSaid = GetTickCount();
@@ -358,6 +362,21 @@ void AddServer(const NetEvent& e, DWORD now) {
     s->at = now;
 }
 
+// "* Time 18:30 (name)", "* Weather: rain (name)"
+void DayText(wchar_t* to, int minute, const wchar_t* by) {
+    const bool en = g_cfg.language == 1;
+    if (minute < 1440) wsprintfW(to, en ? L"* The time is %d:%02d" : L"* Час: %d:%02d", minute / 60, minute % 60);
+    else lstrcpyW(to, minute == 1440 ? (en ? L"* The clock stands" : L"* Годинник зупинено") : (en ? L"* The clock runs again" : L"* Годинник знову йде"));
+    if (by) wsprintfW(to + lstrlenW(to), L" (%s)", by);
+}
+void SkyText(wchar_t* to, int weather, const wchar_t* by) {
+    static const wchar_t* const kUk[5] = {L"", L"ясно", L"хмарно", L"дощ", L"як у грі"};
+    static const wchar_t* const kEn[5] = {L"", L"clear", L"cloudy", L"rain", L"the game's own"};
+    const bool en = g_cfg.language == 1;
+    wsprintfW(to, en ? L"* Weather: %s" : L"* Погода: %s", (en ? kEn : kUk)[weather >= 1 && weather <= 4 ? weather : 0]);
+    if (by) wsprintfW(to + lstrlenW(to), L" (%s)", by);
+}
+
 // What the session has to tell: the log, a notice, the chat, the list. Under the lock.
 void Events(DWORD now) {
     NetEvent e;
@@ -411,21 +430,64 @@ void Events(DWORD now) {
             break;
         }
         case NetEvent::kAct: {
-            static const wchar_t* const didUk[7] = {L"", L"вигнано", L"заблоковано", L"без чату", L"знову в чаті", L"Вхід закрито", L"Вхід відкрито"};
-            static const wchar_t* const didEn[7] = {L"", L"kicked", L"banned", L"muted", L"unmuted", L"The door is closed", L"The door is open"};
-            const int act = e.a >= 0 && e.a < 7 ? e.a : 0;
-            Log("multiplayer: player %d did act %d to player %d (%S)", e.who, act, e.b, e.b ? name : L"-");
+            static const wchar_t* const didUk[11] = {L"", L"вигнано", L"заблоковано", L"без чату", L"знову в чаті", L"Вхід закрито", L"Вхід відкрито",
+                                                     L"Вогонь по своїх увімкнено", L"Вогонь по своїх вимкнено", L"", L""};
+            static const wchar_t* const didEn[11] = {L"", L"kicked", L"banned", L"muted", L"unmuted", L"The door is closed", L"The door is open",
+                                                     L"Friendly fire is on", L"Friendly fire is off", L"", L""};
+            const int act = e.a >= 0 && e.a < 11 ? e.a : 0;
+            const bool person = net::ActOnPlayer((uint8_t)act);
+            Log("multiplayer: player %d did act %d (%d, %S)", e.who, act, e.b, person ? name : L"-");
             const bool en = g_cfg.language == 1;
             const wchar_t* by = e.who ? NickOf(e.who) : g_cfg.netNick;
-            if (e.b) wsprintfW(uk, L"* %s: %s (%s)", name, en ? didEn[act] : didUk[act], by);
+            if (act == net::kActTime) {
+                DayText(uk, e.b, by);
+                if (e.b < (int)net::kTimeStop) NetDaySet(e.b);
+                else NetDayStop(e.b == (int)net::kTimeStop);
+            } else if (act == net::kActWeather) {
+                SkyText(uk, e.b, by);
+                NetSkySet(e.b);
+            } else if (person) wsprintfW(uk, L"* %s: %s (%s)", name, en ? didEn[act] : didUk[act], by);
             else wsprintfW(uk, L"* %s (%s)", en ? didEn[act] : didUk[act], by);
             ChatOwn(uk);
+            if ((act == net::kActFireOn || act == net::kActFireOff) && !e.who) {  // the server's player: kept for his next server
+                g_cfg.netFire = act == net::kActFireOn ? 1 : 0;
+                WritePrivateProfileStringW(L"Coop", L"FriendlyFire", g_cfg.netFire ? L"1" : L"0", g_paths.iniFile);
+            }
             if (act == net::kActBan) {
                 BanNamed(e.ip, name);
                 SaveBans();
             }
             break;
         }
+        case NetEvent::kHit: {  // kept for York's next update (net_fight.cpp)
+            if (g_painCount < 16) g_painIn[g_painCount++] = {e.who, e.a, e.b};
+            break;
+        }
+        case NetEvent::kDown: {
+            if (e.who == g_s.me()) break;  // (York's own fall is said where it happens)
+            Log("friendly fire: player %d was beaten by player %d", e.who, e.a);
+            const wchar_t* winner = e.a == g_s.me() ? g_cfg.netNick : NickOf(e.a);
+            wsprintfW(uk, g_cfg.language == 1 ? L"* %s beat %s" : L"* %s: перемога над %s", winner[0] ? winner : L"?", name);
+            ChatOwn(uk);
+            break;
+        }
+        case NetEvent::kFire:
+            Log("multiplayer: friendly fire is %s", e.a ? "on" : "off");
+            ChatOwn(e.a ? (g_cfg.language == 1 ? L"* Friendly fire is on: the players can hurt each other" : L"* Вогонь по своїх увімкнено: гравці можуть шкодити одне одному")
+                        : (g_cfg.language == 1 ? L"* Friendly fire is off" : L"* Вогонь по своїх вимкнено"));
+            break;
+        case NetEvent::kDaySet:
+            Log("multiplayer: the server's time was set to %d:%02d", e.a / 60, e.a % 60);
+            DayText(uk, e.a, nullptr);
+            ChatOwn(uk);
+            if (g_cfg.netWorldSync) NetDaySet(e.a);
+            break;
+        case NetEvent::kSky:
+            Log("multiplayer: the server's weather was set to %d", e.a);
+            SkyText(uk, e.a ? e.a : 4, nullptr);
+            ChatOwn(uk);
+            if (g_cfg.netWorldSync) NetSkySet(e.a ? e.a : 4);
+            break;
         case NetEvent::kRights:
             Log("multiplayer: this game's player is %s", e.a ? "an administrator now" : "an administrator no longer");
             ChatOwn(e.a ? (g_cfg.language == 1 ? L"* You are an administrator now: /help" : L"* Ви тепер адміністратор: /help")
@@ -540,6 +602,7 @@ bool NetHostStart() {
     LoadBans();
     g_s.Host(GetTickCount());
     g_mode = kNetHost;
+    if (g_cfg.netFire) g_s.Act(net::kActFireOn, 0, GetTickCount());
     Log("multiplayer: server \"%S\" on UDP port %d, waiting for players (up to %d with this game)", g_cfg.netServerName, g_boundPort, kPlayers);
     return true;
 }
@@ -858,6 +921,8 @@ int NetPlayers(NetPlayer* out, int max) {
         o.minutes = line.minutes;
         o.admin = line.admin;
         o.muted = line.muted;
+        o.wins = line.wins;
+        o.falls = line.falls;
         const NetPeerState& s = mine ? g_mineLast : g_s.View(n).last;
         o.paused = !mine && s.paused;
         o.inCar = (!mine || g_haveMine) && (s.inCar || s.passenger);
@@ -869,11 +934,37 @@ int NetPlayers(NetPlayer* out, int max) {
 }
 bool NetAmAdmin() { return g_mode >= kNetHost && g_s.AmAdmin(); }
 bool NetLocked() { return g_mode >= kNetHost && g_s.Locked(); }
-int NetAct(int act, int target) {
+bool NetFire() { return g_mode >= kNetHost && g_s.Fire(); }
+bool NetStrike(int who, int item, int rays) {
+    Lock lock;
+    return g_mode >= kNetHost && g_s.Strike(who, item, rays, GetTickCount());
+}
+bool NetTakeHit(int* by, int* item, int* rays) {
+    Lock lock;
+    if (!g_painCount) return false;
+    *by = g_painIn[0].by;
+    *item = g_painIn[0].item;
+    *rays = g_painIn[0].rays;
+    for (int i = 1; i < g_painCount; ++i) g_painIn[i - 1] = g_painIn[i];
+    --g_painCount;
+    return true;
+}
+void NetDowned(int by) {
+    Lock lock;
+    if (g_mode < kNetHost) return;
+    const DWORD now = GetTickCount();
+    g_s.Down(by, now);
+    wchar_t line[96];
+    const wchar_t* nick = NickOf(by)[0] ? NickOf(by) : L"?";
+    wsprintfW(line, g_cfg.language == 1 ? L"* %s beat you; nobody can hurt you for five seconds" : L"* %s: перемога над вами; п'ять секунд вас ніхто не зачепить", nick);
+    ChatOwn(line);
+    Events(now);
+}
+int NetAct(int act, int target, u32 value) {
     Lock lock;
     if (g_mode < kNetHost) return net::Session::kActNoRight;
     const DWORD now = GetTickCount();
-    const int result = g_s.Act((net::AdminAct)act, target, now);
+    const int result = g_s.Act((net::AdminAct)act, target, now, value);
     Events(now);
     return result;
 }

@@ -1721,7 +1721,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     }
     // The figure as a character of the scene (read in the game's code, not yet seen in play):
     //  - shots pass through it (objects with bit 10h of +DCh are left out of the hit test; without it this York's bullets stop
-    //    on the friend);
+    //    on the friend), unless the players may hurt each other (NetFightFigure at the end of this step);
     //  - its shadow bits are York's own (he rewrites his every update; the figure kept the constructor's);
     //  - the sound, voice and effect events of its motions run (bit 10000000h of +5D0h: the game's own clone in the smoking
     //    scene sets it; without it a character of type 13h is silent).
@@ -1876,6 +1876,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
         }
     }
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
+    NetFightFigure(doll, who, onFoot && !peer.paused && !mine.withCar);
     if (who >= 0) NetFigureAt(who, labelAt, onFoot || g_netSeated);
     if (onFoot != f.shown) Log("net partner: the figure of player %d is %s", who, onFoot ? "shown on foot" : see ? "with a car" : "hidden (another place or nothing heard)");
     f.shown = onFoot;
@@ -2119,6 +2120,7 @@ void PartnerTick(u8* player, u8* doll) {
         NetMine mine;
         NetMineStep(player, doll, yp, &mine);
         NetFiguresStep(player, doll, mine, yp, dt);
+        NetFightStep(player);
         return;
     }
     int want = 0;

@@ -13,6 +13,8 @@
 //   /clear, /help
 // and for the server's player and the administrators he names (net::Session decides, never this file):
 //   /kick who, /ban who, /mute who, /unmute who, /lock, /unlock
+//   /ff        the players can hurt each other, or no longer (net_fight.cpp)
+//   /time 18:30, /time stop, /time go; /weather clear, cloudy, rain, game: for everybody in the session (net_world.cpp)
 // for the server's player alone:
 //   /admin who gives the right, a second time takes it back; /bans, /unban N
 // `who` is the number of the list or the beginning of a name.
@@ -28,7 +30,7 @@ void CheatYorkTo(const float place[4]);
 
 namespace {
 
-constexpr int kLines = 10, kLineLen = 128, kInputMax = 80;
+constexpr int kLines = 12, kLineLen = 128, kInputMax = 80;
 constexpr u32 kViewProjVa = 0x01481238;
 constexpr u32 kOwnLine = 0xFFB8C0CC;  // the grey of what the chat itself says
 struct Line { wchar_t text[kLineLen]; DWORD at; u32 colour; } g_lines[kLines];
@@ -61,7 +63,7 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdAdmin, kCmdBans, kCmdUnban };
+enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdAdmin, kCmdBans, kCmdUnban };
 // right: 0 everybody, 1 administrators, 2 the server's player
 struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
@@ -78,6 +80,9 @@ const Command kCommands[] = {
     {kCmdUnmute, L"/unmute", true, 1, L"повернути гравцеві чат", L"give the chat back"},
     {kCmdLock, L"/lock", false, 1, L"не пускати нових гравців", L"let no new players in"},
     {kCmdUnlock, L"/unlock", false, 1, L"знову пускати нових", L"let new players in again"},
+    {kCmdFire, L"/ff", false, 1, L"вогонь по своїх: увімкнути або вимкнути", L"friendly fire: on or off"},
+    {kCmdTime, L"/time", true, 1, L"час для всіх: 18:30, stop, go", L"everybody's time: 18:30, stop, go"},
+    {kCmdWeather, L"/weather", true, 1, L"погода для всіх: ясно, хмарно, дощ, гра", L"everybody's weather: clear, cloudy, rain, game"},
     {kCmdAdmin, L"/admin", true, 2, L"дати або забрати права", L"give or take the rights"},
     {kCmdBans, L"/bans", false, 2, L"кого заблоковано", L"who is banned"},
     {kCmdUnban, L"/unban", true, 2, L"зняти блокування за номером", L"lift a ban by its number"},
@@ -137,6 +142,26 @@ bool OnFoot() {
     if (!york) return false;
     const u32 state = *(volatile u32*)(uintptr_t)(york + 0x654);
     return state != 0x87 && state != 0x88 && state != 0x38;
+}
+
+bool Word(const wchar_t* a, const wchar_t* b) { return lstrcmpiW(a, b) == 0; }
+// "18:30", "18.30", "18", "stop", "go": the minute of the day, net::kTimeStop, net::kTimeGo; -1 = none of them.
+int MinuteOf(const wchar_t* a) {
+    if (Word(a, L"stop") || Word(a, L"стоп")) return (int)net::kTimeStop;
+    if (Word(a, L"go") || Word(a, L"далі")) return (int)net::kTimeGo;
+    int part[2] = {0, 0}, digits[2] = {0, 0}, at = 0;
+    for (; *a; ++a) {
+        if (*a >= L'0' && *a <= L'9' && digits[at] < 2) {
+            part[at] = part[at] * 10 + (*a - L'0');
+            ++digits[at];
+        } else if ((*a == L':' || *a == L'.') && !at) {
+            at = 1;
+        } else {
+            return -1;
+        }
+    }
+    if (!digits[0] || (at && digits[1] != 2) || part[0] > 23 || part[1] > 59) return -1;
+    return part[0] * 60 + part[1];
 }
 
 void Run(int id, const wchar_t* arg) {
@@ -234,11 +259,26 @@ void Run(int id, const wchar_t* arg) {
         if (NetAmAdmin()) {
             Own(L"* /kick, /ban, /mute, /unmute і гравець: ім'я або номер зі списку", L"* /kick, /ban, /mute, /unmute and a player: a name or a number of the list");
             Own(L"* /lock, /unlock  закрити й відкрити вхід", L"* /lock, /unlock  close and open the door");
+            Own(L"* /ff  вогонь по своїх; /time 18:30, stop, go; /weather ясно, хмарно, дощ, гра", L"* /ff  friendly fire; /time 18:30, stop, go; /weather clear, cloudy, rain, game");
         }
         if (NetMode() == kNetHost) Own(L"* /admin гравець  дати або забрати права; /bans, /unban номер", L"* /admin player  give or take the rights; /bans, /unban number");
         break;
     case kCmdLock:
     case kCmdUnlock: NetAct(id == kCmdLock ? net::kActLock : net::kActUnlock, 0); break;
+    case kCmdFire: NetAct(NetFire() ? net::kActFireOff : net::kActFireOn, 0); break;
+    case kCmdTime: {
+        const int minute = MinuteOf(arg);
+        if (minute < 0) Own(L"* /time 18:30, /time stop або /time go; раніший час настане вже наступного дня", L"* /time 18:30, /time stop or /time go; an earlier time is the next day's");
+        else NetAct(net::kActTime, 0, (u32)minute);
+        break;
+    }
+    case kCmdWeather: {
+        const int w = Word(arg, L"clear") || Word(arg, L"ясно") ? 1 : Word(arg, L"cloudy") || Word(arg, L"хмарно") ? 2 : Word(arg, L"rain") || Word(arg, L"дощ") ? 3 :
+                      Word(arg, L"game") || Word(arg, L"гра") ? 4 : 0;
+        if (!w) Own(L"* /weather і одне зі слів: ясно, хмарно, дощ, гра", L"* /weather and one of: clear, cloudy, rain, game");
+        else NetAct(net::kActWeather, 0, (u32)w);
+        break;
+    }
     case kCmdKick:
     case kCmdBan:
     case kCmdMute:
@@ -347,7 +387,9 @@ void Shadowed(const wchar_t* text, float x, float y, u32 colour, int px, int wei
 void PlayersPanel() {
     NetPlayer list[net::kMaxPlayers];
     const int count = NetPlayers(list, net::kMaxPlayers);
-    const float w = 760.f, rowH = 34.f, headH = 78.f, h = headH + rowH * (float)count + 14.f, left = 640.f - w * 0.5f, top = 150.f;
+    bool fights = NetFire();  // a column more while there is something to count
+    for (int i = 0; i < count; ++i) fights = fights || list[i].wins || list[i].falls;
+    const float w = fights ? 850.f : 760.f, rowH = 34.f, headH = 78.f, h = headH + rowH * (float)count + 14.f, left = 640.f - w * 0.5f, top = 150.f;
     const u32 text = 0xFFF2F4F7, muted = 0xFFB8C0CC, line = 0x30FFFFFF;
     ui::FillRoundFramed(left, top, w, h, 10, 0xF6101216, 0x40FFFFFF, 1.f);  // (at 0xE0 the town's signs showed through the rows)
     wchar_t t[64];
@@ -357,7 +399,8 @@ void PlayersPanel() {
         const wchar_t* door = En() ? L"The door is closed" : L"Вхід закрито";
         ui::DrawText(door, left + w - 22 - ui::TextWidth(door, 14), top + 18, 0xFFE0B040, 14);
     }
-    const float cName = left + 58, cRole = left + 250, cDoes = left + 390, cPing = left + 575, cLoss = left + 645, cTime = left + w - 22;
+    if (NetFire()) ui::DrawText(En() ? L"Friendly fire" : L"Вогонь по своїх", left + 230, top + 18, 0xFFFF8A8A, 14);
+    const float cName = left + 58, cRole = left + 250, cDoes = left + 390, cPing = left + 575, cLoss = left + 645, cFight = left + 735, cTime = left + w - 22;
     const auto right = [](const wchar_t* s, float x, float y, u32 colour, int px) { ui::DrawPlain(s, x - ui::PlainWidth(s, px), y, colour, px); };
     const auto head = [&](const wchar_t* s, float x, bool atRight) { ui::DrawText(s, atRight ? x - ui::TextWidth(s, 13) : x, top + 50, muted, 13); };
     head(L"№", left + 22, false);
@@ -367,6 +410,7 @@ void PlayersPanel() {
     head(En() ? L"Ping" : L"Пінг", cPing, true);
     head(En() ? L"Loss" : L"Втрати", cLoss, true);
     head(En() ? L"Time" : L"Час", cTime, true);
+    if (fights) head(En() ? L"Won : lost" : L"Бої", cFight, true);
     for (int i = 0; i < count; ++i) {
         const NetPlayer& p = list[i];
         const float y = top + headH + rowH * (float)i;
@@ -387,6 +431,10 @@ void PlayersPanel() {
         if (p.loss >= 0) wsprintfW(t, L"%d %%", p.loss);
         else lstrcpyW(t, L"·");
         right(t, cLoss, y + 4, p.loss > 4 ? 0xFFFF8A8A : muted, 15);
+        if (fights) {
+            wsprintfW(t, L"%d : %d", p.wins, p.falls);
+            right(t, cFight, y + 4, text, 15);
+        }
         if (p.minutes >= 60) wsprintfW(t, En() ? L"%d h %d min" : L"%d год %d хв", p.minutes / 60, p.minutes % 60);
         else if (p.minutes > 0) wsprintfW(t, En() ? L"%d min" : L"%d хв", p.minutes);
         else if (p.minutes == 0) lstrcpyW(t, En() ? L"< 1 min" : L"< 1 хв");

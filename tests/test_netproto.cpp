@@ -127,7 +127,8 @@ static void Drain(Node& n) {
         // whatever a session tells its game is fit to be shown and to be used as an index
         CHECK(Shown(e.text, 96) && Shown(e.name, 24));
         if (e.kind != NetEvent::kInfo && e.kind != NetEvent::kOtherVersion && e.kind != NetEvent::kFull && e.kind != NetEvent::kClosed &&
-            e.kind != NetEvent::kServerLost && e.kind != NetEvent::kNoAnswer && e.kind != NetEvent::kOut && e.kind != NetEvent::kRights)
+            e.kind != NetEvent::kServerLost && e.kind != NetEvent::kNoAnswer && e.kind != NetEvent::kOut && e.kind != NetEvent::kRights &&
+            e.kind != NetEvent::kFire && e.kind != NetEvent::kDaySet && e.kind != NetEvent::kSky)
             CHECK(e.who >= 0 && e.who < kMaxPlayers);
         n.events.push_back(e);
     }
@@ -1515,6 +1516,208 @@ static void AdminTests() {
     }
 }
 
+// ---- hits, and the time and the weather for everybody --------------------------------------------------------------------------
+static void FightTests() {
+    // what a weapon does: something for every weapon, never the whole health, the endless double like the plain one
+    CHECK(HitPercent(0, 1) == 6 && HitPercent(-1, 1) == 0 && HitPercent(31, 1) == 0 && HitPercent(33, 1) == 0 && HitPercent(64, 1) == 0 && HitPercent(5, 0) == 0);
+    for (int i = 1; i <= 30; ++i)
+        for (int rays = 1; rays <= 300; rays += 7) {
+            const int pct = HitPercent(i, rays);
+            CHECK(pct >= 1 && pct <= kHitCap && pct == HitPercent(i + 33, rays) && HitReach(i) == HitReach(i + 33));
+        }
+    CHECK(HitPercent(kShotgun, 2) == 18 && HitPercent(kShotgun, 16) == 45 && HitReach(0) < 100.f && HitReach(21) < 100.f && HitReach(22) > 1000.f);
+    for (int pass = 0; pass < 2; ++pass) {
+        StartSession(3, pass == 1);
+        Node& host = g_n[0];
+        PlayerLine line;
+        const WireState real = [] { const Datagram d = LastSent(1, 0, kStateMark); WireState w; memcpy(&w, d.data, sizeof w); return w; }();
+        uint32_t id = 5000;
+        const auto hit = [&](int kind, int who, int item, int count, int by) {  // a datagram of player 1 made by hand
+            WireHit h = {kHitMark, kVersion, (uint8_t)kind, (uint8_t)who, real.key, ++id, (uint16_t)item, (uint8_t)count, (uint8_t)by, {0, 0}};
+            Inject(host, &h, sizeof h, g_n[1].ip, g_n[1].port);
+            Rounds(20);
+        };
+        const auto hits = [&] { return host.Count(NetEvent::kHit) + g_n[1].Count(NetEvent::kHit) + g_n[2].Count(NetEvent::kHit) + g_n[3].Count(NetEvent::kHit); };
+        // off by default, and nobody but the server's player or an administrator switches it on
+        CHECK(!host.S().Fire() && !g_n[1].S().Fire() && !g_n[1].S().Strike(2, 22, 1, g_now) && !host.S().Strike(1, 22, 1, g_now));
+        hit(kHitOne, 2, 22, 1, 1);
+        hit(kHitOne, 0, 22, 1, 1);
+        CHECK(hits() == 0 && g_n[1].S().Act(kActFireOn, 0, g_now) == Session::kActNoRight);
+        CHECK(host.S().Act(kActFireOn, 0, g_now) == Session::kActDone);
+        Rounds(3);
+        for (int c = 1; c <= 3; ++c) CHECK(g_n[c].S().Fire() && g_n[c].Count(NetEvent::kFire) == 1 && g_n[c].Last(NetEvent::kFire)->a == 1);
+        // a caller hits another caller: he alone is told, once, by whom and with what
+        CHECK(g_n[1].S().Strike(2, 22, 1, g_now));
+        Rounds(20);
+        CHECK(hits() == 1 && g_n[2].Count(NetEvent::kHit, 1) == 1 && g_n[2].Last(NetEvent::kHit)->a == 22 && g_n[2].Last(NetEvent::kHit)->b == 1);
+        // ... the server, and the server him
+        CHECK(g_n[1].S().Strike(0, 27, 5, g_now) && host.S().Strike(3, 25, 1, g_now));
+        Rounds(20);
+        CHECK(hits() == 3 && host.Count(NetEvent::kHit, 1) == 1 && host.Last(NetEvent::kHit)->b == 5 && g_n[3].Count(NetEvent::kHit, 0) == 1);
+        // not himself, not nobody, not with something that is no weapon, not without a ray
+        CHECK(!g_n[1].S().Strike(1, 22, 1, g_now) && !g_n[1].S().Strike(7, 22, 1, g_now) && !g_n[1].S().Strike(2, 100, 1, g_now) && !g_n[1].S().Strike(2, 22, 0, g_now) &&
+              !g_n[1].S().Strike(2, 22, 17, g_now));
+        hit(kHitOne, 1, 22, 1, 1); hit(kHitOne, 9, 22, 1, 1); hit(kHitOne, 255, 22, 1, 1); hit(kHitOne, 2, 100, 1, 1); hit(kHitOne, 2, 22, 0, 1); hit(kHitOne, 2, 22, 200, 1); hit(7, 2, 22, 1, 1);
+        hit(kHitOne, 0, 100, 1, 1); hit(kHitOne, 0, 22, 0, 1); hit(kHitOne, 0, 22, 17, 1);
+        CHECK(hits() == 3);
+        const size_t quiet = g_sent.size();
+        hit(kHitOne, 1, 22, 1, 1);
+        CHECK(CountSent(quiet, kHitMark) == 0);  // (nothing is passed on either)
+        // whoever the datagram says did it: it was the one it came from
+        hit(kHitOne, 2, 22, 1, 3);
+        CHECK(hits() == 4 && g_n[2].Count(NetEvent::kHit, 1) == 2 && !g_n[2].Count(NetEvent::kHit, 3));
+        hit(kHitOne, 0, 22, 1, 3);
+        CHECK(host.Last(NetEvent::kHit)->who == 1 && host.Count(NetEvent::kHit, 1) == 2);
+        host.events.clear();
+        CHECK(hits() == 3);
+        // without the key, or from another address: nothing
+        WireHit f = {kHitMark, kVersion, kHitOne, 2, real.key ^ 1u, ++id, 22, 1, 1, {0, 0}};
+        Inject(host, &f, sizeof f, g_n[1].ip, g_n[1].port);
+        f.key = real.key; f.id = ++id;
+        Inject(host, &f, sizeof f, g_n[3].ip, g_n[3].port);
+        Inject(host, &f, sizeof f, 0x0B000001u, 5);
+        Rounds(20);
+        CHECK(hits() == 3);
+        // out of reach: a fist from ten metres, a gun from two hundred, another place of the game, a car, a pause
+        hit(kHitOne, 2, 0, 1, 1);
+        CHECK(!host.S().Strike(2, 0, 1, g_now));
+        CHECK(hits() == 3);
+        g_n[2].mine.pos[0] = g_n[1].mine.pos[0] + 10.f;
+        Rounds(3);
+        hit(kHitOne, 2, 0, 1, 1);
+        CHECK(hits() == 4);
+        g_n[2].mine.pos[0] += 2000.f; Rounds(3); hit(kHitOne, 2, 25, 1, 1); g_n[2].mine.pos[0] -= 2000.f;
+        CHECK(hits() == 4);
+        g_n[2].mine.zone[0] = 8; Rounds(3); hit(kHitOne, 2, 25, 1, 1); g_n[2].mine.zone[0] = 7;
+        CHECK(hits() == 4);
+        g_n[2].mine.paused = true; Rounds(3); hit(kHitOne, 2, 25, 1, 1); g_n[2].mine.paused = false;
+        CHECK(hits() == 4);
+        g_n[1].mine.inCar = true; Rounds(3); hit(kHitOne, 2, 25, 1, 1); g_n[1].mine.inCar = false;
+        CHECK(hits() == 4);
+        Rounds(3);
+        hit(kHitOne, 2, 25, 1, 1);
+        CHECK(hits() == 5);
+        // a flood of hits: cut to twenty at once and fifteen a second
+        const int before = hits();
+        for (int i = 0; i < 200; ++i) {
+            WireHit h = {kHitMark, kVersion, kHitOne, 0, real.key, ++id, 22, 1, 1, {0, 0}};
+            Inject(host, &h, sizeof h, g_n[1].ip, g_n[1].port);
+        }
+        Rounds(20);
+        CHECK(hits() - before >= 10 && hits() - before <= 21);
+        Rounds(300);
+        // beaten: believed from the beaten one alone, and when the named one did hit him a moment ago
+        const auto falls = [&](int n) { return host.S().Line(n, g_now, &line) ? line.falls : -1; };
+        const auto wins = [&](int n) { return host.S().Line(n, g_now, &line) ? line.wins : -1; };
+        hit(kHitDown, 2, 0, 0, 3);  // player 1 speaks of player 2: it is about himself, and 3 never hit him
+        CHECK(falls(1) == 0 && falls(2) == 0 && wins(3) == 0);
+        g_n[2].S().Down(1, g_now);  // the last hit is fifteen seconds old
+        Rounds(20);
+        CHECK(falls(2) == 0);
+        CHECK(g_n[1].S().Strike(2, 22, 1, g_now));
+        Rounds(10);
+        hit(kHitDown, 2, 0, 0, 1);  // (whoever hit him cannot say that he fell)
+        CHECK(falls(2) == 0);
+        g_n[2].S().Down(1, g_now);
+        Rounds(10);
+        CHECK(falls(2) == 1 && wins(1) == 1 && host.Count(NetEvent::kDown, 2) == 1 && host.Last(NetEvent::kDown)->a == 1 && Is(host.Last(NetEvent::kDown)->name, "Caller2"));
+        CHECK(g_n[3].Count(NetEvent::kDown, 2) == 1 && g_n[1].Count(NetEvent::kDown, 2) == 1);
+        g_n[2].S().Down(1, g_now);  // once for one fight
+        Rounds(10);
+        CHECK(g_n[1].S().Strike(2, 22, 1, g_now));
+        Rounds(5);
+        g_n[2].S().Down(1, g_now);  // and not twice in three seconds
+        Rounds(20);
+        CHECK(falls(2) == 1 && g_n[3].Count(NetEvent::kDown) == 1);
+        Rounds(60);
+        g_n[2].S().Down(1, g_now);  // counted already: a later word about the same fight is nothing new
+        Rounds(10);
+        CHECK(falls(2) == 2);
+        const int fell = falls(2);
+        Rounds(70);
+        g_n[2].S().Down(1, g_now);
+        Rounds(10);
+        CHECK(falls(2) == fell);
+        CHECK(g_n[1].S().Strike(0, 22, 1, g_now));
+        Rounds(5);
+        host.S().Down(1, g_now);
+        Rounds(25);
+        CHECK(falls(0) == 1 && wins(1) == fell + 1 && g_n[2].Count(NetEvent::kDown, 0) == 1);
+        CHECK(g_n[3].S().Line(1, g_now, &line) && line.wins == fell + 1 && g_n[3].S().Line(2, g_now, &line) && line.falls == fell);
+        // a caller takes a hit from its server alone, with its key, meant for it, while hits are allowed
+        Node& c = g_n[2];
+        const uint32_t key = [] { const Datagram d = LastSent(0, 2, kListMark); WireList l; memcpy(&l, d.data, sizeof l); return l.key; }();
+        const int had = c.Count(NetEvent::kHit);
+        const auto give = [&](uint32_t k, int who, int by, int item, uint32_t fromIp) {
+            WireHit h = {kHitMark, kVersion, kHitOne, (uint8_t)who, k, ++id, (uint16_t)item, 1, (uint8_t)by, {0, 0}};
+            Inject(c, &h, sizeof h, fromIp, host.port);
+        };
+        give(key ^ 2u, 2, 1, 22, host.ip); give(key, 2, 1, 22, 0x0B000001u); give(key, 1, 0, 22, host.ip); give(key, 2, 9, 22, host.ip); give(key, 2, 2, 22, host.ip); give(key, 2, 1, 99, host.ip);
+        CHECK(c.Count(NetEvent::kHit) == had);
+        give(key, 2, 1, 22, host.ip);
+        CHECK(c.Count(NetEvent::kHit) == had + 1);
+        CHECK(host.S().Act(kActFireOff, 0, g_now) == Session::kActDone);
+        Rounds(3);
+        CHECK(!c.S().Fire() && c.Last(NetEvent::kFire)->a == 0);
+        give(key, 2, 1, 22, host.ip);
+        CHECK(c.Count(NetEvent::kHit) == had + 1);
+
+        // the time and the weather: an administrator among the callers asks, everybody is told once, nonsense is not done
+        host.S().SetAdmin(1, true);
+        Rounds(3);
+        CHECK(g_n[1].S().Act(kActTime, 0, g_now, 1442) == Session::kActNoRight && g_n[1].S().Act(kActWeather, 0, g_now, 0) == Session::kActNoRight &&
+              g_n[1].S().Act(kActWeather, 0, g_now, 5) == Session::kActNoRight && host.S().Act(kActLock, 0, g_now, 3) == Session::kActNoRight);
+        const int acts = host.Count(NetEvent::kAct);
+        const uint32_t odd[][2] = {{kActTime, 1442}, {kActTime, 0xFFFFFFFFu}, {kActWeather, 0}, {kActWeather, 5}, {kActFireOn, 1}, {11, 0}, {255, 0}};
+        for (const auto& o : odd) {
+            const WireAdmin a = {kAdminMark, kVersion, (uint8_t)o[0], 0, real.key, ++id, o[1]};
+            Inject(host, &a, sizeof a, g_n[1].ip, g_n[1].port);
+            Rounds(20);
+        }
+        CHECK(host.Count(NetEvent::kAct) == acts && !host.S().Fire());
+        CHECK(g_n[1].S().Act(kActTime, 0, g_now, 1110) == Session::kActSent);
+        Rounds(20);
+        CHECK(host.Count(NetEvent::kAct) == acts + 1 && host.Last(NetEvent::kAct)->a == kActTime && host.Last(NetEvent::kAct)->b == 1110 && host.Last(NetEvent::kAct)->who == 1);
+        for (int k = 1; k <= 3; ++k) CHECK(g_n[k].Count(NetEvent::kDaySet) == 1 && g_n[k].Last(NetEvent::kDaySet)->a == 1110);
+        CHECK(host.S().Act(kActTime, 0, g_now, kTimeStop) == Session::kActDone && host.S().Act(kActWeather, 0, g_now, 3) == Session::kActDone);
+        Rounds(3);
+        for (int k = 1; k <= 3; ++k)
+            CHECK(g_n[k].Count(NetEvent::kDaySet) == 1 && g_n[k].Count(NetEvent::kSky) == 1 && g_n[k].Last(NetEvent::kSky)->a == 3 && g_n[k].S().Sky() == 3);
+        // who joins later gets the weather that stands, and no old "set the time"
+        g_n[3].S().Leave(g_now);
+        Rounds(3);
+        g_n[3].events.clear();
+        g_n[3].S().Join(host.ip, host.port, g_now);
+        Rounds(40);
+        CHECK(g_n[3].Count(NetEvent::kSky) == 1 && !g_n[3].Count(NetEvent::kDaySet) && g_n[3].S().Line(3, g_now, &line) && line.falls == 0);
+        CHECK(host.S().Act(kActWeather, 0, g_now, 4) == Session::kActDone);
+        Rounds(3);
+        CHECK(g_n[2].Last(NetEvent::kSky)->a == 0);
+        // a server that sets the clock with every list is not followed that often
+        WireList l;
+        memcpy(&l, LastSent(0, 2, kListMark).data, sizeof l);
+        const int days = c.Count(NetEvent::kDaySet);
+        for (int i = 0; i < 30; ++i) {
+            ++l.dayId;
+            Inject(c, &l, sizeof l, host.ip, host.port);
+        }
+        CHECK(c.Count(NetEvent::kDaySet) - days <= 7);
+        l.minute = 1500; ++l.dayId; l.weather = 77;
+        Rounds(200);
+        const int days2 = c.Count(NetEvent::kDaySet);
+        Inject(c, &l, sizeof l, host.ip, host.port);
+        CHECK(c.Count(NetEvent::kDaySet) == days2 && c.S().Sky() == 0);
+        g_n[2].S().Leave(g_now);  // his count goes with him
+        Rounds(3);
+        g_n[2].S().Join(host.ip, host.port, g_now);
+        Rounds(10);
+        CHECK(g_n[2].S().me() == 2 && falls(2) == 0 && wins(1) > 0);
+        // a new session starts without any of it
+        host.S().Host(g_now);
+        CHECK(!host.S().Fire() && host.S().Sky() == 0 && host.S().Line(0, g_now, &line) && line.falls == 0);
+    }
+}
+
 int main() {
     // ---- sizes are part of the protocol
     CHECK(sizeof(WireQuery) == 96 && sizeof(WireBye) == 16 && sizeof(WireKey) == 24);
@@ -2131,6 +2334,7 @@ int main() {
     HostileTests();
     ForgeryTests();
     AdminTests();
+    FightTests();
 
     if (g_failed) { printf("netproto: %d checks failed\n", g_failed); return 1; }
     printf("netproto: all checks passed\n");

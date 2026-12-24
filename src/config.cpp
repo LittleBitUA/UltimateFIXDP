@@ -1344,6 +1344,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.netPeerPort = (int)GetPrivateProfileIntW(L"Coop", L"NetPeerPort", g_cfg.netPort, ini);
     g_cfg.netCarCollision = (int)GetPrivateProfileIntW(L"Coop", L"NetCarCollision", 1, ini);
     g_cfg.netWeapons = (int)GetPrivateProfileIntW(L"Coop", L"NetWeapons", 1, ini);
+    g_cfg.netFire = GetPrivateProfileIntW(L"Coop", L"FriendlyFire", 0, ini) ? 1 : 0;
     g_cfg.netWorldSync = (int)GetPrivateProfileIntW(L"Coop", L"NetWorldSync", 1, ini) ? 1 : 0;
     g_cfg.netRideCamera = (int)GetPrivateProfileIntW(L"Coop", L"NetRideCamera", 1, ini);
     g_cfg.netMinimap = GetPrivateProfileIntW(L"Coop", L"NetMinimap", 1, ini) != 0;

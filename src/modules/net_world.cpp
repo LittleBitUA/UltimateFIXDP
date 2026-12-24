@@ -48,12 +48,54 @@ bool ClockNow(u8* timer, u32* seconds) {
     return true;
 }
 
+// ---- what an administrator chose, until York is in free play
+int g_dayAsk = -1, g_skyAsk = 0;
+bool g_skyOurs = false, g_stopOurs = false;
+DWORD g_daySetAt = 0;  // the server's states still carry the old time for a moment after it was set
+
+void ChosenDay() {
+    if ((g_dayAsk < 0 && !g_skyAsk) || !FreePlay()) return;
+    if (g_dayAsk >= 0) {
+        CheatSetTime(g_dayAsk / 60, g_dayAsk % 60);
+        g_daySetAt = GetTickCount() | 1u;
+        g_dayAsk = -1;
+        return;  // (the weather one update later: setting the time puts the hour's own weather in place)
+    }
+    CheatWeather(g_skyAsk);
+    g_skyAsk = 0;
+}
+
 }  // namespace
+
+void NetDaySet(int minute) {
+    if (minute < 0 || minute > 1439) return;
+    g_dayAsk = minute;
+    g_daySetAt = GetTickCount() | 1u;
+}
+void NetDayStop(bool stop) {
+    if (stop == (g_cfg.cheatClockStop != 0)) return;
+    if (!stop && !g_stopOurs) return;  // (the player stopped it himself, in the cheats)
+    g_cfg.cheatClockStop = stop ? 1 : 0;
+    g_stopOurs = stop;
+}
+void NetSkySet(int weather) {
+    if (weather < 1 || weather > 4 || (weather == 4 && !g_skyOurs)) return;
+    g_skyAsk = weather;
+    g_skyOurs = weather != 4;
+}
+void NetDayRelease() {
+    g_dayAsk = -1;
+    g_skyAsk = 0;
+    if (g_skyOurs) CheatWeather(4);
+    g_skyOurs = false;
+    NetDayStop(false);
+}
 
 // What this game's day is, for the state that goes out.
 void NetWorldMine(NetPeerState* me) {
     me->clock = 0xFFFFFFFFu;
     me->weather = 0xFF;
+    ChosenDay();
     if (!FnsOk() || !FreePlay()) return;
     u32 seconds = 0;
     if (ClockNow(Object(kTimerPtrVa, 0x24), &seconds)) me->clock = seconds;
@@ -69,6 +111,7 @@ void NetWorldFollow(const NetPeerState& host) {
     static DWORD said = 0;
     static bool saidAhead = false;
     const DWORD now = GetTickCount();
+    if (g_daySetAt && now - g_daySetAt < 4000) return;
     // ---- the clock
     u8* timer = Object(kTimerPtrVa, 0x24);
     u32 mine = 0;

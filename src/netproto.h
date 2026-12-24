@@ -39,7 +39,8 @@ struct NetPeerState {
 namespace net {
 
 constexpr uint32_t kStateMark = 0x50584655u, kChatMark = 0x43584655u, kQueryMark = 0x51584655u, kInfoMark = 0x49584655u,
-                   kByeMark = 0x42584655u, kKeyMark = 0x4B584655u, kAdminMark = 0x41584655u, kListMark = 0x4C584655u;
+                   kByeMark = 0x42584655u, kKeyMark = 0x4B584655u, kAdminMark = 0x41584655u, kListMark = 0x4C584655u,
+                   kHitMark = 0x48584655u;
 // 7: sender's clock and an echo of the other clock in every state (smooth movement, ping), the "paused" flag, the goodbye packet
 // 8: more than two players. Every state says whose it is (`who`), the server tells each caller his number (`you`) and who is in
 //    the session (`present`), and passes every caller's states and chat lines on to the others; a passenger says whose car he
@@ -53,12 +54,19 @@ constexpr uint16_t kVersion = 9;
 constexpr int kMaxPlayers = 4;
 // The seats a car has for passengers: beside the driver (the model's node PM_SEAT_MR or FR) and behind (PM_SEAT_MB or FB).
 constexpr int kPassengerSeats = 2;
-// (2 to 4 came after 0.8.38, with the two datagrams of the administrators and of the players' list; a game of 0.8.38 leaves all
+// (2 to 4 came after 0.8.38, with the datagrams of the administrators, of the players' list and of a hit; a game of 0.8.38 leaves all
 // of them alone, so the version did not have to change.)
 enum ByeReason : uint16_t { kByeLeft = 0, kByeFull = 1, kByeKicked = 2, kByeBanned = 3, kByeLocked = 4 };
 // What an administrator may do, all there is: a number from this list about a player's number. Nothing else can be asked for
 // over the wire, and the server alone decides (Session::DoAct).
-enum AdminAct : uint8_t { kActNone = 0, kActKick = 1, kActBan = 2, kActMute = 3, kActUnmute = 4, kActLock = 5, kActUnlock = 6 };
+enum AdminAct : uint8_t { kActNone = 0, kActKick = 1, kActBan = 2, kActMute = 3, kActUnmute = 4, kActLock = 5, kActUnlock = 6,
+                          kActFireOn = 7, kActFireOff = 8, kActTime = 9, kActWeather = 10 };
+// kActTime: the minute of the day to set, or one of these two. kActWeather: 1 clear, 2 cloudy, 3 rain, 4 the game's own.
+constexpr uint32_t kTimeStop = 1440, kTimeGo = 1441;
+inline bool ActOnPlayer(uint8_t act) { return act >= kActKick && act <= kActUnmute; }
+inline bool ActValueOk(uint8_t act, uint32_t value) {
+    return act == kActTime ? value <= kTimeGo : act == kActWeather ? value >= 1 && value <= 4 : value == 0;
+}
 enum PlayerFlag : uint8_t { kIsAdmin = 1, kIsMuted = 2 };
 // Bits of a car's flags (car+434h) that are shown on the other player's car: winkers 2 and 4, headlights 10h, the back lamp
 // 40h, the brake lamp 80h, the siren 40000h. Nothing else of that field is ever written from the network.
@@ -78,8 +86,12 @@ constexpr uint32_t kCarLampBits = 0x2u | 0x4u | 0x10u | 0x40u | 0x80u | 0x40000u
 //  - every source has a budget (Meter): a flood of datagrams, of chat lines or of changes that make the game work (another suit,
 //    another car) is cut off, and a player who keeps it up is not shown for a while (PeerView::Muted);
 //  - the players themselves can put somebody out: the server's player, and those he makes administrators, can remove a player,
-//    ban his address, silence his chat and close the door. A caller asks with a number out of a list of six; the server checks
-//    that the asker is an administrator now, and nobody can touch the server's player or another administrator;
+//    ban his address, silence his chat, close the door, let the players hurt each other, set the time and the weather. A caller
+//    asks with a number out of a list; the server checks that the asker is an administrator now, and nobody can touch the
+//    server's player or another administrator;
+//  - a hit is taken only while the server's player allows hits, only from a player who stands where he can reach the other one,
+//    and says a weapon's number and never a strength: what it does is worked out by the game of the one who is hit, which also
+//    limits how often it happens and never lets a player's hit end his game (combat_strafe.cpp);
 //  - what a server sends to an address outside its session is never heavier than what came from there (the question of the
 //    list is padded for that), and the list is answered eight times a second at most: a server cannot be used to flood a third
 //    computer.
@@ -164,26 +176,45 @@ struct WireAdmin {     // a caller whom the server made an administrator asks fo
     uint32_t mark;     // 'UFXA'
     uint16_t version;
     uint8_t act;
-    uint8_t target;    // the player's number (0 with kActLock and kActUnlock)
+    uint8_t target;    // the player's number (0 when the act is about nobody)
     uint32_t key;      // as in a state
     uint32_t id;       // sent several times, done once
-    uint32_t spare;
+    uint32_t value;    // of kActTime and kActWeather, otherwise 0
 };
 struct WireList {      // once a second from the server to each caller: what only the server knows about the players
     uint32_t mark;     // 'UFXL'
     uint16_t version;
     uint8_t locked;    // 1 = nobody new is let in
-    uint8_t spare;
+    uint8_t fire;      // 1 = the players can hurt each other
     uint32_t key;      // as in a state
     uint16_t ping[4];  // milliseconds between the server and the player, FFFFh = not measured
     uint16_t minutes[4];  // how long he has been in the session
     uint8_t loss[4];   // percent of his states that did not reach the server
     uint8_t flags[4];  // PlayerFlag
+    uint8_t wins[4], falls[4];  // fights: how often he beat somebody, and was beaten
+    uint8_t dayId;     // goes up when an administrator sets the time
+    uint8_t weather;   // what an administrator chose (1..3), 0 = the game's own
+    uint16_t minute;   // the minute of the day he set
+};
+// Friendly fire. The game of the player who hits says whom, with which weapon and how many of a shot's rays; never how much it
+// hurts: that is worked out by the game of the one who is hit (HitPercent). A server checks what can be checked and passes it on.
+struct WireHit {
+    uint32_t mark;     // 'UFXH'
+    uint16_t version;
+    uint8_t kind;      // HitKind
+    uint8_t who;       // kHitOne: the player who is hit; kHitDown: the one who was beaten
+    uint32_t key;      // as in a state
+    uint32_t id;       // sent several times, taken once
+    uint16_t item;     // the weapon (an item of the game, 0 = bare hands)
+    uint8_t count;     // rays of the shot that hit
+    uint8_t by;        // who did it (from a server; from a caller with kHitDown: who beat him)
+    uint32_t spare[2];
 };
 #pragma pack(pop)
+enum HitKind : uint8_t { kHitOne = 1, kHitDown = 2 };
 // The datagrams are told apart by their size as well as by their mark: the sizes are part of the protocol.
 static_assert(sizeof(WireState) == 192 && sizeof(WireChat) == 208 && sizeof(WireQuery) == 96 && sizeof(WireInfo) == 92 && sizeof(WireBye) == 16 &&
-              sizeof(WireKey) == 24 && sizeof(WireAdmin) == 20 && sizeof(WireList) == 36 && kMaxPlayers == 4, "wire sizes");
+              sizeof(WireKey) == 24 && sizeof(WireAdmin) == 20 && sizeof(WireList) == 48 && sizeof(WireHit) == 28 && kMaxPlayers == 4, "wire sizes");
 // What a server sends to an address it has not taken into the session is never heavier than what came from there.
 static_assert(sizeof(WireInfo) <= sizeof(WireQuery) && sizeof(WireKey) <= sizeof(WireState) && sizeof(WireBye) <= sizeof(WireState), "no answer outweighs its question");
 
@@ -211,10 +242,29 @@ inline bool CharacterMotion(int id) {
 // York carries in a pocket; the game's weapon code is not asked to make one of those.
 inline bool WeaponItem(int id) { return (id >= 1 && id <= 30) || (id >= 34 && id <= 63); }
 
+// What a hit of another player takes from York, in percent of his full health. The game's own numbers are made for enemies, and
+// some of them would end a fight with one shot; these let two players fight: three to twenty hits.
+constexpr int kHitCap = 60, kMaxRays = 16;
+constexpr int kShotgun = 27, kFirstGun = 22;
+inline int HitPercent(int item, int rays) {
+    static const uint8_t kTable[31] = {6,  12, 12, 12, 14, 10, 14, 16, 16, 16, 16, 18, 16, 16, 20, 16,
+                                       20, 22, 25, 8,  8,  25, 10, 10, 5,  8,  34, 9,  20, 60, 4};
+    if (item >= 34 && item <= 63) item -= 33;  // the endless double of a weapon
+    if (item < 0 || item > 30 || rays < 1) return 0;
+    const int most = item == kShotgun ? 45 : kHitCap, all = kTable[item] * (rays > kMaxRays ? kMaxRays : rays);
+    return all < most ? all : most;
+}
+// How far a weapon reaches, in the game's units (ten to a metre). A hand-held one gets room for the way both walked while the
+// states were under way.
+inline float HitReach(int item) {
+    if (item >= 34) item -= 33;
+    return item >= kFirstGun ? 1500.0f : 60.0f;
+}
+
 // The first eight bytes of every datagram: whose it is and which version wrote it.
 inline bool OurMark(uint32_t mark) {
     return mark == kStateMark || mark == kChatMark || mark == kQueryMark || mark == kInfoMark || mark == kByeMark || mark == kKeyMark || mark == kAdminMark ||
-           mark == kListMark;
+           mark == kListMark || mark == kHitMark;
 }
 
 // ---- Texts ---------------------------------------------------------------------------------------------------------------------
@@ -1157,6 +1207,11 @@ struct NetEvent {
         kFlood,         // who (a caller's number; 0 = the server): `a` datagrams of his were dropped for their number
         kOut,           // this game was put out of the session or not let in (a = ByeReason: kicked, banned, locked)
         kAct,           // a server: who (0 = its own player) did `a` (AdminAct) to player `b`; name = that player's name
+        kHit,           // who hit this game's player: a = the weapon (0 = bare hands), b = how many rays of the shot
+        kDown,          // who was beaten by player `a`; name = the beaten player's name
+        kFire,          // a caller: the players can hurt each other now (a = 1) or no longer (a = 0)
+        kDaySet,        // a caller: an administrator set the time of the day to minute `a`
+        kSky,           // a caller: an administrator chose the weather `a` (1..3), 0 = the game's own again
         kRights,        // this game's player became an administrator (a = 1) or is one no longer (a = 0)
     };
     enum Why : uint8_t { kLeft, kSilent, kNotNamed, kSeatSilent, kPutOut };
@@ -1175,6 +1230,7 @@ struct PlayerLine {
     int loss;       // percent, -1 = not known
     int minutes;    // -1 = not known
     bool admin, muted;
+    int wins, falls;  // fights: how often he beat somebody, and was beaten
 };
 
 class Session {
@@ -1182,6 +1238,11 @@ public:
     static constexpr int kMaxBans = 32;
     static constexpr uint32_t kKickHoldMs = 30000, kListEveryMs = 1000, kListFreshMs = 5000;
     static constexpr uint32_t kActsMilli = 1000, kActsBurst = 5, kActDataMilli = 20000, kActDataBurst = 40;
+    // A hit goes out three times. A player's game makes at most some ten a second (a gun that fires fast); a server passes on
+    // those of all the others.
+    static constexpr uint32_t kHitCopies = 3, kHitGapMs = 60, kHitsMilli = 15000, kHitsBurst = 20, kHitDataMilli = 60000, kHitDataBurst = 90;
+    static constexpr uint32_t kDaysMilli = 500, kDaysBurst = 6;  // the time or the weather set by a server
+    static constexpr uint32_t kDownMemoryMs = 10000, kDownGapMs = 3000;
     enum ActResult : uint8_t { kActDone, kActSent, kActNoRight, kActNoPlayer, kActProtected };
     enum Mode : uint8_t { kIdle = 0, kHost = 1, kClient = 2 };
     // Addresses are whatever the socket gives (an IPv4 address and a port, both as they come): they are only compared, hashed
@@ -1274,21 +1335,52 @@ public:
         return true;
     }
     // One act of this game's player. A server does it at once; a caller asks its server four times over (Tick).
-    ActResult Act(AdminAct act, int target, uint32_t now) {
+    ActResult Act(AdminAct act, int target, uint32_t now, uint32_t value = 0) {
         if (!AmAdmin()) return kActNoRight;
-        if (mode_ == kHost) return DoAct(0, act, target, now);
-        if (act != kActLock && act != kActUnlock) {
+        if (!ActValueOk(act, value)) return kActNoRight;
+        if (mode_ == kHost) return DoAct(0, act, target, value, now);
+        if (ActOnPlayer(act)) {
             if (target == 0 || target == me_) return kActProtected;
             if (!Heard(target)) return kActNoPlayer;
             if (listFlags_[target] & kIsAdmin) return kActProtected;
         }
         ask_.act = act;
-        ask_.target = (uint8_t)(act == kActLock || act == kActUnlock ? 0 : target);
+        ask_.target = (uint8_t)(ActOnPlayer(act) ? target : 0);
+        ask_.value = value;
         ask_.id = mixer_.NonZero();
         ask_.left = 4;
         ask_.next = now;
         return kActSent;
     }
+    // ---- the fights
+    // The players can hurt each other (the server's player or an administrator allows it; off when a session starts).
+    bool Fire() const { return mode_ == kHost ? fire_ : mode_ == kClient && listFire_; }
+    // This game's player hit player `n` with `item` (0 = bare hands), `rays` rays of the shot. False: it does not count.
+    bool Strike(int n, int item, int rays, uint32_t now) {
+        if (!Fire() || !Heard(n) || !HitShape(item, rays)) return false;
+        WireHit h = {};
+        h.kind = kHitOne;
+        h.who = (uint8_t)n;
+        h.by = (uint8_t)(me_ > 0 ? me_ : 0);
+        h.item = (uint16_t)item;
+        h.count = (uint8_t)rays;
+        h.id = mixer_.NonZero();
+        if (mode_ == kClient) return Queue(h, 1u, now);
+        return HitAllowed(0, h, now) && Queue(h, (uint8_t)(1u << n), now);
+    }
+    // This game's player was beaten by player `by`: the server counts it and tells the others.
+    void Down(int by, uint32_t now) {
+        if (!Fire() || by < 0 || by >= kMaxPlayers || by == me_) return;
+        WireHit h = {};
+        h.kind = kHitDown;
+        h.who = (uint8_t)(me_ > 0 ? me_ : 0);
+        h.by = (uint8_t)by;
+        h.id = mixer_.NonZero();
+        if (mode_ == kClient) Queue(h, 1u, now);
+        else CountDown(0, h, now);
+    }
+    // What an administrator chose for everybody: 1..3 a weather, 0 = the game's own.
+    int Sky() const { return mode_ == kHost ? sky_ : mode_ == kClient ? listSky_ : 0; }
     // The banned addresses (a server's; the game keeps them in its settings, so they are not part of what a new session forgets).
     void ClearBans() { banCount_ = 0; }
     bool AddBan(uint32_t ip) {
@@ -1314,7 +1406,7 @@ public:
     }
     // What the list of players says about player `n` (this game's own number too). False: he is not in the session.
     bool Line(int n, uint32_t now, PlayerLine* out) const {
-        *out = PlayerLine{-1, -1, -1, false, false};
+        *out = PlayerLine{-1, -1, -1, false, false, 0, 0};
         if (mode_ == kIdle || n < 0 || n >= kMaxPlayers || (n != me_ && !Heard(n))) return false;
         if (mode_ == kHost) {
             if (n) {
@@ -1324,6 +1416,8 @@ public:
             out->minutes = (int)((now - since_[n]) / 60000u);
             out->admin = n == 0 || admin_[n];
             out->muted = silenced_[n];
+            out->wins = wins_[n];
+            out->falls = falls_[n];
             return true;
         }
         out->admin = n == 0;
@@ -1341,6 +1435,8 @@ public:
             out->ping = out->loss = -1;  // the server has no way to itself; the caller's own way to it stands in the caller's line
         }
         out->minutes = listMinutes_[n];
+        out->wins = wins_[n];
+        out->falls = falls_[n];
         return true;
     }
     bool HelloSent() const { return helloSent_; }
@@ -1372,6 +1468,7 @@ public:
         else if (head.mark == kChatMark) OnChat(data, size, ip, port, now);
         else if (head.mark == kAdminMark) OnAdmin(data, size, ip, port, now);
         else if (head.mark == kListMark) OnList(data, size, ip, port, now);
+        else if (head.mark == kHitMark) OnHit(data, size, ip, port, now);
         else if (head.mark == kStateMark) OnState(data, size, ip, port, now, clock);
     }
 
@@ -1385,6 +1482,8 @@ public:
         }
         WireState p = {};
         ToWire(mine, &p);
+        own_ = mine;  // (a server measures from here how far its own player can reach)
+        ownSent_ = true;
         p.seq = ++seqOut_;
         p.time = clock;
         CleanCopy(p.nick, nick, 16);
@@ -1451,11 +1550,12 @@ public:
                         Send(&c, sizeof c, serverIp_, serverPort_);
                     }
                 }
+        if (HaveTarget()) SendHits(now);
         if (mode_ == kHost && (listNow_ || now - listAt_ >= kListEveryMs)) SendList(now);
         if (mode_ == kClient && ask_.left && (int32_t)(now - ask_.next) >= 0) {
             --ask_.left;
             ask_.next = now + 150;
-            const WireAdmin a = {kAdminMark, kVersion, ask_.act, ask_.target, theirs_[0], ask_.id, 0};
+            const WireAdmin a = {kAdminMark, kVersion, ask_.act, ask_.target, theirs_[0], ask_.id, ask_.value};
             Send(&a, sizeof a, serverIp_, serverPort_);
         }
         if (mode_ == kClient && helloSent_ && !view_[0].heard && !told_[0] && !noAnswerSaid_ && (int32_t)(now - joinAt_) > (int32_t)kNoAnswerMs) {
@@ -1507,7 +1607,7 @@ public:
     }
 
 private:
-    static constexpr int kEvents = 16, kSeen = 24;
+    static constexpr int kEvents = 16, kSeen = 24, kHitSeen = 48, kHitsOut = 16;
     struct Out {
         uint32_t id;
         int left;
@@ -1569,6 +1669,9 @@ private:
             acts_[n].Reset();
             actData_[n].Reset();
             admin_[n] = silenced_[n] = false;
+            hits_[n].Reset();
+            hitData_[n].Reset();
+            ClearScore(n);
             since_[n] = now;
             actSeen_[n] = 0;
             listPing_[n] = 0xFFFFu;
@@ -1577,6 +1680,12 @@ private:
             held_[n].ip = 0;
         }
         locked_ = listLocked_ = haveList_ = listNow_ = false;
+        fire_ = listFire_ = ownSent_ = false;
+        dayId_ = listDayId_ = sky_ = listSky_ = 0;
+        dayMinute_ = 0;
+        for (HitOut& o : hitOut_) o.left = 0;
+        for (uint32_t& id : hitSeen_) id = 0;
+        hitSeenAt_ = 0;
         listAt_ = now;
         ask_.left = 0;
         linesAll_.Reset();
@@ -1625,6 +1734,7 @@ private:
             roster_.Free(n);
             theirs_[n] = 0;
             admin_[n] = silenced_[n] = false;  // (the right was his, not the place's)
+            ClearScore(n);
         }
     }
     // A caller lost its server: nobody is heard any more. It keeps calling the server's address. (Its player has just been told
@@ -1664,13 +1774,19 @@ private:
         return false;
     }
     // The one place where an act is done, for the server's own player (by = 0) and for an administrator among the callers.
-    ActResult DoAct(int by, uint8_t act, int target, uint32_t now) {
+    ActResult DoAct(int by, uint8_t act, int target, uint32_t value, uint32_t now) {
         if (mode_ != kHost || by < 0 || by >= kMaxPlayers || (by && !admin_[by])) return kActNoRight;
-        if (act == kActLock || act == kActUnlock) {
+        if (act < kActKick || act > kActWeather || !ActValueOk(act, value)) return kActNoRight;
+        if (!ActOnPlayer(act)) {
             target = 0;
-            locked_ = act == kActLock;
+            if (act == kActLock || act == kActUnlock) locked_ = act == kActLock;
+            if (act == kActFireOn || act == kActFireOff) fire_ = act == kActFireOn;
+            if (act == kActTime && value < kTimeStop) {
+                dayMinute_ = (uint16_t)value;
+                if (!++dayId_) dayId_ = 1;  // (0 = never set)
+            }
+            if (act == kActWeather) sky_ = (uint8_t)(value & 3u);
         } else {
-            if (act < kActKick || act > kActUnmute) return kActNoRight;
             if (target == 0 || target == by) return kActProtected;
             if (!roster_.Used(target) || !told_[target]) return kActNoPlayer;
             if (by && admin_[target]) return kActProtected;
@@ -1678,7 +1794,7 @@ private:
         NetEvent& e = Push(NetEvent::kAct);
         e.who = by;
         e.a = act;
-        e.b = target;
+        e.b = ActOnPlayer(act) ? target : (int)value;
         if (target) {
             NameOf(target, e.name);
             e.ip = seatIp_[target];
@@ -1701,7 +1817,7 @@ private:
         if (a.id == actSeen_[who] || !admin_[who]) return;
         if (!acts_[who].Take(now, kActsMilli, kActsBurst)) return;
         actSeen_[who] = a.id;
-        DoAct(who, a.act, a.target < kMaxPlayers ? a.target : 0, now);
+        DoAct(who, a.act, a.target < kMaxPlayers ? a.target : 0, a.value, now);
     }
     void SendList(uint32_t now) {
         listAt_ = now;
@@ -1710,12 +1826,18 @@ private:
         l.mark = kListMark;
         l.version = kVersion;
         l.locked = locked_ ? 1 : 0;
+        l.fire = fire_ ? 1 : 0;
+        l.dayId = dayId_;
+        l.minute = dayMinute_;
+        l.weather = sky_;
         for (int n = 0; n < kMaxPlayers; ++n) {
             PlayerLine line;
             const bool here = Line(n, now, &line);
             l.ping[n] = (uint16_t)(here && line.ping >= 0 ? line.ping : 0xFFFF);
             l.minutes[n] = (uint16_t)(here && line.minutes < 0xFFFF ? line.minutes : 0);
             l.loss[n] = (uint8_t)(here && line.loss > 0 ? line.loss : 0);
+            l.wins[n] = (uint8_t)(here ? line.wins : 0);
+            l.falls[n] = (uint8_t)(here ? line.falls : 0);
             l.flags[n] = (uint8_t)(here ? (line.admin ? kIsAdmin : 0) | (line.muted ? kIsMuted : 0) : 0);
         }
         for (int n = 1; n < kMaxPlayers; ++n)
@@ -1728,7 +1850,7 @@ private:
         WireList l;
         if (!As(data, size, &l) || !FromServer(ip, port) || l.key != mine_) return;
         if (!acts_[0].Take(now, kActDataMilli, kActDataBurst)) return;
-        const bool was = AmAdmin();
+        const bool was = AmAdmin(), first = !haveList_;
         haveList_ = true;
         listAt_ = now;
         listLocked_ = l.locked == 1;
@@ -1737,8 +1859,158 @@ private:
             listMinutes_[n] = l.minutes[n];
             listLoss_[n] = l.loss[n] <= 100 ? l.loss[n] : (uint8_t)100;
             listFlags_[n] = l.flags[n] & (kIsAdmin | kIsMuted);
+            wins_[n] = l.wins[n];
+            falls_[n] = l.falls[n];
+        }
+        if (listFire_ != (l.fire == 1)) {
+            listFire_ = l.fire == 1;
+            Push(NetEvent::kFire).a = listFire_ ? 1 : 0;
+        }
+        // (a time set before this game came is not set again: the server's clock is what everybody follows)
+        if (l.dayId != listDayId_ && !first && l.minute < kTimeStop && days_.Take(now, kDaysMilli, kDaysBurst)) Push(NetEvent::kDaySet).a = l.minute;
+        listDayId_ = l.dayId;
+        if (l.weather <= 3 && l.weather != listSky_ && days_.Take(now, kDaysMilli, kDaysBurst)) {
+            listSky_ = l.weather;
+            Push(NetEvent::kSky).a = listSky_;
         }
         if (AmAdmin() != was) Push(NetEvent::kRights).a = was ? 0 : 1;
+    }
+
+    // ---- hits
+    static bool HitShape(int item, int rays) { return (item == 0 || WeaponItem(item)) && rays >= 1 && rays <= kMaxRays; }
+    void ClearScore(int n) {
+        wins_[n] = falls_[n] = 0;
+        downAt_[n] = 0;
+        downYet_[n] = false;
+        for (int k = 0; k < kMaxPlayers; ++k) hitYet_[n][k] = hitYet_[k][n] = false;
+    }
+    // Goes out to the players in `to` (a caller: to its server), three times over. False: no room, which takes sixteen hits
+    // within an eighth of a second.
+    bool Queue(const WireHit& h, uint8_t to, uint32_t now) {
+        for (HitOut& o : hitOut_)
+            if (!o.left) {
+                o.hit = h;
+                o.hit.mark = kHitMark;
+                o.hit.version = kVersion;
+                o.to = to;
+                o.left = kHitCopies;
+                o.next = now;
+                return true;
+            }
+        return false;
+    }
+    void SendHits(uint32_t now) {
+        for (HitOut& o : hitOut_) {
+            if (!o.left || (int32_t)(now - o.next) < 0) continue;
+            --o.left;
+            o.next = now + kHitGapMs;
+            WireHit h = o.hit;
+            if (mode_ == kClient) {
+                h.key = theirs_[0];
+                Send(&h, sizeof h, serverIp_, serverPort_);
+                continue;
+            }
+            for (int n = 1; n < kMaxPlayers; ++n)
+                if ((o.to & (1u << n)) && roster_.Used(n)) {
+                    h.key = theirs_[n];
+                    Send(&h, sizeof h, seatIp_[n], seatPort_[n]);
+                }
+        }
+    }
+    bool HitSeen(uint32_t id) const {
+        for (uint32_t s : hitSeen_)
+            if (s == id) return true;
+        return false;
+    }
+    const NetPeerState* Stand(int n) const { return n ? (Heard(n) ? &view_[n].last : nullptr) : ownSent_ ? &own_ : nullptr; }
+    // The server's judgement of one hit: `by` can reach the one he says he hit. It is remembered for the count of the fights.
+    bool HitAllowed(int by, const WireHit& h, uint32_t now) {
+        const int n = h.who;
+        if (!fire_ || n >= kMaxPlayers || n == by || !HitShape(h.item, h.count)) return false;
+        const NetPeerState *a = Stand(by), *b = Stand(n);
+        if (!a || !b || a->paused || b->paused || a->inCar || b->inCar || a->passenger || b->passenger || !SamePlace(a->zone, b->zone)) return false;
+        const float dx = a->pos[0] - b->pos[0], dy = a->pos[1] - b->pos[1], dz = a->pos[2] - b->pos[2], reach = HitReach(h.item);
+        if (!(dx * dx + dy * dy + dz * dz <= reach * reach)) return false;
+        hitAt_[n][by] = now;
+        hitYet_[n][by] = true;
+        return true;
+    }
+    // Player `n` says he was beaten. The server believes it when the one he names hit him in the last ten seconds.
+    void CountDown(int n, const WireHit& h, uint32_t now) {
+        const int by = h.by;
+        if (!fire_ || by >= kMaxPlayers || by == n || !hitYet_[n][by] || now - hitAt_[n][by] > kDownMemoryMs) return;
+        if (downYet_[n] && now - downAt_[n] < kDownGapMs) return;
+        downYet_[n] = true;
+        downAt_[n] = now;
+        for (int k = 0; k < kMaxPlayers; ++k) hitYet_[n][k] = false;
+        if (falls_[n] < 255) ++falls_[n];
+        if (wins_[by] < 255) ++wins_[by];
+        listNow_ = true;
+        WireHit out = {};
+        out.kind = kHitDown;
+        out.who = (uint8_t)n;
+        out.by = (uint8_t)by;
+        out.id = mixer_.NonZero();
+        Queue(out, 0x0E, now);
+        TellDown(n, by);
+    }
+    void TellDown(int n, int by) {
+        NetEvent& e = Push(NetEvent::kDown);
+        e.who = n;
+        e.a = by;
+        if (n != me_) NameOf(n, e.name);
+    }
+    void OnHit(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
+        WireHit h;
+        if (mode_ == kIdle || !As(data, size, &h) || !h.id || (h.kind != kHitOne && h.kind != kHitDown)) return;
+        int from = 0;
+        if (mode_ == kHost) {
+            from = roster_.Find(ip, port);
+            if (!from || h.key != KeyFor(ip, port)) return;
+        } else if (!FromServer(ip, port) || h.key != mine_) {
+            return;
+        }
+        const uint32_t many = mode_ == kHost ? 1u : 3u;
+        if (!hitData_[from].Take(now, kHitDataMilli * many, kHitDataBurst * many)) {
+            ++dropped_[from];
+            return;
+        }
+        if (HitSeen(h.id)) return;
+        if (!hits_[from].Take(now, kHitsMilli * many, kHitsBurst * many)) return;
+        hitSeen_[hitSeenAt_++ % kHitSeen] = h.id;
+        if (mode_ == kHost) {  // whose datagram it is says the address, not the datagram
+            if (h.kind == kHitDown) {
+                CountDown(from, h, now);
+                return;
+            }
+            if (!HitAllowed(from, h, now)) return;
+            if (h.who == 0) {
+                TellHit(from, h);
+                return;
+            }
+            WireHit out = {};
+            out.kind = kHitOne;
+            out.who = h.who;
+            out.by = (uint8_t)from;
+            out.item = h.item;
+            out.count = h.count;
+            out.id = mixer_.NonZero();
+            Queue(out, (uint8_t)(1u << h.who), now);
+            return;
+        }
+        if (h.who >= kMaxPlayers || h.by >= kMaxPlayers || h.who == h.by) return;
+        if (h.kind == kHitDown) {
+            TellDown(h.who, h.by);
+            return;
+        }
+        if (!listFire_ || h.who != me_ || !Heard(h.by) || !HitShape(h.item, h.count)) return;
+        TellHit(h.by, h);
+    }
+    void TellHit(int by, const WireHit& h) {
+        NetEvent& e = Push(NetEvent::kHit);
+        e.who = by;
+        e.a = h.item;
+        e.b = h.count;
     }
 
     void OnQuery(const void* data, int size, uint32_t ip, uint16_t port, uint32_t now) {
@@ -1906,6 +2178,8 @@ private:
                 admin_[who] = false;
                 if (!moved) silenced_[who] = false;
                 actSeen_[who] = 0;
+                hits_[who].Reset();
+                hitData_[who].Reset();
                 seatIp_[who] = ip;
                 seatPort_[who] = port;
                 view_[who].Reset();
@@ -2019,12 +2293,31 @@ private:
     struct {
         uint8_t act, target;
         int left;
-        uint32_t id, next;
+        uint32_t id, next, value;
     } ask_;                           // a caller: the act that goes out
     bool haveList_, listLocked_, listNow_;
     uint32_t listAt_;                 // a server: when the list last went out; a caller: when it came
     uint16_t listPing_[kMaxPlayers], listMinutes_[kMaxPlayers];
     uint8_t listLoss_[kMaxPlayers], listFlags_[kMaxPlayers];
+    // the fights
+    struct HitOut {
+        WireHit hit;
+        uint8_t to;                   // a server: bit n = goes to player n
+        int left;
+        uint32_t next;
+    } hitOut_[kHitsOut];
+    Meter hits_[kMaxPlayers], hitData_[kMaxPlayers], days_;
+    uint32_t hitSeen_[kHitSeen], hitSeenAt_;
+    bool fire_, listFire_, ownSent_;
+    NetPeerState own_;                // this game's York as he last went out
+    uint32_t hitAt_[kMaxPlayers][kMaxPlayers];  // [n][by]: when `by` last hit player n
+    bool hitYet_[kMaxPlayers][kMaxPlayers];
+    uint32_t downAt_[kMaxPlayers];
+    bool downYet_[kMaxPlayers];
+    uint8_t wins_[kMaxPlayers], falls_[kMaxPlayers];
+    // the time and the weather an administrator chose
+    uint8_t dayId_, listDayId_, sky_, listSky_;
+    uint16_t dayMinute_;
     NetEvent events_[kEvents], spare_;
     int eventHead_, eventCount_;
     uint32_t bytesOut_;
