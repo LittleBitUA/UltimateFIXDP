@@ -166,7 +166,15 @@ $(OUT)/netbot.exe: tools/netbot.cpp tools/nettrail.h src/netplay.h src/netproto.
 	@mkdir -p $(OUT)
 	$(CROSS)g++ -std=c++17 -O2 -Wall -Wextra -static -s -o $@ tools/netbot.cpp -lws2_32
 
-test: test-netproto test-netstory test-netplay test-netfoe test-netbody
+test: test-netproto test-netstory test-netplay test-netfoe test-netbody test-narrow
+# A number too wide for its field of a message is cut off without a word: the doors' numbers were lost that way for two builds.
+# The compiler says nothing of a 16-bit number shifted out of its own width, so those are looked for in the text.
+test-narrow: $(OUT)/narrow
+$(OUT)/narrow: $(wildcard src/modules/net_*.cpp) $(wildcard src/*.h src/modules/*.h) Makefile
+	@mkdir -p $(OUT)
+	@! grep -nE '\.a = .*<< *(16|24)' $(wildcard src/modules/net_*.cpp) src/netstory.h src/netplay.h
+	@printf '%s\n' $(wildcard src/modules/net_*.cpp) | xargs -P 5 -n 1 sh -c '$(CXX) $(CXXFLAGS) -Wconversion -Werror=conversion -c -o /dev/null $$0' && echo "narrow: no number is cut off in the multiplayer's messages"
+	@touch $@
 test-netbody: $(OUT)/test_netbody
 	$(OUT)/test_netbody
 $(OUT)/test_netbody: tests/test_netbody.cpp src/netbody.h

@@ -93,7 +93,7 @@ g_offset	rec_offset	size	count	type	name	confidence	evidence
 0xCDD80	0x41818	0x4	28	u32[28]	event core snapshot (core +8..+0x24 and +0xA0..+0xEC), written at each save	confirmed	00430a10 0072a470 004309b0
 0xCDDF0	0x41888	0x4	128	u16[2][128]	once-only list kind 0: pairs (script number, event id)	confirmed	00453270
 0xCDFF0	0x41A88	0x4	128	u16[2][128]	once-only list kind 1	confirmed	00453270
-0xCE1F0	0x41C88	0x4	128	u16[2][128]	once-only list kind 2: resume points already saved (opcode C2)	confirmed	00453270 00430660
+0xCE1F0	0x41C88	0x4	128	u16[2][128]	once-only list kind 2: resume points already saved (opcode CD)	confirmed	00453270 00430660
 0xCE3F0	0x41E88	0x4	128	u16[2][128]	once-only list kind 3	likely	00453270
 0xCE5F0	0x42088	0x2	1	i16	current music track number (sound manager)	likely	0046deb0 0046ea70 00438aa0
 0xCE5F8	0x42090	0x4	128	u16[2][128]	pair list (add 0044f720, test 0044f760)	confirmed	0044f720 0044f760
