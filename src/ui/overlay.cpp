@@ -154,12 +154,35 @@ bool OwnScript(const wchar_t* text, int len) {
     return true;
 }
 
+// Text is drawn by GDI four times as big and averaged down. At the real size GDI smooths letters in one direction only and pulls
+// their stems to whole pixels, so round letters come out in steps and the gaps between letters uneven (seen by the user in test45).
+constexpr int kFine = 4;
+
+// The size is trimmed by up to half a pixel of the small letters' height, so that their tops lie on a pixel's edge as the baseline
+// does (MakeText): those two lines are what makes small text look sharp.
+int FinePx(HDC dc, int px, int weight) {
+    const int fine = px * kFine;
+    if (px < 8 || px > 48) return fine;
+    HFONT font = MakeWeight(dc, fine, weight);
+    if (!font) return fine;
+    HGDIOBJ old = SelectObject(dc, font);
+    GLYPHMETRICS gm;
+    const MAT2 same = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    const DWORD got = GetGlyphOutlineW(dc, L'x', GGO_METRICS, &gm, 0, nullptr, &same);
+    SelectObject(dc, old);
+    DeleteObject(font);
+    const int tall = got == GDI_ERROR ? 0 : (int)gm.gmBlackBoxY;
+    if (tall < 4 * kFine || tall > fine) return fine;
+    const int want = (tall + kFine / 2) / kFine * kFine;
+    return (fine * want + tall / 2) / tall;
+}
+
 // The font is never left selected in the DC, so an old one can be deleted when the table is full.
 HFONT FontFor(int px, int weight) {
     for (int i = 0; i < g_fontCount; ++i)
         if (g_fonts[i].px == px && g_fonts[i].weight == weight) return g_fonts[i].font;
     HDC dc = TextDc();
-    HFONT font = dc ? MakeWeight(dc, px, weight) : nullptr;
+    HFONT font = dc ? MakeWeight(dc, FinePx(dc, px, weight), weight) : nullptr;  // (kFine times the size)
     if (!font) return nullptr;
     int slot = g_fontCount < kMaxFonts ? g_fontCount++ : kMaxFonts - 1;
     if (slot == kMaxFonts - 1 && g_fonts[slot].font) DeleteObject(g_fonts[slot].font);
@@ -199,13 +222,16 @@ TextEntry* MakeText(const wchar_t* text, int len, u32 hash, int px, int weight) 
     HGDIOBJ oldFont = SelectObject(dc, font);
     SIZE size;
     GetTextExtentPoint32W(dc, text, len, &size);
-    int w = size.cx + 4, h = size.cy + 4;
+    TEXTMETRICW tm;
+    const int ascent = GetTextMetricsW(dc, &tm) ? (int)tm.tmAscent : 0;
+    const int down = (kFine - ascent % kFine) % kFine;  // the baseline on a pixel's edge
+    int w = (size.cx + kFine - 1) / kFine + 4, h = (size.cy + down + kFine - 1) / kFine + 4;
 
     BITMAPINFO bi;
     ZeroMemory(&bi, sizeof(bi));
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;  // top-down
+    bi.bmiHeader.biWidth = w * kFine;
+    bi.bmiHeader.biHeight = -h * kFine;  // top-down
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
@@ -214,10 +240,10 @@ TextEntry* MakeText(const wchar_t* text, int len, u32 hash, int px, int weight) 
     TextEntry* result = nullptr;
     if (bmp && bits) {
         HGDIOBJ oldBmp = SelectObject(dc, bmp);
-        ZeroMemory(bits, (size_t)w * h * 4);
+        ZeroMemory(bits, (size_t)w * h * 4 * kFine * kFine);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(255, 255, 255));
-        TextOutW(dc, 2, 2, text, len);
+        TextOutW(dc, 2 * kFine, 2 * kFine + down, text, len);
         GdiFlush();
 
         typedef HRESULT(WINAPI * CreateTextureFn)(void*, UINT, UINT, UINT, DWORD, DWORD, DWORD, void**, void*);
@@ -233,7 +259,12 @@ TextEntry* MakeText(const wchar_t* text, int len, u32 hash, int px, int weight) 
                 for (int y = 0; y < h; ++y) {
                     u32* dst = (u32*)((u8*)lr.bits + (size_t)y * lr.pitch);
                     for (int x = 0; x < w; ++x) {
-                        u32 a = src[y * w + x] & 0xFF;  // grey text on black: any channel is the coverage
+                        u32 a = 0;  // grey text on black: any channel is the coverage
+                        for (int j = 0; j < kFine; ++j) {
+                            const u32* row = src + (size_t)(y * kFine + j) * (w * kFine) + x * kFine;
+                            for (int i = 0; i < kFine; ++i) a += row[i] & 0xFF;
+                        }
+                        a = (a + kFine * kFine / 2) / (kFine * kFine);
                         dst[x] = (a << 24) | 0x00FFFFFF;
                     }
                 }
@@ -922,7 +953,7 @@ int TextFit(const wchar_t* text, int length, float maxWidth, int px, int weight)
     HGDIOBJ old = SelectObject(dc, font);
     int fit = 0;
     SIZE size;
-    int room = (int)(maxWidth * ScaleX());
+    int room = (int)(maxWidth * ScaleX()) * kFine;  // (the font is kFine times the size)
     if (!GetTextExtentExPointW(dc, text, length, room > 0 ? room : 0, &fit, nullptr, &size)) fit = length;
     SelectObject(dc, old);
     return fit;

@@ -3957,18 +3957,41 @@ void DrawSearch() {
 }
 
 // ---- the pages of their own ------------------------------------------------------------------------------------------------
-float g_frameMs = 0;            // the time of a frame, smoothed, for the home page
-int g_frameCount = 0;
+float g_frameMs = 0;            // the time of a frame, over the last half a second, for the home page
 DWORD g_aboutDrawnAt = 0;  // the home or the About page was drawn in the last frames: F9 there updates
 
+// Counted anew every half a second. (A running average kept the slow first frames of the game, and of a page whose pictures were
+// just read, for a long while: the home page said 4 fps.)
 void FrameClock() {
     static u64 last = 0;
+    static float sum = 0.f;
+    static int frames = 0;
+    // what the menu itself costs, for a log: the time of a frame before it was opened and two seconds after
+    static float before = 0.f;
+    static DWORD openAt = 0;
+    static bool was = false;
+    static int said = 0;
     const u64 now = TickNow();
     if (last) {
         const float ms = (float)TickMicros(last, now) / 1000.f;
-        if (ms < 1000.f) g_frameMs = g_frameCount++ ? g_frameMs * 0.95f + ms * 0.05f : ms;
+        if (ms < 1000.f) sum += ms, ++frames;
+        else sum = 0.f, frames = 0;
+        if (sum >= 500.f) {
+            g_frameMs = sum / (float)frames;
+            sum = 0.f;
+            frames = 0;
+        }
     }
     last = now;
+    if (g_open != was) {
+        was = g_open;
+        before = g_frameMs;
+        openAt = g_open ? StampNow() : 0;
+    }
+    if (openAt && GetTickCount() - openAt > 2000) {
+        openAt = 0;
+        if (said++ < 8) Log("menu: a frame took %d us before it was opened, %d us with it open", (int)(before * 1000.f), (int)(g_frameMs * 1000.f));
+    }
 }
 
 // A newer release and F9, the download, or a failure: a line of text, or false when there is nothing to say.
@@ -4449,18 +4472,19 @@ u32 Dark(float a) {
     a = a * (float)g_cfg.menuOpacity / 80.f;
     return Alpha(kBg, (u32)((a > 0.97f ? 0.97f : a) * 255.f));
 }
+constexpr float kFarDark = 0.62f;  // the right side: the whole game is dark, yet a changed colour can still be seen there
 void DrawGround() {
     const Page& pg = g_pages[g_page];
     if (g_choosing) {
         FillRect(0, 0, 1280, 720, Dark(0.05f));
     } else if (g_page == kHome) {
         FillGradient(0, 0, 486, 720, Dark(0.92f), Dark(0.8f), true);
-        FillGradient(486, 0, 359, 720, Dark(0.8f), Dark(0.1f), true);
-        FillRect(845, 0, 435, 720, Dark(0.1f));
+        FillGradient(486, 0, 359, 720, Dark(0.8f), Dark(kFarDark), true);
+        FillRect(845, 0, 435, 720, Dark(kFarDark));
     } else if (!pg.about || g_page == kMods || g_page == kModsAdd || SectionOf(g_page) == SectionOf(kNetLobby)) {
         FillGradient(0, 0, 640, 720, Dark(0.94f), Dark(0.88f), true);
-        FillGradient(640, 0, 282, 720, Dark(0.88f), Dark(0.3f), true);
-        FillGradient(922, 0, 358, 720, Dark(0.3f), Dark(0.12f), true);
+        FillGradient(640, 0, 282, 720, Dark(0.88f), Dark(kFarDark), true);
+        FillRect(922, 0, 358, 720, Dark(kFarDark));
     } else {
         FillRect(0, 0, 1280, 720, Dark(0.8f));
     }
