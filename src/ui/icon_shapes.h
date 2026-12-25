@@ -5,7 +5,7 @@
 namespace ufx {
 namespace ui {
 
-enum Icon { kIconSearch, kIconLeft, kIconRight, kIconArrow, kIconCheck, kIconClose, kIconUp, kIconDown };
+enum Icon { kIconSearch, kIconLeft, kIconRight, kIconArrow, kIconCheck, kIconClose, kIconUp, kIconDown, kIconBox, kIconCar };
 
 inline float IconRoot(float v) {
     float r;
@@ -31,6 +31,20 @@ inline float IconCoverage(int icon, int size, int px, int py) {
     static const IconStroke close[] = {{0.12f, 0.12f, 0.88f, 0.88f}, {0.88f, 0.12f, 0.12f, 0.88f}};
     static const IconStroke up[] = {{0.08f, 0.68f, 0.50f, 0.30f}, {0.50f, 0.30f, 0.92f, 0.68f}};
     static const IconStroke down[] = {{0.08f, 0.32f, 0.50f, 0.70f}, {0.50f, 0.70f, 0.92f, 0.32f}};
+    static const IconStroke box[] = {{0.50f, 0.05f, 0.90f, 0.27f}, {0.90f, 0.27f, 0.90f, 0.73f}, {0.90f, 0.73f, 0.50f, 0.95f},
+                                     {0.50f, 0.95f, 0.10f, 0.73f}, {0.10f, 0.73f, 0.10f, 0.27f}, {0.10f, 0.27f, 0.50f, 0.05f},
+                                     {0.10f, 0.27f, 0.50f, 0.49f}, {0.50f, 0.49f, 0.90f, 0.27f}, {0.50f, 0.49f, 0.50f, 0.95f}};
+    static const IconStroke car[] = {{0.040f, 0.720f, 0.040f, 0.520f}, {0.040f, 0.520f, 0.200f, 0.460f}, {0.200f, 0.460f, 0.330f, 0.240f},
+                                     {0.330f, 0.240f, 0.680f, 0.240f}, {0.680f, 0.240f, 0.830f, 0.460f}, {0.830f, 0.460f, 0.960f, 0.520f},
+                                     {0.960f, 0.520f, 0.960f, 0.720f}, {0.200f, 0.460f, 0.830f, 0.460f}, {0.510f, 0.240f, 0.510f, 0.460f},
+                                     {0.040f, 0.720f, 0.160f, 0.720f}, {0.370f, 0.720f, 0.630f, 0.720f}, {0.840f, 0.720f, 0.960f, 0.720f},
+                                     {0.370f, 0.720f, 0.350f, 0.782f}, {0.350f, 0.782f, 0.297f, 0.820f}, {0.297f, 0.820f, 0.233f, 0.820f},
+                                     {0.233f, 0.820f, 0.180f, 0.782f}, {0.180f, 0.782f, 0.160f, 0.720f}, {0.160f, 0.720f, 0.180f, 0.658f},
+                                     {0.180f, 0.658f, 0.233f, 0.620f}, {0.233f, 0.620f, 0.297f, 0.620f}, {0.297f, 0.620f, 0.350f, 0.658f},
+                                     {0.350f, 0.658f, 0.370f, 0.720f}, {0.840f, 0.720f, 0.820f, 0.782f}, {0.820f, 0.782f, 0.767f, 0.820f},
+                                     {0.767f, 0.820f, 0.703f, 0.820f}, {0.703f, 0.820f, 0.650f, 0.782f}, {0.650f, 0.782f, 0.630f, 0.720f},
+                                     {0.630f, 0.720f, 0.650f, 0.658f}, {0.650f, 0.658f, 0.703f, 0.620f}, {0.703f, 0.620f, 0.767f, 0.620f},
+                                     {0.767f, 0.620f, 0.820f, 0.658f}, {0.820f, 0.658f, 0.840f, 0.720f}};
     const IconStroke* s = search;
     int n = 1;
     float width = 0.105f;  // of the size
@@ -42,6 +56,8 @@ inline float IconCoverage(int icon, int size, int px, int py) {
         case kIconClose: s = close, n = 2, width = 0.12f; break;
         case kIconUp: s = up, n = 2, width = 0.14f; break;
         case kIconDown: s = down, n = 2, width = 0.14f; break;
+        case kIconBox: s = box, n = 9, width = 0.065f; break;
+        case kIconCar: s = car, n = (int)(sizeof car / sizeof car[0]), width = 0.065f; break;
     }
     const float x = ((float)px + 0.5f) / (float)size, y = ((float)py + 0.5f) / (float)size;
     float best = 9.f;

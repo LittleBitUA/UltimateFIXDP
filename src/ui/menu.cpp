@@ -4094,8 +4094,7 @@ void DrawHome(int context) {
         if (ModAt(i)->enabled) ++on;
     wsprintfW(line, en ? L"%d of %d on" : L"Увімкнено %d з %d", on, ModCount());
     Tile(en ? L"Mods" : L"Моди", line, 56 + 592, y, w, th, nullptr, 0, 0, 28, 15, 16, 12, GoPage, kMods);
-    wsprintfW(line, L"%d", ModCount());
-    DrawText(line, 56 + 592 + 14, y + 2, kWhite, 72, kHeavy);
+    DrawIcon(kIconBox, 56 + 592 + 16, y + 16, 60, kWhite);
     Tile(en ? L"Residents" : L"Жителі", en ? L"Who is where, and what is next" : L"Хто де зараз і куди піде", 56 + 888, y, w, th, L"diner.jpg", 0.5f, 0.5f, 28, 15, 16, 12, GoPage, kGuideResidents);
 }
 
@@ -4107,9 +4106,10 @@ void DrawTools(int context) {
          56, 172, 2 * w + 16, 264, L"emily.jpg", 0.5f, 0.08f, 44, 17, 20, 16, GoPhoto, 0);
     Tile(en ? L"Guide" : L"Довідник", en ? L"The residents' timetable, the episode and the quests" : L"Розклад жителів, епізод і завдання", 56 + 2 * (w + 16), 172, w, 264, L"diner.jpg", 0.12f, 0.5f, 32, 16, 20, 16,
          GoPage, kGuideResidents);
-    Tile(en ? L"Quest editor" : L"Редактор квестів", en ? L"Quests of your own, tried in the game" : L"Власні квести й перевірка їх у грі", 56, 452, w, 160, nullptr, 0, 0, 32, 16, 20, 16, GoQuests, 0);
-    Tile(en ? L"Cheats" : L"Читкоди", en ? L"Health, flying, money, time and weather" : L"Здоров'я, політ, гроші, час і погода", 56 + w + 16, 452, w, 160, nullptr, 0, 0, 32, 16, 20, 16, GoPage, kCheatPlayer);
+    Tile(en ? L"Quest editor" : L"Редактор квестів", en ? L"Quests of your own, tried in the game" : L"Власні квести й перевірка їх у грі", 56, 452, w, 160, L"quests.jpg", 0.5f, 0.5f, 32, 16, 20, 16, GoQuests, 0);
+    Tile(en ? L"Cheats" : L"Читкоди", en ? L"Health, flying, money, time and weather" : L"Здоров'я, політ, гроші, час і погода", 56 + w + 16, 452, w, 160, L"heroes.jpg", 0.5f, 0.5f, 32, 16, 20, 16, GoPage, kCheatPlayer);
     Tile(en ? L"Items and cars" : L"Предмети й машини", en ? L"Get an item, place a car" : L"Дати предмет, поставити машину", 56 + 2 * (w + 16), 452, w, 160, nullptr, 0, 0, 32, 16, 20, 16, GoPage, kCheatThings);
+    DrawIcon(kIconCar, 56 + 2 * (w + 16) + 20, 456, 72, kWhite);
 }
 
 int g_langScroll = 0;

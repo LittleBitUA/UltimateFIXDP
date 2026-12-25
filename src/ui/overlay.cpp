@@ -1577,7 +1577,7 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     if (!g_cfg.frameStats) return;
     static u64 lastUpdate = 0;
     static wchar_t t[7][32];
-    static int hz = 0;
+    static int hz = 0, fps = 0;
     bool refresh = false;
     LARGE_INTEGER now, freq;
     QueryPerformanceCounter(&now);
@@ -1585,6 +1585,7 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     if (!lastUpdate || (u64)(now.QuadPart - (long long)lastUpdate) > (u64)freq.QuadPart / 2) {
         lastUpdate = (u64)now.QuadPart;
         FmtMs(t[0], totalMs);
+        fps = totalMs > 0.0 ? (int)(1000.0 / totalMs + 0.5) : 0;  // with the times above: the two must agree
         FmtMs(t[1], gameMs);
         FmtMs(t[2], physicsMs);
         FmtMs(t[3], presentMs);
@@ -1618,7 +1619,7 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     wchar_t foot[64];
     const bool en = g_cfg.language == 1;
     const wchar_t* api = g_usingDxvk ? L"DXVK" : g_d3dWrapper ? (en ? L"D3D9 (wrapper)" : L"D3D9 (обгортка)") : L"D3D9";
-    wsprintfW(foot, en ? L"%d FPS   %d Hz   %s" : L"%d FPS   %d Гц   %s", totalMs > 0.0 ? (int)(1000.0 / totalMs + 0.5) : 0, hz, api);
+    wsprintfW(foot, en ? L"%d FPS   %d Hz   %s" : L"%d FPS   %d Гц   %s", fps, hz, api);
     DrawText(foot, x + 8.f * k, y + (6.f + 17.f * 7.f) * k, theme::kFaint, small);
     {   // the computer: processor, video card, memory; a temperature at the right when one is known
         wchar_t line[96], deg[16];
