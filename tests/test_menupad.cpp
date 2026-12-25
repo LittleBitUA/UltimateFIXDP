@@ -166,10 +166,10 @@ int main() {
         CHECK(f.pressed == 0, "the pair does not repeat");
         r.buttons = kXbB | kXbY | kXbLB | kXbRB;
         f = MenuPadUpdate(p, r, 2016);
-        CHECK(f.pressed == (kPadBack | kPadReset | kPadPrevSection | kPadNextSection), "B Y LB RB (%x)", f.pressed);
+        CHECK(f.pressed == (kPadBack | kPadY | kPadPrevSection | kPadNextSection), "B Y LB RB (%x)", f.pressed);
         r.buttons = kXbX;
         f = MenuPadUpdate(p, r, 2032);
-        CHECK(f.pressed == kPadAction, "X (%x)", f.pressed);
+        CHECK(f.pressed == kPadX, "X (%x)", f.pressed);
         f = MenuPadUpdate(p, r, 4000);
         CHECK(f.pressed == 0, "X does not repeat (%x)", f.pressed);
         r.buttons = kXbRS;

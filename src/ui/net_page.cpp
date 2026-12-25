@@ -1,6 +1,6 @@
-// The "Multiplayer" page of the F10 menu: your name, your own server, joining by address, and the list of servers (those of the
-// local network, asked every few seconds while the page is shown, and the addresses joined before). The session itself is
-// modules/net_coop.cpp. Mouse and keyboard; on the pad up/down walk the list and A joins the chosen server.
+// The "Multiplayer" section of the F10 menu, five tabs: the lobby (who plays, your name, your own server and its rules), the
+// servers (those of the local network, asked every few seconds while the tab is shown, and the addresses joined before), the
+// places to go to, the races, and what one player can try alone. The session itself is modules/net_coop.cpp.
 #include "../base.h"
 #include "ui.h"
 #include "theme.h"
@@ -10,11 +10,8 @@ namespace ui {
 namespace {
 
 using namespace theme;
-constexpr float kFieldH = 30, kButtonH = 30, kRowH = 40;
-enum Action { kNone, kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kLeave, kRefresh, kMirror, kRow, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace1, kRace2, kRace3, kRaceStop, kPlace, kPlaceAll, kPlaceDoor, kHostStory, kBotStory, kTwo };
-struct Hit { float x, y, w, h; int action, row; };
-Hit g_hits[64];
-int g_hitCount = 0;
+enum Action { kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kJoinRow, kLeave, kCopy, kRefresh, kMirror, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace, kRaceStop, kPlaceAll, kPlaceDoor, kStory, kBotStory, kTwo, kGoLobby };
+constexpr float kCardX = 824, kCardW = 400;
 
 int g_focus = -1;  // the field that has the keyboard: 0 name of the player, 1 name of the server, 2 address
 bool g_hold = false;  // the key that left a field is still down: the menu must not see it
@@ -23,9 +20,10 @@ wchar_t g_address[24];
 int g_lenNick = 0, g_lenName = 0, g_lenAddress = 0;
 bool g_filled = false;
 DWORD g_drawnAt = 0, g_askedAt = 0;
-int g_sel = 0;
+int g_sel = 0, g_scroll = 0;
 wchar_t g_error[120];
-DWORD g_errorAt = 0;
+DWORD g_errorAt = 0, g_copiedAt = 0;
+bool g_storyWish = true;  // the server that is started next plays the shared story (when the co-op's hooks are in)
 
 struct Row { wchar_t address[24]; NetServer server; bool answered; };
 Row g_rows[20];
@@ -138,82 +136,98 @@ void StartBot(bool car, bool two = false) {
     Log("multiplayer: the stand-in player was started (%s)", two ? "two players: the double and a walker" : car ? "driving a circle" : "the double");
 }
 
-void Do(int action, int row) {
+// This computer's addresses, put on the clipboard for the friend: the text the lobby shows, nothing else.
+void CopyAddress() {
+    wchar_t text[100];
+    if (!NetOwnAddresses(text, 100)) return;
+    const int bytes = (lstrlenW(text) + 1) * (int)sizeof(wchar_t);
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)bytes);
+    if (!memory) return;
+    if (wchar_t* to = (wchar_t*)GlobalLock(memory)) {
+        lstrcpyW(to, text);
+        GlobalUnlock(memory);
+        if (OpenClipboard(GameWindowHandle())) {
+            EmptyClipboard();
+            if (SetClipboardData(CF_UNICODETEXT, memory)) memory = nullptr;  // the clipboard owns it now
+            CloseClipboard();
+        }
+    }
+    if (memory) GlobalFree(memory);
+    else g_copiedAt = GetTickCount();
+}
+
+void PortTaken() { Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini."); }
+
+void Do(int action, bool) {
+    if (action > kFocusAddress) Focus(-1);
     switch (action) {
         case kFocusNick: Focus(0); break;
         case kFocusName: Focus(1); break;
         case kFocusAddress: Focus(2); break;
         case kHost:
-            Focus(-1);
-            if (!NetHostStart()) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
+            if (NetMode() != kNetOff) break;
+            if (!NetHostStart(g_storyWish && NetStoryHooks())) PortTaken();
+            else OpenMenuPage(kNetTabLobby);
             break;
-        case kHostStory:
-            Focus(-1);
-            if (!NetHostStart(true)) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
+        case kStory:
+            if (NetMode() == kNetOff && NetStoryHooks()) g_storyWish = !g_storyWish;
+            else if (!NetStoryHooks()) Error(L"Увімкніть «Кооператив» у «Гра і світ», «Експериментальне», і перезапустіть гру.", L"Turn on Co-op in Game and world, Experimental, and restart the game.");
+            else Error(L"Правило обирають до запуску сервера.", L"This rule is chosen before the server starts.");
             break;
-        case kBotStory: Focus(-1); StartBotHost(true); break;
+        case kFire: if (NetMode() >= kNetHost && NetAmAdmin()) NetAct(NetFire() ? net::kActFireOff : net::kActFireOn, 0); break;
+        case kBotStory: StartBotHost(true); break;
         case kTwo:  // a second window of the game: a real second player, for tests
-            Focus(-1);
-            if (NetMode() == kNetOff && !NetHostStart(NetStoryHooks())) Error(L"Порт зайнятий іншою програмою. Змініть [Coop] NetPort в ini.", L"The port is taken by another program. Change [Coop] NetPort in the ini.");
+            if (NetMode() == kNetOff && !NetHostStart(NetStoryHooks())) PortTaken();
             else if (!TwoStart()) Error(L"Друге вікно не запустилося або вже відкрите.", L"The second window did not start, or it is open already.");
             else CloseMenu();
             break;
-        case kJoinAddress: Join(g_address); break;
-        case kLeave: Focus(-1); NetLeave(); StopBot(); break;
-        case kRace1:
-        case kRace2:
-        case kRace3: Focus(-1); NetAct(net::kActRace, 0, (u32)(action - kRace1 + 1)); break;
-        case kRaceStop: Focus(-1); NetAct(net::kActRace, 0, 0); break;
-        case kFire: Focus(-1); NetAct(NetFire() ? net::kActFireOff : net::kActFireOn, 0); break;
-        case kPlaceAll: Focus(-1); g_placeAll = !g_placeAll; break;
-        case kPlaceDoor: Focus(-1); g_placeDoor = !g_placeDoor; break;
-        case kPlace: {
-            Focus(-1);
-            const u32 value = (u32)row + (g_placeDoor ? net::kOutside : 0u);
-            if (g_placeAll && NetAmAdmin()) NetAct(net::kActGather, 0, value);
-            else NetGoPlace((int)value);
-            CloseMenu();  // (the game stands while the menu is open, and York goes when it runs)
-            break;
-        }
+        case kJoinAddress: if (NetMode() == kNetOff) Join(g_address); break;
+        case kJoinRow: if (NetMode() == kNetOff && g_sel < g_rowCount) Join(g_rows[g_sel].address); break;
+        case kLeave: NetLeave(); StopBot(); break;
+        case kCopy: CopyAddress(); break;
+        case kRaceStop: NetAct(net::kActRace, 0, 0); break;
+        case kPlaceAll: g_placeAll = !g_placeAll; break;
+        case kPlaceDoor: g_placeDoor = !g_placeDoor; break;
         case kRefresh: NetDiscover(); g_askedAt = GetTickCount(); break;
-        case kMirror: Focus(-1); if (g_cfg.netTest) NetMirrorStart(); break;
-        case kBotWalk: Focus(-1); StartBot(false); break;
-        case kBotCar: Focus(-1); StartBot(true); break;
-        case kBotHost: Focus(-1); StartBotHost(); break;
-        case kBotTwo: Focus(-1); StartBot(false, true); break;
-        case kRow:
-            Focus(-1);
-            if (row == g_sel && row < g_rowCount) Join(g_rows[row].address);  // a second click on the chosen row joins
-            g_sel = row;
-            break;
+        case kMirror: if (g_cfg.netTest) NetMirrorStart(); break;
+        case kBotWalk: StartBot(false); break;
+        case kBotCar: StartBot(true); break;
+        case kBotHost: StartBotHost(); break;
+        case kBotTwo: StartBot(false, true); break;
+        case kGoLobby: OpenMenuPage(kNetTabLobby); break;
+        default: break;
     }
 }
-
-void AddHit(float x, float y, float w, float h, int action, int row = 0) {
-    if (g_hitCount < 64) g_hits[g_hitCount++] = {x, y, w, h, action, row};
+void RaceHit(int course, bool) { NetAct(net::kActRace, 0, (u32)course); }
+void PlaceHit(int number, bool) {
+    const u32 value = (u32)number + (g_placeDoor ? net::kOutside : 0u);
+    if (g_placeAll && NetAmAdmin()) NetAct(net::kActGather, 0, value);
+    else NetGoPlace((int)value);
+    CloseMenu();  // (the game stands while the menu is open, and York goes when it runs)
+}
+void RowHit(int row, bool click) {
+    Focus(-1);
+    static DWORD at = 0;
+    const DWORD now = GetTickCount();
+    const bool twice = click && row == g_sel && now - at < 500;
+    at = now;
+    g_sel = row;
+    if (!click || twice) Do(kJoinRow, false);  // Enter, or a double click
 }
 
-float Button(const wchar_t* label, float x, float y, int action, bool primary = false) {
-    const float w = TextWidth(label, 14, kSemibold) + 28;
-    if (primary) FillRound(x, y, w, kButtonH, 7, kAccent);
-    else FillRoundFramed(x, y, w, kButtonH, 7, kSelected, kLine2);
-    DrawText(label, x + 14, y + 6, kText, 14, kSemibold);
-    AddHit(x, y, w, kButtonH, action);
-    return w;
-}
-
+// A field with its label over it, 68 units high in all.
 void Field(const wchar_t* label, const wchar_t* text, const wchar_t* hint, float x, float y, float w, int field, int action) {
-    DrawText(label, x, y, kMuted, 13);
-    const float fy = y + 20;
-    const bool on = g_focus == field;
-    FillRoundFramed(x, fy, w, kFieldH, 7, kRaised, on ? kAccent : kLine2, on ? 2.f : 1.f);
-    if (!text[0] && !on) {
-        DrawFitted(hint, x + 10, fy + 6, kFaint, 14, w - 20);
+    TextMid(label, x, y + 10, kMuted, 15);
+    const float fy = y + 24;
+    const bool typing = g_focus == field, focus = HitAdd(x, fy, w, 44, Do, action);
+    FillRect(x, fy, w, 44, kInput);
+    Outline(x, fy, w, 44, typing || focus ? 2.f : 1.f, typing ? kAccentText : focus ? kLight : kInputLine);
+    if (!text[0] && !typing) {
+        DrawFitted(hint, x + 12, MidY(fy + 22, 17), kFaint, 17, w - 24);
     } else {
-        const float tw = DrawFitted(text, x + 10, fy + 6, kText, 14, w - 24);
-        if (on && (GetTickCount() / 500) & 1) FillRect(x + 11 + tw, fy + 7, 1, 16, kText);
+        const float tw = DrawFitted(text, x + 12, MidY(fy + 22, 17), kText, 17, w - 28);
+        if (typing && (GetTickCount() / 500) & 1) FillRect(x + 14 + tw, fy + 12, 1, 20, kText);
     }
-    AddHit(x, fy, w, kFieldH, action);
 }
 
 // The rows of the list: the servers that answered, then the recent addresses that did not.
@@ -241,6 +255,247 @@ void BuildRows() {
     if (g_sel >= g_rowCount) g_sel = g_rowCount ? g_rowCount - 1 : 0;
 }
 
+bool ScrollRows(int by) {
+    constexpr int shown = 6;
+    const int was = g_scroll;
+    g_scroll += by;
+    if (g_scroll > g_rowCount - shown) g_scroll = g_rowCount - shown;
+    if (g_scroll < 0) g_scroll = 0;
+    return g_scroll != was;
+}
+
+// ---- the lobby ------------------------------------------------------------------------------------------------------
+void PlayerCard(float x, float y, int slot, const wchar_t* name, const wchar_t* sub, bool taken) {
+    constexpr float w = 171, h = 330;
+    if (!taken) {
+        FillRect(x, y, w, h, kWell);
+        DrawFitted(T(L"Вільне місце", L"A free place"), x + 14, MidY(y + h - 24, 16), kMuted, 16, w - 24);
+        return;
+    }
+    MenuPicture(slot ? L"player2.jpg" : L"player1.jpg", x, y, w, h);
+    FillGradient(x, y + h - 124, w, 74, Alpha(kBg, 0), Alpha(kBg, 0xE0), false);
+    FillRect(x, y + h - 50, w, 50, Alpha(kBg, 0xE0));
+    DrawFitted(name, x + 14, MidY(y + h - 45, 20), kText, 20, w - 24, kSemibold);
+    DrawFitted(sub, x + 14, MidY(y + h - 21, 15), 0xFFDADADC, 15, w - 24);
+}
+
+void Lobby() {
+    const int mode = NetMode();
+    const bool story = mode >= kNetHost && (NetStoryOn() || (mode == kNetHost && NetStoryWanted()));
+    NetPlayer players[4];
+    const int count = mode >= kNetHost ? NetPlayers(players, 4) : 0;
+    wchar_t line[200];
+    for (int i = 0; i < 4; ++i) {
+        const float x = 56 + (float)i * 183.f;
+        if (i >= count) {
+            if (i || count) PlayerCard(x, 172, i, L"", L"", false);
+            else PlayerCard(x, 172, 0, g_cfg.netNick[0] ? g_cfg.netNick : L"York", mode == kNetMirror ? T(L"Тест наодинці", L"A test alone") : T(L"Не в мережі", L"Offline"), true);
+            continue;
+        }
+        const NetPlayer& p = players[i];
+        const wchar_t* state = p.paused ? T(L"пауза", L"paused") : p.menu ? T(L"у меню", L"in a menu") : p.inCar ? T(L"за кермом", L"driving") : T(L"у грі", L"playing");
+        if (p.me) lstrcpyW(line, p.number == 0 ? T(L"Господар сервера", L"The server's player") : p.admin ? T(L"Ви, адміністратор", L"You, an administrator") : T(L"Це ви", L"This is you"));
+        else if (p.ping >= 0) wsprintfW(line, T(L"%d мс, %s", L"%d ms, %s"), p.ping, state);
+        else lstrcpyW(line, state);
+        PlayerCard(x, 172, p.me ? 0 : 1, p.nick[0] ? p.nick : L"?", line, true);
+    }
+
+    // how the session stands
+    const wchar_t* more = L"";
+    wchar_t peer[24] = L"?";
+    if (mode == kNetOff) {
+        lstrcpyW(line, T(L"Ви не в мережі.", L"You are offline."));
+        more = T(L"Створіть сервер, і друг підключиться за вашою адресою, або знайдіть чужий на вкладці «Сервери».", L"Start a server and a friend joins by your address, or find another one on the Servers tab.");
+    } else if (mode == kNetMirror) {
+        lstrcpyW(line, T(L"Тест наодинці: друга фігура повторює вас із запізненням 1,5 с.", L"Test for one: the second figure repeats you 1.5 s late."));
+    } else {
+        wchar_t own[100];
+        if (mode == kNetHost && NetOwnAddresses(own, 100)) wsprintfW(line, T(L"Сервер працює. Ваша адреса: %s", L"The server is up. Your address: %s"), own);
+        else if (mode == kNetHost) wsprintfW(line, T(L"Сервер «%s» запущено, порт %d.", L"Server \"%s\" is up, port %d."), g_cfg.netServerName, g_cfg.netPort);
+        else if (NetPeerHeard()) NetPeerText(peer), wsprintfW(line, T(L"Ви на сервері %s.", L"You are on the server %s."), peer);
+        else NetPeerText(peer), wsprintfW(line, T(L"Підключення до %s… Відповіді ще немає.", L"Joining %s… No answer yet."), peer);
+        if (!story) more = T(L"Кожен грає свою гру в спільному місті. Чат на T, гравці на Tab, усі команди: /help у чаті.", L"Everybody plays their own game in a shared town. Chat on T, players on Tab, every command: /help in the chat.");
+        else if (NetStoryLive()) more = T(L"Ви в спільній грі. Зберігає її лише господар сервера. Загубилися: /come у чаті. Чат на T, гравці на Tab.", L"You are in the shared game. Only the server's player saves it. Lost? /come in the chat. Chat on T, players on Tab.");
+        else if (NetStoryAway()) more = T(L"Ви вийшли зі спільної гри. Повернутися можна з головного меню.", L"You left the shared game. The main menu takes you back.");
+        else if (mode == kNetHost) more = T(L"Почніть нову гру або завантажте збереження: усі підуть за вами. Чат на T, гравці на Tab.", L"Start a new game or load a save: everybody comes with you. Chat on T, players on Tab.");
+        else more = T(L"Чекаємо, поки господар сервера почне гру.", L"Waiting for the server's player to start.");
+    }
+    const DWORD now = GetTickCount();
+    const bool error = g_error[0] && now - g_errorAt < 6000;
+    DrawFitted(line, 56, MidY(530, 17), kText, 17, 720, kMedium);
+    const int lines = DrawLines(error ? g_error : more, 56, 543, error ? kError : kMuted, 16, 21, 720, 2, true);
+    float x = 56;
+    const float by = lines > 1 ? 594.f : 582.f;
+    if (mode == kNetOff) {
+        x += Button(T(L"Створити сервер", L"Start a server"), x, by, 0, 44, kButtonRed, Do, kHost) + 12;
+        Button(T(L"Перевірити адресу", L"My address"), x, by, 0, 44, kButtonGrey, Do, kCopy);
+    } else {
+        x += Button(mode == kNetHost ? T(L"Зупинити сервер", L"Stop the server") : T(L"Вийти", L"Leave"), x, by, 0, 44, kButtonRed, Do, kLeave) + 12;
+        if (mode == kNetHost)
+            Button(now - g_copiedAt < 2500 && g_copiedAt ? T(L"Адресу скопійовано", L"Address copied") : T(L"Скопіювати адресу", L"Copy the address"), x, by, 0, 44, kButtonGrey, Do, kCopy);
+    }
+
+    // the server's card
+    const float cx = kCardX + 24, cw = kCardW - 48;
+    const wchar_t* note = !NetStoryHooks() ? T(L"Щоб пройти гру разом, увімкніть «Кооператив» у «Гра і світ», «Експериментальне», і перезапустіть гру. Між іграми йдуть лише числа й текст чату, жодних файлів.",
+                                               L"To play the story together, turn on Co-op in Game and world, Experimental, and restart the game. Only numbers and chat text go between the games, never files.")
+                                           : T(L"Спільна історія ще експеримент: проходити гру разом можна, але не все перевірено. Між іграми йдуть лише числа й текст чату, жодних файлів.",
+                                               L"The shared story is still an experiment: you can play it together, but not everything was checked. Only numbers and chat text go between the games, never files.");
+    const int noteLines = DrawLines(note, 0, 0, 0, 15, 21, cw, 6, false);
+    FillRect(kCardX, 172, kCardW, 324 + 21.f * (float)noteLines, Alpha(kBg, 0xE6));
+    TextMid(T(L"Сервер", L"Server"), cx, 208, kText, 30, kTitle);
+    Field(T(L"Ваше ім'я", L"Your name"), g_cfg.netNick, L"York", cx, 234, cw, 0, kFocusNick);
+    Field(T(L"Назва сервера", L"Server name"), g_cfg.netServerName, L"Greenvale", cx, 312, cw, 1, kFocusName);
+    const bool admin = mode >= kNetHost && NetAmAdmin();
+    FillRect(cx, 390, cw, 1, kHair);
+    SwitchRow(T(L"Спільна історія", L"Shared story"), kCardX + 8, 391, kCardW - 16, 40, mode == kNetOff ? g_storyWish && NetStoryHooks() : story, Do, kStory, mode == kNetOff && NetStoryHooks());
+    FillRect(cx, 432, cw, 1, kHair);
+    SwitchRow(T(L"Вогонь по своїх", L"Friendly fire"), kCardX + 8, 433, kCardW - 16, 40, mode >= kNetHost && !story && NetFire(), Do, kFire, admin && !story);
+    DrawLines(note, cx, 482, kMuted, 15, 21, cw, 6, true);
+}
+
+// ---- the servers ----------------------------------------------------------------------------------------------------
+void Servers() {
+    constexpr float x = 40, w = 736, right = x + w - 16;
+    constexpr int shown = 6;
+    BuildRows();
+    ScrollRows(0);
+    TextMid(T(L"Сервер", L"Server"), x + 16, 185, kMuted, 15);
+    TextMid(T(L"Гравці", L"Players"), right - 220, 185, kMuted, 15);
+    TextRight(T(L"Господар", L"Hosted by"), right, 185, kMuted, 15);
+    float y = 202;
+    for (int i = g_scroll; i < g_rowCount && i < g_scroll + shown; ++i, y += 56) {
+        const Row& r = g_rows[i];
+        if (HitAdd(x, y, w, 56, RowHit, i, kHitList | kHitStill)) g_sel = i;
+        const bool on = i == g_sel;
+        if (on) FillRect(x, y, w, 56, kLight);
+        const u32 ink = on ? kInk : kText, sub = on ? kInkMuted : kMuted;
+        const float nw = DrawFitted(r.answered ? r.server.name : T(L"Недавній сервер", L"A recent server"), x + 16, MidY(y + 28, 17), ink, 17, 280, kSemibold);
+        TextMid(r.address, x + 28 + nw, y + 28, sub, 15);
+        if (r.answered) {
+            wchar_t players[24];
+            wsprintfW(players, T(L"%d з 4", L"%d of 4"), r.server.players);
+            TextMid(players, right - 220, y + 28, ink, 17);
+        }
+        const wchar_t* who = r.answered ? r.server.nick : T(L"не відповідає", L"no answer");
+        float ww = TextWidth(who, 17);
+        if (ww > 130) ww = 130;
+        DrawFitted(who, right - ww, MidY(y + 28, 17), r.answered ? ink : sub, 17, 132);
+    }
+    ScrollThumb(786, 202, 56 * shown, g_scroll, shown, g_rowCount);
+    if (!g_rowCount) {
+        DrawLines(T(L"У вашій мережі серверів не знайдено. Шукаємо далі.", L"No servers found in your network. Still looking."), x + 16, y + 12, kMuted, 17, 24, w - 32, 2, true);
+        y += 56;
+    }
+    y += 20;
+    const bool off = NetMode() == kNetOff;
+    float bx = x + 16;
+    bx += Button(T(L"Підключитись", L"Join"), bx, y, 0, 44, kButtonRed, Do, kJoinRow, off && g_rowCount > 0) + 12;
+    bx += Button(T(L"Оновити", L"Refresh"), bx, y, 0, 44, kButtonGrey, Do, kRefresh) + 12;
+    Button(T(L"Створити свій", L"Start your own"), bx, y, 0, 44, kButtonGrey, Do, off ? kHost : kGoLobby);
+    if (g_error[0] && GetTickCount() - g_errorAt < 6000) DrawFitted(g_error, x + 16, y + 56, kError, 16, w - 32);
+    else if (!off) DrawFitted(T(L"Ви вже в сесії: спершу вийдіть із неї в лобі.", L"You are in a session: leave it in the lobby first."), x + 16, y + 56, kMuted, 16, w - 32);
+
+    const wchar_t* note = T(L"У списку сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і ті, до яких ви вже підключалися. Через інтернет потрібна адреса сервера й відкритий у нього UDP-порт 47900.",
+                            L"The list has the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and the ones you joined before. Over the internet you need the server's address, with UDP port 47900 open there.");
+    const float cx = kCardX + 24, cw = kCardW - 48;
+    const float noteH = 21.f * (float)DrawLines(note, 0, 0, 0, 15, 21, cw, 7, false), h = 20 + 32 + 12 + 68 + 12 + 44 + 14 + noteH + 20, top = 630 - h;
+    FillRect(kCardX, top, kCardW, h, Alpha(kBg, 0xE6));
+    DrawFitted(T(L"Підключитися за адресою", L"Join by address"), cx, MidY(top + 36, 30), kText, 30, cw, kTitle);
+    Field(T(L"Адреса сервера", L"Server address"), g_address, L"10.0.0.2:47900", cx, top + 64, cw, 2, kFocusAddress);
+    Button(T(L"Підключитись", L"Join"), cx, top + 144, cw, 44, kButtonGrey, Do, kJoinAddress, off);
+    DrawLines(note, cx, top + 202, kMuted, 15, 21, cw, 7, true);
+}
+
+// ---- the places, the races, the tests ---------------------------------------------------------------------------------
+void Title(const wchar_t* text, const wchar_t* sub) {
+    DrawLines(text, 56, 172, kText, 19, 27, 1000, 1, true, kMedium);
+    DrawLines(sub, 56, 200, kMuted, 16, 22, 1000, 2, true);
+}
+
+void Places() {
+    const int mode = NetMode();
+    const bool story = mode >= kNetHost && (NetStoryOn() || (mode == kNetHost && NetStoryWanted()));
+    if (mode != kNetHost && !(mode == kNetClient && NetPeerHeard())) {
+        Title(T(L"Локації працюють у сесії.", L"The places work in a session."), T(L"Створіть сервер у лобі або підключіться до чужого, і тут з'явиться, куди перенестися.", L"Start a server in the lobby or join one, and this tab takes you to places."));
+        Button(T(L"До лобі", L"To the lobby"), 56, 256, 0, 44, kButtonLight, Do, kGoLobby);
+        return;
+    }
+    if (story) {
+        Title(T(L"У спільній історії локацій немає.", L"The shared story has no list of places."), T(L"Гра йде за сюжетом. Загубилися: /come у чаті переносить вас до іншого гравця.", L"The game follows the story. Lost? /come in the chat takes you to another player."));
+        return;
+    }
+    Title(T(L"Виберіть, куди перенестися.", L"Choose where to go."), T(L"Меню закриється, і гра почне завантажувати місце. Те саме робить /go у чаті.", L"The menu closes and the game loads the place. /go in the chat does the same."));
+    float x = 56;
+    x += Button(g_placeDoor ? T(L"Куди: до входу", L"Where: to the door") : T(L"Куди: всередину", L"Where: inside"), x, 236, 0, 44, kButtonGrey, Do, kPlaceDoor) + 12;
+    if (NetAmAdmin()) Button(g_placeAll ? T(L"Хто: усі гравці", L"Who: everybody") : T(L"Хто: лише я", L"Who: only me"), x, 236, 0, 44, kButtonGrey, Do, kPlaceAll);
+    constexpr int columns = 4;
+    constexpr float w = 283, gap = 12;
+    const int rows = (net::kPlacesOpen + columns - 1) / columns;
+    float step = (634.f - 296.f) / (float)rows;
+    if (step > 54) step = 54;
+    for (int number = 1, i = 0; number <= net::kPlaces; ++number) {
+        if (!net::PlaceOk((u32)number)) continue;
+        const net::Place& p = net::PlaceOf((u32)number);
+        Button(T(p.uk, p.en), 56 + (w + gap) * (float)(i % columns), 296 + step * (float)(i / columns), w, step - 8, kButtonGrey, PlaceHit, number, true, 16);
+        ++i;
+    }
+}
+
+void Races() {
+    const int mode = NetMode();
+    const bool story = mode >= kNetHost && (NetStoryOn() || (mode == kNetHost && NetStoryWanted()));
+    const bool admin = mode >= kNetHost && NetAmAdmin();
+    NetRaceNow race;
+    const bool on = mode >= kNetHost && NetRace(&race) && race.v.phase != net::kRaceOver;
+    Title(on ? T(L"Перегони тривають.", L"A race is on.") : T(L"Перегони для всіх на сервері.", L"A race for everybody on the server."),
+          story  ? T(L"У спільній історії перегонів немає.", L"The shared story has no races.")
+          : mode < kNetHost ? T(L"Спершу створіть сервер у лобі або підключіться до чужого.", L"Start a server in the lobby or join one first.")
+          : !admin ? T(L"Запускає їх господар сервера або адміністратор.", L"The server's player or an administrator starts them.")
+                   : T(L"Виберіть трасу. Час рахує сервер, лічильник і місця видно на екрані.", L"Choose a circuit. The server keeps the time; the clock and the places are on the screen."));
+    const wchar_t* const names[net::kCourses] = {T(L"Траса 1", L"Circuit 1"), T(L"Траса 2", L"Circuit 2"), T(L"Траса 3", L"Circuit 3")};
+    const bool can = admin && !story;
+    for (int i = 0; i < net::kCourses; ++i) {
+        const float x = 56 + (float)i * 395.f, y = 260, w = 378, h = 160;
+        const bool focus = HitAdd(x, y, w, h, RaceHit, i + 1);
+        FillRect(x, y, w, h, focus ? kLight : kTile);
+        wchar_t number[4];
+        wsprintfW(number, L"%d", i + 1);
+        TextMid(number, x + 20, y + 48, focus ? kInk : can ? kText : kFaint, 72, kHeavy);
+        TextMid(names[i], x + 20, y + 124, focus ? kInk : can ? kText : kFaint, 32, kTitle);
+    }
+    if (on && can) Button(T(L"Зупинити перегони", L"Stop the race"), 56, 444, 0, 44, kButtonRed, Do, kRaceStop);
+}
+
+void Tests() {
+    const int mode = NetMode();
+    const bool off = mode == kNetOff, bot = off || (mode == kNetHost && !NetPeerHeard()), hooks = NetStoryHooks();
+    Title(T(L"Перевірити мультиплеєр без друга.", L"Try the multiplayer without a friend."),
+          bot ? T(L"Бот це окрема програма на цьому ж комп'ютері: вона підключається до гри так, як підключився б інший гравець.", L"The bot is a program on this computer: it joins the game the way another player would.")
+              : T(L"Зараз ви в сесії. Щоб запустити тест, вийдіть із неї в лобі.", L"You are in a session. Leave it in the lobby to start a test."));
+    struct Test { const wchar_t* name; const wchar_t* what; int action; bool show, can; };
+    const Test tests[7] = {
+        {T(L"Бот-двійник", L"Bot: your double"), T(L"Ходить поруч і повторює ваші рухи", L"Walks beside you and repeats your moves"), kBotWalk, true, bot},
+        {T(L"Бот у машині", L"Bot in a car"), T(L"Їздить колом навколо вас", L"Drives a circle around you"), kBotCar, true, bot},
+        {T(L"Два боти", L"Two bots"), T(L"На сервері стає троє гравців", L"Three players on the server"), kBotTwo, true, bot},
+        {T(L"Бот-сервер", L"Bot server"), T(L"Ви в нього в гостях: година 22:00 і його погода", L"You are the guest: 22:00 and its weather"), kBotHost, true, off},
+        {T(L"Друге вікно гри", L"Second game window"), T(L"Тут ґеймпад, там клавіатура: спільна історія вдвох", L"The pad here, the keyboard there: the shared story for two"), kTwo, g_twoRole == 0 && hooks, true},
+        {T(L"Бот-сервер історії", L"Bot server: story"), T(L"Спільна історія, у якій господар бот", L"The shared story with the bot as its server"), kBotStory, hooks, off},
+        {T(L"Тест наодинці", L"Test for one"), T(L"Друга фігура повторює вас із запізненням", L"The second figure repeats you a moment later"), kMirror, g_cfg.netTest != 0, off},
+    };
+    int n = 0;
+    for (const Test& t : tests) {
+        if (!t.show) continue;
+        const float x = 56 + (float)(n % 3) * 395.f, y = 256 + (float)(n / 3) * 122.f, w = 378, h = 110;
+        const bool focus = HitAdd(x, y, w, h, Do, t.action);
+        FillRect(x, y, w, h, focus ? kLight : kTile);
+        DrawFitted(t.name, x + 20, MidY(y + 40, 30), focus ? kInk : t.can ? kText : kFaint, 30, w - 40, kTitle);
+        DrawLines(t.what, x + 20, y + 60, focus ? kInkMuted : kMuted, 15, 20, w - 40, 2, true);
+        ++n;
+    }
+    if (g_error[0] && GetTickCount() - g_errorAt < 6000) DrawFitted(g_error, 56, 624, kError, 16, 1160);
+}
+
 }  // namespace
 
 bool NetPageTyping() {
@@ -254,27 +509,11 @@ bool NetPageTyping() {
     return g_focus >= 0 || g_hold;
 }
 
-void NetPageInput(bool up, bool down, bool accept, bool click, float mx, float my) {
-    if (g_focus < 0 && !g_hold) {
-        if (up && g_sel > 0) --g_sel;
-        if (down && g_sel + 1 < g_rowCount) ++g_sel;
-        if (accept && g_sel < g_rowCount && NetMode() == kNetOff) Join(g_rows[g_sel].address);
-    }
-    if (!click) return;
-    for (int i = 0; i < g_hitCount; ++i) {
-        const Hit& h = g_hits[i];
-        if (mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h) {
-            Do(h.action, h.row);
-            return;
-        }
-    }
-    Focus(-1);  // a click beside everything leaves the field
-}
+void NetPageLeave() { if (g_focus >= 0) Focus(-1); }
 
-void NetPage(float left, float top, float right, float bottom) {
+void NetPage(int tab, int context) {
     const DWORD now = GetTickCount();
     g_drawnAt = now;
-    g_hitCount = 0;
     if (!g_filled) {
         g_filled = true;
         lstrcpynW(g_address, NetRecent(0), 24);
@@ -282,223 +521,29 @@ void NetPage(float left, float top, float right, float bottom) {
         g_lenNick = lstrlenW(g_cfg.netNick);
         g_lenName = lstrlenW(g_cfg.netServerName);
     }
-    // the field that has the keyboard
-    if (g_focus >= 0) {
+    if (g_focus >= 0 && (tab == kNetTabServers) != (g_focus == 2)) Focus(-1);  // the field of another tab
+    if (g_focus >= 0) {  // the field that has the keyboard
         wchar_t* text = g_focus == 0 ? g_cfg.netNick : g_focus == 1 ? g_cfg.netServerName : g_address;
         int* length = g_focus == 0 ? &g_lenNick : g_focus == 1 ? &g_lenName : &g_lenAddress;
         const int key = NetTypeInto(text, length, g_focus == 0 ? 15 : g_focus == 1 ? 23 : 21, g_prev);
         if (key) {
             const int was = g_focus;
             g_hold = true;
-            if (key == 3) Focus((was + 1) % (NetMode() == kNetOff ? 3 : 2));
+            if (key == 3 && was < 2) Focus(1 - was);
             else if (key == 1 && was == 2) Join(g_address);
             else Focus(-1);
         }
     }
-    const int mode = NetMode();
-    if (mode != kNetHost && now - g_askedAt > 2500) {  // the list keeps itself fresh while the page is shown
+    if (tab == kNetTabServers && NetMode() != kNetHost && now - g_askedAt > 2500) {  // the list keeps itself fresh while it is shown
         g_askedAt = now;
         NetDiscover();
     }
-    BuildRows();
-
-    const float w = right - left;
-    const bool story = mode >= kNetHost && (NetStoryOn() || (mode == kNetHost && NetStoryWanted()));  // the co-op story: no places, races or fire
-    float y = top;
-    // ---- the state of the session
-    {
-        wchar_t line[160], peer[24];
-        u32 dot = kFaint;
-        const wchar_t* nick = NetPeerNick();
-        if (mode == kNetOff) {
-            lstrcpyW(line, T(L"Не в мережі. Створіть сервер або підключіться до чужого.", L"Offline. Start a server or join one."));
-        } else if (mode == kNetMirror) {
-            dot = 0xFFE0B040;
-            lstrcpyW(line, T(L"Тест наодинці: друга фігура повторює вас із запізненням 1,5 с.", L"Test for one: the second figure repeats you 1.5 s late."));
-        } else if (NetPeerHeard()) {
-            dot = 0xFF3CC46A;
-            NetPeerText(peer);
-            int ping = -1, loss = 0;
-            bool paused = false;
-            wchar_t link[64] = L"";
-            if (NetStats(&ping, &loss, &paused)) {
-                if (ping >= 0) wsprintfW(link, T(L" Пінг %d мс, втрати %d %%.", L" Ping %d ms, loss %d %%."), ping, loss);
-                if (paused) lstrcatW(link, T(L" Він на паузі.", L" He is paused."));
-            }
-            wchar_t names[80];
-            if (NetNames(names, 80) > 1)  // several players: their names (the address shown for one would be only one of them)
-                wsprintfW(line, T(L"У грі з %s.%s", L"Playing with %s.%s"), names, link);
-            else
-                wsprintfW(line, T(L"У грі з %s (%s).%s", L"Playing with %s (%s).%s"), nick[0] ? nick : names[0] ? names : L"?", peer, link);
-        } else if (mode == kNetHost) {
-            dot = 0xFFE0B040;
-            wchar_t own[100];
-            if (NetOwnAddresses(own, 100))
-                wsprintfW(line, T(L"Сервер працює. Ваша адреса: %s", L"The server is up. Your address: %s"), own);
-            else
-                wsprintfW(line, T(L"Сервер «%s» запущено, порт %d. Чекає на гравця.", L"Server \"%s\" is up, port %d. Waiting for a player."), g_cfg.netServerName, g_cfg.netPort);
-        } else {
-            dot = 0xFFE0B040;
-            lstrcpyW(peer, L"?");
-            NetPeerText(peer);
-            wsprintfW(line, T(L"Підключення до %s… Відповіді ще немає.", L"Joining %s… No answer yet."), peer);
-        }
-        FillRoundFramed(left, y, w, 46, 9, kRaised, kLine2);
-        FillRound(left + 16, y + 18, 10, 10, 5, dot);
-        float bw = 0;
-        if (mode != kNetOff) {
-            const wchar_t* label = mode == kNetHost ? T(L"Зупинити сервер", L"Stop the server") : T(L"Вийти", L"Leave");
-            bw = TextWidth(label, 14, kSemibold) + 28;
-            Button(label, right - bw - 8, y + 8, kLeave);
-        }
-        DrawFitted(line, left + 36, y + 14, kText, 15, w - 52 - bw);
-        y += 46 + 18;
-    }
-    // ---- your name, your server
-    const float gap = 14, col = mode == kNetOff ? (w - gap * 2) / 3 : (w - gap) / 2;
-    Field(T(L"Ваше ім'я", L"Your name"), g_cfg.netNick, L"York", left, y, col, 0, kFocusNick);
-    Field(T(L"Назва сервера", L"Server name"), g_cfg.netServerName, L"Greenvale", left + col + gap, y, col, 1, kFocusName);
-    if (mode == kNetOff) Button(T(L"Створити сервер", L"Start a server"), left + (col + gap) * 2, y + 20, kHost, true);
-    y += 20 + kFieldH + 16;
-    if (mode == kNetOff) {  // ---- by address
-        Field(T(L"Адреса сервера", L"Server address"), g_address, L"10.0.0.2", left, y, col * 2 + gap, 2, kFocusAddress);
-        Button(T(L"Підключитись", L"Join"), left + (col + gap) * 2, y + 20, kJoinAddress);
-        y += 20 + kFieldH + 12;
-        if (NetStoryHooks()) {
-            const float bw = Button(T(L"Сервер: пройти гру разом", L"Server: play the story together"), left, y, kHostStory);
-            DrawFitted(T(L"Експеримент. Те саме є в головному меню гри: «Онлайн».", L"Experimental. The game's main menu has the same: Online."), left + bw + 14, y + 7, kFaint, 13, w - bw - 14);
-            y += kButtonH + 8;
-        } else if (!g_cfg.netStory) {  // (off by default: a test)
-            DrawFitted(T(L"Тест: пройти всю гру разом. Увімкніть «Кооператив: пройти гру разом» (Світ → Експериментальне) і перезапустіть гру.",
-                         L"A test: play the whole story together. Switch on \"Co-op: play the story together\" (World → Experimental) and restart the game."),
-                       left, y, kFaint, 13, w);
-            y += 24;
-        }
-    } else if (!story && NetAmAdmin()) {  // ---- what the server's player and the administrators set for everybody
-        const bool fire = NetFire();
-        DrawText(fire ? T(L"Вогонь по своїх: увімкнено", L"Friendly fire: on") : T(L"Вогонь по своїх: вимкнено", L"Friendly fire: off"), left, y, fire ? kText : kMuted, 13);
-        Button(fire ? T(L"Вимкнути", L"Turn off") : T(L"Увімкнути", L"Turn on"), left, y + 20, kFire);
-        NetRaceNow race;
-        float x = left + w * 0.42f;
-        DrawText(T(L"Перегони для всіх", L"A race for everybody"), x, y, kMuted, 13);
-        if (NetRace(&race) && race.v.phase != net::kRaceOver) {
-            Button(T(L"Зупинити перегони", L"Stop the race"), x, y + 20, kRaceStop);
-        } else {
-            const wchar_t* name[net::kCourses] = {T(L"Траса 1", L"Circuit 1"), T(L"Траса 2", L"Circuit 2"), T(L"Траса 3", L"Circuit 3")};
-            float all = 8.f * (net::kCourses - 1);
-            for (const wchar_t* n : name) all += TextWidth(n, 14, kSemibold) + 28;
-            if (x + all > right) name[0] = L"1", name[1] = L"2", name[2] = L"3";  // (a narrow window: the numbers alone)
-            for (int i = 0; i < net::kCourses; ++i) x += Button(name[i], x, y + 20, kRace1 + i) + 8;
-        }
-        y += 20 + kFieldH + 8;
-    }
-    if (g_error[0] && now - g_errorAt < 6000) DrawFitted(g_error, left, y, 0xFFFF8A8A, 13, w);
-    else if (mode >= kNetHost) DrawFitted(T(L"У грі: чат на T, список гравців на Tab, усі команди: /help у чаті.", L"In the game: chat on T, the players on Tab, every command: /help in the chat."), left, y, kFaint, 13, w);
-    y += 24;
-    // the stand-in player: offered while there is nobody to play with (offline, or a server that waits)
-    const bool bot = mode == kNetOff || (mode == kNetHost && !NetPeerHeard());
-    const bool places = mode == kNetHost || (mode == kNetClient && (NetPeerHeard() || story));  // (no list of servers in a session)
-    const float noteH = places ? (bot ? 66 : 28) : bot ? 82 : 58;
-    if (story) {  // ---- the co-op story: how it stands and what the players have to know
-        DrawText(T(L"Спільна історія (експеримент)", L"The shared story (experimental)"), left, y, kText, 18, kSemibold);
-        y += 32;
-        const bool live = NetStoryLive();
-        const wchar_t* how = live ? T(L"Триває: ви в спільній грі.", L"Under way: you are in the shared game.")
-                             : NetStoryAway() ? T(L"Ви вийшли зі спільної гри. Повернутися можна з головного меню.", L"You left the shared game. The main menu takes you back.")
-                             : mode == kNetHost ? T(L"Почніть нову гру або завантажте збереження: усі підуть за вами.", L"Start a new game or load a save: everybody comes with you.")
-                                                : T(L"Чекаємо, поки гравець сервера почне гру.", L"Waiting for the server's player to start.");
-        DrawFitted(how, left, y, live ? 0xFF3CC46A : 0xFFE0B040, 15, w);
-        y += 30;
-        DrawLines(T(L"Предмети, завдання, час, погода й вороги спільні; костюм у кожного свій. Сцену чи розмову починає будь-хто, інші бачать її разом із ним. Зберігає гру лише гравець сервера. Своїм гравцям шкоди немає. Загубилися: /come у чаті переносить вас до іншого гравця.",
-                    L"Items, quests, time, weather and enemies are shared; each player has a suit of their own. Anybody can start a scene or a talk, the others see it too. Only the server's player saves. Players cannot hurt each other. Lost? /come in the chat takes you to another player."),
-                  left, y, kMuted, 14, 20, w, 5, true);
-    } else if (places) {  // ---- in a session: where to go
-        DrawText(T(L"Локації", L"Places"), left, y, kText, 18, kSemibold);
-        float x = right;
-        const bool admin = NetAmAdmin();
-        const wchar_t* where = g_placeDoor ? T(L"Куди: до входу", L"Where: to the door") : T(L"Куди: всередину", L"Where: inside");
-        x -= TextWidth(where, 14, kSemibold) + 28;
-        Button(where, x, y - 5, kPlaceDoor);
-        if (admin) {
-            const wchar_t* who = g_placeAll ? T(L"Хто: усі гравці", L"Who: everybody") : T(L"Хто: лише я", L"Who: only me");
-            x -= TextWidth(who, 14, kSemibold) + 28 + 8;
-            Button(who, x, y - 5, kPlaceAll);
-        }
-        y += 34;
-        const int columns = 4, rows = (net::kPlacesOpen + columns - 1) / columns;
-        const float gapX = 8, cell = (w - gapX * (columns - 1)) / columns;
-        float pitch = (bottom - noteH - y) / rows;
-        pitch = pitch > 33 ? 33 : pitch < 24 ? 24 : pitch;
-        const float cellH = pitch - 5;
-        for (int number = 1, i = 0; number <= net::kPlaces; ++number) {
-            if (!net::PlaceOk((u32)number)) continue;
-            const net::Place& p = net::PlaceOf((u32)number);
-            const float px = left + (cell + gapX) * (float)(i % columns), py = y + pitch * (float)(i / columns);
-            if (py + cellH > bottom - noteH) break;  // (a panel made small: /go has them all)
-            FillRoundFramed(px, py, cell, cellH, 6, kSelected, kLine2);
-            DrawFitted(T(p.uk, p.en), px + 10, py + (cellH - 17) * 0.5f, kText, 13, cell - 20);
-            AddHit(px, py, cell, cellH, kPlace, number);
-            ++i;
-        }
-    } else {
-    // ---- the list
-    DrawText(T(L"Сервери", L"Servers"), left, y, kText, 18, kSemibold);
-    {
-        const wchar_t* label = T(L"Оновити", L"Refresh");
-        Button(label, right - TextWidth(label, 14, kSemibold) - 28, y - 5, kRefresh);
-    }
-    y += 32;
-    FillRect(left, y - 4, w, 1, kLine);
-    int shown = 0;
-    for (int i = 0; i < g_rowCount && y + kRowH <= bottom - noteH; ++i, ++shown) {
-        const Row& r = g_rows[i];
-        if (i == g_sel) FillRound(left, y, w, kRowH - 4, 7, kSelected);
-        wchar_t state[64];
-        if (r.answered) {
-            DrawFitted(r.server.name, left + 14, y + 9, kText, 15, w * 0.34f, kSemibold);
-            DrawFitted(r.server.nick, left + 14 + w * 0.36f, y + 10, kMuted, 14, w * 0.18f);
-            wsprintfW(state, T(L"%d з 4", L"%d of 4"), r.server.players);
-        } else {
-            DrawFitted(T(L"недавній, не відповідає", L"recent, no answer"), left + 14, y + 10, kFaint, 14, w * 0.5f);
-            state[0] = 0;
-        }
-        DrawFitted(r.address, left + 14 + w * 0.56f, y + 10, kMuted, 14, w * 0.26f);
-        DrawText(state, right - 14 - TextWidth(state, 14), y + 10, r.answered && r.server.players < 4 ? 0xFF3CC46A : kFaint, 14);
-        AddHit(left, y, w, kRowH - 4, kRow, i);
-        y += kRowH;
-    }
-    if (!g_rowCount) {
-        DrawText(T(L"У вашій мережі серверів не знайдено.", L"No servers found in your network."), left + 14, y + 8, kFaint, 14);
-        y += kRowH;
-    } else if (mode == kNetOff && shown && y + 18 <= bottom - noteH) {
-        DrawText(T(L"Клацніть по вибраному рядку ще раз (або Enter), щоб підключитись.", L"Click the chosen row again (or Enter) to join."), left + 14, y + 4, kFaint, 12);
-    }
-    }
-    // ---- what the list is, and the test for one
-    const float ny = bottom - noteH + 8;
-    FillRect(left, ny - 8, w, 1, kLine);
-    if (!places)
-    DrawLines(T(L"Тут сервери вашої мережі (також ZeroTier, Radmin VPN, Hamachi) і недавні адреси. Через інтернет: адреса сервера й відкритий у нього UDP-порт 47900.",
-                L"Here are the servers of your network (also ZeroTier, Radmin VPN, Hamachi) and recent addresses. Over the internet: the server's address, with UDP port 47900 open there."),
-              left, ny, kFaint, 12, 16, w, 2, true);
-    if (!bot) {
-        DrawFitted(T(L"Між іграми йдуть лише числа й текст чату, жодних файлів. Розмову не зашифровано.", L"Only numbers and chat text go between the games, never a file. The talk is not encrypted."),
-                   left, places ? ny : ny + 32, kFaint, 12, w);
-        return;
-    }
-    // a row of its own: beside the note the buttons left no room for it
-    struct { const wchar_t* label; int action; bool show; } const row[7] = {
-        {T(L"Друге вікно гри", L"Second game window"), kTwo, g_twoRole == 0 && NetStoryHooks()},  // the pad here, the keyboard there; it joins from the main menu, by the co-op's hooks (two_windows.cpp)
-        {T(L"Бот-двійник", L"Bot: your double"), kBotWalk, true},
-        {T(L"Бот у машині", L"Bot in a car"), kBotCar, true},
-        {T(L"Два боти", L"Two bots"), kBotTwo, true},  // two players from one program: the server then has three
-        {T(L"Бот-сервер (22:00)", L"Bot server (22:00)"), kBotHost, mode == kNetOff},
-        {T(L"Бот-сервер історії", L"Bot server: story"), kBotStory, mode == kNetOff && NetStoryHooks()},
-        {T(L"Тест наодинці", L"Test for one"), kMirror, mode == kNetOff && g_cfg.netTest},  // only for whoever asked for it in the ini: [Coop] NetTest=1
-    };
-    float x = left;
-    for (const auto& b : row)
-        if (b.show && x + TextWidth(b.label, 14, kSemibold) + 28 <= right) x += Button(b.label, x, places ? ny + 22 : ny + 38, b.action) + 8;
+    HitsBegin(context, tab == kNetTabServers ? ScrollRows : nullptr);
+    if (tab == kNetTabLobby) Lobby();
+    else if (tab == kNetTabServers) Servers();
+    else if (tab == kNetTabPlaces) Places();
+    else if (tab == kNetTabRace) Races();
+    else Tests();
 }
 
 }  // namespace ui

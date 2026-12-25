@@ -723,24 +723,18 @@ static const char kDefaultIni[] =
     "; 1 = ask GitHub once at the start whether a newer release is out (one anonymous request). F9 on the start card or on the About\r\n"
     "; page then downloads it, replaces X3DAudio1_7.dll and UltimateFix\\glyphs, keeps this file, mods and backups, and restarts the game.\r\n"
     "CheckUpdates=1\r\n"
-    "; How opaque the F10 panel is, percent 20..100 (lower: the game shows through). Changes at once.\r\n"
+    "; How dark the game behind the F10 menu is, percent 20..100 (lower: more of the game shows). Changes at once.\r\n"
     "Opacity=80\r\n"
-    "; 1 = quiet motion in the F10 menu: the panel fades in (0.14 s), the selection glides to the chosen row and section, a\r\n"
-    "; switch knob slides across. 0 = everything changes at once. The menu always closes at once.\r\n"
+    "; 1 = quiet motion in the F10 menu: it fades in (0.14 s), a switch knob slides across. 0 = everything changes at once.\r\n"
+    "; The menu always closes at once.\r\n"
     "Animations=1\r\n"
-    "; Place and size of the F10 panel in the 1280x720 picture. Drag the header to move it, the corner to resize it, double-click\r\n"
-    "; the corner to put it back (the mod writes these four values itself).\r\n"
-    "X=100\r\n"
-    "Y=52\r\n"
-    "Width=1080\r\n"
-    "Height=616\r\n"
     "; 1 = the F10 menu also works on a gamepad: View + Menu held together (Create + Options on a DualSense) opens and closes it,\r\n"
-    "; the D-pad or the left stick moves, A / Cross picks, B / Circle goes back, LB / RB (L1 / R1) the section, LT / RT a screen of\r\n"
-    "; rows, Y / Triangle the default, R3 the whole description. The game does not see the pad while the menu is open. View or\r\n"
+    "; the D-pad or the left stick moves, A / Cross picks, B / Circle goes back, LB / RB (L1 / R1) the section, LT / RT the tab,\r\n"
+    "; X / Square the default, Y / Triangle the search, R3 the whole description. The game does not see the pad while the menu is open. View or\r\n"
     "; Menu pressed alone reaches the game 0.12 s later, so that the pair does not also pause the game. A change counts from the\r\n"
     "; next opening.\r\n"
     "PadControl=1\r\n"
-    "; Language of the menu: 0 = Ukrainian, 1 = English (the buttons at the bottom of the menu change it).\r\n"
+    "; Language of the menu: 0 = Ukrainian, 1 = English (System, Language in the menu changes it).\r\n"
     "Language=-1\r\n"
     "; Settings menu inside the game, opened with F10.\r\n"
     "Enabled=1\r\n"
@@ -1369,10 +1363,6 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.menu = (int)GetPrivateProfileIntW(L"Menu", L"Enabled", 1, ini);
     g_cfg.startHint = (int)GetPrivateProfileIntW(L"Menu", L"StartHint", 1, ini);
     g_cfg.checkUpdates = GetPrivateProfileIntW(L"Menu", L"CheckUpdates", 1, ini) ? 1 : 0;
-    g_cfg.menuX = (int)GetPrivateProfileIntW(L"Menu", L"X", 100, ini);
-    g_cfg.menuY = (int)GetPrivateProfileIntW(L"Menu", L"Y", 52, ini);
-    g_cfg.menuW = (int)GetPrivateProfileIntW(L"Menu", L"Width", 1080, ini);
-    g_cfg.menuH = (int)GetPrivateProfileIntW(L"Menu", L"Height", 616, ini);
     g_cfg.menuOpacity = (int)GetPrivateProfileIntW(L"Menu", L"Opacity", 80, ini);
     if (g_cfg.menuOpacity < 20) g_cfg.menuOpacity = 20;
     if (g_cfg.menuOpacity > 100) g_cfg.menuOpacity = 100;

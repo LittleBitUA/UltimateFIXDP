@@ -17,13 +17,13 @@ enum : unsigned {
     kPadRight = 1u << 3,
     kPadAccept = 1u << 4,       // A / Cross: Enter
     kPadBack = 1u << 5,         // B / Circle: Esc
-    kPadPrevSection = 1u << 6,  // LB / L1: Shift+Tab
-    kPadNextSection = 1u << 7,  // RB / R1: Tab
-    kPadPageUp = 1u << 8,       // LT / L2: a screen of rows up
-    kPadPageDown = 1u << 9,     // RT / R2: a screen of rows down
-    kPadReset = 1u << 10,       // Y / Triangle: Backspace
+    kPadPrevSection = 1u << 6,  // LB / L1: Q
+    kPadNextSection = 1u << 7,  // RB / R1: E
+    kPadPageUp = 1u << 8,       // LT / L2: the tab before (a screen up in a text or a list of choices)
+    kPadPageDown = 1u << 9,     // RT / R2: the next tab (a screen down there); in the photo mode, a picture
+    kPadY = 1u << 10,           // Y / Triangle: the search; in the photo mode, hide the window
     kPadOpen = 1u << 11,        // View + Menu (Create + Options) held together: opens and closes the menu
-    kPadAction = 1u << 12,      // X / Square: a page's second action (the mods page opens the selected mod's folder)
+    kPadX = 1u << 12,           // X / Square: Delete (the default); on the mods page the chosen mod's folder
     kPadDetails = 1u << 13,     // R3 (the right stick pressed): the selected row's full description, as F1
     kPadPeek = 1u << 14,        // L3 (the left stick pressed), held: the photo page fades the panel away to show the picture
 };
@@ -125,8 +125,8 @@ inline MenuPadFrame MenuPadUpdate(MenuPad& p, const MenuPadRaw& raw, unsigned no
         if ((b & kPadOpenPair) == kPadOpenPair) d |= kPadOpen;
         if (b & kXbA) d |= kPadAccept;
         if (b & kXbB) d |= kPadBack;
-        if (b & kXbX) d |= kPadAction;
-        if (b & kXbY) d |= kPadReset;
+        if (b & kXbX) d |= kPadX;
+        if (b & kXbY) d |= kPadY;
         if (b & kXbRS) d |= kPadDetails;
         if (b & kXbLS) d |= kPadPeek;
         if (b & kXbLB) d |= kPadPrevSection;

@@ -406,6 +406,13 @@ bool EditorServerStart() {
     return true;
 }
 
+int OpenWebPage(const wchar_t* url) {
+    typedef HINSTANCE(WINAPI * ShellFn)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
+    HMODULE shell = LoadLibraryW(L"shell32.dll");
+    ShellFn open = shell ? (ShellFn)(void*)GetProcAddress(shell, "ShellExecuteW") : nullptr;
+    return open ? (int)(INT_PTR)open(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL) : 0;
+}
+
 void EditorOpenBrowser() {
     if (!EditorServerStart()) {
         ShowNotice(L"Редактор не відкрився", L"The editor did not open", L"Мод не зміг відкрити локальний порт 47800..47809. Деталі в ufx.log.",
@@ -414,11 +421,7 @@ void EditorOpenBrowser() {
     }
     wchar_t url[64];
     wsprintfW(url, L"http://127.0.0.1:%d/", g_port);
-    typedef HINSTANCE(WINAPI * ShellFn)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
-    HMODULE shell = LoadLibraryW(L"shell32.dll");
-    ShellFn open = shell ? (ShellFn)(void*)GetProcAddress(shell, "ShellExecuteW") : nullptr;
-    const INT_PTR r = open ? (INT_PTR)open(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL) : 0;
-    Log("editor: the browser was asked to open the page (ShellExecute answered %d)", (int)r);
+    Log("editor: the browser was asked to open the page (ShellExecute answered %d)", OpenWebPage(url));
     ShowNotice(L"Редактор квестів у браузері", L"The quest editor is in the browser", L"Згорніть гру (Alt+Tab): сторінка редактора відкрилась у вашому браузері.",
                L"Switch away from the game (Alt+Tab): the editor's page has opened in your browser.", 8);
 }

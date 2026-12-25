@@ -243,7 +243,6 @@ struct Config {
     int autoProfile;         // start the sampling profiler by itself after 300 slow frames in a row (over 20 ms, over 40 ms in the 30 fps mode)
     int throttleMissingPad;  // reuse a failed joyGetPosEx(0) for half a second instead of asking Windows every frame
     int padPollThread;       // a missing pad is asked about on a worker thread; the hook answers from its last result
-    int menuX, menuY, menuW, menuH;  // place and size of the F10 panel (moved and resized with the mouse)
     int waypoint;            // F7 waypoint: a cross on the pause map, the distance in yards over the place in the world
     int waypointKey;         // virtual key that sets the waypoint (F7)
     int waypointMinimap;     // the waypoint is also an objective point of the game's map: red chevrons on the minimap, icon on the pause map
@@ -805,6 +804,7 @@ void MissionPath(int slot, wchar_t* out);
 bool EditorServerStart();             // editor_server.cpp: the local page of the quest editor; false = could not listen
 int EditorServerPort();
 void EditorOpenBrowser();
+int OpenWebPage(const wchar_t* url);  // in the player's browser (one of the mod's own addresses)
 void EditorOpenStudio();   // DPQuest Studio, the separate program
 int CarNumberOf(int pick);            // menu.cpp: the game's number of the car 1..16 of the spawner's list
 const wchar_t* CarNameOf(int pick);
@@ -836,6 +836,7 @@ namespace ui {
 bool Install();                      // input blocking hooks; returns true if the menu is available
 void OnFrame(void* device);          // called once per frame right before Present
 bool IsOpen();
+bool PanelRoom(float* right, float* top);  // where the measuring panels go while the menu is open; false = no room now
 void CloseMenu();
 bool CompareActive();  // "before / after" is on: the game stands still so that both halves show one moment
 int TriggerPreview();  // the trigger row selected in the menu: 0 none, 1 shot, 2 aim, 3 gas, 4 brake

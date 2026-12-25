@@ -8,13 +8,10 @@ enum PageId {
     kGfxScreen, kGfxSharp, kGfxLight, kGfxStyle,
     kCtlGeneral, kCtlCombat, kCtlSense, kCtlMouse,
     kWorldPlay, kWorldMap, kWorldDistance, kWorldExperimental,
-    kMods,
-    kTools,
-    kCheatPlayer, kCheatWorld, kCheatThings,
-    kNet,
-    kGuideResidents, kGuideStory,
-    kSysFixes, kSysSaves, kSysDiag, kSysPanel, kSysAbout,
-    kLang,
+    kMods, kModsAdd,
+    kNetLobby, kNetServers, kNetPlaces, kNetRace, kNetTest,
+    kTools, kCheatPlayer, kCheatWorld, kCheatThings, kGuideResidents, kGuideStory,
+    kSysFixes, kSysSaves, kSysDiag, kSysPanel, kLang, kSysAbout,
     kLayoutPages
 };
 
@@ -27,6 +24,7 @@ struct Place {
 
 const Place kPlaces[] = {
     // ---- graphics: screen
+    {L"Якість графіки", kGfxScreen, 0, {L"Усе одразу: легкий, баланс або якість", L"All at once: light, balanced or quality"}},
     {L"Вихідна роздільність", kGfxScreen, 0, {L"Розмір картинки й чіткого інтерфейсу", L"Size of the picture and the sharp interface"}},
     {L"Режим без рамки", kGfxScreen, 0, {L"Миттєвий Alt+Tab без зміни режиму екрана", L"Instant Alt+Tab, no screen mode change"}},
     {L"Розтягувати картинку на весь екран", kGfxScreen, 0, {L"Зі збереженням пропорцій", L"Keeping its proportions"}},
@@ -238,7 +236,7 @@ const Place kPlaces[] = {
     {L"Зберегти весь текст гри у файл", kSysDiag, 1, {L"Інструмент перекладача", L"A translator's tool"}},
     // ---- system: the panel itself
     {L"Непрозорість панелі меню, %", kSysPanel, 0, {L"Менше — гру краще видно крізь меню", L"Lower shows more of the game"}},
-    {L"Анімація меню", kSysPanel, 0, {L"Плавна поява й виділення", L"Fade and gliding highlight"}},
+    {L"Анімація меню", kSysPanel, 0, {L"Меню з'являється плавно", L"The menu fades in"}},
     {L"Керування меню ґеймпадом", kSysPanel, 0, {L"View + Menu відкриває цю панель", L"View + Menu opens this panel"}},
     {L"Перевіряти оновлення", kSysPanel, 0, {L"Один запит до GitHub на старті", L"One request to GitHub at start"}},
 };

@@ -11,7 +11,6 @@ namespace ui {
 namespace {
 
 using namespace theme;  // the menu's colours (theme.h)
-constexpr float kRowH = 22;
 constexpr int kMaxRows = 50;  // NPC_LIST has 50 records
 
 ResidentRow g_rows[kMaxRows];
@@ -289,23 +288,6 @@ void EntryText(int hour, int minute, const char* place, const char* action, wcha
     }
 }
 
-// Draws `text` cut with "…" when it is wider than maxW.
-void Fitted(const wchar_t* text, float x, float y, u32 color, int px, float maxW) {
-    wchar_t cut[208];
-    int len = lstrlenW(text);
-    if (len > 200) len = 200;
-    int n = TextFit(text, len, maxW, px);
-    if (n < len) {
-        n = TextFit(text, len, maxW - TextWidth(L"…", px), px);
-        while (n > 0 && text[n - 1] == L' ') --n;
-    }
-    if (n <= 0) return;
-    for (int i = 0; i < n; ++i) cut[i] = text[i];
-    if (n < len) cut[n++] = L'…';
-    cut[n] = 0;
-    DrawText(cut, x, y, color, px);
-}
-
 void Refresh() {
     const DWORD now = GetTickCount();
     if (g_taken && now - g_takenAt < 500) return;
@@ -324,64 +306,69 @@ void Refresh() {
 
 }  // namespace
 
-void ResidentsScroll(int rows) { g_scroll += rows; }
+namespace {
+constexpr float kX = 40, kY = 160, kW = 1184, kH = 474, kRow = 44;
+constexpr int kShown = 9;
+constexpr float kColumns[5] = {16, 306, 396, 766, 856};
+bool Scroll(int by) {
+    const int was = g_scroll;
+    g_scroll += by;
+    if (g_scroll > g_count - kShown) g_scroll = g_count - kShown;
+    if (g_scroll < 0) g_scroll = 0;
+    return g_scroll != was;
+}
+void Nothing(int, bool) {}
+void TimeText(int hour, int minute, wchar_t* out) {
+    if (hour < 0) out[0] = 0;
+    else wsprintfW(out, L"%d:%02d", hour, minute);
+}
+}  // namespace
 
-void ResidentsPage(float left, float top, float right, float bottom) {
+void ResidentsPage(int context) {
     Refresh();
+    HitsBegin(context, Scroll);
     const bool en = English();
-    if (PadHintsShown())
-        DrawPadLine(en ? L"↑ ↓ scroll     {LT} {RT} a screen     {LB} {RB} section     {B} close" : L"↑ ↓ прокрутка     {LT} {RT} на екран     {LB} {RB} розділ     {B} закрити",
-                    left, bottom + 8, kFaint, 13, right + 24 - left);
-    else
-        DrawText(en ? L"wheel or ↑ ↓ scroll     Tab section     F10 or Esc close" : L"колесо або ↑ ↓ прокрутка     Tab розділ     F10 або Esc закрити", left, bottom + 8, kFaint, 13);
+    FillRect(kX, kY, kW, kH, Alpha(kBg, 0xB8));
     if (g_count < 0) {
         const wchar_t* why = en ? L"Off: SafeMode is on, or this DP.exe is not the supported build." : L"Вимкнено: увімкнено безпечний режим (SafeMode) або це не та версія DP.exe.";
         if (g_count == kScheduleNoGame) why = en ? L"The timetable shows while a game is played: load a save or start a game." : L"Розклад видно під час гри: завантажте збереження або почніть гру.";
         else if (g_count == kScheduleNotInUse) why = en ? L"Right now the game does not lead the residents by a timetable (some chapters and places)." : L"Зараз гра не веде жителів за розкладом (так буває в деяких розділах і місцях).";
-        Fitted(why, left, top, kMuted, 15, right - left);
+        DrawLines(why, kX + 16, kY + 18, kText, 19, 27, kW - 32, 3, true);
         return;
     }
-    wchar_t line[160];
-    wsprintfW(line, en ? L"Game time %02d:%02d. Timetables for %s." : L"Час у грі %02d:%02d. Розклади для %s.", g_hour, g_minute,
-              g_rainy ? (en ? L"rain" : L"дощу") : (en ? L"dry weather" : L"сухої погоди"));
-    Fitted(line, left, top, kText, 15, right - left);
-    Fitted(en ? L"By the game's timetable: a person may still be on the way."
-              : L"За розкладом гри: людина може бути ще в дорозі.",
-           left, top + 22, kFaint, 13, right - left);
-
-    const float nameW = 112, width = right - left;
-    const float nowX = left + nameW, nextX = nowX + (width - nameW) * 0.54f;
-    const float headY = top + 50, listTop = headY + 24;
-    DrawText(en ? L"Resident" : L"Житель", left, headY, kAccentText, 13, kSemibold);
-    DrawText(en ? L"Now (since)" : L"Зараз (від)", nowX, headY, kAccentText, 13, kSemibold);
-    DrawText(en ? L"Next (from)" : L"Далі (від)", nextX, headY, kAccentText, 13, kSemibold);
-    FillRect(left, headY + 19, width, 1, kLine);
-
-    int visible = (int)((bottom - listTop) / kRowH);
-    if (visible < 1) visible = 1;
-    if (g_scroll > g_count - visible) g_scroll = g_count - visible;
-    if (g_scroll < 0) g_scroll = 0;
-    if (g_count == 0) DrawText(en ? L"The loaded timetables have no residents." : L"У завантажених розкладах немає жителів.", left, listTop, kMuted, 15);
-    for (int i = 0; i < visible && g_scroll + i < g_count; ++i) {
-        const ResidentRow& r = g_rows[g_order[g_scroll + i]];
-        const float y = listTop + (float)i * kRowH;
-        wchar_t text[208];
+    Scroll(0);
+    const wchar_t* const heads[5] = {en ? L"Resident" : L"Житель", en ? L"Since" : L"Від", en ? L"Now" : L"Зараз", en ? L"From" : L"Від", en ? L"Next" : L"Далі"};
+    for (int i = 0; i < 5; ++i) TextMid(heads[i], kX + kColumns[i], kY + 25, kMuted, 15);
+    wchar_t text[208], line[160];
+    wsprintfW(line, en ? L"The game's clock %02d:%02d, %s" : L"У грі %02d:%02d, %s", g_hour, g_minute, g_rainy ? (en ? L"rain" : L"дощ") : (en ? L"dry" : L"сухо"));
+    TextRight(line, kX + kW - 16, kY + 25, kFaint, 15);
+    if (g_count == 0) DrawText(en ? L"The loaded timetables have no residents." : L"У завантажених розкладах немає жителів.", kX + 16, kY + 58, kMuted, 17);
+    for (int i = g_scroll; i < g_count && i < g_scroll + kShown; ++i) {
+        const ResidentRow& r = g_rows[g_order[i]];
+        const float y = kY + 44 + (float)(i - g_scroll) * kRow, centre = y + kRow * 0.5f;
+        const bool on = HitAdd(kX, y, kW, kRow, Nothing, i, kHitList);
+        if (on) FillRect(kX, y, kW, kRow, kLight);
+        const u32 ink = on ? kInk : kText, sub = on ? kInkMuted : kMuted;
         Widen(r.name, text, 24);
-        Fitted(text, left, y, kText, 15, nameW - 8);
-        EntryText(r.nowHour, r.nowMinute, r.nowPlace, r.nowAction, text);
-        const bool onIt = OnTimetable(r);
-        Fitted(text, nowX, y, onIt ? kMuted : kFaint, 14, nextX - nowX - 12);
-        if (!onIt) continue;
-        if (r.nextHour < 0) lstrcpyW(text, en ? L"all day" : L"весь день");
-        else EntryText(r.nextHour, r.nextMinute, r.nextPlace, r.nextAction, text);
-        Fitted(text, nextX, y, kFaint, 14, right - nextX);
+        DrawFitted(text, kX + kColumns[0], MidY(centre, 17), ink, 17, 270, kSemibold);
+        if (!OnTimetable(r)) {
+            TextMid(en ? L"not on the timetable" : L"поза розкладом", kX + kColumns[2], centre, sub, 17);
+            continue;
+        }
+        TimeText(r.nowHour, r.nowMinute, text);
+        TextMid(text, kX + kColumns[1], centre, sub, 17);
+        EntryText(-1, 0, r.nowPlace, r.nowAction, text);
+        DrawFitted(text, kX + kColumns[2], MidY(centre, 17), ink, 17, 358);
+        if (r.nextHour < 0) {
+            TextMid(en ? L"all day" : L"весь день", kX + kColumns[4], centre, sub, 17);
+            continue;
+        }
+        TimeText(r.nextHour, r.nextMinute, text);
+        TextMid(text, kX + kColumns[3], centre, sub, 17);
+        EntryText(-1, 0, r.nextPlace, r.nextAction, text);
+        DrawFitted(text, kX + kColumns[4], MidY(centre, 17), ink, 17, 312);
     }
-    if (g_count > visible) {  // the same slim scroll bar as the settings pages
-        const float trackH = (float)visible * kRowH, frac = (float)visible / (float)g_count;
-        const float pos = (float)g_scroll / (float)(g_count - visible);
-        FillRound(right + 14, listTop, 4, trackH, 2, kLine);
-        FillRound(right + 12, listTop + (trackH - trackH * frac) * pos, 8, trackH * frac, 4, kFaint);
-    }
+    ScrollThumb(kX + kW + 6, kY + 44, kRow * kShown, g_scroll, kShown, g_count);
 }
 
 }  // namespace ui

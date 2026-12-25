@@ -333,7 +333,9 @@ void THISCALL StepHook(u8* npc) {
     struct Hold {
         bool on;
         ~Hold() { if (on) NetHoldDrops(false); }
-    } hold = {k->dead && k->theirs};
+        // (the second: another player's blow was told as the last one, and this York's own took the rest in the same moment. When the
+        // word comes only after he has begun to fall here, he leaves his things twice: neither game can know then.)
+    } hold = {(k->dead && k->theirs) || (g_book.Dead(key) && *(volatile short*)(npc + 0x66E) <= 0 && !k->dead && !fresh)};
     if (hold.on) NetHoldDrops(true);
     volatile short* health = (volatile short*)(npc + 0x66E);
 

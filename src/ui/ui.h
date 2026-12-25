@@ -1,6 +1,7 @@
 // Overlay drawing used by the in-game menu (internal to the ui module).
 #pragma once
 #include "../base.h"
+#include "icon_shapes.h"
 
 namespace ufx {
 namespace ui {
@@ -12,10 +13,13 @@ bool WearSuit(int number);  // menu.cpp: 1..20 as the photo mode counts York's s
 bool OverlayBegin(void* device);
 void OverlayEnd();
 
-// Font weights for DrawText: body text stays Regular; titles and section headings use Segoe UI Semibold, so they read as
-// headings by their weight and not only by their size and colour.
-constexpr int kRegular = 400;   // FW_NORMAL
-constexpr int kSemibold = 600;  // FW_SEMIBOLD
+// Font weights for DrawText: Fira Sans for the text, Fira Sans Extra Condensed for tabs and titles (overlay.cpp loads them
+// from UltimateFix\fonts; Segoe UI stands in for a missing one and draws what they do not have, such as Japanese).
+constexpr int kRegular = 400;
+constexpr int kMedium = 500;
+constexpr int kSemibold = 600;
+constexpr int kTitle = 1700;  // the condensed face, bold
+constexpr int kHeavy = 1800;  // and extra bold
 
 // The nearest whole number (halves go up, negative values too). Without the C runtime there is no roundf; the overlay uses
 // it to put text and edges on whole back buffer pixels, and the menu to keep a dragged panel on whole layout units.
@@ -47,9 +51,13 @@ void FillRoundFramed(float x, float y, float w, float h, float r, u32 fill, u32 
 // corner at x,y. The knob is centred in back buffer pixels, so it sits evenly in the track at every scale. `travel` is how
 // far the knob has come since the switch flipped (0 = still at the old side, 1 = at rest on its side); the track colour
 // follows it.
-constexpr float kSwitchW = 40, kSwitchH = 24;
+constexpr float kSwitchW = 44, kSwitchH = 22;
 constexpr float kSwitchSeconds = 0.12f;  // how long the knob takes to slide across ([Menu] Animations)
-void Switch(float x, float y, bool on, float travel = 1.f);
+void Switch(float x, float y, bool on, float travel = 1.f, bool light = false);  // light: on the white of a chosen row
+// A rectangle that goes from one colour to another, across (left to right) or down.
+void FillGradient(float x, float y, float w, float h, u32 from, u32 to, bool across);
+// A line icon (icon_shapes.h: kIconSearch ...) in a square of `size` units.
+void DrawIcon(int icon, float x, float y, float size, u32 argb);
 // The menu's fade-in: every primitive here multiplies its alpha by `alpha` (0..1) and is drawn `offsetY` layout units lower
 // (in whole pixels, so text stays crisp while it rises). Only the menu sets it, around its own Draw, and puts 1, 0 back right
 // after: the notice and the performance panels drawn later in the same frame must not inherit it.
@@ -89,16 +97,29 @@ void DrawImage(void* texture, float x, float y, float w, float h, float u0, floa
 bool MotionOn();                                // the setting is on
 long long MotionStamp();                        // the QueryPerformanceCounter tick now, for when a switch flipped
 float MotionProgress(long long from, float seconds);  // eased 0..1 since `from` over `seconds`; 1 when motion is off
-// A selection highlight that glides to its row. `target` is the row's position relative to something that moves with the
-// panel (the top of the list), so a dragged panel never leaves the highlight behind. It jumps without gliding when it was
-// not drawn in the previous menu frame (a page shown again, the menu just opened), when `context` changed (another page, the
-// list scrolled) or when `index` moved by more than 6 rows. Returns where to draw it this frame.
-struct Glide {
-    float pos;
-    int index, context;
-    unsigned frame;  // the menu frame it was last drawn in
-};
-float GlideTo(Glide& glide, float target, int index, int context);
+
+// ---- hits.cpp: the places of a page that take the mouse, the arrows and the pad, and the controls the pages share.
+typedef void (*HitFn)(int arg, bool click);  // click: with the mouse, else Enter / A
+enum { kHitList = 1,    // a row of a list: up and down go to the row beside it, and scroll when it is out of sight
+       kHitMouse = 2,   // for the mouse only, never focused (the switch on a row)
+       kHitStill = 4 }; // the mouse passing over it does not focus it, a click does
+void HitsBegin(int context, bool (*scroll)(int by) = nullptr);  // before a page is drawn; another context starts at its first control
+bool HitAdd(float x, float y, float w, float h, HitFn run, int arg = 0, unsigned flags = 0);  // true: it has the focus
+void HitsFocus(HitFn run, int arg);
+bool HitsMove(int dx, int dy);
+void HitsPage(int by);  // so many rows down (up: negative)
+void HitsInput(int dx, int dy, bool accept, bool click, bool moved, int wheel, float mx, float my);
+float MidY(float centre, int px);  // the y for DrawText that puts a line's middle at `centre`
+float TextMid(const wchar_t* text, float x, float centre, u32 color, int px, int weight = kRegular);
+void TextRight(const wchar_t* text, float right, float centre, u32 color, int px, int weight = kRegular);
+void Outline(float x, float y, float w, float h, float line, u32 color);
+enum { kButtonGrey, kButtonRed, kButtonLight, kButtonAmber };
+void ButtonFace(const wchar_t* label, float x, float y, float w, float h, int style, bool focus, bool enabled = true, int px = 17);
+float ButtonWide(const wchar_t* label, int px = 17);
+float Button(const wchar_t* label, float x, float y, float w, float h, int style, HitFn run, int arg = 0, bool enabled = true, int px = 17);  // w 0: by the text; returns the width
+void SwitchRow(const wchar_t* label, float x, float y, float w, float h, bool on, HitFn run, int arg = 0, bool enabled = true);
+void MenuPicture(const wchar_t* file, float x, float y, float w, float h, float px = 0.5f, float py = 0.5f);
+void ScrollThumb(float x, float y, float h, int first, int shown, int count);
 
 // Final-image passes, run on the finished back buffer right before the menu is drawn.
 void SharpenFrame(void* device, int percent);   // unsharp mask, 0 = off
@@ -151,18 +172,18 @@ bool PerfPanelMouse(float mx, float my, bool click, bool held);
 void FrameStatsPush(double frameMs);
 void FrameStatsPanel(void* device, double totalMs, double gameMs, double physicsMs, double presentMs, double worstMs, double busyMs);
 bool PhotoPageOpen();                           // the menu is open on that page
-void ResidentsPage(float left, float top, float right, float bottom);  // the schedule viewer, drawn into the menu's content area (residents.cpp)
-void ResidentsScroll(int rows);                 // its list: positive = down
+void ResidentsPage(int context);                // the timetable viewer (residents.cpp)
 // The open menu's last input came from the gamepad: a page's hint line then names the pad's buttons, drawn by DrawPadLine,
 // whose text has the buttons as tokens drawn as small key caps in the pad's family: {A} {B} {X} {Y} {LB} {RB} {LT} {RT} {OPEN}.
 bool PadHintsShown();
 void DrawPadLine(const wchar_t* text, float x, float y, u32 argb, int px, float maxW);
-void NetPage(float left, float top, float right, float bottom);   // multiplayer (net_page.cpp)
-void NetPageInput(bool up, bool down, bool accept, bool click, float mx, float my);
+enum { kNetTabLobby, kNetTabServers, kNetTabPlaces, kNetTabRace, kNetTabTest };
+void NetPage(int tab, int context);              // multiplayer (net_page.cpp)
 bool NetPageTyping();                            // one of its text fields has the keyboard
-void ModsPage(float left, float top, float right, float bottom);  // the mod manager page (mods_page.cpp)
-void ModsPageInput(int dx, int dy, bool accept, bool toggle, bool openFolder, bool click, float mx, float my);
-bool ModsPageBack();  // Esc / B on a mod's view: back to the library (false: the menu takes the key)
+void NetPageLeave();                             // a click beside everything leaves the field
+void ModsPage(bool add, int context);            // the mods' library, or how to add one (mods_page.cpp)
+void ModsPageFolder();                           // the pad's X: the chosen mod's folder
+void OpenMenuPage(int netTab);                   // menu.cpp: another tab of the multiplayer section
 void ScreenshotFrame(void* device);              // saves a PNG when the screenshot key is pressed
 void ReleasePostResources();                     // before the device is reset (also frees the reused state block)
 // "Before / after" (overlay.cpp): keep this frame's picture, then draw it left of the line over the live game.

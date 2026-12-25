@@ -81,3 +81,14 @@ The console's picture was studied from RenderDoc captures of the Xbox 360 versio
 ## Credits
 
 The Xenos microcode encoding in `xenosdis.py` was learnt from the Xenia emulator's description of it (`src/xenia/gpu/ucode.h`, BSD licence); no code of Xenia is included. RenderDoc is by Baldur Karlsson. Everything here is under the project's MIT licence.
+
+## menu_preview/preview.py
+
+Draws the F10 menu without the game: `make menu-preview` builds the mod's DLL with its symbols, the script runs the menu's real
+32-bit code in unicorn, answers its Windows calls and paints its drawing calls with Pillow. It needs your own `DP.exe` and a folder
+with `UltimateFix/fonts` and `UltimateFix/menu` (from `assets/`).
+
+    python3 tools/menu_preview/preview.py DP.exe GAMEDIR OUTDIR script.txt
+
+A script has one command a line: `lang en`, `back picture.jpg`, `open`, `key E`, `key CTRL F`, `pad RB`, `type ABC`, `mouse X Y`,
+`click X Y`, `shot Name`, `text`. `SCALE=1.5` draws at 1920x1080. The before and after view and the game's own data are not there.

@@ -672,8 +672,9 @@ void DoorTurned(u16 id, u32 state) {
 // handle; it falls shut by itself once its motion is over (570FC0). So the call is told and made in the other games as well.
 typedef void(THISCALL* SwingFn)(u8* door, u32 side, u32 push);
 void Tell(void*, const StoryMsg& m);
-void ThingDone(u16 id, u32 what) {  // told to the others: York has done this to that thing
+void ThingDone(u16 id, u32 what, u32 more = 0) {  // told to the others: York has done this to that thing
     StoryMsg m = {};
+    m.c = more;
     m.kind = kStThingDone;
     m.a = id;
     m.b = ((u32)Zone(0) & 0xFF) | ((u32)Zone(1) & 0xFF) << 8 | what << 16;
@@ -724,8 +725,8 @@ u8* ThingOf(u16 id);
 void ThingSay(u8* thing, u32 time, u32 what, u32 third = 0, u32 fourth = 0);
 struct Blast { float at[3]; DWORD when; } g_blast[4];  // (see DropHook)
 constexpr u32 kFuseSide = 10;
+u8* g_lit[16];  // the barrels whose fuse is known to burn
 void FusesStep() {  // the barrels whose fuse has been lit here since the last look
-    static u8* lit[16];
     const int count = *(volatile int*)(uintptr_t)0x1437A28;
     const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
     if (!*(volatile u8*)(uintptr_t)0x1437A24 || !nodes || count < 0 || count > 4000) return;
@@ -736,11 +737,12 @@ void FusesStep() {  // the barrels whose fuse has been lit here since the last l
         if (!thing || *(volatile u32*)thing != 0x77CCF4 || !*(volatile u8*)(thing + 0x51B)) continue;
         now[n++] = thing;
         bool known = *(volatile u8*)(thing + 0x51B) > 2;
-        for (const u8* l : lit) known = known || l == thing;
+        for (const u8* l : g_lit) known = known || l == thing;
+        known = known || NetBlastNear((const float*)(thing + 0x58));  // (set off by a blast of another game: that game tells of it)
         if (known) continue;
         ThingDone(*(const volatile u16*)(nodes + i * 0x3C + 0x2A), kFuseSide);
     }
-    for (int i = 0; i < 16; ++i) lit[i] = now[i];
+    for (int i = 0; i < 16; ++i) g_lit[i] = now[i];
 }
 void FuseLit(u16 id) {
     u8* thing = ThingOf(id);
@@ -752,6 +754,11 @@ void FuseLit(u16 id) {
     if (*(volatile u8*)(thing + 0x51B)) return;  // (lit here too, by another barrel or by this York: it goes off by itself)
     *(volatile u32*)(thing + 0x51C) = 1;
     *(volatile u8*)(thing + 0x51B) = 1;
+    for (u8*& l : g_lit)
+        if (!l) {
+            l = thing;  // (not told back)
+            break;
+        }
     if (Say()) Log("story: the barrel %u blows up in another player's game, here too", id);
 }
 // Two kinds show the same thing again, or go on from where they are, and their record says nothing new then: a set with four pictures
@@ -778,8 +785,14 @@ void ShownStep(bool quiet) {
             if (*(volatile u32*)thing == 0x77DB14) {
                 if (now[n].was >= 0 && now[n].was < 4) ThingDone(id, kPictureSide | (u32)now[n].was << 8);
             } else if (now[n].was) {
-                const float by = *(volatile float*)(thing + 0x458) * 57.29578f;
-                if (by > -127.f && by < 127.f) ThingDone(id, kTurnSide | (u32)((int)(by + (by < 0 ? -0.5f : 0.5f)) + 128) << 8);
+                // (+458h is what is left to turn and shrinks from the first update on; the whole turn stands in the record, 5A40B8)
+                const u8* record = ((const u8*(THISCALL*)(void*, void*))(uintptr_t)0x455620)(Game(), thing);
+                const float by = record ? *(const volatile float*)(record + 8) * 57.29578f : 0.f;
+                if (by > -721.f && by < 721.f) {
+                    const int degrees = (int)(by + (by < 0 ? -0.5f : 0.5f));
+                    const int small = degrees < -127 || degrees > 127 ? 0 : degrees;  // (all that 0.8.42 reads)
+                    if (degrees) ThingDone(id, kTurnSide | (u32)(small + 128) << 8, (u32)(degrees + 1000));
+                }
             }
         }
         ++n;
@@ -793,7 +806,7 @@ void ShownTold(u16 id, u32 how) {
     if ((how & 0xFF) == kPictureSide && table == 0x77DB14 && (how >> 8 & 0xFF) < 4) {
         if (ShownNow(thing) != (int)(how >> 8 & 0xFF)) ThingSay(thing, 0, 0x6Fu | (how >> 8 & 0xFF) << 16);
     } else if ((how & 0xFF) == kTurnSide && table == 0x7787FC && !(ShownNow(thing) & 1)) {
-        const int degrees = (int)(how >> 8 & 0xFF) - 128;
+        const int whole = (int)(how >> 16), degrees = whole >= 280 && whole <= 1720 ? whole - 1000 : (int)(how >> 8 & 0xFF) - 128;
         if (degrees) ThingSay(thing, 30, 0x6Au | (u32)(degrees & 0xFFFF) << 16);
     } else {
         return;
@@ -866,7 +879,7 @@ void THISCALL PlaceHook(void* item, const void* at, const void* turn, int snap, 
 }
 // ---- what lies about (net::StoryDrops)
 constexpr u32 kDropsOff = 0xCC568;
-net::StoryDrop g_dropTold[32];
+net::StoryDrop g_dropTold[net::StoryDrops::kMost + 32];  // (all that can lie in a place comes at once to one who enters it)
 int g_dropTolds = 0;
 void DropTell(void*, int item, bool gone, const float* at) {
     const net::StoryDrop d = {item, gone, (u8)Zone(0), (u8)Zone(1), g_run, {at[0], at[1], at[2]}};
@@ -906,12 +919,13 @@ void DropsStep() {
     const DWORD now = GetTickCount();
     const auto* table = (const net::StoryDrops::Lies*)(Game() + kDropsOff);
     const u32 here = ((u32)Zone(0) & 0xFF) | ((u32)Zone(1) & 0xFF) << 8, handle = *(volatile u32*)(uintptr_t)0x8A9BA4;
+    bool first = false;
     if (here != place || handle != york || run != g_run || now - last > 500 || !since) {
         place = here;
         york = handle;
         run = g_run;
         since = StampNow();
-        with = 0;
+        first = true;
         due[0] = due[1] = 0;
         g_drops.Begin(table);
     }
@@ -929,8 +943,12 @@ void DropsStep() {
         NetPeerState s;
         if (k != NetMyNumber() && NetCoopPlayer(k, &s) && s.zone[0] == (u32)Zone(0) && s.zone[1] == (u32)Zone(1)) mask |= (u8)(1u << k);
     }
-    if ((mask & ~with) && now - since > 3000) due[0] = now + 1500, due[1] = now + 6000;
-    with = mask;
+    if (first) with = mask;  // (who was here before this York knows better than he does what lies here)
+    if (now - since > 3000) {
+        if (mask & ~with) due[0] = now + 1500, due[1] = now + 6000;
+        with = mask;
+    }
+    with &= mask;
     for (DWORD& d : due)
         if (d && (int)(now - d) >= 0) {
             d = 0;
@@ -1655,7 +1673,7 @@ void Receive() {
             if (server)
                 for (int n = 1; n < net::kMaxPlayers; ++n)
                     if (n != m.who) NetStoryTell(n, m);
-            if (g_live && InPlay() && (m.b & 0xFF) == (u32)Zone(0) && (m.b >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kDoorSwing, (m.b & 0xFFFFu) | (u32)m.a << 16, m.b >> 16);
+            if (g_live && InPlay() && (m.b & 0xFF) == (u32)Zone(0) && (m.b >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kDoorSwing, (m.b & 0xFFFFu) | (u32)m.a << 16, m.b >> 16 | (m.c & 0xFFFFu) << 16);
             break;
         case kStSkipAsk: {
             if (m.c >= (u32)net::kMaxPlayers) break;
@@ -2592,6 +2610,11 @@ int THISCALL ReplayHook(u8* g, int chapter) {
     return r;
 }
 void THISCALL RetryHook(u8* g) {
+    // What lies about is part of what the checkpoint brings back: a guest would find there what was picked up long ago.
+    static net::StoryDrops::Lies lay[net::StoryDrops::kMost];
+    auto* lies = (net::StoryDrops::Lies*)(g + kDropsOff);
+    const u32 was[2] = {(u32)Zone(0), (u32)Zone(1)};
+    for (int i = 0; i < net::StoryDrops::kMost; ++i) lay[i] = lies[i];
     ((void(THISCALL*)(void*))(uintptr_t)0x61A830)(g);
     if (!g_on) return;
     if (Server()) {  // his game went back to his last save: everybody goes with it
@@ -2611,7 +2634,10 @@ void THISCALL RetryHook(u8* g) {
     g[0x8C609] = g_chapter;
     g[0x8C60A] = g_sub;
     NetPeerState s;
-    if (NetCoopPlayer(0, &s) && LevelIs(s.zone[0], s.zone[1])) {
+    const bool goes = NetCoopPlayer(0, &s) && LevelIs(s.zone[0], s.zone[1]);
+    const bool same = goes && s.zone[0] == was[0] && s.zone[1] == was[1];  // (elsewhere the others tell him what lies there)
+    for (int i = 0; i < net::StoryDrops::kMost; ++i) lies[i] = same ? lay[i] : net::StoryDrops::Lies{{0, 0, 0}, -1};
+    if (goes) {
         const u8 zone[4] = {(u8)s.zone[0], (u8)s.zone[1], (u8)s.zone[2], g[0x99043]};
         PutPlace(g, zone, s.inCar ? s.carPos : s.pos, s.yaw);
         for (int i = 0; i < 3; ++i) *(u32*)(g + kAreaOff + 4 * i) = s.zone[i];

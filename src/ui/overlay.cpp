@@ -70,7 +70,7 @@ struct FontEntry {
     int weight;
     HFONT font;
 };
-constexpr int kMaxFonts = 24;  // the menu uses about a dozen sizes, a few of them in both weights
+constexpr int kMaxFonts = 64;  // the menu uses about a dozen sizes, some of them in several weights
 FontEntry g_fonts[kMaxFonts];
 int g_fontCount = 0;
 
@@ -86,31 +86,72 @@ HFONT MakeFont(int px, int weight, const wchar_t* face) {
 
 float ScaleY();
 
-// The semibold weight. GDI keeps the old four-style families, so Segoe UI itself has only Regular and Bold, and weight 600
-// on it comes out Bold; the real semibold cut (seguisb.ttf, on every Windows since 7) is the family "Segoe UI Semibold".
-// Where that face is missing (Wine and Proton ship no Segoe UI) GDI would quietly put another font in its place, so the
-// face the DC really got is checked, and without it the heading is Segoe UI (or what stands in for it) at weight 600.
-HFONT MakeSemibold(HDC dc, int px) {
-    static bool logged = false;
-    HFONT font = MakeFont(px, FW_SEMIBOLD, L"Segoe UI Semibold");
-    bool real = false;
-    if (font) {
-        HGDIOBJ old = SelectObject(dc, font);
-        wchar_t face[LF_FACESIZE];
-        real = GetTextFaceW(dc, LF_FACESIZE, face) > 0 && lstrcmpiW(face, L"Segoe UI Semibold") == 0;
-        SelectObject(dc, old);
-        if (!real) {
-            DeleteObject(font);
-            font = MakeFont(px, FW_SEMIBOLD, L"Segoe UI");
+// The interface's own fonts: Fira Sans for the text, Fira Sans Extra Condensed for tabs and titles (OFL; the files and the
+// licence are in UltimateFix\fonts). They are loaded for this process only. GDI keeps the old four-style families, so every
+// other weight is a family of its own ("Fira Sans Medium"). A face that is missing (an old installation, a file deleted) gives
+// way to Segoe UI, whose real semibold cut is the family "Segoe UI Semibold"; the face the DC really got is checked, because
+// GDI quietly puts another font in the place of a missing one (Wine ships no Segoe UI either). The heavy cut carries a short family
+// name of our own: GDI takes 31 characters, and "Fira Sans Extra Condensed ExtraBold" has 35.
+void LoadFonts() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    static const wchar_t* const files[5] = {L"FiraSans-Regular.ttf", L"FiraSans-Medium.ttf", L"FiraSans-SemiBold.ttf", L"FiraSansExtraCondensed-Bold.ttf",
+                                            L"FiraSansExtraCondensed-ExtraBold.ttf"};
+    int loaded = 0;
+    for (const wchar_t* file : files) {
+        wchar_t path[MAX_PATH + 64];
+        wsprintfW(path, L"%sfonts\\%s", g_paths.dataDir, file);
+        if (AddFontResourceExW(path, FR_PRIVATE, nullptr) > 0) ++loaded;
+    }
+    const int scale = (int)(ScaleY() * 100.f + 0.5f);
+    Log("overlay: %d of 5 interface fonts loaded from UltimateFix\\fonts, scale %d.%02d%s", loaded, scale / 100, scale % 100,
+        loaded == 5 ? "" : " (Segoe UI stands in for the missing ones)");
+}
+
+HFONT MakeFace(HDC dc, int px, int weight, const wchar_t* face) {
+    HFONT font = MakeFont(px, weight, face);
+    if (!font) return nullptr;
+    HGDIOBJ old = SelectObject(dc, font);
+    wchar_t got[LF_FACESIZE];
+    const bool real = GetTextFaceW(dc, LF_FACESIZE, got) > 0 && lstrcmpiW(got, face) == 0;
+    SelectObject(dc, old);
+    if (real) return font;
+    DeleteObject(font);
+    return nullptr;
+}
+
+// kSystem in `weight`: the text holds characters Fira Sans does not draw (a Japanese translation, a player's name): Segoe UI,
+// which Windows links to the fonts of the other scripts.
+constexpr int kSystem = 0x10000;
+HFONT MakeWeight(HDC dc, int px, int weight) {
+    LoadFonts();
+    HFONT font = nullptr;
+    if (!(weight & kSystem)) {
+        switch (weight) {
+            case kRegular: font = MakeFace(dc, px, FW_NORMAL, L"Fira Sans"); break;
+            case kMedium: font = MakeFace(dc, px, FW_NORMAL, L"Fira Sans Medium"); break;
+            case kSemibold: font = MakeFace(dc, px, FW_NORMAL, L"Fira Sans SemiBold"); break;
+            case kTitle: font = MakeFace(dc, px, FW_BOLD, L"Fira Sans Extra Condensed"); break;
+            case kHeavy: font = MakeFace(dc, px, FW_NORMAL, L"UFX Title Heavy"); break;
         }
+        if (font) return font;
     }
-    if (font && !logged) {  // the first heading font: the whole feature is on from here
-        logged = true;
-        const int scale = (int)(ScaleY() * 100.f + 0.5f);
-        Log("overlay: text snapped to whole pixels, scale %d.%02d, headings in %s", scale / 100, scale % 100,
-            real ? "Segoe UI Semibold" : "Segoe UI at weight 600 (no Segoe UI Semibold face)");
+    const int plain = weight & ~kSystem;
+    if (plain == kRegular || plain == kMedium) return MakeFont(px, FW_NORMAL, L"Segoe UI");
+    const int size = plain == kSemibold ? px : px * 4 / 5;  // the titles' stand-in is much wider than the condensed face
+    font = MakeFace(dc, size, FW_SEMIBOLD, L"Segoe UI Semibold");
+    return font ? font : MakeFont(size, FW_SEMIBOLD, L"Segoe UI");
+}
+
+// Whether Fira Sans has every character: Latin, Greek and Cyrillic with the punctuation, arrows and signs the interface uses.
+bool OwnScript(const wchar_t* text, int len) {
+    for (int i = 0; i < len; ++i) {
+        const wchar_t c = text[i];
+        if (c < 0x0530 || (c >= 0x2010 && c <= 0x203A) || c == 0x2116 || c == 0x2122 || (c >= 0x2190 && c <= 0x2193) || c == 0x2212 || c == 0x2264 || c == 0x2265) continue;
+        return false;
     }
-    return font;
+    return true;
 }
 
 // The font is never left selected in the DC, so an old one can be deleted when the table is full.
@@ -118,7 +159,7 @@ HFONT FontFor(int px, int weight) {
     for (int i = 0; i < g_fontCount; ++i)
         if (g_fonts[i].px == px && g_fonts[i].weight == weight) return g_fonts[i].font;
     HDC dc = TextDc();
-    HFONT font = weight == kSemibold && dc ? MakeSemibold(dc, px) : MakeFont(px, FW_NORMAL, L"Segoe UI");
+    HFONT font = dc ? MakeWeight(dc, px, weight) : nullptr;
     if (!font) return nullptr;
     int slot = g_fontCount < kMaxFonts ? g_fontCount++ : kMaxFonts - 1;
     if (slot == kMaxFonts - 1 && g_fonts[slot].font) DeleteObject(g_fonts[slot].font);
@@ -153,7 +194,7 @@ TextEntry* MakeText(const wchar_t* text, int len, u32 hash, int px, int weight) 
     }
 
     HDC dc = TextDc();
-    HFONT font = dc ? FontFor(px, weight) : nullptr;
+    HFONT font = dc ? FontFor(px, OwnScript(text, len) ? weight : weight | kSystem) : nullptr;
     if (!font) return nullptr;
     HGDIOBJ oldFont = SelectObject(dc, font);
     SIZE size;
@@ -484,6 +525,28 @@ void FillRect(float x, float y, float w, float h, u32 argb) {
     Quad(x0, y0 + o, x1, y1 + o, Faded(argb), 0.f, 0.f, 1.f, 1.f);
 }
 
+void FillGradient(float x, float y, float w, float h, u32 from, u32 to, bool across) {
+    if (w <= 0.f || h <= 0.f) return;
+    typedef HRESULT(WINAPI * SetTexFn)(void*, DWORD, void*);
+    typedef HRESULT(WINAPI * DrawUpFn)(void*, DWORD, UINT, const void*, UINT);
+    Method<SetTexFn>(g_dev, kSetTexture)(g_dev, 0, nullptr);
+    SetTSS(TSS_COLOROP, TOP_SELECTARG1);
+    SetTSS(TSS_COLORARG1, TA_DIFFUSE);
+    SetTSS(TSS_ALPHAOP, TOP_SELECTARG1);
+    SetTSS(TSS_ALPHAARG1, TA_DIFFUSE);
+    SetRS(9 /*SHADEMODE*/, 2 /*GOURAUD*/);
+    float x0, x1, y0, y1;
+    SnapSpan(x, w, ScaleX(), &x0, &x1);
+    SnapSpan(y, h, ScaleY(), &y0, &y1);
+    const float o = FadeOffsetPixels() - 0.5f;
+    const u32 a = Faded(from), b = Faded(to);
+    const Vertex v[4] = {{x0 - 0.5f, y0 + o, 0.f, 1.f, a, 0.f, 0.f},
+                         {x1 - 0.5f, y0 + o, 0.f, 1.f, across ? b : a, 1.f, 0.f},
+                         {x0 - 0.5f, y1 + o, 0.f, 1.f, across ? a : b, 0.f, 1.f},
+                         {x1 - 0.5f, y1 + o, 0.f, 1.f, b, 1.f, 1.f}};
+    Method<DrawUpFn>(g_dev, kDrawPrimitiveUP)(g_dev, 5 /*TRIANGLESTRIP*/, 2, v, sizeof(Vertex));
+}
+
 void SetOverlayFade(float alpha, float offsetY) {
     g_fadeAlpha = alpha < 0.f ? 0.f : alpha > 1.f ? 1.f : alpha;
     g_fadeOffset = offsetY;
@@ -649,6 +712,63 @@ void FillRoundFramed(float x, float y, float w, float h, float r, u32 fill, u32 
     EndRound();
 }
 
+// ---- Icons -------------------------------------------------------------------------------------------------------
+// Line icons (icon_shapes.h) rendered at the size they are drawn at, one texture each, as the texts are.
+namespace {
+struct IconEntry {
+    void* texture;
+    int icon, px;
+};
+constexpr int kMaxIcons = 48;
+IconEntry g_icons[kMaxIcons];
+int g_iconCount = 0;
+
+void ReleaseIcons() {
+    for (int i = 0; i < g_iconCount; ++i)
+        if (g_icons[i].texture) Method<ReleaseFn>(g_icons[i].texture, kRelease)(g_icons[i].texture);
+    g_iconCount = 0;
+}
+
+void* IconTexture(int icon, int px) {
+    for (int i = 0; i < g_iconCount; ++i)
+        if (g_icons[i].icon == icon && g_icons[i].px == px) return g_icons[i].texture;
+    if (px < 2 || px > 256) return nullptr;
+    if (g_iconCount == kMaxIcons) ReleaseIcons();  // another resolution: start again
+    typedef HRESULT(WINAPI * CreateTextureFn)(void*, UINT, UINT, UINT, DWORD, DWORD, DWORD, void**, void*);
+    typedef HRESULT(WINAPI * LockFn)(void*, UINT, LockedRect*, const RECT*, DWORD);
+    typedef HRESULT(WINAPI * UnlockFn)(void*, UINT);
+    void* tex = nullptr;
+    if (FAILED(Method<CreateTextureFn>(g_dev, kCreateTexture)(g_dev, (UINT)px, (UINT)px, 1, 0, 21 /*A8R8G8B8*/, 1 /*MANAGED*/, &tex, nullptr)) || !tex) return nullptr;
+    LockedRect lr;
+    if (FAILED(Method<LockFn>(tex, kTexLockRect)(tex, 0, &lr, nullptr, 0))) {
+        Method<ReleaseFn>(tex, kRelease)(tex);
+        return nullptr;
+    }
+    for (int y = 0; y < px; ++y) {
+        u32* row = (u32*)((u8*)lr.bits + (size_t)y * lr.pitch);
+        for (int x = 0; x < px; ++x) row[x] = ((u32)(IconCoverage(icon, px, x, y) * 255.f + 0.5f) << 24) | 0x00FFFFFF;
+    }
+    Method<UnlockFn>(tex, kTexUnlockRect)(tex, 0);
+    g_icons[g_iconCount++] = {tex, icon, px};
+    return tex;
+}
+}  // namespace
+
+void DrawIcon(int icon, float x, float y, float size, u32 argb) {
+    const int px = (int)(size * ScaleY() + 0.5f);
+    void* tex = IconTexture(icon, px);
+    if (!tex) return;
+    typedef HRESULT(WINAPI * SetTexFn)(void*, DWORD, void*);
+    Method<SetTexFn>(g_dev, kSetTexture)(g_dev, 0, tex);
+    SetTSS(TSS_COLOROP, TOP_SELECTARG2);
+    SetTSS(TSS_COLORARG2, TA_DIFFUSE);
+    SetTSS(TSS_ALPHAOP, TOP_MODULATE);
+    SetTSS(TSS_ALPHAARG1, TA_TEXTURE);
+    SetTSS(TSS_ALPHAARG2, TA_DIFFUSE);
+    const float x0 = SnapWhole(x * ScaleX()), y0 = SnapWhole(y * ScaleY()) + FadeOffsetPixels();
+    Quad(x0, y0, x0 + (float)px, y0 + (float)px, Faded(argb), 0.f, 0.f, 1.f, 1.f);
+}
+
 // A picture as a textured quad, on whole pixels like FillRect. With a radius its corners are rounded by the disk of the
 // rounded shapes in the second texture stage (its coverage multiplies the picture's alpha), so the corners are anti-aliased
 // and show whatever lies under them, a panel of any opacity too. Everything this changes is put back for the primitives
@@ -763,11 +883,11 @@ u32 MixColor(u32 a, u32 b, float t) {
 }
 }  // namespace
 
-void Switch(float x, float y, bool on, float travel) {
+void Switch(float x, float y, bool on, float travel, bool light) {
     float x0, x1, y0, y1;
     SnapSpan(x, kSwitchW, ScaleX(), &x0, &x1);
     SnapSpan(y, kSwitchH, ScaleY(), &y0, &y1);
-    // the knob is inset 3 units (18 of 24 at 1x, as the site's switch), in whole pixels on every side
+    // the knob is inset 3 units (16 of 22 at 1x), in whole pixels on every side
     const float inset = SnapWhole(3.f * ScaleY()), knob = (y1 - y0) - 2.f * inset;
     // Where the knob is between its two rests (0 = off, 1 = on): `travel` is how far it has come from the other side since
     // the flip. The knob stays on whole pixels and the track colour follows it from grey to red.
@@ -776,7 +896,7 @@ void Switch(float x, float y, bool on, float travel) {
     const float at = on ? travel : 1.f - travel;
     const float offX = x0 + inset, onX = x1 - inset - knob;
     const float kx = SnapWhole(offX + (onX - offX) * at);
-    const u32 track = MixColor(theme::kLine2, theme::kAccent, at);
+    const u32 track = MixColor(light ? theme::kOffLight : theme::kOff, theme::kAccent, at);
     if (!BeginRound()) {  // square, as the switch was before
         FillRect(x, y, kSwitchW, kSwitchH, track);
         FillRect(kx / ScaleX(), (y0 + inset) / ScaleY(), knob / ScaleX(), knob / ScaleY(), theme::kWhite);
@@ -788,7 +908,7 @@ void Switch(float x, float y, bool on, float travel) {
 }
 
 // The "Raw" forms draw the text as it is: pieces of an already translated text must not be looked up again.
-static float TextWidthRaw(const wchar_t* text, int px, int weight) {
+float TextWidthRaw(const wchar_t* text, int px, int weight) {
     TextEntry* e = GetText(text, FontPx(px), weight);
     return e ? (float)(e->width - 4) / ScaleX() : 0.f;
 }
@@ -797,7 +917,7 @@ static float TextWidthRaw(const wchar_t* text, int px, int weight) {
 int TextFit(const wchar_t* text, int length, float maxWidth, int px, int weight) {
     if (length <= 0) return 0;
     HDC dc = TextDc();
-    HFONT font = dc ? FontFor(FontPx(px), weight) : nullptr;
+    HFONT font = dc ? FontFor(FontPx(px), OwnScript(text, length) ? weight : weight | kSystem) : nullptr;
     if (!font) return length;
     HGDIOBJ old = SelectObject(dc, font);
     int fit = 0;
@@ -810,7 +930,7 @@ int TextFit(const wchar_t* text, int length, float maxWidth, int px, int weight)
 
 float TextWidth(const wchar_t* text, int px, int weight) { return TextWidthRaw(Loc(text), px, weight); }
 
-static float DrawTextRaw(const wchar_t* text, float x, float y, u32 argb, int px, int weight) {
+float DrawTextRaw(const wchar_t* text, float x, float y, u32 argb, int px, int weight) {
     TextEntry* e = GetText(text, FontPx(px), weight);  // render the font at the real size
     if (!e) return 0.f;
     typedef HRESULT(WINAPI * SetTexFn)(void*, DWORD, void*);
@@ -822,7 +942,10 @@ static float DrawTextRaw(const wchar_t* text, float x, float y, u32 argb, int px
     SetTSS(TSS_ALPHAARG2, TA_DIFFUSE);
     // On whole pixels: each texel of the GDI bitmap lands on exactly one pixel. A fractional start (every odd layout unit at
     // scale 1.5, any centred label, a panel dragged by the mouse) made the bilinear sampler smear the glyphs over two pixels.
-    float px0 = SnapWhole(x * ScaleX()) - 2.f, py0 = SnapWhole(y * ScaleY()) - 2.f + FadeOffsetPixels();
+    // `y` is the top of a line box 1.33 of the size high (Segoe UI's own, by which every text of the mod was placed); a font
+    // with another height is centred in it, so the stand-in font does not move the text.
+    const float box = (float)FontPx(px) * 1.33f, own = (float)(e->height - 4);
+    float px0 = SnapWhole(x * ScaleX()) - 2.f, py0 = SnapWhole(y * ScaleY() + (box - own) * 0.5f) - 2.f + FadeOffsetPixels();
     Quad(px0, py0, px0 + (float)e->width, py0 + (float)e->height, Faded(argb), 0.f, 0.f, 1.f, 1.f);
     return (float)(e->width - 4) / ScaleX();
 }
@@ -1130,8 +1253,7 @@ void PlacePanel(PanelPlace& p, int moved, int mx, int my, float x, float y, floa
 void PanelBack(float x, float y, float w, float h) {
     const int alpha = g_cfg.perfOpacity * 255 / 100;
     if (alpha <= 0) return;
-    const int line = alpha * 0x60 / 0xB0;
-    FillRoundFramed(x, y, w, h, 8.f, theme::Alpha(theme::kBg, alpha), theme::Alpha(theme::kLine2, line > 255 ? 255 : line));
+    FillRect(x, y, w, h, theme::Alpha(theme::kBg, alpha));
 }
 }  // namespace
 
@@ -1241,8 +1363,14 @@ void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, d
     // Where: dragged by hand (with the menu open), else the corner ([Debug] PerfOverlayCorner; the top left one lies over the
     // game's health bars, issue #9; in the top right one it goes under the frame statistics panel when that is shown).
     const int corner = g_cfg.perfCorner < 0 || g_cfg.perfCorner > 3 ? 0 : g_cfg.perfCorner;
-    float bx = (corner & 1) ? 1280.f - boxW - 8.f : 8.f;
-    float by = corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats && !g_cfg.statsMoved ? 16.f + SnapWhole(196.f * k) : 8.f);
+    float right = 1280.f, top = 0.f;
+    if (!PanelRoom(&right, &top) && !g_cfg.perfMoved) {
+        OverlayEnd();
+        return;
+    }
+    float bx = (corner & 1) || top > 0.f ? right - boxW - 8.f : 8.f;
+    float by = top > 0.f ? top + (g_cfg.frameStats && !g_cfg.statsMoved ? 8.f + SnapWhole(246.f * k) : 0.f)
+             : corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats && !g_cfg.statsMoved ? 16.f + SnapWhole(196.f * k) : 8.f);
     PlacePanel(g_perfPlace, g_cfg.perfMoved, g_cfg.perfX, g_cfg.perfY, bx, by, boxW, boxH);
     bx = g_perfPlace.x;
     by = g_perfPlace.y;
@@ -1440,7 +1568,12 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     const float k = (float)g_cfg.perfScale / 100.f;
     const float w = SnapWhole(214.f * k), h = SnapWhole(246.f * k);
     const int row = (int)(13.f * k + 0.5f), small = (int)(12.f * k + 0.5f);
-    PlacePanel(g_statsPlace, g_cfg.statsMoved, g_cfg.statsX, g_cfg.statsY, 1280.f - w - 8.f, 8.f, w, h);
+    float right = 1280.f, top = 8.f;
+    if (!PanelRoom(&right, &top) && !g_cfg.statsMoved) {
+        OverlayEnd();
+        return;
+    }
+    PlacePanel(g_statsPlace, g_cfg.statsMoved, g_cfg.statsX, g_cfg.statsY, right - w - 8.f, top, w, h);
     const float x = g_statsPlace.x, y = g_statsPlace.y;
     PanelBack(x, y, w, h);
     static const wchar_t* const namesUk[7] = {L"Всього:", L"Гра (CPU):", L"  з них фізика:", L"Present:", L"Найгірший:", L"Проходи мода:", L"Потік гри працює:"};
@@ -1492,81 +1625,7 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     OverlayEnd();
 }
 
-// Moved here from menu.cpp so the mods page wraps its descriptions the same way; `weight` lets a heading wrap too.
-float DrawFitted(const wchar_t* text, float x, float y, u32 color, int px, float maxW, int weight) {
-    text = Loc(text);
-    int len = lstrlenW(text);
-    int n = TextFit(text, len, maxW, px, weight);
-    if (n >= len && len < 256) return DrawTextRaw(text, x, y, color, px, weight);
-    n = TextFit(text, len, maxW - TextWidthRaw(L"…", px, weight), px, weight);
-    if (n > 250) n = 250;
-    while (n > 0 && text[n - 1] == L' ') --n;
-    wchar_t cut[256];
-    for (int i = 0; i < n; ++i) cut[i] = text[i];
-    cut[n] = L'…';
-    cut[n + 1] = 0;
-    return DrawTextRaw(cut, x, y, color, px, weight);
-}
-
-int DrawLinesEx(const wchar_t* text, float x, float y, u32 color, int px, float lineH, float maxW, int skip, int maxLines, bool draw,
-                const wchar_t* tail, u32 tailColor, int weight) {
-    int lines = 0;  // laid out so far, the skipped ones included: the wrap of a scrolled text must not depend on the scroll
-    const int last = skip + maxLines;
-    const wchar_t* p = Loc(text);
-    if (tail) tail = Loc(tail);
-    for (;;) {
-        const wchar_t* end = p;
-        while (*end && *end != L'\n') ++end;
-        do {
-            int len = (int)(end - p);
-            int n = TextFit(p, len > 250 ? 250 : len, maxW, px, weight);
-            if (n < len) {
-                int b = n;
-                while (b > 0 && p[b] != L' ' && !l10n::CanBreakBetween(p[b - 1], p[b])) --b;
-                if (b > 0) n = b;
-                else if (n == 0) n = 1;  // one word wider than the line: cut it
-            }
-            const wchar_t* next = p + n;
-            while (next < end && *next == L' ') ++next;
-            bool more = next < end || *end != 0;
-            const float ly = y + lineH * (float)(lines - skip);
-            if (lines == last - 1 && lines >= skip && more) {  // the last line there is room for, and text is left: end it with "…" (and the tail)
-                if (draw) {
-                    const float tailW = tail ? TextWidthRaw(tail, px, weight) : 0.f;
-                    int m = TextFit(p, len > 250 ? 250 : len, maxW - TextWidthRaw(L"…", px, weight) - tailW, px, weight);
-                    if (m < len) {  // cut inside the paragraph: end at a word break
-                        int b = m;
-                        while (b > 0 && p[b] != L' ' && !l10n::CanBreakBetween(p[b - 1], p[b])) --b;
-                        if (b > 0) m = b;
-                    }
-                    while (m > 0 && p[m - 1] == L' ') --m;
-                    wchar_t line[256];
-                    for (int i = 0; i < m; ++i) line[i] = p[i];
-                    line[m] = L'…';
-                    line[m + 1] = 0;
-                    const float w = DrawTextRaw(line, x, ly, color, px, weight);
-                    if (tail) DrawTextRaw(tail, x + w, ly, tailColor, px, weight);
-                }
-                return maxLines;
-            }
-            if (draw && n > 0 && lines >= skip) {
-                wchar_t line[256];
-                for (int i = 0; i < n; ++i) line[i] = p[i];
-                line[n] = 0;
-                DrawTextRaw(line, x, ly, color, px, weight);
-            }
-            ++lines;
-            p = next;
-        } while (p < end);
-        if (*end == 0) break;
-        p = end + 1;
-    }
-    return lines > skip ? lines - skip : 0;
-}
-
-int DrawLines(const wchar_t* text, float x, float y, u32 color, int px, float lineH, float maxW, int maxLines, bool draw, int weight) {
-    return DrawLinesEx(text, x, y, color, px, lineH, maxW, 0, maxLines, draw, nullptr, 0, weight);
-}
+#include "text_wrap.h"
 
 // ---- Pictures from files ----------------------------------------------------------------------------------------
 // The covers of the mods page. d3dx9_43 reads the file (PNG, JPG, BMP, DDS) into a MANAGED texture with its whole mip
@@ -1737,6 +1796,7 @@ void ReleasePostResources() {
     ReleaseSmaaTargets();
     ReleaseStateBlockCache();
     ReleaseDisk();
+    ReleaseIcons();
     ReleaseImages();
 }
 

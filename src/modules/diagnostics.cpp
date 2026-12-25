@@ -146,11 +146,10 @@ void DrawNoticeCard(const Notice& n, float centreX, float top, float maxW, u32 a
     w += 32.f;
     const float x = ui::SnapWhole(centreX - w / 2), h = 38.f + 18.f * (float)g_noticeLineCount;
     const float y = top - ui::SnapWhole(kNoticeSlide * (1.f - in));  // whole units: the box and its text move together
-    // The start card's look (theme.h): a raised box with a hairline border and rounded corners. Opaque: the inside is drawn
-    // over the border's shape, so a see-through one would not let the game show anyway, only the border's grey.
+    // The start card's look (theme.h): a plain dark box, with the mark along its left edge.
     namespace theme = ui::theme;
-    ui::FillRoundFramed(x, y, w, h, 10, WithAlpha(theme::kRaised, alpha), WithAlpha(theme::kLine2, alpha));
-    ui::FillRound(x + 7.f, y + 10.f, 3.f, h - 20.f, 1.5f, WithAlpha(NoticeMark(n.kind), alpha));
+    ui::FillRect(x, y, w, h, WithAlpha(theme::kRaised, alpha));
+    ui::FillRect(x, y, 4.f, h, WithAlpha(NoticeMark(n.kind), alpha));
     ui::DrawText(t.title, x + 16.f, y + 8.f, WithAlpha(theme::kWhite, alpha), 16, ui::kSemibold);
     for (int i = 0; i < g_noticeLineCount; ++i)
         ui::DrawText(g_noticeLine[i], x + 16.f, y + 31.f + 18.f * (float)i, WithAlpha(theme::kMuted, alpha), 14);
@@ -498,7 +497,8 @@ bool DrawNoticeInBox(float x, float y, float w, float h, int context) {
     namespace theme = ui::theme;
     const float textW = w - 32.f;
     const NoticeText& t = NoticeLines(*n, textW);
-    ui::FillRound(x + 7.f, y + 12.f, 3.f, h - 24.f, 1.5f, WithAlpha(NoticeMark(n->kind), alpha));
+    ui::FillRect(x, y, w, h, WithAlpha(theme::kRaised, alpha));
+    ui::FillRect(x, y, 4.f, h, WithAlpha(NoticeMark(n->kind), alpha));
     ui::DrawText(t.title, x + 16.f, y + 6.f, WithAlpha(theme::kWhite, alpha), 16, ui::kSemibold);
     for (int i = 0; i < g_noticeLineCount; ++i)
         ui::DrawText(g_noticeLine[i], x + 16.f, y + 29.f + 18.f * (float)i, WithAlpha(theme::kMuted, alpha), 14);

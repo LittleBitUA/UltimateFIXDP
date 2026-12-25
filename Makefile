@@ -17,7 +17,7 @@ CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-except
 LDFLAGS  := -shared -nostdlib -nostartfiles -Wl,-e,_DllEntry@12 -Wl,--kill-at -Wl,--dynamicbase \
             -Wl,--nxcompat -s
 LIBS     := -lkernel32 -luser32 -lgdi32 -lgcc
-SRC      += src/ui/xbox_look.cpp
+SRC      += src/ui/xbox_look.cpp src/ui/hits.cpp
 SRC      += src/modules/quick_turn.cpp
 SRC      += src/modules/npc_map.cpp src/ui/residents.cpp
 SRC      += src/modules/missions.cpp src/modules/world_stream.cpp src/modules/editor_server.cpp src/modules/net_coop.cpp src/modules/net_world.cpp src/modules/net_fight.cpp src/modules/net_race.cpp src/modules/net_place.cpp src/modules/net_save.cpp src/modules/net_story.cpp src/modules/net_foe.cpp src/modules/net_title.cpp src/modules/net_chat.cpp src/modules/two_windows.cpp
@@ -295,3 +295,10 @@ clean:
 	rm -rf $(OUT)
 
 .PHONY: all test test-stepplan test-menupad test-carstab clean hlslcheck test-schedule
+
+# The menu's code as a DLL for tools/menu_preview/preview.py: symbols kept, the drawing calls not inlined.
+PREVIEW_UI := $(filter src/ui/%,$(SRC))
+menu-preview: $(OUT)/obj/done $(OUT)/gog.o
+	@mkdir -p $(OUT)/preview
+	printf '%s\n' $(PREVIEW_UI) | xargs -P 6 -n 1 sh -c '$(CXX) $(filter-out -O2,$(CXXFLAGS)) -O1 -fno-inline -fno-ipa-sra -fno-ipa-cp -c -o $(OUT)/preview/$$(basename $$0 .cpp).o $$0'
+	$(CXX) $(CXXFLAGS) $(filter-out -s,$(LDFLAGS)) -o $(OUT)/preview/menu.dll $(foreach s,$(SRC),$(if $(filter $(s),$(PREVIEW_UI)),$(OUT)/preview,$(OUT)/obj)/$(notdir $(s:.cpp=.o))) $(OUT)/gog.o src/proxy.def $(LIBS)
