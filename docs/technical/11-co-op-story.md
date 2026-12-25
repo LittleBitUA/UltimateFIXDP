@@ -102,7 +102,7 @@ A moving thing is told four times a second and once more, exactly, when it has r
 | Sort | Table | Record (flags `+4`, words from `+8`) | At once in the other games |
 | --- | --- | --- | --- |
 | 48h | `77B4E4` | a window: 1 cracked, 2 broken; `4000000h` place | cracked: its strength (`+4FAh`) is set to the first bound (`+4FEh`) and it gets a blow of no weight; broken: message `7Bh` |
-| 49h, 74h, 83h, 88h, 94h, 96h | `77F3A4`, `77C1F4`, `77C564`, `77C614`, `77F1EC`, `77C824` | 1 damaged, 2 broken | broken: message `7Bh`; only damaged: next visit |
+| 49h, 74h, 83h, 88h, 94h, 96h | `77F3A4`, `77C1F4`, `77C564`, `77C614`, `77F1EC`, `77C824` | 1 damaged, 2 broken | broken: message `7Bh`; damaged: see below |
 | 73h, 7Fh | `77C144`, `77C404` | the same, and `4000000h` place and turn | the same; the place by its body, see above |
 | 4Ah | `77B7A4` | `4000000h`: tilted for good, `+78h` = 45 degrees | `+78h` set |
 | 4Ch | `77B854` | `4000000h`: has gone down | `+434h` = 2, as its message `6Ch` does (`FUN_005BF1D0`) |
@@ -145,6 +145,12 @@ The other players' figures, their cars and torches go away when a scene of modul
 
 A scene may be cut into parts by its script (command `11h`, "wait for the skip"), and each part is skipped by itself. The number of the part goes with a skip, so a skip of the first part does not end the second. Films, the scenes of module `8A6074h` and the profiling (`FUN_00627AB0`, four places that ask for the button) have a number of their own. Any player's button counts: one who does not lead the scene asks the one who does.
 
+### Damage and blasts
+
+Every kind that breaks has a stage (0, 1, 2), a strength and a bound for the first stage, only at different places: `77B4E4` `+500h`, `+4FAh`, `+4FEh`; `77C564` `+458h`, `+45Ch`, `+45Eh`; `77C614` `+458h`, `+45Eh`, `+45Ch`; `77C824` `+6B9h`, `+6BAh`, `+6BEh`; `77C404` `+45Eh`, `+458h`, `+45Ch`; `77F1EC` `+458h`, `+45Ah`, `+45Eh`; `77F3A4` `+6C0h`, `+6BAh`, `+6BEh`; `77C1F4`, `77C144` `+464h`, `+45Eh`, `+462h`. For a thing damaged elsewhere the strength is put to the bound and it gets a blow of no weight: the game then draws the cracks itself.
+
+A barrel of powder is `77CCF4` (sort B4h). Its byte `+51Bh` is the fuse (1 lit, 2 gone off), `+51Ch` the ticks left; `FUN_0057CC90` then hits everything within 50 units with kind `18h`. The lit fuse is told (kind 55, side 10) and lit in the others. Each York is hurt by the blast in his own game. What the blast takes from enemies and what falls out around it is told by the game that lit it, so for 0.7 s it does not count in the others.
+
 ### What falls out
 
 Everything that falls out of a thing or an enemy is made by `FUN_00457E70` (the item, where, its turn, flags, two owners). An enemy leaves it the moment he is put into the state of falling (`FUN_004A0740`, `FUN_0049C640`) and his weapon while he falls (`FUN_004A0C10`). A thing broken in one game is broken in all, and each would leave its own; since items are common, every player could pick up one of them and all would get several. So what falls out lies in the game of the player who did it, and nowhere else. The others get it when he picks it up.
@@ -181,8 +187,7 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 ## 10. What is not shared
 
 - Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
-- A few kinds of things (the "next visit" rows of the table in section 5) show their change only after a player has left and come back. A thing that is only damaged looks whole until it is broken.
-- A barrel that blows up does so in the game of the player who shot it; in the others it is gone a little later.
+- A few kinds of things (the "next visit" rows of the table in section 5) show their change only after a player has left and come back.
 - Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
 - A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
 - Where a boss stands and which blow he is in.

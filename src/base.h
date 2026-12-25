@@ -715,6 +715,7 @@ void InstallNetSave();
 // The time as a mark, where 0 means "never". (Not `| 1`: that lies a millisecond ahead, and "how long ago" comes out as weeks.)
 inline DWORD StampNow() { const DWORD t = GetTickCount(); return t ? t : 1u; }
 bool NetStoryOn();                               // a story is played in this session
+bool NetBlastNear(const float* at);              // a barrel another player blew up has just gone off beside this place
 void NetHoldDrops(bool on);                      // (what an enemy or a thing leaves behind lies in the game of who broke it alone)
 u16 NetStoryRun();                               // the number of the game this one plays in
 bool NetStoryLive();                             // ... and this game is in it

@@ -385,6 +385,8 @@ void THISCALL StepHook(u8* npc) {
             k->health = common;
         }
     }
+    // (what a barrel lit in another game takes from him is told from there)
+    if (!fresh && *health > 0 && *health < k->health && NetBlastNear((const float*)(npc + 0x58))) *health = (short)k->health;
     // what he lost since the last look, by whatever hand of this game
     const int has = *health < 0 ? 0 : *health;
     const int after = *(volatile signed char*)(npc + 0x618);

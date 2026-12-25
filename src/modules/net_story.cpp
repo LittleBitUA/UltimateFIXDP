@@ -720,7 +720,45 @@ void LiftCalled(u8* door, u16 id) {
         if (l.door == door) l.was = *(volatile int*)(door + 0x4A8);  // (told by another: not told back)
     if (Say()) Log("story: another player asks for the lift %u, it opens here too", id);
 }
+u8* ThingOf(u16 id);
+struct Blast { float at[3]; DWORD when; } g_blast[4];  // (see DropHook)
+constexpr u32 kFuseSide = 10;
+void FusesStep() {  // the barrels whose fuse has been lit here since the last look
+    static u8* lit[16];
+    const int count = *(volatile int*)(uintptr_t)0x1437A28;
+    const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
+    if (!*(volatile u8*)(uintptr_t)0x1437A24 || !nodes || count < 0 || count > 4000) return;
+    u8* now[16] = {};
+    int n = 0;
+    for (int i = 0; i < count && n < 16; ++i) {
+        u8* thing = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
+        if (!thing || *(volatile u32*)thing != 0x77CCF4 || !*(volatile u8*)(thing + 0x51B)) continue;
+        now[n++] = thing;
+        bool known = *(volatile u8*)(thing + 0x51B) > 2;
+        for (const u8* l : lit) known = known || l == thing;
+        if (known) continue;
+        StoryMsg m = {};
+        m.kind = kStDoorSwing;
+        m.a = (u32)Zone(0) | (u32)Zone(1) << 8 | (u32) * (const volatile u16*)(nodes + i * 0x3C + 0x2A) << 16;
+        m.b = kFuseSide;
+        Tell(nullptr, m);
+    }
+    for (int i = 0; i < 16; ++i) lit[i] = now[i];
+}
+void FuseLit(u16 id) {
+    u8* thing = ThingOf(id);
+    if (!thing || *(volatile u32*)thing != 0x77CCF4) return;
+    Blast* to = &g_blast[0];
+    for (Blast& b : g_blast) if (b.when < to->when) to = &b;
+    for (int i = 0; i < 3; ++i) to->at[i] = *(volatile float*)(thing + 0x58 + 4 * i);
+    to->when = StampNow();
+    if (*(volatile u8*)(thing + 0x51B)) return;  // (lit here too, by another barrel or by this York: it goes off by itself)
+    *(volatile u32*)(thing + 0x51C) = 1;
+    *(volatile u8*)(thing + 0x51B) = 1;
+    if (Say()) Log("story: the barrel %u blows up in another player's game, here too", id);
+}
 void DoorSwung(u16 id, u32 how) {
+    if ((how & 0xFF) == kFuseSide) return FuseLit(id);
     u8* door = DoorOf(id);
     if (door && *(volatile u32*)door == 0x77AB9Cu) {
         if ((how & 0xFF) == kLiftSide) LiftCalled(door, id);
@@ -757,9 +795,14 @@ void EmptiedBy(const u8* thing) {
 }
 typedef u8*(THISCALL* DropFn)(void* items, int item, const void* at, const void* turn, u32 flags, u32 a, u32 b);
 DropFn g_dropWas = nullptr;
+// A barrel of powder (77CCF4) blows up in every game: its fuse (+51Bh) is lit there too. The blast hurts each game's own York as it
+// should; what it does to the enemies, and what falls out of the things around it, is told by the game that lit it, so it does not
+// count here once more.
+constexpr float kBlastReach = 55.f;  // (the game's own reach is 50, 57CC90)
 u8* THISCALL DropHook(void* items, int item, const void* at, const void* turn, u32 flags, u32 a, u32 b) {
     if (g_on && g_live && item != 0x27E) {  // (5BB1F0 does not look whether it got one)
         bool held = g_dropsHeld > 0;
+        held = held || (at && NetBlastNear((const float*)at));
         for (const Emptied& e : g_emptied) held = held || (e.at && (const u8*)at == e.thing + 0x58 && GetTickCount() - e.at < 5000);
         if (held) {
             if (Say()) Log("story: item %d falls out in the other player's game, not here", item);
@@ -1049,12 +1092,33 @@ void SwitchesStep() {
     }
     for (int i = 0; i < 24; ++i) was[i].thing = seen[i].thing, was[i].on = seen[i].on;
 }
+// Damaged, not broken yet: every kind that breaks goes through two stages, and the first comes when its strength is down to a bound.
+// So its strength is put there and it gets a blow of no weight, which draws the cracks, sounds and writes the record by itself.
+void ThingCracked(u8* thing, u32 id) {
+    static const struct { u32 table; u16 stage, strength, bound; } kinds[] = {
+        {0x77B4E4, 0x500, 0x4FA, 0x4FE}, {0x77C564, 0x458, 0x45C, 0x45E}, {0x77C614, 0x458, 0x45E, 0x45C}, {0x77C824, 0x6B9, 0x6BA, 0x6BE}, {0x77C404, 0x45E, 0x458, 0x45C},
+        {0x77F1EC, 0x458, 0x45A, 0x45E}, {0x77F3A4, 0x6C0, 0x6BA, 0x6BE}, {0x77C1F4, 0x464, 0x45E, 0x462}, {0x77C144, 0x464, 0x45E, 0x462}};
+    const u32 table = *(volatile u32*)thing;
+    for (const auto& k : kinds) {
+        if (k.table != table || *(volatile u8*)(thing + k.stage)) continue;
+        const short bound = *(volatile short*)(thing + k.bound);
+        if (bound < 1) return;  // (it breaks at one blow)
+        *(volatile short*)(thing + k.strength) = bound;
+        Hit h = {};
+        for (int i = 0; i < 3; ++i) h.pos[i] = *(volatile float*)(thing + 0x58 + 4 * i);
+        h.pos[3] = 1.f;
+        h.dir[1] = 1.f;  // (as its own message 7Bh fills it)
+        ((void(THISCALL*)(void*, u32, void*))(uintptr_t)*(volatile u32*)(uintptr_t)(table + 0xA4))(thing, 0x1C, &h);
+        if (Say()) Log("story: the thing %u (kind %08X) is damaged by another player, here too", id, table);
+    }
+}
 void ThingTold(u16 id, u32 bits) {
     u8* thing = ThingOf(id);
     if (!thing) return;  // (not made yet: it will be made so)
     u8* record = ((u8*(THISCALL*)(void*, void*))(uintptr_t)0x455620)(Game(), thing);
     if (!record) return;
     const u32 table = *(volatile u32*)thing, flags = *(volatile u32*)(record + 4), word = *(volatile u32*)(record + 8);
+    if ((bits & flags & 1u) && !(flags & 2u) && Breaks(thing)) return ThingCracked(thing, id);
     const auto state = [thing] { return *(volatile u32*)(thing + 0x434); };
     const bool on = (flags & 1) != 0, off = !on && (flags & net::StoryObjects::kOffMark);
     switch (table) {
@@ -1123,16 +1187,6 @@ void ThingTold(u16 id, u32 bits) {
             ++g_dropsHeld;
             ((void(THISCALL*)(void*, u32, void*))(uintptr_t)0x5A1820)(thing, 0x1C, nothing);
             --g_dropsHeld;
-            break;
-        }
-        case 0x77B4E4: {  // a window: cracked first (1), then broken (2, ThingBroke). A blow of no weight, once its strength is at the first bound
-            if (!(bits & flags & 1u) || (state() & 0xC) || *(volatile u8*)(thing + 0x500)) return;
-            *(volatile u16*)(thing + 0x4FA) = *(volatile u16*)(thing + 0x4FE);
-            Hit h = {};
-            for (int k = 0; k < 3; ++k) h.pos[k] = *(volatile float*)(thing + 0x58 + 4 * k);
-            h.pos[3] = 1.f;
-            h.dir[1] = 1.f;  // (as its own message 7Bh fills it, 587D90)
-            ((void(THISCALL*)(void*, u32, void*))(uintptr_t)0x587E10)(thing, 0x1C, &h);
             break;
         }
         case 0x77B854:  // a thing that goes down for good: started as its own message 6Ch does it (5BF1D0)
@@ -1711,6 +1765,7 @@ void Before() {
     if (g_live && InPlay()) {
         LiftsStep();
         SwitchesStep();
+        FusesStep();
     }
     PullStep();
     FollowStep();
@@ -2420,6 +2475,14 @@ bool Call(const SiteDef& s, const void* hook) { return PatchCall(s.va, s.bytes, 
 
 bool NetStoryOn() { return g_on; }
 bool NetStoryLive() { return g_on && g_live; }
+bool NetBlastNear(const float* at) {
+    for (const Blast& b : g_blast) {
+        if (!b.when || GetTickCount() - b.when > 700) continue;
+        const float x = at[0] - b.at[0], y = at[1] - b.at[1], z = at[2] - b.at[2];
+        if (x * x + y * y + z * z < kBlastReach * kBlastReach) return true;
+    }
+    return false;
+}
 void NetHoldDrops(bool on) { g_dropsHeld += on ? 1 : -1; }
 u16 NetStoryRun() { return Server() ? g_run : g_myRun; }
 bool NetStoryHooks() { return g_hooks; }
