@@ -735,6 +735,7 @@ void InstallNetFoe();                            // net_foe.cpp
 bool NetFoeTake(const net::StoryMsg& m);
 void NetFoeStep();
 void NetFoeForget();
+void NetFoeAnew();                                // York begins again from his last save: a boss is met anew
 void NetFoesSend(net::WireFoes& p);              // net_coop.cpp
 bool NetFoesNext(net::WireFoes* p);
 void InstallNetTitle();                          // net_title.cpp: the Online entry of the main menu

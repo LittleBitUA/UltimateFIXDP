@@ -153,7 +153,17 @@ A barrel of powder is `77CCF4` (sort B4h). Its byte `+51Bh` is the fuse (1 lit, 
 
 ### What falls out
 
-Everything that falls out of a thing or an enemy is made by `FUN_00457E70` (the item, where, its turn, flags, two owners). An enemy leaves it the moment he is put into the state of falling (`FUN_004A0740`, `FUN_0049C640`) and his weapon while he falls (`FUN_004A0C10`). A thing broken in one game is broken in all, and each would leave its own; since items are common, every player could pick up one of them and all would get several. So what falls out lies in the game of the player who did it, and nowhere else. The others get it when he picks it up.
+Everything that falls out of a thing or an enemy is made by `FUN_00457E70` (the item, where, its turn, flags, two owners) and laid down by `FUN_0058D0E0`. An enemy leaves it the moment he is put into the state of falling (`FUN_004A0740`, `FUN_0049C640`) and his weapon while he falls (`FUN_004A0C10`). A thing broken in one game is broken in all, and each would leave its own; so only the game of the player who did it lets anything fall, and that is told.
+
+What can be picked up again has flag 800h. `FUN_00450C70` gives it a place in a table of the game, `CGame+CC568h`: 128 places of 16 bytes, x, y, z and the item, -1 = free. The index is kept at `+4C0h` of the item, `FUN_00450CE0` frees it when the item leaves the world, and `FUN_005EBEE0` makes the items again from it after a load. The mod watches that table (`net::StoryDrops`). A new entry is told (kind 57) and laid down in the other games. An entry that goes while York is within 60 units was picked up by him: that is told 0.3 s later, and the others lose theirs. An item has no number, so it is known by what it is and where it fell. Who comes to a place where another player has been for a while is told what lies there. Two players who pick the same thing up within one delay of the network both get it.
+
+`FUN_00457E70` must not be made to return nothing to just anybody: `FUN_0047DC70`, `FUN_0047D4C0`, `FUN_005BB1F0`, `FUN_005BB6A0`, `FUN_004C2300` and the script command `FUN_0042FF40` use the result unseen. So only items with flag 800h are held back, and `FUN_0058D0E0` is made to do nothing without an item. (By reading; not seen in the game yet.)
+
+### Two at once
+
+Two players who change one thing within a delay of the network would each end with the other's value. Every word goes by way of the server, so its order decides: when somebody else spoke of the same thing within the last 1.5 s, the server passes a word back to its speaker as well (`net::StoryLastWord`).
+
+A set with four pictures (`77DB14`, the picture at `+45Ch`) and a knob (`7787FC`, bit 0 of `+434h` while it turns, `+458h` how far) can do the same thing twice while their records stay as they are. So the act itself is told: kind 55 with 11 or 12 in its low byte.
 
 ### Three traps of the records
 

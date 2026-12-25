@@ -500,11 +500,125 @@ static void ObjectTests() {
     oa.Empty();
     for (int i = 0; i < StoryObjects::kCount; ++i) CHECK(a[i * 40 + 3] == 0xFF);
 }
+// ---- who said the last word; what lies about
+struct Heard { int item; bool gone; float at[3]; } g_heard[64];
+int g_heardCount = 0;
+void Hear(void*, int item, bool gone, const float* at) { g_heard[g_heardCount++ % 64] = {item, gone, {at[0], at[1], at[2]}}; }
+void LastWordTests() {
+    static StoryLastWord w;
+    CHECK(!w.Spoke(7, 0, 1000) && !w.Spoke(7, 0, 1100) && !w.Spoke(8, 1, 1100));
+    CHECK(w.Spoke(7, 1, 1200) && w.Spoke(7, 1, 1300) && w.Spoke(7, 0, 1400));  // both, until it is quiet
+    CHECK(!w.Spoke(7, 1, 1400 + StoryLastWord::kMs + 1));
+    for (uint32_t k = 100; k < 163; ++k) CHECK(!w.Spoke(k, 0, 5000 + k));  // the oldest makes room, not the newest
+    CHECK(w.Spoke(162, 1, 5200) && w.Spoke(120, 2, 5200));
+    // Two change one record at once, by way of a server that answers so: all three end with the same.
+    for (int order = 0; order < 2; ++order) {
+        static StoryLastWord sw;
+        sw.Clear();
+        int value[3] = {0, 11, 22};
+        const int first = order ? 2 : 1, second = 3 - first;
+        for (int who : {first, second}) {
+            const int said = who * 11;
+            const bool clash = sw.Spoke(5, who, 100);
+            value[0] = said;
+            for (int n = 1; n < 3; ++n) if (n != who || clash) value[n] = said;
+        }
+        CHECK(value[0] == value[1] && value[1] == value[2]);
+    }
+}
+void DropTests() {
+    StoryDrop d = {0x2A, true, 3, 4, 0x1234, {-1234.5f, -77.25f, 50000.125f}}, r;
+    StoryMsg m;
+    CHECK(PackDrop(d, 57, &m) && m.kind == 57 && UnpackDrop(m, &r));
+    CHECK(r.item == 0x2A && r.gone && r.area == 3 && r.variant == 4 && r.run == 0x234 && r.at[0] == -1234.5f && r.at[1] == -77.25f && r.at[2] == 50000.125f);
+    d.item = 0x306; d.gone = false; CHECK(PackDrop(d, 57, &m) && UnpackDrop(m, &r) && r.item == 0x306 && !r.gone);
+    for (int bad : {0, -3, 0x307, 0x1E4, 0x3FF}) { d.item = bad; CHECK(!PackDrop(d, 57, &m)); m = {}; m.a = (uint16_t)(bad & 0x3FF); CHECK(!UnpackDrop(m, &r) || bad == -3); }
+    d.item = 5; d.at[0] = 70000.f; CHECK(!PackDrop(d, 57, &m));
+    d.at[0] = __builtin_nanf(""); CHECK(!PackDrop(d, 57, &m));
+    m = {}; m.a = 5 | 0x800; CHECK(!UnpackDrop(m, &r));
+    m.a = 5; m.d = 1; CHECK(!UnpackDrop(m, &r));
+
+    static StoryDrops::Lies a[128], b[128];
+    for (auto& t : a) t = {{0, 0, 0}, -1};
+    for (auto& t : b) t = {{0, 0, 0}, -1};
+    a[0] = {{5, 0, 5}, 9};
+    static StoryDrops sa, sb;
+    sa.Begin(a); sb.Begin(b);
+    const float york[3] = {0, 0, 0}, far[3] = {500, 0, 0};
+    g_heardCount = 0;
+    sa.Look(a, york, 1000, Hear, nullptr);
+    CHECK(g_heardCount == 0);                 // it lay there before
+    a[1] = {{10, 1, 10}, 7};
+    sa.Look(a, york, 1010, Hear, nullptr); sa.Look(a, york, 1020, Hear, nullptr);
+    CHECK(g_heardCount == 1 && g_heard[0].item == 7 && !g_heard[0].gone);
+    // the other game lays it down, a little off, and does not answer; told twice it lies there once
+    CHECK(sb.Wanted(7, g_heard[0].at, 1050));
+    b[0] = {{10.1f, 1, 10}, 7};
+    sb.Laid(b);
+    sb.Look(b, york, 1060, Hear, nullptr);
+    CHECK(g_heardCount == 1 && !sb.Wanted(7, g_heard[0].at, 1070) && sb.Wanted(8, g_heard[0].at, 1070));
+    // picked up there, York beside it: told once it is sure
+    b[0].item = -1;
+    sb.Look(b, york, 1100, Hear, nullptr);
+    CHECK(g_heardCount == 1 && !sb.Wanted(7, g_heard[0].at, 1110) && sb.Wanted(7, g_heard[0].at, 4200));
+    sb.Look(b, york, 1200, Hear, nullptr);
+    CHECK(g_heardCount == 1);
+    sb.Look(b, york, 1100 + StoryDrops::kSureMs, Hear, nullptr); sb.Look(b, york, 2000, Hear, nullptr);
+    CHECK(g_heardCount == 2 && g_heard[1].gone && g_heard[1].item == 7);
+    const int at = sa.Find(7, g_heard[1].at);
+    CHECK(at == 1);
+    sa.Taken(at, 2100);
+    CHECK(sa.Find(7, g_heard[1].at) == -1);
+    sa.Look(a, york, 2110, Hear, nullptr);
+    a[1].item = -1;                           // the game clears it a little later
+    sa.Look(a, york, 2120, Hear, nullptr); sa.Look(a, york, 3000, Hear, nullptr);
+    CHECK(g_heardCount == 2);
+    // gone with York far away, or with the whole place: nobody took it
+    a[0].item = -1;
+    sa.Look(a, far, 3010, Hear, nullptr); sa.Look(a, far, 4000, Hear, nullptr);
+    CHECK(g_heardCount == 2);
+    a[0] = {{5, 0, 5}, 9}; sa.Look(a, york, 4010, Hear, nullptr); a[0].item = -1; sa.Look(a, york, 4020, Hear, nullptr); sa.Begin(a); sa.Look(a, york, 5000, Hear, nullptr);
+    CHECK(g_heardCount == 3 && !g_heard[2].gone);
+    // a place in the table that is taken anew at once: both are told
+    a[3] = {{1, 0, 1}, 4}; sa.Look(a, york, 5010, Hear, nullptr); a[3] = {{2, 0, 2}, 6}; sa.Look(a, york, 5020, Hear, nullptr); sa.Look(a, york, 6000, Hear, nullptr);
+    CHECK(g_heardCount == 6 && g_heard[4].item == 6 && g_heard[5].item == 4 && g_heard[5].gone);
+    g_heardCount = 0; sa.TellAll(Hear, nullptr); CHECK(g_heardCount == 1 && g_heard[0].item == 6);
+    // room is left for what falls here
+    for (int i = 0; i < 112; ++i) b[i] = {{(float)(i * 10), 0, 300}, 3};
+    sb.Laid(b);
+    const float spot[3] = {-50, 0, -50};
+    CHECK(!sb.Wanted(3, spot, 9000));
+}
+// A thing on its way to a told place that this player moves meanwhile: his word goes out once it is let go.
+bool g_holds = false;
+void LetGoTests() {
+    static uint8_t a[StoryObjects::kCount * 40];
+    for (int i = 0; i < StoryObjects::kCount; ++i) memset(a + i * 40, 0xFF, 4);
+    static StoryObjects o;
+    o.Bind(a, Note, nullptr);
+    o.HeldBy([](uint32_t) { return g_holds; });
+    StoryMsg m = {};
+    m.kind = kStObject; m.who = 1; m.a = 0x300; m.b = 0x00120304; m.c = StoryObjects::kPlaced; m.d = 0x42C80000;  // 100
+    CHECK(o.Take(m)); m.a = 0x301; m.c = 0; m.d = 0x42C80000; CHECK(o.Take(m)); m.a = 0x302; m.c = m.d = 0; CHECK(o.Take(m));
+    g_holds = true;
+    g_toldCount = 0;
+    const float x = 160.f;
+    memcpy(a + 8, &x, 4);
+    CHECK(o.Look(1000) == 0 && o.Look(3000) == 0);
+    g_holds = false;
+    CHECK(o.Look(3100) == 0 && o.Look(5000) == 0);  // nobody moved it any more: it would stay unsaid
+    o.LetGo(m.b, 5000);
+    CHECK(o.Look(5010) + o.Look(5000 + StoryObjects::kRestMs + 10) == 1 && g_toldCount > 0);
+    CHECK(o.Look(9000) == 0);
+}
 
 int main() {
     KindTests();
     RetellTests();
     ObjectTests();
+    LastWordTests();
+    DropTests();
+    LetGoTests();
     LinkTests();
     StateTests();
     if (g_failed) { printf("netstory: %d checks failed\n", g_failed); return 1; }

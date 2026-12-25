@@ -41,10 +41,11 @@ enum : u8 {
     kStRun = 41,        // a caller: a = the run he is in, 0 = none; b = bit 0 he plays in it now, bit 1 he stays at his title, bit 2 only news, he lacks nothing
     kStKeysBegin = 42,  // the lists of keys follow, from nothing
     kStSkipAsk = 53,    // a = serial, b = which scene or film (kWholeEvent: the event itself), c = its leader: a player who does not lead wants it skipped
-    kStDoorSwing = 55,  // a = the door (area | variant << 8 | number << 16), b = the side it is opened from | pushed << 8: a player goes through it
+    kStThingDone = 55,  // a = the thing's number, b = area | variant << 8 | what was done << 16 (a door: the side it is opened from | pushed << 8)
+    kStDrop = 57,       // something fell to the ground, or was picked up from it (net::PackDrop)
     kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
-constexpr u32 kChannelVersion = 2;
+constexpr u32 kChannelVersion = 3;
 constexpr u32 kWholeEvent = 0xFFFFFFFFu;
 
 constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
@@ -87,6 +88,8 @@ constexpr u32 kBlockEnd = 0xD2300;
 net::StoryState g_state;
 net::StoryLists g_lists;
 net::StoryObjects g_objects;
+net::StoryLastWord g_lastWord;  // (the server)
+net::StoryDrops g_drops;
 constexpr u32 kObjectsOff = 0x9DC68;
 StoryPlay g_play;
 u8* g_block = nullptr;       // a caller's copy of the state object while his own game is somewhere else
@@ -638,7 +641,7 @@ void DoorTurned(u16 id, u32 state) {
         *(volatile float*)(door + 0x46C) = a;
         // Pushed as far as it goes it stays open and nobody can take hold of it again (5722D0). So here too, or this York lets it fall
         // shut and the one who opened it stands before a door he cannot move.
-        if (degrees <= -89) *(volatile u32*)(door + 0x434) |= 0x20000000u;
+        if (degrees <= -89 || degrees >= 89) *(volatile u32*)(door + 0x434) |= 0x20000000u;
         else *(volatile u32*)(door + 0x434) &= ~0x20000000u;
         volatile float* turn = (volatile float*)(bones + leaf * 0xA0);
         turn[0] = turn[2] = 0;
@@ -669,17 +672,20 @@ void DoorTurned(u16 id, u32 state) {
 // handle; it falls shut by itself once its motion is over (570FC0). So the call is told and made in the other games as well.
 typedef void(THISCALL* SwingFn)(u8* door, u32 side, u32 push);
 void Tell(void*, const StoryMsg& m);
+void ThingDone(u16 id, u32 what) {  // told to the others: York has done this to that thing
+    StoryMsg m = {};
+    m.kind = kStThingDone;
+    m.a = id;
+    m.b = ((u32)Zone(0) & 0xFF) | ((u32)Zone(1) & 0xFF) << 8 | what << 16;
+    Tell(nullptr, m);
+}
 bool SwingSide(u32 side) { return side <= 3 || side == 8; }  // (4 and 5: he only tries a locked one)
 void THISCALL SwingHook(u8* door, u32 side, u32 push) {
     ((SwingFn)(uintptr_t)0x56E6E0)(door, side, push);
     if (!g_on || !g_live || !SwingSide(side) || !InPlay()) return;
     const u16 id = (u16)((u32(THISCALL*)(void*))(uintptr_t)0x56E200)(door);
     if (DoorOf(id) != door) return;
-    StoryMsg m = {};
-    m.kind = kStDoorSwing;
-    m.a = (u32)Zone(0) | (u32)Zone(1) << 8 | (u32)id << 16;
-    m.b = side | (push ? 0x100u : 0u);
-    Tell(nullptr, m);
+    ThingDone(id, side | (push ? 0x100u : 0u));
 }
 // A lift's door goes up when York asks for it (message 46h, its word 3Ch = 0: 5747C0), waits and comes down by itself; where it is in
 // that is its word +4A8h: -1 at rest, 0 up, 1 waits, 2 down (56EC60).
@@ -699,13 +705,7 @@ void LiftsStep() {
         if (!door || *(volatile u32*)door != 0x77AB9C) continue;
         seen[n] = {door, *(volatile int*)(door + 0x4A8)};
         for (const Lift& l : g_lift)
-            if (l.door == door && l.was == -1 && (seen[n].was == 0 || seen[n].was == 1)) {
-                StoryMsg m = {};
-                m.kind = kStDoorSwing;
-                m.a = (u32)Zone(0) | (u32)Zone(1) << 8 | (u32)(u16)((u32(THISCALL*)(void*))(uintptr_t)0x56E200)(door) << 16;
-                m.b = kLiftSide;
-                Tell(nullptr, m);
-            }
+            if (l.door == door && l.was == -1 && (seen[n].was == 0 || seen[n].was == 1)) ThingDone((u16)((u32(THISCALL*)(void*))(uintptr_t)0x56E200)(door), kLiftSide);
         ++n;
     }
     for (int i = 0; i < 8; ++i) g_lift[i] = seen[i];
@@ -721,6 +721,7 @@ void LiftCalled(u8* door, u16 id) {
     if (Say()) Log("story: another player asks for the lift %u, it opens here too", id);
 }
 u8* ThingOf(u16 id);
+void ThingSay(u8* thing, u32 time, u32 what, u32 third = 0, u32 fourth = 0);
 struct Blast { float at[3]; DWORD when; } g_blast[4];  // (see DropHook)
 constexpr u32 kFuseSide = 10;
 void FusesStep() {  // the barrels whose fuse has been lit here since the last look
@@ -737,11 +738,7 @@ void FusesStep() {  // the barrels whose fuse has been lit here since the last l
         bool known = *(volatile u8*)(thing + 0x51B) > 2;
         for (const u8* l : lit) known = known || l == thing;
         if (known) continue;
-        StoryMsg m = {};
-        m.kind = kStDoorSwing;
-        m.a = (u32)Zone(0) | (u32)Zone(1) << 8 | (u32) * (const volatile u16*)(nodes + i * 0x3C + 0x2A) << 16;
-        m.b = kFuseSide;
-        Tell(nullptr, m);
+        ThingDone(*(const volatile u16*)(nodes + i * 0x3C + 0x2A), kFuseSide);
     }
     for (int i = 0; i < 16; ++i) lit[i] = now[i];
 }
@@ -757,8 +754,55 @@ void FuseLit(u16 id) {
     *(volatile u8*)(thing + 0x51B) = 1;
     if (Say()) Log("story: the barrel %u blows up in another player's game, here too", id);
 }
+// Two kinds show the same thing again, or go on from where they are, and their record says nothing new then: a set with four pictures
+// (77DB14, its word +45Ch) and a knob that is turned by so many degrees (7787FC: bit 0 of its state while it turns, +458h how far).
+constexpr u32 kPictureSide = 11, kTurnSide = 12;  // | the picture << 8; | (the degrees + 128) << 8
+struct Shown { u8* thing; int was; } g_shown[16];
+int ShownNow(const u8* thing) {
+    if (*(const volatile u32*)thing == 0x77DB14) return *(const volatile int*)(thing + 0x45C);
+    return (int)(*(const volatile u32*)(thing + 0x434) & 1u);
+}
+void ShownStep(bool quiet) {
+    const int count = *(volatile int*)(uintptr_t)0x1437A28;
+    const u8* nodes = *(const u8* volatile*)(uintptr_t)0x1437A38;
+    if (!*(volatile u8*)(uintptr_t)0x1437A24 || !nodes || count < 0 || count > 4000) return;
+    Shown now[16] = {};
+    int n = 0;
+    for (int i = 0; i < count && n < 16; ++i) {
+        u8* thing = *(u8* volatile*)(uintptr_t)(0x143C078 + 4 * i);
+        if (!thing || (*(volatile u32*)thing != 0x77DB14 && *(volatile u32*)thing != 0x7787FC)) continue;
+        now[n] = {thing, ShownNow(thing)};
+        const u16 id = *(const volatile u16*)(nodes + i * 0x3C + 0x2A);
+        for (const Shown& s : g_shown) {
+            if (s.thing != thing || s.was == now[n].was || quiet) continue;
+            if (*(volatile u32*)thing == 0x77DB14) {
+                if (now[n].was >= 0 && now[n].was < 4) ThingDone(id, kPictureSide | (u32)now[n].was << 8);
+            } else if (now[n].was) {
+                const float by = *(volatile float*)(thing + 0x458) * 57.29578f;
+                if (by > -127.f && by < 127.f) ThingDone(id, kTurnSide | (u32)((int)(by + (by < 0 ? -0.5f : 0.5f)) + 128) << 8);
+            }
+        }
+        ++n;
+    }
+    for (int i = 0; i < 16; ++i) g_shown[i] = now[i];
+}
+void ShownTold(u16 id, u32 how) {
+    u8* thing = ThingOf(id);
+    if (!thing || MirrorScene() >= 0) return;  // (the scene does it here as well)
+    const u32 table = *(volatile u32*)thing;
+    if ((how & 0xFF) == kPictureSide && table == 0x77DB14 && (how >> 8 & 0xFF) < 4) {
+        if (ShownNow(thing) != (int)(how >> 8 & 0xFF)) ThingSay(thing, 0, 0x6Fu | (how >> 8 & 0xFF) << 16);
+    } else if ((how & 0xFF) == kTurnSide && table == 0x7787FC && !(ShownNow(thing) & 1)) {
+        const int degrees = (int)(how >> 8 & 0xFF) - 128;
+        if (degrees) ThingSay(thing, 30, 0x6Au | (u32)(degrees & 0xFFFF) << 16);
+    } else {
+        return;
+    }
+    for (Shown& s : g_shown) if (s.thing == thing) s.was = ShownNow(thing);  // (not told back)
+}
 void DoorSwung(u16 id, u32 how) {
     if ((how & 0xFF) == kFuseSide) return FuseLit(id);
+    if ((how & 0xFF) == kPictureSide || (how & 0xFF) == kTurnSide) return ShownTold(id, how);
     u8* door = DoorOf(id);
     if (door && *(volatile u32*)door == 0x77AB9Cu) {
         if ((how & 0xFF) == kLiftSide) LiftCalled(door, id);
@@ -784,8 +828,8 @@ bool Breaks(const u8* thing) {
     return false;
 }
 // What falls out of a thing or an enemy is made by one function (457E70: the item, where, its turn, flags, two owners). When another
-// player broke the thing, it has fallen out in his game already, and what he picks up comes to everybody: here nothing falls, or
-// there would be two of it. Some kinds let it fall an update or two later, so the thing's place is remembered (they pass +58h).
+// player broke the thing, it has fallen out in his game already and is told from there (DropsStep): here nothing falls, or there would
+// be two of it. Some kinds let it fall an update or two later, so the thing's place is remembered (they pass +58h).
 struct Emptied { const u8* thing; DWORD at; } g_emptied[8];
 int g_dropsHeld = 0;
 void EmptiedBy(const u8* thing) {
@@ -799,8 +843,11 @@ DropFn g_dropWas = nullptr;
 // should; what it does to the enemies, and what falls out of the things around it, is told by the game that lit it, so it does not
 // count here once more.
 constexpr float kBlastReach = 55.f;  // (the game's own reach is 50, 57CC90)
+// Only what is let fall to be picked up has bit 800h, and only that is held back (b: it lay here when the place was loaded, 5EBEE0).
+// Everybody else who asks for an item gets it: some use it without a look, scripts among them (42FF40, 4C2300, 5BB1F0).
+constexpr u32 kLiesAbout = 0x800;
 u8* THISCALL DropHook(void* items, int item, const void* at, const void* turn, u32 flags, u32 a, u32 b) {
-    if (g_on && g_live && item != 0x27E) {  // (5BB1F0 does not look whether it got one)
+    if (g_on && g_live && (flags & kLiesAbout) && b == 0xFFFFFFFFu) {
         bool held = g_dropsHeld > 0;
         held = held || (at && NetBlastNear((const float*)at));
         for (const Emptied& e : g_emptied) held = held || (e.at && (const u8*)at == e.thing + 0x58 && GetTickCount() - e.at < 5000);
@@ -810,6 +857,85 @@ u8* THISCALL DropHook(void* items, int item, const void* at, const void* turn, u
         }
     }
     return g_dropWas(items, item, at, turn, flags, a, b);
+}
+// An enemy lays down what he left without a look whether he got it (47DEEB).
+typedef void(THISCALL* PlaceFn)(void* item, const void* at, const void* turn, int snap, int c, int d);
+PlaceFn g_placeWas = nullptr;
+void THISCALL PlaceHook(void* item, const void* at, const void* turn, int snap, int c, int d) {
+    if (item) g_placeWas(item, at, turn, snap, c, d);
+}
+// ---- what lies about (net::StoryDrops)
+constexpr u32 kDropsOff = 0xCC568;
+net::StoryDrop g_dropTold[32];
+int g_dropTolds = 0;
+void DropTell(void*, int item, bool gone, const float* at) {
+    const net::StoryDrop d = {item, gone, (u8)Zone(0), (u8)Zone(1), g_run, {at[0], at[1], at[2]}};
+    StoryMsg m;
+    if (!net::PackDrop(d, kStDrop, &m)) return;
+    Tell(nullptr, m);
+    if (Say()) Log("story: item %d %s at %d %d %d, the others are told", item, gone ? "is picked up" : "lies", (int)at[0], (int)at[1], (int)at[2]);
+}
+void DropHeard(const net::StoryDrop& d, const net::StoryDrops::Lies* table, DWORD now) {
+    const int place = g_drops.Find(d.item, d.at);
+    if (d.gone) {
+        if (place < 0) return;
+        for (int i = 0; i < kThingMost; ++i) {
+            u8* o = *(u8* volatile*)(uintptr_t)(kThings + 4 * i);
+            if (!o || *(volatile u32*)o != kItemTable || *(volatile int*)(o + 0x4C0) != place || !(*(volatile u32*)(o + 0x434) & kLiesAbout)) continue;
+            if (*(volatile u32*)(o + 0x434) & 0x6000u) return;  // (this York has it in his hand already)
+            g_drops.Taken(place, now);
+            ((void(THISCALL*)(void*, void*))(uintptr_t)0x6C5DA0)(*(void* volatile*)(uintptr_t)0xBD7670, o);
+            if (Say()) Log("story: item %d was picked up by another player, it is gone here too", d.item);
+            return;
+        }
+        return;
+    }
+    if (!g_drops.Wanted(d.item, d.at, now)) return;
+    const float at[4] = {d.at[0], d.at[1], d.at[2], 0.f};
+    u8* o = g_dropWas(*(void* volatile*)(uintptr_t)0xBDA0F8, d.item, at, (const void*)(uintptr_t)0x14812B8, kLiesAbout | 2u, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    if (!o) return;
+    g_placeWas(o, at, nullptr, 1, d.item == 0x2DE || d.item == 0x2DF ? 0 : 1, 0);  // (as a broken crate does it, 585820)
+    g_drops.Laid(table);
+    if (Say()) Log("story: item %d fell to the ground in another player's game, it lies here too", d.item);
+}
+void DropsStep() {
+    static u32 place = 0xFFFFFFFFu, york = 0;
+    static u16 run = 0;
+    static DWORD last = 0, since = 0, due[2];
+    static u8 with = 0;
+    const DWORD now = GetTickCount();
+    const auto* table = (const net::StoryDrops::Lies*)(Game() + kDropsOff);
+    const u32 here = ((u32)Zone(0) & 0xFF) | ((u32)Zone(1) & 0xFF) << 8, handle = *(volatile u32*)(uintptr_t)0x8A9BA4;
+    if (here != place || handle != york || run != g_run || now - last > 500 || !since) {
+        place = here;
+        york = handle;
+        run = g_run;
+        since = StampNow();
+        with = 0;
+        due[0] = due[1] = 0;
+        g_drops.Begin(table);
+    }
+    last = now;
+    float at[3];
+    for (int i = 0; i < 3; ++i) at[i] = *(volatile float*)(Player() + 0x58 + 4 * i);
+    g_drops.Look(table, at, now, DropTell, nullptr);
+    const int n = g_dropTolds;
+    g_dropTolds = 0;
+    for (int i = 0; i < n; ++i)
+        if (g_dropTold[i].area == (u8)here && g_dropTold[i].variant == (u8)(here >> 8) && g_dropTold[i].run == (g_run & 0xFFFu)) DropHeard(g_dropTold[i], table, now);
+    // Somebody comes to where this York has been for a while: he is told what lies here, twice, for his game may still be loading.
+    u8 mask = 0;
+    for (int k = 0; k < net::kMaxPlayers; ++k) {
+        NetPeerState s;
+        if (k != NetMyNumber() && NetCoopPlayer(k, &s) && s.zone[0] == (u32)Zone(0) && s.zone[1] == (u32)Zone(1)) mask |= (u8)(1u << k);
+    }
+    if ((mask & ~with) && now - since > 3000) due[0] = now + 1500, due[1] = now + 6000;
+    with = mask;
+    for (DWORD& d : due)
+        if (d && (int)(now - d) >= 0) {
+            d = 0;
+            g_drops.TellAll(DropTell, nullptr);
+        }
 }
 void BreakNow(u8* thing, u32 id, const char* who) {
     static u32 nothing[24];
@@ -954,7 +1080,7 @@ u8* ThingOf(u16 id) {
 }
 // The place is kept here and not read from the record: the crate's own update writes where it stands into it at every step
 // (55FE10, 5604AA), so the told place would be gone before it is looked at.
-struct Moving { bool on; u32 key; DWORD told, done; u32 w[net::StoryObjects::kWords]; } g_moving[16];
+struct Moving { bool on, looked; u32 key; DWORD told, done; float from[3]; u32 w[net::StoryObjects::kWords]; } g_moving[16];
 bool OnItsWay(u32 key) {
     for (const Moving& m : g_moving) if (m.on && m.key == key) return true;
     return false;
@@ -968,6 +1094,7 @@ void ThingMoved(u32 key) {
     to->key = key;
     to->told = GetTickCount();
     to->done = 0;
+    to->looked = false;
 }
 // The crates York pushes (53D960, 55FE10, 5A48F0) are moved by the game's own code and their bodies follow: here they glide to the
 // told place. A thing with a free body (59E380, 5C59E0) takes its place from the body. The game frees that body when York is far and
@@ -1006,6 +1133,16 @@ bool MovingStep(Moving& m) {  // false: done with it
     if (left < 0.0001f) {
         if (rested) arrive();
         return !rested;
+    }
+    if (body) {  // it waits here to be put there; if this York kicks it about meanwhile, that is the news
+        if (!m.looked) for (int i = 0; i < 3; ++i) m.from[i] = at[i];
+        m.looked = true;
+        float moved = 0;
+        for (int i = 0; i < 3; ++i) moved += (at[i] - m.from[i]) * (at[i] - m.from[i]);
+        if (moved > 4.f * 4.f) {
+            g_objects.LetGo(m.key, now);
+            return false;
+        }
     }
     if (near2 < 10.f * 10.f && now - m.told < 20000) return true;  // York stands there: once he has gone
     if (slides) {
@@ -1049,7 +1186,7 @@ void ThingMarked(u16 id, u32 bits) {
 // What the rest of a record says is each kind's own affair. Most kinds have a message for it, the one the scripts send (19h with a number:
 // 64h open, 65h close, 6Ah on, 6Bh off), and it is sent here only when this game's thing is not that way already. The others keep a
 // plain number, or are taken out of the world. `bits`: which flags of the record are new.
-void ThingSay(u8* thing, u32 time, u32 what, u32 third = 0, u32 fourth = 0) {
+void ThingSay(u8* thing, u32 time, u32 what, u32 third, u32 fourth) {
     const u32 handler = *(volatile u32*)(thing + 0x44);
     u32 say[6] = {time, what, third, fourth, 0, 0};
     if (handler) ((void(__cdecl*)(void*, int, void*))(uintptr_t)handler)(thing, 0x19, say);
@@ -1150,20 +1287,16 @@ void ThingTold(u16 id, u32 bits) {
             if (!(bits & 1) || on == ((state() & 1) != 0)) return;
             ThingSay(thing, 0, on ? 0x6Au : 0x6Bu);
             break;
-        case 0x77DB14: {  // a set that is on or off (10h) and shows one of four pictures
+        case 0x77DB14: {  // a set that is on or off (10h)
             const bool lit = (flags & 0x10) != 0;
-            if ((bits & (0x10 | net::StoryObjects::kOffMark)) && (lit || (bits & 0x10) || (flags & net::StoryObjects::kOffMark)) && lit != Switched(thing)) ThingSay(thing, 0, lit ? 0x6Au : 0x6Bu);
-            for (u32 k = 0; k < 4; ++k)
-                if (bits & flags & 1u << k) ThingSay(thing, 0, 0x6Fu | k << 16);
-            break;
+            if ((bits & (0x10 | net::StoryObjects::kOffMark)) && (lit || (bits & 0x10) || (flags & net::StoryObjects::kOffMark)) && lit != Switched(thing)) {
+                const u32 picture = (u32)ShownNow(thing);
+                ThingSay(thing, 0, lit ? 0x6Au | (picture < 4 ? picture << 16 : 0) : 0x6Bu);
+                for (Shown& s : g_shown) if (s.thing == thing) s.was = ShownNow(thing);
+            }
+            break;  // (which picture: ShownTold)
         }
-        case 0x7787FC: {  // turned by so much, once
-            const float by = *(volatile float*)(record + 8);
-            if (!on || !(bits & 1) || (state() & 1) || by > 6.3f || by < -6.3f) return;
-            const int degrees = (int)(by * 57.29578f + (by < 0 ? -0.5f : 0.5f));
-            if (degrees) ThingSay(thing, 30, 0x6Au | (u32)(degrees & 0xFFFF) << 16);
-            break;
-        }
+        case 0x7787FC: return;  // turned by so much: ShownTold
         case 0x77D6F4: *(volatile u32*)(thing + 0x7C) = word; return;  // which way it is turned
         case 0x77DA64: *(volatile u32*)(thing + 0x80) = word; return;  // how it hangs
         case 0x77D644:                                                 // goes where the thing it belongs to is
@@ -1247,11 +1380,23 @@ void ChangesStep() {
     if (Say()) Log("story: a lock was changed by another player, the doors here follow");
 }
 
+// What this game itself says of them, when it is the server: it speaks as one of the players (StoryLastWord).
+void ThingTell(void*, const StoryMsg& m) {
+    if (Server() && !(m.a & 0xFF)) g_lastWord.Spoke(m.b, 0, GetTickCount());
+    Tell(nullptr, m);
+}
+u32 WordOfKey(const StoryMsg& m) { return m.b ^ (u32)m.a << 28 ^ 0x5A000000u; }
+void KeyTell(void*, const StoryMsg& m) {
+    if (Server()) g_lastWord.Spoke(WordOfKey(m), 0, GetTickCount());
+    Tell(nullptr, m);
+}
 void Bind(u8* base) {
     g_base = base;
     g_state.Bind(kShared, sizeof kShared / sizeof kShared[0], base, Server(), Tell, Wrote, nullptr);
-    g_lists.Bind(kKeyed, sizeof kKeyed / sizeof kKeyed[0], base, Tell, Changed, nullptr);
-    g_objects.Bind(base + kObjectsOff, Tell, nullptr);
+    g_lists.Bind(kKeyed, sizeof kKeyed / sizeof kKeyed[0], base, KeyTell, Changed, nullptr);
+    g_objects.Bind(base + kObjectsOff, ThingTell, nullptr);
+    g_lastWord.Clear();
+    g_dropTolds = 0;
     g_objects.HeldBy(OnItsWay);
     for (Moving& m : g_moving) m.on = false;
     g_changeCount = 0;
@@ -1287,9 +1432,10 @@ void TakeKey(const StoryMsg& m) {
         return;
     }
     const bool fresh = g_lists.Take(m);
-    if (fresh && Server())
-        for (int n = 1; n < net::kMaxPlayers; ++n)
-            if (n != m.who) NetStoryTell(n, m);
+    if (!fresh || !Server()) return;
+    const bool clash = g_lastWord.Spoke(WordOfKey(m), m.who, GetTickCount());
+    for (int n = 1; n < net::kMaxPlayers; ++n)
+        if (n != m.who || clash) NetStoryTell(n, m);
 }
 void KeyStep(const StoryMsg& m) {  // (a mirrored scene has the lists as they were when it began)
     if (!g_play.Mirroring() || !g_live) TakeKey(m);
@@ -1429,8 +1575,10 @@ void Receive() {
                 if (here && marks) Changed(nullptr, kThingMarked, m.b, marks);
                 if (here && changed) Changed(nullptr, kThingTold, changed, all);
                 if (here && moved) Changed(nullptr, kThingMoved, moved, 0);
+                static bool clash[net::kMaxPlayers];  // (a record comes in parts, and all of them go the same way)
+                if (server && m.who < net::kMaxPlayers && !(m.a & 0xFF)) clash[m.who] = g_lastWord.Spoke(m.b, m.who, GetTickCount());
                 for (int n = 1; server && n < net::kMaxPlayers; ++n)
-                    if (n != m.who) NetStoryTell(n, m);
+                    if (n != m.who || clash[n]) NetStoryTell(n, m);
             }
             continue;
         }
@@ -1494,11 +1642,20 @@ void Receive() {
             p.line = m.c;
             break;
         }
-        case kStDoorSwing:
+        case kStDrop: {
+            net::StoryDrop d;
+            if (!net::UnpackDrop(m, &d)) break;
             if (server)
                 for (int n = 1; n < net::kMaxPlayers; ++n)
                     if (n != m.who) NetStoryTell(n, m);
-            if (g_live && InPlay() && (m.a & 0xFF) == (u32)Zone(0) && (m.a >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kDoorSwing, m.a, m.b & 0x1FFu);
+            if (g_live && InPlay() && g_dropTolds < (int)(sizeof g_dropTold / sizeof g_dropTold[0])) g_dropTold[g_dropTolds++] = d;
+            break;
+        }
+        case kStThingDone:
+            if (server)
+                for (int n = 1; n < net::kMaxPlayers; ++n)
+                    if (n != m.who) NetStoryTell(n, m);
+            if (g_live && InPlay() && (m.b & 0xFF) == (u32)Zone(0) && (m.b >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kDoorSwing, (m.b & 0xFFFFu) | (u32)m.a << 16, m.b >> 16);
             break;
         case kStSkipAsk: {
             if (m.c >= (u32)net::kMaxPlayers) break;
@@ -1766,6 +1923,8 @@ void Before() {
         LiftsStep();
         SwitchesStep();
         FusesStep();
+        ShownStep(MirrorScene() >= 0);
+        DropsStep();
     }
     PullStep();
     FollowStep();
@@ -2440,6 +2599,7 @@ void THISCALL RetryHook(u8* g) {
         return;
     }
     if (!g_live || !g_bound) return;
+    NetFoeAnew();
     // (his own checkpoint's event would run in the server's place: 446AF0)
     *(volatile u32*)(g + 0x8C5EC) &= ~0x3000000u;
     if (Ev()) Ev()[0x28] = 0;
@@ -2528,7 +2688,7 @@ void InstallNetStory() {
     // Looked at first, all of them: half of these hooks would be worse than none.
     const SiteDef* all[] = {&kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter,
                             &kSiteStorySceneSkip, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryMovieEnter, &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2],
-                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryDrop, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
+                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
                             &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3]};
     for (const SiteDef* s : all)
         if (!BytesMatch(s->va, s->bytes, s->len)) {
@@ -2553,7 +2713,8 @@ void InstallNetStory() {
          Call(kSiteStoryMovieSkip[1], (const void*)MovieSkipHook) && Call(kSiteStoryMovieEnter, (const void*)MovieEnterHook);
     for (const SiteDef& s : kSiteStoryProfileSkip) ok = ok && Call(s, (const void*)ProfileSkipHook);
     for (const SiteDef& s : kSiteStoryPage) ok = ok && Call(s, (const void*)PageHook);
-    ok = ok && Call(kSiteStoryDoor, (const void*)SwingHook) && Detour(kSiteStoryDrop, (const void*)DropHook, (void**)&g_dropWas);
+    ok = ok && Call(kSiteStoryDoor, (const void*)SwingHook) && Detour(kSiteStoryDrop, (const void*)DropHook, (void**)&g_dropWas) &&
+         Detour(kSiteStoryPlace, (const void*)PlaceHook, (void**)&g_placeWas);
     ok = ok && Call(kSiteStoryLoad, (const void*)LoadHook) && Call(kSiteStoryNew, (const void*)NewHook) && Call(kSiteStoryReplay, (const void*)ReplayHook) &&
          Call(kSiteStoryRetry, (const void*)RetryHook);
     g_hooks = ok;

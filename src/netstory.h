@@ -987,6 +987,18 @@ public:
         return key;
     }
     uint32_t Refused() const { return refused_; }
+    // This player has moved the thing while it was on its way to a told place: where it is now counts, and is told once it rests.
+    void LetGo(uint32_t key, uint32_t now) {
+        for (int i = 0; i < kCount; ++i) {
+            if (told_[i].key != key || IsFree(key)) continue;
+            Record r;
+            Read(i, &r);
+            if (r.key != key || Same(r, told_[i])) return;
+            seen_[i] = r;
+            since_[i] = (now ? now : 1u);
+            return;
+        }
+    }
     // What was told last of a thing (its nine words), whatever this game's own copy of it has written since. `back`: into the record too.
     bool Said(uint32_t key, uint32_t w[kWords], bool back) {
         for (int i = 0; i < kCount; ++i) {
@@ -1078,6 +1090,143 @@ private:
     uint32_t echoAt_ = 0;
 };
 static_assert(sizeof(uint32_t) * (1 + StoryObjects::kWords) == 40, "the game's record of a thing");
+
+// ---- Who said the last word -------------------------------------------------------------------------------------------------------
+// Two players change one thing within the time a message needs: each game would end with the other's value, for good. Everything goes
+// by way of the server, so its order decides: when it passes on a word about a thing somebody else spoke of a moment ago, it passes
+// it back to the speaker as well, and the last word is the same everywhere.
+class StoryLastWord {
+public:
+    static constexpr uint32_t kMs = 1500;
+    void Clear() { for (Word& w : word_) w.on = false; }
+    // True: somebody else spoke of it a moment ago.
+    bool Spoke(uint32_t key, int who, uint32_t now) {
+        Word* to = &word_[0];
+        for (Word& w : word_) {
+            if (w.on && now - w.at > kMs) w.on = false;
+            if (w.on && w.key == key) {
+                const bool clash = w.who != who || w.clash;  // (once two speak of it, both hear all of it until it is quiet)
+                w.clash = clash;
+                w.who = who;
+                w.at = now;
+                return clash;
+            }
+            if (to->on && (!w.on || now - w.at > now - to->at)) to = &w;
+        }
+        *to = {true, false, who, key, now};
+        return false;
+    }
+
+private:
+    struct Word { bool on, clash; int who; uint32_t key, at; } word_[64] = {};
+};
+
+// ---- What lies about ----------------------------------------------------------------------------------------------------------------
+// What falls out of a broken thing or an enemy lies in a table of the game's own: 128 places of 16 bytes, where and which item, -1 =
+// free. It has no number, so it is known by what it is and where it fell. New here: told, and the others lay the same one there. Gone
+// here with York beside it: he has it, and theirs goes.
+struct StoryDrop {
+    int item;
+    bool gone;
+    uint8_t area, variant;
+    uint16_t run;  // twelve bits of it
+    float at[3];
+};
+inline bool StoryDropItem(int item) { return item > 0 && item < 0x307 && item != 0x1E4; }  // (what 457E70 makes; that one is a car)
+inline bool PackDrop(const StoryDrop& d, uint8_t kind, StoryMsg* m) {
+    if (!StoryDropItem(d.item) || !(d.at[0] > -65000.f && d.at[0] < 65000.f) || !(d.at[1] > -8000.f && d.at[1] < 8000.f) || !(d.at[2] > -65000.f && d.at[2] < 65000.f)) return false;
+    const auto whole = [](float v) { return (uint32_t)(int32_t)(v + (v < 0 ? -0.5f : 0.5f)); };
+    *m = StoryMsg();
+    m->kind = kind;
+    m->a = (uint16_t)(d.item | (d.gone ? 0x400 : 0));
+    m->b = d.area | (uint32_t)d.variant << 8 | whole(d.at[1] * 4.f) << 16;
+    m->c = whole(d.at[0] * 8.f) << 12 | (d.run & 0xFFFu);
+    m->d = whole(d.at[2] * 8.f) << 12;
+    return true;
+}
+inline bool UnpackDrop(const StoryMsg& m, StoryDrop* d) {
+    d->item = m.a & 0x3FF;
+    d->gone = (m.a & 0x400) != 0;
+    d->area = (uint8_t)m.b;
+    d->variant = (uint8_t)(m.b >> 8);
+    d->run = (uint16_t)(m.c & 0xFFF);
+    d->at[0] = (float)((int32_t)m.c >> 12) / 8.f;
+    d->at[1] = (float)((int32_t)m.b >> 16) / 4.f;
+    d->at[2] = (float)((int32_t)m.d >> 12) / 8.f;
+    return StoryDropItem(d->item) && !(m.a & 0xF800) && !(m.d & 0xFFF);
+}
+class StoryDrops {
+public:
+    static constexpr int kMost = 128;
+    static constexpr uint32_t kSureMs = 300;  // (a place that is left takes its things along; York is gone from it by then)
+    struct Lies { float at[3]; int32_t item; };
+    typedef void (*TellFn)(void* ctx, int item, bool gone, const float* at);
+    void Begin(const Lies* table) {  // the place is new here: what lies in it is taken as known
+        for (int i = 0; i < kMost; ++i) known_[i] = table[i], hushed_[i] = false;
+        for (Went& w : went_) w.on = false;
+        for (Went& w : dead_) w.on = false;
+    }
+    void Look(const Lies* table, const float* york, uint32_t now, TellFn tell, void* ctx) {
+        for (Went& w : went_)
+            if (w.on && now - w.at >= kSureMs) {
+                w.on = false;
+                tell(ctx, w.what.item, true, w.what.at);
+            }
+        for (int i = 0; i < kMost; ++i) {
+            const Lies& t = table[i];
+            Lies& k = known_[i];
+            if (t.item == k.item && (t.item < 0 || (t.at[0] == k.at[0] && t.at[1] == k.at[1] && t.at[2] == k.at[2]))) continue;
+            if (k.item >= 0 && !hushed_[i]) {
+                const float x = york[0] - k.at[0], y = york[1] - k.at[1], z = york[2] - k.at[2];
+                if (x * x + y * y + z * z < 60.f * 60.f) Put(went_, k, now), Put(dead_, k, now);
+            }
+            k = t;
+            hushed_[i] = false;
+            if (t.item >= 0) tell(ctx, t.item, false, t.at);
+        }
+    }
+    void TellAll(TellFn tell, void* ctx) const {
+        for (int i = 0; i < kMost; ++i) if (known_[i].item >= 0 && !hushed_[i]) tell(ctx, known_[i].item, false, known_[i].at);
+    }
+    // The place in the table of what another game speaks of, -1 = it does not lie here.
+    int Find(int item, const float* at) const {
+        for (int i = 0; i < kMost; ++i) if (known_[i].item == item && !hushed_[i] && Near(known_[i].at, at)) return i;
+        return -1;
+    }
+    // Whether what another game tells of is to be laid down here.
+    bool Wanted(int item, const float* at, uint32_t now) const {
+        int lie = 0;
+        for (const Lies& k : known_) lie += k.item >= 0;
+        if (lie >= kMost - 16 || Find(item, at) >= 0) return false;  // (room is left for what falls here)
+        for (const Went& w : dead_) if (w.on && now - w.at < 3000 && w.what.item == item && Near(w.what.at, at)) return false;  // (the word crossed his)
+        return true;
+    }
+    void Laid(const Lies* table) {  // told by another: not told back
+        for (int i = 0; i < kMost; ++i)
+            if (table[i].item >= 0 && known_[i].item < 0) known_[i] = table[i], hushed_[i] = false;
+    }
+    void Taken(int place, uint32_t now) {
+        if (place < 0 || place >= kMost) return;
+        Put(dead_, known_[place], now);
+        hushed_[place] = true;
+    }
+
+private:
+    struct Went { bool on; uint32_t at; Lies what; };
+    static bool Near(const float* a, const float* b) {
+        const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+        return x * x + z * z < 4.f && y > -8.f && y < 8.f;
+    }
+    template <int N> static void Put(Went (&list)[N], const Lies& what, uint32_t now) {
+        Went* to = &list[0];
+        for (Went& w : list) if (to->on && (!w.on || now - w.at > now - to->at)) to = &w;
+        *to = {true, now, what};
+    }
+    Lies known_[kMost];
+    bool hushed_[kMost];
+    Went went_[16], dead_[16];
+};
+static_assert(sizeof(StoryDrops::Lies) == 16, "the game's record of a thing that lies about");
 
 }  // namespace net
 }  // namespace ufx

@@ -57,6 +57,7 @@ void* g_stepWas = nullptr;
 bool g_ready = false;
 int g_said = 0;
 u8* g_boss = nullptr;
+u32 g_bossHandle = 0;  // (another one may be made at the same address)
 float g_bossHealth = 0;
 net::BossShare g_share;
 u8 g_others = 0;
@@ -403,6 +404,7 @@ void THISCALL StepHook(u8* npc) {
         g_book.Loss(key, now);
         Tell(kStFoeHit, key, Reels(after) && !Reels(k->state) ? 1u : 0u, (u32)(k->health - has));
     }
+    if (has <= 0 && !k->dead && !fresh && g_book.Dead(key)) k->dead = k->theirs = true;  // (another player was first: what he leaves lies there)
     if (has <= 0 && !k->dead && !fresh) {
         k->dead = true;
         g_book.Died(key, now);
@@ -425,10 +427,11 @@ void Bosses() {
     volatile float* common = (volatile float*)(game + 0xCEB60);
     if (!block || IsBadReadPtr(block, 0x38)) return;
     const float has = *(volatile float*)(block + 0x34);
-    if (boss != g_boss) {
+    if (boss != g_boss || *(volatile u32*)(boss + 0x3C) != g_bossHandle) {
         const float d = has - *common;
         if (!(has > 0.f && has < 1.0e6f) || !(d > -1.f && d < 1.f)) return;  // (another kind of block: left alone)
         g_boss = boss;
+        g_bossHandle = *(volatile u32*)(boss + 0x3C);
         g_bossHealth = has;
         g_share.Begin(GetTickCount());
         if (Say()) Log("enemies: a big one, health %d of %d", (int)has, (int)*(volatile float*)(game + 0xCEB64));
@@ -495,7 +498,7 @@ bool NetFoeTake(const StoryMsg& m) {
         float loss;
         __builtin_memcpy(&loss, &m.c, 4);
         u8* boss = *(u8* volatile*)(Game() + 0xCEB20);
-        if (!g_boss || boss != g_boss || !(loss > 0.f && loss < 100000.f)) return true;
+        if (!g_boss || boss != g_boss || *(volatile u32*)(boss + 0x3C) != g_bossHandle || !(loss > 0.f && loss < 100000.f)) return true;
         volatile float* has = (volatile float*)(*(u8* volatile*)(boss + 0x624) + 0x34);
         float left = *has - loss;
         if (left < 1.f) left = *has < 1.f ? *has : 1.f;  // the last blow is the game's own
@@ -508,7 +511,7 @@ bool NetFoeTake(const StoryMsg& m) {
     if (m.kind == kStBossHas) {
         u8* game = Game();
         u8* boss = *(u8* volatile*)(game + 0xCEB20);
-        if (!g_boss || boss != g_boss || (m.b >> 16) != (*(volatile u32*)(game + 0xCEB5C) & 0xFFu)) return true;
+        if (!g_boss || boss != g_boss || *(volatile u32*)(boss + 0x3C) != g_bossHandle || (m.b >> 16) != (*(volatile u32*)(game + 0xCEB5C) & 0xFFu)) return true;
         volatile float* has = (volatile float*)(*(u8* volatile*)(boss + 0x624) + 0x34);
         const float whole = *(volatile float*)(game + 0xCEB64);
         if (!(whole > 1.f && whole < 1.0e6f) || !(*has > 1.f)) return true;  // (he is at his end here: the game's own last blow)
@@ -589,6 +592,7 @@ void NetFoeStep() {
     p.count = (u8)(p.count + g_book.FillDead(p.foe + p.count, net::kFoesPerPacket - p.count));
     if (p.count) NetFoesSend(p);
 }
+void NetFoeAnew() { g_boss = nullptr; }
 void NetFoeForget() {
     g_book.Clear();
     for (Known& k : g_known) k = {};
