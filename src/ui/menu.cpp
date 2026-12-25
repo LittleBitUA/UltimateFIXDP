@@ -239,8 +239,8 @@ void FormatScale(int v, wchar_t* out) {
     wsprintfW(out, L"%d%%  ·  %d×%d", v, base * v / 100, baseH * v / 100);
 }
 
-const int kScalePresets[4] = {100, 150, 200, 300};
-const Tr kScaleNames[4] = {{L"1×", L"1x"}, {L"1,5×", L"1.5x"}, {L"2×", L"2x"}, {L"3×", L"3x"}};
+const int kScalePresets[5] = {100, 150, 200, 300, 400};
+const Tr kScaleNames[5] = {{L"1×", L"1x"}, {L"1,5×", L"1.5x"}, {L"2×", L"2x"}, {L"3×", L"3x"}, {L"4×", L"4x"}};
 
 // ---- Quick quality presets: one click sets the whole picture block (some of it applies after a restart).
 int g_qualityPick = 0;
@@ -393,9 +393,9 @@ Item g_pageGraphics[] = {
       L"The real resolution of the picture and the sharp interface: by default the size of your monitor, and more than the monitor is not allowed (otherwise a white strip appears at the bottom in loading screens). For a sharper picture choose the 3D resolution (multiple): the scene is computed bigger and shrunk to the monitor.\nTo type your own value, press Enter on this row and type a width (or a height, e.g. 1080). Off = as the game (1280×720)."},
      {L"Роздільність", L"Resolution"}, kResPresets, 5, kResNames, FormatResolution, true, RunningOutput},
     {{L"Роздільність 3D", L"3D resolution"}, &g_cfg.renderScale, kInt, 100, 400, 25, true, L"Graphics", L"RenderScale", nullptr, nullptr,
-     {L"Суперсемплінг сцени: 1× = рівно розмір виходу, 2× = вдвічі більше за шириною й висотою (при виході 1920 це точно 2×2, найчистіше), 3× дуже важко. 2× — це 4 відліки на кожен піксель екрана: та сама ідея, що в DLAA, але без шлейфів за рухомим. Унизу картки видно, який розмір сцени вийде.\nСцена обмежена 7680 пікселями завширшки. Інший множник: Enter, «Своє значення» і число у відсотках (100–400).",
-      L"Supersampling of the scene: 1x = exactly the output size, 2x = twice the width and height (with a 1920 output exactly 2x2, the cleanest), 3x is very heavy. 2x means 4 samples for every screen pixel: the idea behind DLAA, without trails behind moving things. The foot of the card shows the size of the scene that comes out.\nThe scene is limited to 7680 pixels wide. Another multiple: Enter, \"Your own value\" and a percentage (100-400)."},
-     {L"Множник від виходу", L"Multiple of the output"}, kScalePresets, 4, kScaleNames, FormatScale, false, RunningScene},
+     {L"Суперсемплінг сцени: 1× = рівно розмір виходу, 2× = вдвічі більше за шириною й висотою (при виході 1920 це точно 2×2, найчистіше), 3× дуже важко, 4× ще майже вдвічі важче й забирає багато відеопам'яті. 2× — це 4 відліки на кожен піксель екрана: та сама ідея, що в DLAA, але без шлейфів за рухомим. Унизу картки видно, який розмір сцени вийде.\nСцена обмежена 7680 пікселями завширшки. Інший множник: Enter, «Своє значення» і число у відсотках (100–400).",
+      L"Supersampling of the scene: 1x = exactly the output size, 2x = twice the width and height (with a 1920 output exactly 2x2, the cleanest), 3x is very heavy, 4x nearly twice as heavy again and takes a lot of video memory. 2x means 4 samples for every screen pixel: the idea behind DLAA, without trails behind moving things. The foot of the card shows the size of the scene that comes out.\nThe scene is limited to 7680 pixels wide. Another multiple: Enter, \"Your own value\" and a percentage (100-400)."},
+     {L"Множник від виходу", L"Multiple of the output"}, kScalePresets, 5, kScaleNames, FormatScale, false, RunningScene},
     {{L"Збільшувати буфери розмиття й свічення", L"Enlarge blur and bloom buffers"}, &g_cfg.scalePostBuffers, kBool, 0, 1, 1, true, L"Graphics", L"ScalePostBuffers", nullptr, nullptr,
      {L"Розмиття та свічення (bloom) рахуються в тій самій роздільності, що й сцена, а не в оригінальній.", L"Blur and bloom are computed at the resolution of the scene, not the original one."}, NOTR},
     {{L"Розмір мап тіней, % (100 = оригінал)", L"Shadow map size, % (100 = original)"}, &g_cfg.shadowScale, kInt, 100, 400, 100, true, L"Graphics", L"ShadowScale", nullptr, nullptr,
@@ -2204,7 +2204,11 @@ void Back() {
     } else if (g_studio) {  // leaving the window leaves the photo mode: the camera must not stay behind
         PhotoModeLeave();
         if (g_studioFromTools) StudioBack();
-        else g_open = false, g_studio = false;
+        else {  // opened by its key or from the start card: the next opening of the menu starts on its first page
+            g_open = false;
+            g_studio = false;
+            SelectPage(kHome);
+        }
     } else {
         g_open = false;
     }
