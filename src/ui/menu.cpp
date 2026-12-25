@@ -133,6 +133,7 @@ void PerfCornerPicked() {
     g_cfg.perfMoved = 0;
     WritePrivateProfileStringW(L"Debug", L"PerfOverlayMoved", L"0", g_paths.iniFile);
 }
+const Tr kStatsLookTr[2] = {{L"Докладно", L"In detail"}, {L"Коротко", L"In short"}};
 const Tr kPerfCornerTr[4] = {{L"Угорі ліворуч", L"Top left"}, {L"Угорі праворуч", L"Top right"}, {L"Унизу ліворуч", L"Bottom left"}, {L"Унизу праворуч", L"Bottom right"}};
 const Tr kLayerTr[5] = {{L"Кадр гри", L"The picture"}, {L"Сцена", L"Scene"}, {L"Світіння", L"Bloom"}, {L"Розфокус", L"Depth of field"}, {L"Глибина", L"Depth"}};
 const Tr kCarTrigTr[4] = {{L"Вимкнено", L"Off"}, {L"Опір", L"Resistance"}, {L"Клік (стінка)", L"Click (a wall)"}, {L"Вібрація", L"Vibration"}};
@@ -367,8 +368,11 @@ Item g_pageDisplay[] = {
      {L"На старті один анонімний запит до GitHub: чи вийшла нова версія. Якщо так, плашка на старті й сторінка «Про мод» пропонують F9: мод сам завантажить її, замінить X3DAudio1_7.dll та іконки й перезапустить гру. Налаштування, моди й копії збережень лишаються.",
       L"One anonymous request to GitHub at the start: is a new version out. If so, the start card and the About page offer F9: the mod downloads it, replaces X3DAudio1_7.dll and the icons and restarts the game. Settings, mods and save backups stay."}, NOTR},
     {{L"Панель статистики кадру", L"Frame statistics panel"}, &g_cfg.frameStats, kBool, 0, 1, 1, false, L"Debug", L"FrameStats", nullptr, nullptr,
-     {L"Окрема панель справа вгорі, як у Windows: всього, гра (процесор), з них фізика, Present (драйвер, очікування відеокарти й екрана), найгірший кадр за 30 кадрів, час проходів мода, FPS, частота екрана й графік останніх 120 кадрів. Червоні стовпчики: кадри, що помітно довші за середній. Для пошуку лагів.",
-      L"A separate panel top right, like the Windows one: total, game (CPU), of which physics, Present (driver, waiting for the video card and screen), the worst frame of 30, the time of the mod's passes, FPS, screen refresh rate and a graph of the last 120 frames. Red bars: frames clearly longer than average. For finding lag."}, {L"Діагностика", L"Diagnostics"}},
+     {L"Панель справа вгорі: кадри за секунду, частота екрана, графік останніх кадрів (червоний стовпчик: кадр, помітно довший за середній), найгірший кадр із 30, на що пішов час кадру, процесор, відеокарта й пам'ять. «Виведення кадру» — драйвер, очікування відеокарти й екрана. Поки меню відкрите, видно лише головне з панелі.",
+      L"A panel top right: frames per second, the screen's refresh rate, a graph of the last frames (a red bar: a frame clearly longer than average), the worst frame of 30, where the frame time went, the processor, the video card and the memory. \"Showing the frame\" is the driver, waiting for the video card and the screen. While the menu is open only the main part shows."}, {L"Діагностика", L"Diagnostics"}},
+    {{L"Вигляд панелі статистики", L"Look of the statistics panel"}, &g_cfg.statsCompact, kInt, 0, 1, 1, false, L"Debug", L"FrameStatsCompact", nullptr, kStatsLookTr,
+     {L"Докладно: графік, частини кадру й комп'ютер. Коротко: один рядок із кадрами за секунду, графіком, часом кадру, найгіршим кадром і температурою відеокарти (її видно лише на NVIDIA).",
+      L"In detail: the graph, the parts of a frame and the computer. In short: one line with the frames per second, the graph, the frame time, the worst frame and the video card's temperature (known only on NVIDIA)."}, NOTR},
     {{L"Розкладка часу кадру в журнал", L"Frame time breakdown in the log"}, &g_cfg.frameProfile, kBool, 0, 1, 1, false, L"Debug", L"FrameProfile", nullptr, nullptr,
      {L"Щодесять секунд у ufx.log з'являється, на що пішов середній і найгірший кадр: оновлення світу гри (і фізика в ньому), малювання (і виклики малювання в ньому), робота самого мода, очікування обмежувача кадрів і показ кадру, а також скільки викликів малювання в кадрі й наскільки зайнятий процесор. У грі нічого не змінює. Щоб знайти, що гальмує: увімкніть, пограйте кілька хвилин там, де повільно, і надішліть UltimateFix\\ufx.log.",
       L"Every ten seconds ufx.log gets what an average frame and the worst frame were spent on: the game's world update (and the physics in it), the drawing (and the draw calls in it), the mod's own work, the frame limit's wait and showing the frame, with the number of draw calls a frame and how busy the processor was. Changes nothing in the game. To find what is slow: switch it on, play a few minutes where it is slow and send UltimateFix\\ufx.log."}, {L"Діагностика", L"Diagnostics"}},
@@ -3146,18 +3150,6 @@ bool PadSonyFor(int source) {
 }
 bool PadSony() { return PadSonyFor(g_padSource ? g_padSource : (int)g_padSeenSource); }
 
-// A button's name for a line of plain text (a description, a question): 0 Accept, 1 Back, 2 Reset, 3 the open pair.
-const wchar_t* PadWord(int which) {
-    const bool en = g_cfg.language == 1;
-    if (!PadSony()) {
-        static const wchar_t* const xbox[4] = {L"A", L"B", L"Y", L"View + Menu"};
-        return xbox[which & 3];
-    }
-    static const wchar_t* const uk[4] = {L"хрестик", L"коло", L"трикутник", L"Create + Options"};
-    static const wchar_t* const enPs[4] = {L"Cross", L"Circle", L"Triangle", L"Create + Options"};
-    return (en ? enPs : uk)[which & 3];
-}
-
 // A key or a button as a small cap: white on grey, square with soft corners. `y` is the top of a line of `px` text the cap
 // stands in, so caps and words share their middle. Returns its width; `draw` false only measures.
 float PadCap(const wchar_t* label, bool, float x, float y, int px, bool draw) {
@@ -5251,65 +5243,81 @@ void StartHint(void* device) {
     if (!OverlayBegin(device)) return;
     g_hintVisible = true;
     const bool en = g_cfg.language == 1;
-    const wchar_t* title = L"UltimateFIXDP";
-    // One card. Without an update: "settings ... press F10". With one: the update line and F9, F10 as a smaller hint.
-    wchar_t line[128], sub[128], settings[64];
-    const wchar_t* key = L"F10";
-    const wchar_t* press = en ? L"press" : L"натисніть";
-    u32 lineColor = kMuted;
-    sub[0] = 0;
+    wchar_t line[128], sub[128];
+    const wchar_t* press = nullptr;  // what F9 does now
+    u32 lineColor = kText;
+    line[0] = sub[0] = 0;
     // With a pad, the card also names the pad's pair that opens the menu. Once seen it stays: in keyboard mode the game asks
     // the pad only now and then, and a line that came and went with that made the whole card blink.
     static bool padSeen = false;
     if (g_padSeenAt) padSeen = true;
     const bool pad = g_cfg.menuPadControl && r_joyGetPosEx && padSeen;
-    // (the second line of the update card has no room for the pad's pair as well: with a pad in use it was cut with "…",
-    // and it changed length whenever the pad went quiet for 3 seconds; the pad's pair stays on the plain card below)
-    lstrcpyW(settings, en ? L"F10 settings" : L"F10 налаштування");
     if (st == 1) {
-        wsprintfW(line, en ? L"Version %S is out: press F9 to update" : L"Вийшла версія %S: натисніть F9, щоб оновити", UpdateVersion());
-        wsprintfW(sub, en ? L"the game restarts by itself  ·  %s" : L"гра перезапуститься сама  ·  %s", settings);
-        key = L"F9";
-        press = en ? L"update" : L"оновити";
-        lineColor = kText;
+        wsprintfW(line, en ? L"Version %S is out" : L"Вийшла версія %S", UpdateVersion());
+        lstrcpyW(sub, en ? L"The game restarts by itself" : L"Гра перезапуститься сама");
+        press = en ? L"Update" : L"Оновити";
     } else if (st == 2) {
-        wsprintfW(line, en ? L"Downloading version %S..." : L"Завантажується версія %S...", UpdateVersion());
-        lstrcpyW(sub, en ? L"a few seconds" : L"кілька секунд");
-        key = nullptr;
+        wsprintfW(line, en ? L"Downloading %S" : L"Завантажується %S", UpdateVersion());
+        lstrcpyW(sub, en ? L"A few seconds" : L"Кілька секунд");
     } else if (st == 3) {
-        wsprintfW(line, en ? L"Version %S is installed, restarting" : L"Версію %S встановлено, перезапуск", UpdateVersion());
-        key = nullptr;
+        wsprintfW(line, en ? L"Version %S is in" : L"Версію %S встановлено", UpdateVersion());
+        lstrcpyW(sub, en ? L"The game is restarting" : L"Гра перезапускається");
     } else if (st == 4) {
-        lstrcpyW(line, en ? L"The update failed: F9 tries again" : L"Оновлення не вдалося: F9 спробує ще раз");
-        wsprintfW(sub, en ? L"details in UltimateFix\\ufx.log  ·  %s" : L"подробиці в UltimateFix\\ufx.log  ·  %s", settings);
-        key = L"F9";
-        press = en ? L"retry" : L"ще раз";
+        lstrcpyW(line, en ? L"The update failed" : L"Оновлення не вдалося");
+        lstrcpyW(sub, en ? L"Details in UltimateFix\\ufx.log" : L"Подробиці в UltimateFix\\ufx.log");
+        press = en ? L"Try again" : L"Ще раз";
         lineColor = kError;
-    } else {
-        lstrcpyW(line, en ? L"Settings, photo mode and mods" : L"Налаштування, фоторежим і моди");
-        if (pad) wsprintfW(sub, en ? L"on the gamepad: %s together" : L"на ґеймпаді: %s разом", PadWord(3));
     }
-    // The frame statistics panel (overlay.cpp) owns the top right corner down to 204; with it on, the card goes under it.
-    const float w = 520, h = sub[0] ? 104 : 84, x = 1280 - w - 28, y = g_cfg.frameStats ? 216.f : 28.f;
-    // A square dark card with a red edge at the left, as the notices
-    FillRect(x, y, w, h, alpha(kRaised));
-    FillRect(x, y, 4, h, alpha(kAccent));
-    wchar_t ver[64];
-    wsprintfW(ver, L"%S", kVersion);
-    const float tw = DrawText(title, x + 22, y + 14, alpha(kWhite), 20, kSemibold);
-    DrawText(ver, x + 22 + tw + 10, y + 19, alpha(kFaint), 14);
-    const float textW = w - 22 - (key ? 64 + 18 + 16 : 18);
-    DrawFitted(line, x + 22, y + 48, alpha(lineColor), 15, textW);
-    if (sub[0]) DrawFitted(sub, x + 22, y + 74, alpha(kFaint), 13, textW);
-    if (key) {  // the key cap on the right, its label above it
-        const float kw = 64, kh = 40, kx = x + w - kw - 18, ky = y + (h - kh) / 2 + 8;
-        const float pw = TextWidth(press, 12);
-        DrawText(press, kx + (kw - pw) / 2, ky - 20, alpha(kFaint), 12);
-        // a key cap like the site's <kbd>: a hairline border and a lip two units deep under it
-        FillRect(kx, ky + 2, kw, kh, alpha(kLine2));
-        FillRect(kx, ky, kw, kh, alpha(kHover));
-        const float fw = TextWidth(key, 20);
-        DrawText(key, kx + (kw - fw) / 2, ky + 9, alpha(kWhite), 20);
+    // Three icons with what the menu holds (or the news of an update), and a foot with the keys. It goes under the frame
+    // statistics panel when that one is in the corner.
+    const float w = 420, under = FrameStatsBottom(), x = 1280 - w - (under > 0.f ? 24.f : 32.f), y = under > 0.f ? under + 12.f : 32.f;
+    const float upper = st ? 102.f : 110.f, foot = 50, middle = y + upper + foot / 2;
+    FillRect(x, y, w, upper, alpha(Alpha(kBg, 0xED)));
+    FillRect(x, y + upper, w, foot, alpha(0xFF232328));
+    if (!st) {
+        static const int icons[3] = {kIconSliders, kIconCamera, kIconBox};
+        const wchar_t* names[3] = {en ? L"Settings" : L"Налаштування", en ? L"Photo mode" : L"Фоторежим", en ? L"Mods" : L"Моди"};
+        for (int i = 0; i < 3; ++i) {
+            const float cw = (w - 32) / 3, cx = x + 16 + cw * ((float)i + 0.5f);
+            DrawIcon(icons[i], cx - 17, y + 24, 34, alpha(kText));
+            const float tw = TextWidth(names[i], 15);
+            DrawFitted(names[i], cx - (tw < cw - 8 ? tw : cw - 8) / 2, MidY(y + 80, 15), alpha(kText), 15, cw - 8);
+        }
+    } else {
+        DrawIcon(kIconDownload, x + 24, y + 28, 44, alpha(kText));
+        DrawFitted(line, x + 88, MidY(y + 41, 30), alpha(lineColor), 30, w - 88 - 20, kTitle);
+        DrawFitted(sub, x + 88, MidY(y + 70, 15), alpha(kMuted), 15, w - 88 - 20);
+    }
+    // a key on the foot; with `draw` false only its width
+    auto cap = [&](const wchar_t* label, float at, u32 ground, u32 ink, bool draw) {
+        const float cw = TextWidth(label, 16, kSemibold) + 16;
+        if (draw) {
+            FillRound(at, middle - 13, cw, 26, 4, alpha(ground));
+            DrawText(label, at + 8, MidY(middle, 16), alpha(ink), 16, kSemibold);
+        }
+        return cw;
+    };
+    float right = x + w - 18;
+    auto capLeft = [&](const wchar_t* label, u32 ground, u32 ink) { right -= cap(label, 0, ground, ink, false); cap(label, right, ground, ink, true); right -= 8; };
+    auto wordLeft = [&](const wchar_t* word) { right -= TextWidth(word, 15); DrawText(word, right, MidY(middle, 15), alpha(kMuted), 15); right -= 8; };
+    if (press) {
+        const float kw = cap(L"F9", x + 18, kAccent, kWhite, true);
+        DrawText(press, x + 18 + kw + 8, MidY(middle, 15), alpha(kText), 15, kSemibold);
+    } else {
+        DrawText(L"UltimateFIX", x + 18, MidY(middle, 23), alpha(kText), 23, kTitle);
+    }
+    if (st) {
+        wordLeft(en ? L"menu" : L"меню");
+        capLeft(L"F10", kCap, kWhite);
+    } else {
+        if (pad) {
+            const bool ps = PadSony();
+            capLeft(ps ? L"Options" : L"Menu", kCap, kWhite);
+            wordLeft(L"+");
+            capLeft(ps ? L"Create" : L"View", kCap, kWhite);
+            wordLeft(en ? L"or" : L"або");
+        }
+        capLeft(L"F10", kLight, kInk);
     }
     OverlayEnd();
 }

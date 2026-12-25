@@ -25,6 +25,24 @@ PAD = {n: 1 << i for i, n in enumerate('UP DOWN LEFT RIGHT A B LB RB LT RT Y OPE
 STOP, TRAPS, FLD, HEAP, STACK, MEM = 0x7F000000, 0x7F001000, 0x7F000100, 0x60000000, 0x6F000000, 0x7F000200
 
 
+def icon_table(done=[]):
+    """number: (strokes, rings, line width), read from src/ui/icon_shapes.h"""
+    if done: return done[0]
+    import re
+    t = open(os.path.join(ROOT, 'src', 'ui', 'icon_shapes.h'), encoding='utf-8').read()
+    names = re.search(r'enum Icon \{(.*?)\}', t, re.S)[1].replace(' ', '').split(',')
+    lists = {}
+    for m in re.finditer(r'static const (?:IconStroke|Ring) (\w+)\[\] = \{(.*?)\};', t, re.S):
+        lists[m[1]] = [tuple(float(v.strip().rstrip('f')) for v in g.split(',')) for g in re.findall(r'\{([^{}]*)\}', m[2])]
+    out = {}
+    for i, n in enumerate(names):
+        line = re.search(r'case %s: (.*?) break;' % n, t)[1]
+        s, r, w = (re.search(p, line) for p in (r'\bs = (\w+)', r'\bring = (\w+)', r'width = ([\d.]+)f'))
+        out[i] = lists[s[1] if s else 'search'], lists[r[1]] if r else [], float(w[1]) if w else 0.105
+    done.append(out)
+    return out
+
+
 class Menu:
     def __init__(self, exe, game, scale=1.0, hidpi=1):
         self.game, self.scale = game, scale
@@ -225,17 +243,15 @@ class Menu:
     def DrawIcon(self, p):
         icon, x, y, size = self.u32(p), self.f32(p + 4), self.f32(p + 8), self.f32(p + 12)
         px = int(size * self.scale + 0.5)
-        lines = {0: [(.68, .68, .93, .93)], 1: [(.68, .08, .30, .5), (.30, .5, .68, .92)], 2: [(.32, .08, .7, .5), (.7, .5, .32, .92)],
-                 3: [(.05, .5, .93, .5), (.63, .2, .93, .5), (.93, .5, .63, .8)], 4: [(.06, .52, .36, .82), (.36, .82, .94, .2)],
-                 5: [(.12, .12, .88, .88), (.88, .12, .12, .88)], 6: [(.08, .68, .5, .3), (.5, .3, .92, .68)], 7: [(.08, .32, .5, .7), (.5, .7, .92, .32)],
-                 8: [(.5, .05, .9, .27), (.9, .27, .9, .73), (.9, .73, .5, .95), (.5, .95, .1, .73), (.1, .73, .1, .27), (.1, .27, .5, .05),
-                     (.1, .27, .5, .49), (.5, .49, .9, .27), (.5, .49, .5, .95)],
-                 9: [(0.040, 0.720, 0.040, 0.520), (0.040, 0.520, 0.200, 0.460), (0.200, 0.460, 0.330, 0.240), (0.330, 0.240, 0.680, 0.240), (0.680, 0.240, 0.830, 0.460), (0.830, 0.460, 0.960, 0.520), (0.960, 0.520, 0.960, 0.720), (0.200, 0.460, 0.830, 0.460), (0.510, 0.240, 0.510, 0.460), (0.040, 0.720, 0.160, 0.720), (0.370, 0.720, 0.630, 0.720), (0.840, 0.720, 0.960, 0.720), (0.370, 0.720, 0.350, 0.782), (0.350, 0.782, 0.297, 0.820), (0.297, 0.820, 0.233, 0.820), (0.233, 0.820, 0.180, 0.782), (0.180, 0.782, 0.160, 0.720), (0.160, 0.720, 0.180, 0.658), (0.180, 0.658, 0.233, 0.620), (0.233, 0.620, 0.297, 0.620), (0.297, 0.620, 0.350, 0.658), (0.350, 0.658, 0.370, 0.720), (0.840, 0.720, 0.820, 0.782), (0.820, 0.782, 0.767, 0.820), (0.767, 0.820, 0.703, 0.820), (0.703, 0.820, 0.650, 0.782), (0.650, 0.782, 0.630, 0.720), (0.630, 0.720, 0.650, 0.658), (0.650, 0.658, 0.703, 0.620), (0.703, 0.620, 0.767, 0.620), (0.767, 0.620, 0.820, 0.658), (0.820, 0.658, 0.840, 0.720)]}[icon]
+        strokes, rings, wide = icon_table()[icon]
         n = px * SS
         m = Image.new('L', (n, n))
         d = ImageDraw.Draw(m)
-        for a, b, c, e in lines: d.line((a * n, b * n, c * n, e * n), 255, max(1, int(n * (0.065 if icon >= 8 else 0.11))))
-        if icon == 0: d.ellipse((.07 * n, .07 * n, .77 * n, .77 * n), None, 255, int(n * 0.11))
+        w = max(1, int(n * wide))
+        for a, b, c, e in strokes:
+            d.line((a * n, b * n, c * n, e * n), 255, w)
+            for u, v in ((a, b), (c, e)): d.ellipse((u * n - w / 2, v * n - w / 2, u * n + w / 2, v * n + w / 2), 255)
+        for a, b, r in rings: d.ellipse(((a - r) * n - w / 2, (b - r) * n - w / 2, (a + r) * n + w / 2, (b + r) * n + w / 2), None, 255, w)
         self.paint(m.resize((px, px), Image.BOX), (round(x * self.scale), round(y * self.scale)), self.u32(p + 16))
     def Switch(self, p):
         x, y, on, travel, light = self.f32(p), self.f32(p + 4), self.u32(p + 8) & 255, self.f32(p + 12), self.u32(p + 16) & 255
@@ -452,6 +468,23 @@ class Menu:
         self.fade, self.texts = 1.0, []
         self.new_picture(back)
         self.call('ufx::ui::OnFrame(void*)', 0)
+    def stats(self, back):
+        """the frame statistics panel over a plain frame, with made-up numbers"""
+        for i in range(140):
+            v = 6.0 + (i * 7 % 11) * 0.12
+            self.call('ufx::ui::FrameStatsPush(double)', *struct.unpack('<2I', struct.pack('<d', 14.6 if i == 100 else v)))
+        self.ticks += 1000
+        a = [w for v in (6.37, 5.08, 0.0, 0.79, 14.6, 6.02) for w in struct.unpack('<2I', struct.pack('<d', v))]
+        for _ in range(2):
+            self.frame(back)
+            self.call('ufx::ui::FrameStatsPanel(void*, double', 1, *a)
+    def update(self, state):
+        """the start card's news: 1 out, 2 downloading, 3 installed, 4 failed"""
+        text = self.alloc(16); self.put_a(text, '1.0.1')
+        for name, r in (('ufx::UpdateState(', state), ('ufx::UpdateVersion(', text)):
+            at = self.sym(name)
+            if at not in self.hooks: self.u.hook_add(UC_HOOK_CODE, self.on_hook, begin=at, end=at)
+            self.hooks[at] = lambda a, r=r: r
     def tap(self, *names):
         codes = {VK[n] if n in VK else ord(n) for n in names}
         self.keys |= codes; self.frame(); self.keys -= codes; self.frame()
@@ -463,6 +496,9 @@ class Menu:
 #   lang en|uk          the menu's language          back FILE    the picture behind the menu
 #   key NAME [NAME..]   keys pressed together        type WORD    keys one after another
 #   pad NAME [NAME..]   the pad's buttons one after another (as the menu names them: A B X Y LB RB LT RT ...)
+#   config              the settings only, no menu   stats NAME   a picture with the frame statistics panel
+#   update N            the start card's news          pads         a gamepad was seen
+#   wait MS             time passes
 #   mouse X Y           the mouse there              click X Y    and its left button
 #   set FIELD VALUE     an ini value: section.key=v before the start       open   starts the mod's code and opens the menu
 #   shot NAME           a picture of the frame       text         prints the texts of the frame with their places
@@ -479,6 +515,11 @@ def run(menu, script, out):
             menu.call('ufx::LoadConfig(', menu.sym('ufx::g_paths') + 1040)
             menu.call('ufx::ScanMods()')
             menu.tap('F10')
+        elif c == 'config': menu.call('ufx::LoadConfig(', menu.sym('ufx::g_paths') + 1040)
+        elif c == 'update': menu.update(int(a[1]))
+        elif c == 'pads': menu.w32(menu.sym('ufx::ui::(anonymous namespace)::g_padSeenAt'), 1); menu.w32(menu.sym('ufx::ui::(anonymous namespace)::r_joyGetPosEx'), 1)
+        elif c == 'wait': menu.ticks += int(a[1]); menu.frame(back)
+        elif c == 'stats': menu.stats(back); menu.im.save(os.path.join(out, a[1] + '.png'))
         elif c == 'key': menu.tap(*a[1:])
         elif c == 'pad':
             for n in a[1:]:

@@ -1344,6 +1344,19 @@ bool PerfPanelMouse(float mx, float my, bool click, bool held) {
     return false;
 }
 
+// The frame statistics panel: its height, and where it ends while it sits in the top right corner.
+static bool StatsInCorner() { return g_cfg.frameStats && !g_cfg.statsMoved; }
+static float StatsScale() {  // as chosen, but never larger than the screen has room for
+    const float k = (float)g_cfg.perfScale / 100.f, most = g_cfg.statsCompact ? 1.8f : 1.5f;
+    return k < most ? k : most;
+}
+static float StatsHigh() {
+    const float high = IsOpen() && !g_cfg.statsMoved ? 162.f : 427.f;  // with the menu open only its top part
+    return SnapWhole((g_cfg.statsCompact ? 48.f : high) * StatsScale());
+}
+constexpr float kStatsEdge = 24.f;
+float FrameStatsBottom() { return StatsInCorner() ? kStatsEdge + StatsHigh() : 0.f; }
+
 void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, double physicsMs) {
     if (!g_cfg.perfOverlay) return;
     static u64 lastUpdate = 0;
@@ -1400,8 +1413,8 @@ void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, d
         return;
     }
     float bx = (corner & 1) || top > 0.f ? right - boxW - 8.f : 8.f;
-    float by = top > 0.f ? top + (g_cfg.frameStats && !g_cfg.statsMoved ? 8.f + SnapWhole(246.f * k) : 0.f)
-             : corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && g_cfg.frameStats && !g_cfg.statsMoved ? 16.f + SnapWhole(196.f * k) : 8.f);
+    float by = top > 0.f ? top + (StatsInCorner() ? 8.f + StatsHigh() : 0.f)
+             : corner >= 2 ? 720.f - boxH - 8.f : (corner == 1 && StatsInCorner() ? FrameStatsBottom() + 8.f : 8.f);
     PlacePanel(g_perfPlace, g_cfg.perfMoved, g_cfg.perfX, g_cfg.perfY, bx, by, boxW, boxH);
     bx = g_perfPlace.x;
     by = g_perfPlace.y;
@@ -1415,7 +1428,8 @@ void PerfOverlayFrame(void* dev, double fps, double frameMs, double presentMs, d
 }
 
 namespace {
-double g_frameHist[120];
+constexpr int kFrameHist = 136;  // two frames a bar of the graph
+double g_frameHist[kFrameHist];
 int g_frameHistPos = 0;
 
 // "24,92" like the Windows performance overlay.
@@ -1430,7 +1444,7 @@ void FmtMs(wchar_t* out, double v) {
 
 void FrameStatsPush(double frameMs) {
     g_frameHist[g_frameHistPos] = frameMs;
-    g_frameHistPos = (g_frameHistPos + 1) % 120;
+    g_frameHistPos = (g_frameHistPos + 1) % kFrameHist;
 }
 
 // ---- the computer, for the frame statistics panel -------------------------------------------------------------------------
@@ -1542,6 +1556,20 @@ static const Machine& ReadMachine(bool refresh) {
                 for (int i = 0; i < 16; ++i) brand[leaf * 16 + i] = (char)(r[i / 4] >> (8 * (i % 4)));
             }
         ShortName(brand, m.cpu, 64);
+        // "13th Gen Core i5-13400F" and "Ryzen 7 5800H with Radeon Graphics": the model alone
+        for (int i = 0, from = 0; m.cpu[i]; ++i) {
+            if (i >= 4 && m.cpu[i - 4] == L'G' && m.cpu[i - 3] == L'e' && m.cpu[i - 2] == L'n' && m.cpu[i - 1] == L' ' && !from) {
+                from = i;
+                int n = 0;
+                for (; m.cpu[from + n]; ++n) m.cpu[n] = m.cpu[from + n];
+                m.cpu[n] = 0;
+                i = 0;
+            }
+            if (m.cpu[i] == L' ' && m.cpu[i + 1] == L'w' && m.cpu[i + 2] == L'i' && m.cpu[i + 3] == L't' && m.cpu[i + 4] == L'h') {
+                m.cpu[i] = 0;
+                break;
+            }
+        }
         SYSTEM_INFO si;
         GetNativeSystemInfo(&si);
         m.threads = (int)si.dwNumberOfProcessors;
@@ -1568,11 +1596,51 @@ static const Machine& ReadMachine(bool refresh) {
 }
 
 
-// A separate panel (top right): where the frame time goes. Total = from one Present to the next; Game = the CPU work of the game
-// between two Presents (logic, physics and the draw calls it submits); Physics = the PhysX step inside it; Present = the time the
-// call itself took (driver, waiting for the video card and for the screen refresh); mod GPU = our own passes on the video card;
-// game thread working = the CPU time the game thread really used per frame (not waiting): about the whole frame = the processor is the
-// limit; far below it = the thread waits (for the video card inside the game, for the screen).
+namespace {
+// The last frames as bars, two frames a bar (the longer one), the newest at the right. The pairs are counted from the start of
+// the buffer, so a bar keeps its height while it moves left. The scale is 20 ms or the longest frame; the line is 60 frames/s.
+void StatsGraph(float x, float y, float h, int bars, float step, double totalMs) {
+    constexpr int kPairs = kFrameHist / 2;
+    const int now = g_frameHistPos / 2;
+    double v[kPairs], scale = 20.0;
+    for (int i = 0; i < bars; ++i) {
+        const int at = (now - bars + i + kPairs) % kPairs * 2;
+        v[i] = g_frameHist[at] > g_frameHist[at + 1] ? g_frameHist[at] : g_frameHist[at + 1];
+        if (v[i] * 1.05 > scale) scale = v[i] * 1.05;
+    }
+    for (int i = 0; i < bars; ++i) {
+        float high = (float)(v[i] / scale) * h;
+        if (high < 1.f) high = 1.f;
+        FillRect(x + (float)i * step, y + h - high, step * 0.75f, high, v[i] > totalMs * 1.6 + 2.0 ? theme::kAccentHi : theme::kMuted);
+    }
+    FillRect(x, y + h - (float)(16.7 / scale) * h, (float)bars * step, 1.f, theme::Alpha(theme::kText, 0x90));
+}
+
+// The short name of the video card for the one line: without the family.
+const wchar_t* CardShort(const wchar_t* name) {
+    static const wchar_t* const kDrop[] = {L"GeForce ", L"Radeon "};
+    for (const wchar_t* d : kDrop) {
+        int i = 0;
+        while (d[i] && name[i] == d[i]) ++i;
+        if (!d[i] && name[i]) return name + i;
+    }
+    return name;
+}
+
+const wchar_t* ThreadsWord(int n) {
+    if (g_cfg.language == 1) return L"%d threads";
+    const int last = n % 10, two = n % 100;
+    return last >= 2 && last <= 4 && (two < 12 || two > 14) ? L"%d потоки" : L"%d потоків";
+}
+}  // namespace
+
+// A panel in the top right corner: how fast the game runs and where the frame time goes. Whole frame = from one Present to the
+// next; game = the CPU work of the game between two Presents (logic, physics and the draw calls it submits); physics = the PhysX
+// step inside it; showing the frame = the time Present itself took (driver, waiting for the video card and for the screen
+// refresh); mod's effects = our own passes on the video card; game thread busy = the CPU time the game thread really used per
+// frame (not waiting): about the whole frame = the processor is the limit; far below it = the thread waits. Two looks ([Debug]
+// FrameStatsCompact): everything, or one line. While the menu is open and nobody dragged it, the first one shows only its top
+// (the card of the chosen setting is below) and the line only the rate, the graph and the frame time.
 void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs, double presentMs, double worstMs, double busyMs) {
     if (!g_cfg.frameStats) return;
     static u64 lastUpdate = 0;
@@ -1585,75 +1653,112 @@ void FrameStatsPanel(void* dev, double totalMs, double gameMs, double physicsMs,
     if (!lastUpdate || (u64)(now.QuadPart - (long long)lastUpdate) > (u64)freq.QuadPart / 2) {
         lastUpdate = (u64)now.QuadPart;
         FmtMs(t[0], totalMs);
-        fps = totalMs > 0.0 ? (int)(1000.0 / totalMs + 0.5) : 0;  // with the times above: the two must agree
+        fps = totalMs > 0.0 ? (int)(1000.0 / totalMs + 0.5) : 0;  // with the times below: the two must agree
         FmtMs(t[1], gameMs);
         FmtMs(t[2], physicsMs);
         FmtMs(t[3], presentMs);
-        FmtMs(t[4], worstMs);
-        FmtMs(t[5], g_timerAo.ms + g_timerPost.ms + g_timerUnder.ms);
-        FmtMs(t[6], busyMs);
+        FmtMs(t[4], g_timerAo.ms + g_timerPost.ms + g_timerUnder.ms);
+        FmtMs(t[5], busyMs);
+        FmtMs(t[6], worstMs);
         hz = DisplayRefreshHz();  // the monitor the game window is on, cached by the frame pacer
         refresh = true;
     }
     const Machine& pc = ReadMachine(refresh);
     if (!OverlayBegin(dev)) return;
-    const float k = (float)g_cfg.perfScale / 100.f;
-    const float w = SnapWhole(214.f * k), h = SnapWhole(246.f * k);
-    const int row = (int)(13.f * k + 0.5f), small = (int)(12.f * k + 0.5f);
-    float right = 1280.f, top = 8.f;
+    const bool en = g_cfg.language == 1, brief = IsOpen() && !g_cfg.statsMoved;
+    const float k = StatsScale();
+    auto px = [k](float v) { return (int)(v * k + 0.5f); };
+    float right = 1280.f, top = 0.f;
     if (!PanelRoom(&right, &top) && !g_cfg.statsMoved) {
         OverlayEnd();
         return;
     }
-    PlacePanel(g_statsPlace, g_cfg.statsMoved, g_cfg.statsX, g_cfg.statsY, right - w - 8.f, top, w, h);
-    const float x = g_statsPlace.x, y = g_statsPlace.y;
+    const float h = StatsHigh(), edge = top > 0.f ? 56.f : right < 1280.f ? 8.f : kStatsEdge, pad = 18.f * k;
+    const wchar_t* unit = en ? L"fps" : L"к/с";
+    wchar_t rate[16], line[96];
+    wsprintfW(rate, L"%d", fps);
+
+    if (g_cfg.statsCompact) {
+        // Each figure has the room of a wide one, so the line keeps its width while the figures change.
+        const float gap = 20.f * k, inner = 6.f * k, graph = 120.f * k, centre = h / 2;
+        const float rateW = TextWidth(fps > 999 ? L"0000" : L"000", px(34), kHeavy) + inner + TextWidth(unit, px(15), kSemibold);
+        const wchar_t* const names[2] = {en ? L"frame" : L"кадр", en ? L"worst" : L"найгірший"};
+        const wchar_t* const values[2] = {t[0], t[6]};
+        const int cells = brief ? 1 : 2;  // the menu leaves room for the frame time only
+        float cell[2], w = 2 * pad + rateW + gap + graph;
+        for (int i = 0; i < cells; ++i) {
+            const float widest = TextWidth(en ? L"00.00 ms" : L"00,00 мс", px(17), kSemibold), own = TextWidth(values[i], px(17), kSemibold);
+            cell[i] = (own > widest ? own : widest) + inner + TextWidth(names[i], px(14));
+            w += gap + cell[i];
+        }
+        const wchar_t* card = CardShort(pc.gpu);
+        float cardW = 0;
+        if (pc.gpuTemp >= 0 && !brief) {
+            wsprintfW(line, L"%d °C", pc.gpuTemp);
+            cardW = TextWidth(L"000 °C", px(17), kSemibold) + inner + TextWidth(card, px(14));
+            w += gap + cardW;
+        }
+        w = SnapWhole(w);
+        PlacePanel(g_statsPlace, g_cfg.statsMoved, g_cfg.statsX, g_cfg.statsY, right - w - edge, top > 0.f ? top : edge, w, h);
+        const float y = g_statsPlace.y + centre;
+        float x = g_statsPlace.x + pad;
+        PanelBack(g_statsPlace.x, g_statsPlace.y, w, h);
+        const float rw = DrawText(rate, x, MidY(y, px(34)), theme::kWhite, px(34), kHeavy);
+        DrawText(unit, x + rw + inner, MidY(y + 5.f * k, px(15)), theme::kText, px(15), kSemibold);
+        x += rateW + gap;
+        StatsGraph(x, y - 14.f * k, 28.f * k, 30, 4.f * k, totalMs);
+        x += graph + gap;
+        for (int i = 0; i < cells; ++i) {
+            const float vw = DrawText(values[i], x, MidY(y, px(17)), theme::kText, px(17), kSemibold);
+            DrawText(names[i], x + vw + inner, MidY(y + 1.f * k, px(14)), theme::kMuted, px(14));
+            x += cell[i] + gap;
+        }
+        if (cardW > 0.f) {
+            const float vw = DrawText(line, x, MidY(y, px(17)), pc.gpuTemp >= 85 ? theme::kWarn : theme::kText, px(17), kSemibold);
+            DrawText(card, x + vw + inner, MidY(y + 1.f * k, px(14)), theme::kMuted, px(14));
+        }
+        OverlayEnd();
+        return;
+    }
+
+    const float w = SnapWhole(300.f * k);
+    PlacePanel(g_statsPlace, g_cfg.statsMoved, g_cfg.statsX, g_cfg.statsY, right - w - edge, top > 0.f ? top : edge, w, h);
+    const float x = g_statsPlace.x, y = g_statsPlace.y, left = x + pad, end = x + w - pad;
     PanelBack(x, y, w, h);
-    static const wchar_t* const namesUk[7] = {L"Всього:", L"Гра (CPU):", L"  з них фізика:", L"Present:", L"Найгірший:", L"Проходи мода:", L"Потік гри працює:"};
-    static const wchar_t* const namesEn[7] = {L"Total:", L"Game (CPU):", L"  of it physics:", L"Present:", L"Worst:", L"Mod passes:", L"Game thread busy:"};
-    const wchar_t* const* names = g_cfg.language == 1 ? namesEn : namesUk;
-    for (int i = 0; i < 7; ++i) {
-        DrawText(names[i], x + 8.f * k, y + (6.f + 17.f * (float)i) * k, i == 2 ? theme::kFaint : theme::kText, row);
-        float tw = TextWidth(t[i], row);
-        DrawText(t[i], x + w - 8.f * k - tw, y + (6.f + 17.f * (float)i) * k, i == 0 ? theme::kWhite : theme::kMuted, row);
+    const float rw = DrawText(rate, left, MidY(y + 43.f * k, px(60)), theme::kWhite, px(60), kHeavy);
+    DrawText(unit, left + rw + 8.f * k, MidY(y + 56.f * k, px(17)), theme::kText, px(17), kSemibold);
+    const wchar_t* api = g_usingDxvk ? L"DXVK" : g_d3dWrapper ? (en ? L"wrapper" : L"обгортка") : L"D3D9";
+    wsprintfW(line, en ? L"%d Hz, %s" : L"%d Гц, %s", hz, api);
+    TextRight(line, end, y + 57.f * k, theme::kMuted, px(15));
+    StatsGraph(left, y + 82.f * k, 52.f * k, 66, 4.f * k, totalMs);
+    DrawText(en ? L"line: 60 fps" : L"лінія: 60 к/с", left, MidY(y + 148.f * k, px(14)), theme::kFactName, px(14));
+    wsprintfW(line, en ? L"worst %s" : L"найгірший %s", t[6]);
+    TextRight(line, end, y + 148.f * k, theme::kFactName, px(14));
+    if (brief) {
+        OverlayEnd();
+        return;
     }
-    wchar_t foot[64];
-    const bool en = g_cfg.language == 1;
-    const wchar_t* api = g_usingDxvk ? L"DXVK" : g_d3dWrapper ? (en ? L"D3D9 (wrapper)" : L"D3D9 (обгортка)") : L"D3D9";
-    wsprintfW(foot, en ? L"%d FPS   %d Hz   %s" : L"%d FPS   %d Гц   %s", fps, hz, api);
-    DrawText(foot, x + 8.f * k, y + (6.f + 17.f * 7.f) * k, theme::kFaint, small);
-    {   // the computer: processor, video card, memory; a temperature at the right when one is known
-        wchar_t line[96], deg[16];
-        const float left = x + 8.f * k, right = x + w - 8.f * k, top = y + (6.f + 17.f * 8.f) * k + 2.f * k, step = 15.f * k;
-        auto put = [&](int i, const wchar_t* text, int temp) {
-            float tw = 0.f;
-            if (temp >= 0) {
-                wsprintfW(deg, L"%d °C", temp);
-                tw = TextWidth(deg, small);
-                DrawText(deg, right - tw, top + step * (float)i, temp >= 85 ? theme::kWarn : theme::kText, small);
-                tw += 6.f * k;
-            }
-            DrawFitted(text, left, top + step * (float)i, theme::kMuted, small, right - left - tw);
-        };
-        wsprintfW(line, en ? L"%s · %d threads" : L"%s · %d потоків", pc.cpu[0] ? pc.cpu : L"CPU", pc.threads);
-        put(0, line, pc.cpuTemp);
-        put(1, pc.gpu[0] ? pc.gpu : L"GPU", pc.gpuTemp);
-        wsprintfW(line, en ? L"Memory %d GB · %d %% in use" : L"Пам'ять %d ГБ · зайнято %d %%", pc.ramGb, pc.ramUsed);
-        put(2, line, -1);
-    }
-    // graph of the last 120 frames: the scale is 2 x 16.7 ms (60 frames/s) or the worst frame; a thin line marks 16.7 ms
-    double scale = 33.4;
-    for (int i = 0; i < 120; ++i)
-        if (g_frameHist[i] * 1.05 > scale) scale = g_frameHist[i] * 1.05;
-    const float gx = x + 8.f * k, gy = y + 236.f * k, gh = 38.f * k, gw = w - 16.f * k, bw = gw / 120.f;
-    FillRound(gx, gy - gh, gw, gh, 3.f, theme::Alpha(theme::kBg, g_cfg.perfOpacity * 0x80 / 70 > 255 ? 255 : g_cfg.perfOpacity * 0x80 / 70));
-    for (int i = 0; i < 120; ++i) {
-        double v = g_frameHist[(g_frameHistPos + i) % 120];
-        float h = (float)(v / scale) * gh;
-        if (h > gh) h = gh;
-        if (h < 1.f) h = 1.f;
-        FillRect(gx + (float)i * bw, gy - h, bw > 1.f ? bw - 0.4f : bw, h, v > totalMs * 1.6 + 2.0 ? theme::kAccentHi : theme::kMuted);
-    }
-    FillRect(gx, gy - (float)(16.7 / scale) * gh, gw, 1.f, theme::Alpha(theme::kText, 0x90));
+    auto row = [&](float centre, const wchar_t* name, const wchar_t* value, u32 nameColor, u32 valueColor) {
+        const float vw = TextWidth(value, px(15), kMedium);
+        DrawFitted(name, left, MidY(y + centre * k, px(15)), nameColor, px(15), end - left - vw - 8.f * k);
+        TextRight(value, end, y + centre * k, valueColor, px(15), kMedium);
+    };
+    static const wchar_t* const namesUk[6] = {L"Увесь кадр", L"Гра на процесорі", L"з них фізика", L"Виведення кадру", L"Ефекти мода", L"Потік гри зайнятий"};
+    static const wchar_t* const namesEn[6] = {L"Whole frame", L"Game on the processor", L"of it physics", L"Showing the frame", L"Mod's effects", L"Game thread busy"};
+    for (int i = 0; i < 6; ++i)
+        row(182.5f + 25.f * (float)i, (en ? namesEn : namesUk)[i], t[i], i == 0 ? theme::kText : i == 2 ? theme::kFactName : theme::kMuted, i == 2 ? theme::kFactName : theme::kText);
+    // the computer: processor, video card, memory; a temperature when one is known
+    if (g_cfg.perfOpacity > 0) FillRect(x, y + 332.f * k, w, h - 332.f * k, 0x1CFFFFFF);
+    wsprintfW(line, ThreadsWord(pc.threads), pc.threads);
+    if (pc.cpuTemp >= 0) wsprintfW(line, L"%d °C", pc.cpuTemp);
+    row(354.5f, pc.cpu[0] ? pc.cpu : L"CPU", line, theme::kText, pc.cpuTemp >= 85 ? theme::kWarn : pc.cpuTemp >= 0 ? theme::kText : theme::kMuted);
+    line[0] = 0;
+    if (pc.gpuTemp >= 0) wsprintfW(line, L"%d °C", pc.gpuTemp);
+    row(379.5f, pc.gpu[0] ? pc.gpu : L"GPU", line, theme::kText, pc.gpuTemp >= 85 ? theme::kWarn : theme::kText);
+    wchar_t used[16];
+    wsprintfW(line, en ? L"Memory %d GB" : L"Пам'ять %d ГБ", pc.ramGb);
+    wsprintfW(used, L"%d %%", pc.ramUsed);
+    row(404.5f, line, used, theme::kText, theme::kText);
     OverlayEnd();
 }
 

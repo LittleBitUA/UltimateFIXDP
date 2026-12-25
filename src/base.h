@@ -225,6 +225,7 @@ struct Config {
     int cheatClockStop;      // the in-game clock stands still
     int cheatClockSpeed;     // clock speed in tenths (10 = as the game)
     int frameStats;          // separate panel: frame time split (game, physics, Present), worst frame, graph
+    int statsCompact;        // [Debug] FrameStatsCompact: 0 the whole panel, 1 one line
     int frameProfile;        // [Debug] FrameProfile: the same split, finer, written to the log every ten seconds (frame_profile.cpp)
     int layerView;           // diagnostics, not saved: 0 the picture, 1 scene, 2 bloom, 3 blur of the depth of field, 4 depth
     int charWatch;           // [Debug] CharacterWatch: labels over characters, odd movements in the log (char_watch.cpp)
@@ -836,6 +837,7 @@ namespace ui {
 bool Install();                      // input blocking hooks; returns true if the menu is available
 void OnFrame(void* device);          // called once per frame right before Present
 bool IsOpen();
+float FrameStatsBottom();  // where the frame statistics panel ends when it sits in the top right corner, 0 = it is not there
 bool PanelRoom(float* right, float* top);  // where the measuring panels go while the menu is open; false = no room now
 void CloseMenu();
 bool CompareActive();  // "before / after" is on: the game stands still so that both halves show one moment

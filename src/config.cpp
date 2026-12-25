@@ -675,6 +675,8 @@ static const char kDefaultIni[] =
     "PerfOverlayY=0\r\n"
     "; Separate frame statistics panel (top right): total, game, physics, Present, worst frame, graph.\r\n"
     "FrameStats=0\r\n"
+    "; How that panel looks: 0 = everything (the rate, the graph, the parts of a frame, the computer), 1 = one line.\r\n"
+    "FrameStatsCompact=0\r\n"
     "; 1 = every ten seconds the log gets where an average frame and the worst frame went: the game's world update (and the\r\n"
     "; physics in it), the drawing (and the draw calls in it), the mod's own work, the frame limit's wait and the Present, with\r\n"
     "; the number of draw calls and how busy the processor was. Changes nothing in the game. For finding what holds the frame\r\n"
@@ -926,6 +928,7 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.perfOpacity > 100) g_cfg.perfOpacity = 100;
     g_cfg.perfCorner = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCorner", 0, ini);
     g_cfg.frameStats = (int)GetPrivateProfileIntW(L"Debug", L"FrameStats", 0, ini);
+    g_cfg.statsCompact = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsCompact", 0, ini) ? 1 : 0;
     g_cfg.frameProfile = (int)GetPrivateProfileIntW(L"Debug", L"FrameProfile", 0, ini) ? 1 : 0;
     g_cfg.charWatch = (int)GetPrivateProfileIntW(L"Debug", L"CharacterWatch", 0, ini);
     g_cfg.triggerFire = (int)GetPrivateProfileIntW(L"Input", L"TriggerFire", 1, ini);

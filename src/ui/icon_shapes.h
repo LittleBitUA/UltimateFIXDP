@@ -5,7 +5,7 @@
 namespace ufx {
 namespace ui {
 
-enum Icon { kIconSearch, kIconLeft, kIconRight, kIconArrow, kIconCheck, kIconClose, kIconUp, kIconDown, kIconBox, kIconCar };
+enum Icon { kIconSearch, kIconLeft, kIconRight, kIconArrow, kIconCheck, kIconClose, kIconUp, kIconDown, kIconBox, kIconCar, kIconSliders, kIconCamera, kIconDownload };
 
 inline float IconRoot(float v) {
     float r;
@@ -45,10 +45,26 @@ inline float IconCoverage(int icon, int size, int px, int py) {
                                      {0.767f, 0.820f, 0.703f, 0.820f}, {0.703f, 0.820f, 0.650f, 0.782f}, {0.650f, 0.782f, 0.630f, 0.720f},
                                      {0.630f, 0.720f, 0.650f, 0.658f}, {0.650f, 0.658f, 0.703f, 0.620f}, {0.703f, 0.620f, 0.767f, 0.620f},
                                      {0.767f, 0.620f, 0.820f, 0.658f}, {0.820f, 0.658f, 0.840f, 0.720f}};
+    static const IconStroke sliders[] = {{0.125f, 0.292f, 0.500f, 0.292f}, {0.750f, 0.292f, 0.875f, 0.292f}, {0.125f, 0.708f, 0.250f, 0.708f},
+                                 {0.500f, 0.708f, 0.875f, 0.708f}};
+    static const IconStroke camera[] = {{0.125f, 0.312f, 0.292f, 0.312f}, {0.292f, 0.312f, 0.375f, 0.188f}, {0.375f, 0.188f, 0.625f, 0.188f},
+                                 {0.625f, 0.188f, 0.708f, 0.312f}, {0.708f, 0.312f, 0.875f, 0.312f}, {0.875f, 0.312f, 0.875f, 0.812f},
+                                 {0.875f, 0.812f, 0.125f, 0.812f}, {0.125f, 0.812f, 0.125f, 0.312f}};
+    static const IconStroke download[] = {{0.500f, 0.167f, 0.500f, 0.625f}, {0.312f, 0.458f, 0.500f, 0.646f}, {0.688f, 0.458f, 0.500f, 0.646f},
+                                 {0.167f, 0.833f, 0.833f, 0.833f}};
+    struct Ring {
+        float x, y, r;
+    };
+    static const Ring searchRing[] = {{0.410f, 0.410f, 0.320f}};
+    static const Ring slidersRing[] = {{0.625f, 0.292f, 0.108f}, {0.375f, 0.708f, 0.108f}};
+    static const Ring cameraRing[] = {{0.500f, 0.542f, 0.150f}};
+    const Ring* ring = nullptr;
+    int rings = 0;
     const IconStroke* s = search;
     int n = 1;
     float width = 0.105f;  // of the size
     switch (icon) {
+        case kIconSearch: ring = searchRing, rings = 1; break;
         case kIconLeft: s = left, n = 2, width = 0.155f; break;
         case kIconRight: s = right, n = 2, width = 0.155f; break;
         case kIconArrow: s = arrow, n = 3; break;
@@ -58,13 +74,17 @@ inline float IconCoverage(int icon, int size, int px, int py) {
         case kIconDown: s = down, n = 2, width = 0.14f; break;
         case kIconBox: s = box, n = 9, width = 0.065f; break;
         case kIconCar: s = car, n = (int)(sizeof car / sizeof car[0]), width = 0.065f; break;
+        case kIconSliders: s = sliders, n = 4, width = 0.075f, ring = slidersRing, rings = 2; break;
+        case kIconCamera: s = camera, n = 8, width = 0.075f, ring = cameraRing, rings = 1; break;
+        case kIconDownload: s = download, n = 4, width = 0.075f; break;
     }
     const float x = ((float)px + 0.5f) / (float)size, y = ((float)py + 0.5f) / (float)size;
     float best = 9.f;
-    if (icon == kIconSearch) {
-        const float dx = x - 0.41f, dy = y - 0.41f;
-        const float d = IconRoot(dx * dx + dy * dy) - 0.32f;
-        best = d < 0.f ? -d : d;
+    for (int i = 0; i < rings; ++i) {
+        const float dx = x - ring[i].x, dy = y - ring[i].y;
+        float d = IconRoot(dx * dx + dy * dy) - ring[i].r;
+        if (d < 0.f) d = -d;
+        if (d < best) best = d;
     }
     for (int i = 0; i < n; ++i) {
         const float vx = s[i].x1 - s[i].x0, vy = s[i].y1 - s[i].y0, wx = x - s[i].x0, wy = y - s[i].y0;
