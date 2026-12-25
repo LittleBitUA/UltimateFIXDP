@@ -2,8 +2,14 @@
 
 The two newest versions are in the [README](README.md). The Releases page keeps only the newest version; the source of every version is under its tag.
 
-## What's new in 0.8.10 to 0.8.39
+## What's new in 0.8.10 to 0.8.40
 
+- 0.8.40: **The game is no longer saved during the multiplayer** (_the multiplayer is still being tested_). A telephone, a bed and the end of a chapter do not open the save screen in a session, and the file `dp.sav` stays as it was. Before, a state the story does not expect could get into your only save.
+- 0.8.40: **After the session** you can save again. If the multiplayer took you to another place, changed the time or the hero, or put your car on the grid of a race, load a save from the main menu first.
+- 0.8.40: **Save before you start or join a server**: nothing that happens in a session gets into the save.
+- 0.8.40: **Checked in the game**: going into buildings, alone or with everybody, no longer crashes the game, and the bot appears inside. That was one computer with a bot; a game between different computers has not been tried.
+- 0.8.40: **The bot walks where you have walked**, a few steps behind. Before, it kept to your side and went through walls and furniture, because it does not see the game's geometry. A real player was never affected: his own game stops him. Checked outside the game only.
+- 0.8.40: **Every player should have 0.8.40**: it connects to 0.8.38 and 0.8.39, but there the save is not protected during a session.
 - 0.8.39: **The multiplayer is still being tested, and we ask you to join in** (_experimental_). Below is everything new in it since 0.8.38.
 - 0.8.39: **A crash on changing the location is fixed**: with a session running, going into a building could crash the game, because the other players' figures outlived the old location. The mod now takes them away before the change and puts them back after it. Fixed from two logs and the game's code, not yet run in the game.
 - 0.8.39: **Places**: `/go` in the chat or the Multiplayer page takes you to 19 buildings of the town, inside or to the door; `/all` gathers every player there.

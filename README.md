@@ -34,7 +34,7 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 
 > **Version 0.8.40.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
 > <br>**0.8.41 is a pre-release for testing**: co-op, the whole story together, switched off until you switch it on.
-> <br>Newest: the experimental multiplayer for up to four players, now being tested, with fights, races, trips to the buildings and administrators — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> <br>Newest: the experimental co-op, the whole story played together by up to four players, now being tested — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 ### Features
 
@@ -208,9 +208,24 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**0.8.42**
+
+- **Co-op: play the whole story together, now in an ordinary release** (_experimental, switched off_). It first came in the test version 0.8.41. The server's player starts a new game or loads a save, and the others go over into the same game: cutscenes, talks, quests, items, money, time, weather and enemies are shared.
+- **How to switch it on**, for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. "Online" appears in the main menu. While it is off, this mode's code does not touch the game.
+- **Doors, lifts, heavy doors**: one player opens them, they open for everybody.
+- **Crates, cupboards, gates, barriers** change for everybody at once. In 0.8.41 this showed only on the next visit.
+- **Loot** from enemies and broken things lies in every game; who picks it up first takes it, and it goes to everybody. Before, there could be twice as many items.
+- **Barrels of powder, cracks and broken windows** are the same for everybody. You hear the other players' steps.
+- **Bosses**: who joins the fight late sees the health the boss has left.
+- **Two players changing one thing at the same moment** end with one state, which the server decides.
+- **Not checked in the game**: everything above from the doors on was made from the game's code and tested outside the game. Seen in the game so far: two windows on one computer, the opening and the first forest scenes, talks in step. Nobody has tried a game between two computers yet.
+- **Known gaps**: the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, though his health is common.
+- **Every player needs 0.8.42**: the co-op does not start with an older version. Only the server's player saves. **Copy `savedata\dp.sav` before the first try.**
+- **Please test the co-op**, above all as two players on two computers. Tell us in an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues) what worked and what did not, with `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
+
 **0.8.41 (a test version)**
 
-- **A pre-release, only for testing.** The mod does not offer it as an update, 0.8.40 stays the current version. Everything new is in the multiplayer; without a session the game works as in 0.8.40.
+- **It was a pre-release, only for testing.** Everything new is in the multiplayer; without a session the game works as in 0.8.40.
 - **Co-op: play the whole story together** (_experimental, switched off_). The server's player starts a new game or loads a save, and the others go over into the same game. Switch it on for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. While it is off, there is neither the menu entry nor any code hook of it.
 - **"Online" in the game's main menu**: start a server or join one, in the game's own style and with the game's own buttons.
 - **Shared by everybody**: cutscenes, talks, answers, quests, chapters, items, money, time, weather, doors and locks, things picked up or broken, enemies and their health. Suit, health, hunger and the weapon in the hand are each player's own. Players cannot hurt each other.
@@ -222,15 +237,6 @@ port with the Xbox 360 original:
 - **Seen in the game**: two windows on one computer, the opening and the first forest scenes, talks in step, York stopped by another figure, a bot's hits on enemies. **Not yet**: skipping for all, doors that open for everybody, gestures, the torch, the menu mark, common ambushes and weather; the rest of the story; a game between two computers.
 - **Known gaps**: opened cupboards and moved crates show to the others on the next visit; the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, his health is common.
 - **Every player needs the same version.** Please send `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
-
-**0.8.40**
-
-- **The game is no longer saved during the multiplayer** (_the multiplayer is still being tested_). A telephone, a bed and the end of a chapter do not open the save screen in a session, and the file `dp.sav` stays as it was. Before, a state the story does not expect could get into your only save.
-- **After the session** you can save again. If the multiplayer took you to another place, changed the time or the hero, or put your car on the grid of a race, load a save from the main menu first.
-- **Save before you start or join a server**: nothing that happens in a session gets into the save.
-- **Checked in the game**: going into buildings, alone or with everybody, no longer crashes the game, and the bot appears inside. That was one computer with a bot; a game between different computers has not been tried.
-- **The bot walks where you have walked**, a few steps behind. Before, it kept to your side and went through walls and furniture, because it does not see the game's geometry. A real player was never affected: his own game stops him. Checked outside the game only.
-- **Every player should have 0.8.40**: it connects to 0.8.38 and 0.8.39, but there the save is not protected during a session.
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -435,7 +441,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 > **Версія 0.8.40.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
 > <br>**0.8.41 — попередній випуск для перевірки**: кооператив, уся історія разом, вимкнений, доки ви його не ввімкнете.
-> <br>Найновіше: експериментальний мультиплеєр до чотирьох гравців, який зараз тестуємо: бої, перегони, переходи в будівлі, адміністратори — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> <br>Найновіше: експериментальний кооператив, уся історія разом до чотирьох гравців, який зараз тестуємо — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 ### Можливості
 
@@ -607,9 +613,24 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**0.8.42**
+
+- **Кооператив: пройти всю історію разом, тепер у звичайному випуску** (_експериментально, вимкнено_). Він з'явився в тестовій 0.8.41. Гравець сервера починає нову гру або завантажує збереження, решта переходить у ту саму гру: заставки, розмови, завдання, предмети, гроші, час, погода й вороги спільні.
+- **Як увімкнути**, в кожного гравця: **F10 → Світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру. У головному меню з'явиться «Онлайн». Поки вимкнено, код цього режиму гру не чіпає.
+- **Двері, ліфти, важкі двері**: один відчиняє, відчиняється в усіх.
+- **Ящики, шафи, ворота, перешкоди** змінюються в усіх одразу. У 0.8.41 це було видно лише після повторного входу.
+- **Здобич** із ворогів і розбитих речей лежить у всіх, бере її той, хто перший підняв, а дістається вона всім. Раніше предметів могло стати вдвічі більше.
+- **Бочки з порохом, тріщини й розбиті вікна** однакові в усіх. Кроки інших гравців чути.
+- **Боси**: хто зайшов у бій пізніше, бачить те здоров'я, яке в боса лишилося.
+- **Двоє одночасно міняють ту саму річ**: в усіх лишається один стан, його вирішує сервер.
+- **Не перевірено в грі**: усе перелічене вище від дверей і далі зроблено за кодом гри й перевірено тестами поза нею. У самій грі поки бачили два вікна на одному комп'ютері, початок і перші лісові сцени, узгоджені розмови. Гру між двома комп'ютерами ще ніхто не пробував.
+- **Відомі межі**: дрібні рухи мешканців у кожного свої; бос у кожного стоїть в іншому місці, хоча здоров'я спільне.
+- **Усім гравцям потрібна 0.8.42**: зі старішою версією кооператив не почнеться. Зберігає лише гравець сервера. **Перед першою спробою зробіть копію `savedata\dp.sav`.**
+- **Просимо тестувати кооператив**, найбільше вдвох на двох комп'ютерах. Напишіть у [звернення](https://github.com/LittleBitUA/UltimateFIXDP/issues), що спрацювало, а що ні, і додайте `UltimateFix\ufx.log` від кожного гравця (друге вікно пише `ufx2.log`).
+
 **0.8.41 (тестова)**
 
-- **Це попередній випуск, лише для перевірки.** Мод не пропонує його як оновлення, поточною лишається 0.8.40. Усе нове — у мультиплеєрі; без сеансу гра працює, як у 0.8.40.
+- **Це був попередній випуск, лише для перевірки.** Усе нове — у мультиплеєрі; без сеансу гра працює, як у 0.8.40.
 - **Кооператив: пройти всю історію разом** (_експериментально, вимкнено_). Гравець сервера починає нову гру або завантажує збереження, решта переходить у ту саму гру. Увімкніть у кожного гравця: **F10 → Світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру. Поки вимкнено, немає ні пункту меню, ні жодного перехоплення коду цього режиму.
 - **«Онлайн» у головному меню гри**: створити сервер або приєднатися, у стилі самої гри та її кнопками.
 - **Спільне для всіх**: заставки, розмови, відповіді, завдання, розділи, предмети, гроші, час, погода, двері й замки, підібрані й розбиті речі, вороги та їхнє здоров'я. Костюм, здоров'я, голод і зброя в руках у кожного свої. Шкодити одне одному не можна.
@@ -621,15 +642,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Побачено в грі**: два вікна на одному комп'ютері, початок і перші лісові сцени, узгоджені розмови, Йорка спиняє інша фігура, бот шкодить ворогам. **Ще ні**: пропуск для всіх, двері, що відчиняються в усіх, жести, ліхтарик, значок меню, спільні засідки й погода; решта історії; гра між двома комп'ютерами.
 - **Відомі межі**: відчинені шафи й пересунуті ящики інші бачать після повторного входу; дрібні рухи мешканців у кожній грі свої; бос у кожного стоїть в іншому місці, здоров'я в нього спільне.
 - **Усім гравцям потрібна та сама версія.** Просимо `UltimateFix\ufx.log` від кожного гравця (друге вікно пише `ufx2.log`).
-
-**0.8.40**
-
-- **У мультиплеєрі гра більше не зберігається** (_мультиплеєр і далі тестуємо_). Телефон, ліжко й кінець розділу під час сеансу не відкривають збереження, а файл `dp.sav` лишається без змін. Раніше у єдине збереження міг потрапити стан, якого сюжет не чекає.
-- **Після сеансу** зберігати знову можна. Якщо мультиплеєр переніс вас в іншу локацію, змінив час чи героя або поставив машину на старт перегонів, спершу завантажте збереження з головного меню.
-- **Збережіться до того, як створювати сервер або приєднуватися**: усе, що станеться в сеансі, у збереження не потрапить.
-- **Перевірено в грі**: перехід у будівлі, для себе й для всіх, більше не обвалює гру, бот з'являється всередині. Це був один комп'ютер із ботом; гру між різними комп'ютерами ще ніхто не пробував.
-- **Бот ходить вашим слідом**, за кілька кроків позаду. Раніше він тримався збоку й проходив крізь стіни та меблі, бо не бачить геометрії гри. Справжнього гравця це не стосувалося: його зупиняє його власна гра. Перевірено лише поза грою.
-- **Поставте 0.8.40 усім гравцям**: з 0.8.38 і 0.8.39 вона з'єднується, але там збереження під час сеансу не захищене.
 
 <img src="docs/screenshots/multiplayer.jpg" alt="Мультиплеєр: Йорк і фігура другого гравця"/>
 
