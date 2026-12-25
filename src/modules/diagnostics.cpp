@@ -50,15 +50,17 @@ int g_noticeBoxContext = 0;
 wchar_t g_noticeLine[kNoticeLines][kNoticeLineChars];
 int g_noticeLineCount = 0;
 int g_noticeLaidOut = -1;      // the language the lines above were broken for (-1 = not yet)
+int g_noticeLaidOutPx = 0;     // the height of their letters
 float g_noticeLaidOutW = 0;    // and the width (the floating box, the description box and a narrow panel differ)
 
 // Breaks the text into lines no wider than maxW, at spaces. What does not fit into kNoticeLines lines is left out.
-void LayOutNotice(const wchar_t* text, float maxW) {
+int NoticePx(int px, float k) { return (int)((float)px * k + 0.5f); }
+void LayOutNotice(const wchar_t* text, float maxW, int px) {
     g_noticeLineCount = 0;
     const wchar_t* p = text;
     while (*p && g_noticeLineCount < kNoticeLines) {
         const int rest = lstrlenW(p);
-        int n = ui::TextFit(p, rest < kNoticeLineChars ? rest : kNoticeLineChars - 1, maxW, 14);
+        int n = ui::TextFit(p, rest < kNoticeLineChars ? rest : kNoticeLineChars - 1, maxW, px);
         if (n < 1) n = 1;
         if (n < rest) {  // break at the last space that fits
             int b = n;
@@ -74,12 +76,13 @@ void LayOutNotice(const wchar_t* text, float maxW) {
 }
 
 // The shown notice in the current language, its lines broken for maxW.
-const NoticeText& NoticeLines(const Notice& n, float maxW) {
+const NoticeText& NoticeLines(const Notice& n, float maxW, float k = 1.f) {
     const int lang = g_cfg.language == 1 ? 1 : 0;
-    if (g_noticeLaidOut != lang || g_noticeLaidOutW != maxW) {
+    if (g_noticeLaidOut != lang || g_noticeLaidOutW != maxW || g_noticeLaidOutPx != NoticePx(14, k)) {
         g_noticeLaidOut = lang;
         g_noticeLaidOutW = maxW;
-        LayOutNotice(n.lang[lang].text, maxW);
+        g_noticeLaidOutPx = NoticePx(14, k);
+        LayOutNotice(n.lang[lang].text, maxW, g_noticeLaidOutPx);
     }
     return n.lang[lang];
 }
@@ -135,28 +138,54 @@ u32 NoticeMark(int kind) {
     return kind == kNoticeError ? theme::kError : kind == kNoticeWarning ? theme::kWarn : theme::kMuted;
 }
 
-// The floating box: centred on centreX, its top at `top` once it has slid into place, the text at most maxW wide.
-void DrawNoticeCard(const Notice& n, float centreX, float top, float maxW, u32 alpha, float in) {
-    const NoticeText& t = NoticeLines(n, maxW);
-    float w = ui::TextWidth(t.title, 16, ui::kSemibold);
+// The floating box. k: its scale; ground: the density of its background, 0..255.
+struct NoticeSize {
+    float w, h;
+};
+NoticeSize NoticeBox(const Notice& n, float maxW, float k) {
+    const NoticeText& t = NoticeLines(n, maxW, k);
+    float w = ui::TextWidth(t.title, NoticePx(16, k), ui::kSemibold);
     for (int i = 0; i < g_noticeLineCount; ++i) {
-        const float lw = ui::TextWidth(g_noticeLine[i], 14);
+        const float lw = ui::TextWidth(g_noticeLine[i], NoticePx(14, k));
         if (lw > w) w = lw;
     }
-    w += 32.f;
-    const float x = ui::SnapWhole(centreX - w / 2), h = 38.f + 18.f * (float)g_noticeLineCount;
+    return {ui::SnapWhole(w + 32.f * k), ui::SnapWhole((38.f + 18.f * (float)g_noticeLineCount) * k)};
+}
+void DrawNoticeAt(const Notice& n, float x, float top, const NoticeSize& size, float maxW, float k, u32 ground, u32 alpha, float in) {
+    const NoticeText& t = NoticeLines(n, maxW, k);
     const float y = top - ui::SnapWhole(kNoticeSlide * (1.f - in));  // whole units: the box and its text move together
     // The start card's look (theme.h): a plain dark box, with the mark along its left edge.
     namespace theme = ui::theme;
-    ui::FillRect(x, y, w, h, WithAlpha(theme::kRaised, alpha));
-    ui::FillRect(x, y, 4.f, h, WithAlpha(NoticeMark(n.kind), alpha));
-    ui::DrawText(t.title, x + 16.f, y + 8.f, WithAlpha(theme::kWhite, alpha), 16, ui::kSemibold);
+    ui::FillRect(x, y, size.w, size.h, WithAlpha(theme::Alpha(theme::kRaised, ground), alpha));
+    ui::FillRect(x, y, 4.f * k, size.h, WithAlpha(NoticeMark(n.kind), alpha));
+    ui::DrawText(t.title, x + 16.f * k, y + 8.f * k, WithAlpha(theme::kWhite, alpha), NoticePx(16, k), ui::kSemibold);
     for (int i = 0; i < g_noticeLineCount; ++i)
-        ui::DrawText(g_noticeLine[i], x + 16.f, y + 31.f + 18.f * (float)i, WithAlpha(theme::kMuted, alpha), 14);
+        ui::DrawText(g_noticeLine[i], x + 16.f * k, y + (31.f + 18.f * (float)i) * k, WithAlpha(theme::kMuted, alpha), NoticePx(14, k));
+}
+// Centred on centreX, its top at `top` once it has slid into place, the text at most maxW wide.
+void DrawNoticeCard(const Notice& n, float centreX, float top, float maxW, u32 alpha, float in) {
+    const NoticeSize size = NoticeBox(n, maxW, 1.f);
+    DrawNoticeAt(n, ui::SnapWhole(centreX - size.w / 2), top, size, maxW, 1.f, 255, alpha, in);
+}
+
+// The example the panel editor moves.
+void SampleNotice(Notice* n) {
+    lstrcpyW(n->lang[0].title, L"Приклад сповіщення");
+    lstrcpyW(n->lang[1].title, L"An example of a notice");
+    lstrcpyW(n->lang[0].text, L"Так виглядають короткі повідомлення мода.");
+    lstrcpyW(n->lang[1].text, L"This is how the mod's short messages look.");
+    n->ms = 1;
+    n->kind = kNoticeInfo;
+}
+float NoticeScale() { return (float)g_cfg.panel[kPanelNotice].scale / 100.f; }
+float NoticeWidest() {
+    const float w = kNoticeWidth * NoticeScale();
+    return w < 1200.f ? w : 1200.f;
 }
 
 // Once per frame after the menu: the floating box at the top of the screen, unless the menu has drawn the notice.
 void DrawNotice(void* device) {
+    if (ui::PanelEditOn()) return;  // the example is there; the notice waits
     if (g_noticeClaimed) {
         g_noticeClaimed = false;
         return;
@@ -167,7 +196,28 @@ void DrawNotice(void* device) {
     float in;
     const Notice* n = CurrentNotice(&alpha, &in);
     if (!n || !ui::OverlayBegin(device)) return;
-    DrawNoticeCard(*n, 640.f, kNoticeTop, kNoticeWidth, alpha, in);
+    const float k = NoticeScale(), widest = NoticeWidest();
+    const PanelCfg& c = g_cfg.panel[kPanelNotice];
+    NoticeSize example = {0, 0};
+    if (c.moved) {  // the notices are of different widths: each keeps the side (or the middle) the example was put at
+        Notice sample;
+        SampleNotice(&sample);
+        g_noticeLaidOut = -1;
+        example = NoticeBox(sample, widest, k);
+        g_noticeLaidOut = -1;
+    }
+    const NoticeSize size = NoticeBox(*n, widest, k);
+    float x = 640.f - size.w / 2, y = kNoticeTop;
+    if (c.moved) {
+        const float left = (float)c.x, middle = left + example.w / 2;
+        x = middle < 427.f ? left : middle > 853.f ? left + example.w - size.w : middle - size.w / 2;
+        y = (float)c.y + example.h / 2 > 360.f ? (float)c.y + example.h - size.h : (float)c.y;
+        if (x > 1280.f - size.w) x = 1280.f - size.w;
+        if (y > 720.f - size.h) y = 720.f - size.h;
+        if (x < 0.f) x = 0.f;
+        if (y < 0.f) y = 0.f;
+    }
+    DrawNoticeAt(*n, ui::SnapWhole(x), ui::SnapWhole(y), size, widest, k, (u32)(c.opacity * 255 / 100), alpha, in);
     ui::OverlayEnd();
 }
 
@@ -448,7 +498,7 @@ void ShowNotice(const wchar_t* titleUk, const wchar_t* titleEn, const wchar_t* t
     lstrcpynW(n.lang[1].title, titleEn, 96);
     lstrcpynW(n.lang[0].text, textUk, 320);
     lstrcpynW(n.lang[1].text, textEn, 320);
-    n.ms = seconds > 0 ? (DWORD)seconds * 1000 : 0;
+    n.ms = seconds > 0 ? (DWORD)seconds * 10 * (DWORD)g_cfg.noticeTime : 0;  // noticeTime: percent
     n.kind = kind;
     int slot = -1;
     for (int i = 0; i < g_noticeCount && slot < 0; ++i)
@@ -472,6 +522,17 @@ void ShowNotice(const wchar_t* titleUk, const wchar_t* titleEn, const wchar_t* t
         how = g_noticeCount == 1 ? "shown" : "waits";
     }
     Log("notice: \"%S\" %s (%s, queue %d)", n.lang[1].title, how, NoticeKindName(kind), g_noticeCount - 1);
+}
+
+void DrawNoticeSample() {
+    Notice sample;
+    SampleNotice(&sample);
+    const float k = NoticeScale(), widest = NoticeWidest();
+    g_noticeLaidOut = -1;
+    const NoticeSize size = NoticeBox(sample, widest, k);
+    const ui::PanelRect at = ui::PanelAt(kPanelNotice, ui::SnapWhole(640.f - size.w / 2), kNoticeTop, size.w, size.h);
+    DrawNoticeAt(sample, at.x, at.y, size, widest, k, (u32)(g_cfg.panel[kPanelNotice].opacity * 255 / 100), 255, 1.f);
+    g_noticeLaidOut = -1;  // the lines are the shown notice's again
 }
 
 bool DrawNoticeInBox(float x, float y, float w, float h, int context) {

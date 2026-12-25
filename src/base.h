@@ -18,6 +18,14 @@ typedef uint64_t u64;
 
 constexpr const char* kVersion = "0.8.42";
 
+// The mod's own panels over the game: where each one is, its size and how dense its background is ("Place of the panels").
+enum PanelId { kPanelStart, kPanelNotice, kPanelFps, kPanelStats, kPanelCount };
+struct PanelCfg {
+    int moved, x, y;     // moved by hand: the top left corner in the 1280x720 layout instead of the panel's usual place
+    int scale, opacity;  // percent
+};
+constexpr int kStatsLooks = 3;
+
 struct Config {
     int relativeQpc;         // QueryPerformanceCounter relative to process start
     int zeroDeltaGuard;      // frameDelta == 0 must not turn movement speed into NaN/INF
@@ -89,6 +97,8 @@ struct Config {
     int mouseSensitivity;    // %, 25..400: the mouse look speed over the game's own setting
     int invertMouseX, invertMouseY;
     int startHint;           // the card "settings on F10" for the first seconds of a start
+    int startHintSeconds;    // for how long
+    int noticeTime;          // how long the notices stay, percent of their own time
     int lowLatencyInput;     // poll the controller before committing the input snapshot (one tick less delay)
     int stickProfile;        // 1 = Xbox 360 stick curve (24% dead zone, no slew), 0 = the PC port's own
     int defaultPadBindings;  // give the game the Xbox layout when configJ.cnf / configJex.cnf are missing
@@ -132,9 +142,7 @@ struct Config {
     int fullscreenEdgeFix;   // full-screen 2D quads (fades, item notice) cover the last pixel row and column above 720p
     int gameLook;            // a photo filter applied all the time (0 = none), [Graphics] GameLook
     int perfCompact;         // 1 = the FPS panel shows only frames per second and frame time
-    int statsMoved, statsX, statsY;  // the same for the frame statistics panel
-    int perfMoved, perfX, perfY;  // dragged by hand: the panel's place in the 1280x720 layout instead of the corner
-    int perfScale, perfOpacity;   // size of the panel in percent, opacity of its background in percent
+    PanelCfg panel[4];       // the mod's panels over the game (PanelId)
     int perfCorner;          // where the FPS panel sits: 0 top left, 1 top right, 2 bottom left, 3 bottom right
     int smokeTune, smokeDensity, smokeCurve, smokeEdge, smokeGrey, smokeVoid;  // the prologue smoke sheet made by the mod from the game's own (texture_override.cpp)
     int generateMips;        // build the mipmaps of world textures stored without them (far shimmer), at load
@@ -225,7 +233,7 @@ struct Config {
     int cheatClockStop;      // the in-game clock stands still
     int cheatClockSpeed;     // clock speed in tenths (10 = as the game)
     int frameStats;          // separate panel: frame time split (game, physics, Present), worst frame, graph
-    int statsCompact;        // [Debug] FrameStatsCompact: 0 the whole panel, 1 one line
+    int statsCompact;        // [Debug] FrameStatsCompact: 0 the whole panel, 1 one line, 2 the rate and the graph
     int frameProfile;        // [Debug] FrameProfile: the same split, finer, written to the log every ten seconds (frame_profile.cpp)
     int layerView;           // diagnostics, not saved: 0 the picture, 1 scene, 2 bloom, 3 blur of the depth of field, 4 depth
     int charWatch;           // [Debug] CharacterWatch: labels over characters, odd movements in the log (char_watch.cpp)
@@ -328,6 +336,8 @@ void LogShaderTime(const char* name, const char* profile, u64 started);
 
 // config.cpp
 void LoadConfig(const wchar_t* iniFile);
+void PanelDefaults(int id);  // the panel's usual place, size and background
+void SavePanels();           // writes them all to the ini
 extern int g_clampedOutput;  // the output width that was too big for the monitor (0 = none), for the log; the ini keeps it
 int MonitorFitWidth();       // the widest 16:9 picture that fits the monitor of the game window (the primary one before it exists)
 const char* DefaultIniText(unsigned long* length);  // the default ini as the DLL writes it
@@ -819,6 +829,7 @@ void ShowNotice(const wchar_t* titleUk, const wchar_t* titleEn, const wchar_t* t
 // the menu has drawn (the description box), x,y,w,h being that box; `context` names the selected row, and a notice that has
 // been in the box for 1.5 s gives way when another row is selected. Below: a floating box centred on centreX, its top at
 // `top`, its text at most maxW wide, for the pages without a description box. Both return false when there is no notice.
+void DrawNoticeSample();  // the panel editor's example (inside OverlayBegin)
 bool DrawNoticeInBox(float x, float y, float w, float h, int context);
 bool DrawNoticeBelow(float centreX, float top, float maxW);
 void OpenLogFolder();          // the F10 menu: Explorer on the UltimateFix folder
@@ -837,6 +848,14 @@ namespace ui {
 bool Install();                      // input blocking hooks; returns true if the menu is available
 void OnFrame(void* device);          // called once per frame right before Present
 bool IsOpen();
+struct PanelRect {
+    float x, y, w, h;
+};
+PanelRect PanelAt(int id, float x, float y, float w, float h);  // where a panel of this size goes: its own place, else x, y
+const PanelRect& PanelPlaceOf(int id);                          // where it was drawn last
+u32 PanelGround(int id, u32 argb);                              // its background colour with the player's opacity
+bool PanelEditOn();                                             // the panels are being placed: they are drawn as samples
+bool HintArrow();                                               // the start card shows the mouse arrow (the menu is closed)
 float FrameStatsBottom();  // where the frame statistics panel ends when it sits in the top right corner, 0 = it is not there
 bool PanelRoom(float* right, float* top);  // where the measuring panels go while the menu is open; false = no room now
 void CloseMenu();

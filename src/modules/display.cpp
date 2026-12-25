@@ -525,7 +525,7 @@ LRESULT WINAPI H_DefWindowProcA(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (g_cfg.menu && msg == WM_SYSKEYDOWN && wp == VK_F10) return 0;
     if (msg == WM_CLOSE || msg == WM_DESTROY || (msg == WM_ACTIVATEAPP && !wp)) StopVibration();  // no stuck rumble
     if (msg == WM_SETCURSOR && g_cfg.hideCursor && LOWORD(lp) == HTCLIENT && h == GameWindowHandle() &&
-        !ui::IsOpen()) {
+        !ui::IsOpen() && !ui::HintArrow()) {
         SetCursor(nullptr);
         return TRUE;
     }

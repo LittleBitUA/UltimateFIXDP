@@ -130,10 +130,10 @@ struct Item {
 };
 
 void PerfCornerPicked() {
-    g_cfg.perfMoved = 0;
-    WritePrivateProfileStringW(L"Debug", L"PerfOverlayMoved", L"0", g_paths.iniFile);
+    g_cfg.panel[kPanelFps].moved = 0;
+    SavePanels();
 }
-const Tr kStatsLookTr[2] = {{L"Докладно", L"In detail"}, {L"Коротко", L"In short"}};
+const Tr kStatsLookTr[kStatsLooks] = {{L"Докладно", L"In detail"}, {L"Коротко", L"In short"}, {L"Лише графік", L"Only the graph"}};
 const Tr kPerfCornerTr[4] = {{L"Угорі ліворуч", L"Top left"}, {L"Угорі праворуч", L"Top right"}, {L"Унизу ліворуч", L"Bottom left"}, {L"Унизу праворуч", L"Bottom right"}};
 const Tr kLayerTr[5] = {{L"Кадр гри", L"The picture"}, {L"Сцена", L"Scene"}, {L"Світіння", L"Bloom"}, {L"Розфокус", L"Depth of field"}, {L"Глибина", L"Depth"}};
 const Tr kCarTrigTr[4] = {{L"Вимкнено", L"Off"}, {L"Опір", L"Resistance"}, {L"Клік (стінка)", L"Click (a wall)"}, {L"Вібрація", L"Vibration"}};
@@ -370,9 +370,9 @@ Item g_pageDisplay[] = {
     {{L"Панель статистики кадру", L"Frame statistics panel"}, &g_cfg.frameStats, kBool, 0, 1, 1, false, L"Debug", L"FrameStats", nullptr, nullptr,
      {L"Панель справа вгорі: кадри за секунду, частота екрана, графік останніх кадрів (червоний стовпчик: кадр, помітно довший за середній), найгірший кадр із 30, на що пішов час кадру, процесор, відеокарта й пам'ять. «Виведення кадру» — драйвер, очікування відеокарти й екрана. Поки меню відкрите, видно лише головне з панелі.",
       L"A panel top right: frames per second, the screen's refresh rate, a graph of the last frames (a red bar: a frame clearly longer than average), the worst frame of 30, where the frame time went, the processor, the video card and the memory. \"Showing the frame\" is the driver, waiting for the video card and the screen. While the menu is open only the main part shows."}, {L"Діагностика", L"Diagnostics"}},
-    {{L"Вигляд панелі статистики", L"Look of the statistics panel"}, &g_cfg.statsCompact, kInt, 0, 1, 1, false, L"Debug", L"FrameStatsCompact", nullptr, kStatsLookTr,
-     {L"Докладно: графік, частини кадру й комп'ютер. Коротко: один рядок із кадрами за секунду, графіком, часом кадру, найгіршим кадром і температурою відеокарти (її видно лише на NVIDIA).",
-      L"In detail: the graph, the parts of a frame and the computer. In short: one line with the frames per second, the graph, the frame time, the worst frame and the video card's temperature (known only on NVIDIA)."}, NOTR},
+    {{L"Вигляд панелі статистики", L"Look of the statistics panel"}, &g_cfg.statsCompact, kInt, 0, 2, 1, false, L"Debug", L"FrameStatsCompact", nullptr, kStatsLookTr,
+     {L"Докладно: графік, частини кадру й комп'ютер. Коротко: один рядок із кадрами за секунду, графіком, часом кадру, найгіршим кадром і температурою відеокарти (її видно лише на NVIDIA). Лише графік: швидкість і графік без решти.",
+      L"In detail: the graph, the parts of a frame and the computer. In short: one line with the frames per second, the graph, the frame time, the worst frame and the video card's temperature (known only on NVIDIA). Only the graph: the rate and the graph, nothing else."}, NOTR},
     {{L"Розкладка часу кадру в журнал", L"Frame time breakdown in the log"}, &g_cfg.frameProfile, kBool, 0, 1, 1, false, L"Debug", L"FrameProfile", nullptr, nullptr,
      {L"Щодесять секунд у ufx.log з'являється, на що пішов середній і найгірший кадр: оновлення світу гри (і фізика в ньому), малювання (і виклики малювання в ньому), робота самого мода, очікування обмежувача кадрів і показ кадру, а також скільки викликів малювання в кадрі й наскільки зайнятий процесор. У грі нічого не змінює. Щоб знайти, що гальмує: увімкніть, пограйте кілька хвилин там, де повільно, і надішліть UltimateFix\\ufx.log.",
       L"Every ten seconds ufx.log gets what an average frame and the worst frame were spent on: the game's world update (and the physics in it), the drawing (and the draw calls in it), the mod's own work, the frame limit's wait and showing the frame, with the number of draw calls a frame and how busy the processor was. Changes nothing in the game. To find what is slow: switch it on, play a few minutes where it is slow and send UltimateFix\\ufx.log."}, {L"Діагностика", L"Diagnostics"}},
@@ -382,10 +382,6 @@ Item g_pageDisplay[] = {
      {L"Кут екрана для панелі FPS (вибір кута скасовує перетягування). Угорі ліворуч вона лягає на смуги здоров'я гри; угорі праворуч стає під панель статистики кадру, якщо та ввімкнена.", L"The corner of the screen for the FPS panel (picking one forgets a dragged place). In the top left one it lies over the game's health bars; in the top right one it goes under the frame statistics panel when that is on."}, NOTR},
     {{L"Лише FPS і час кадру", L"Only FPS and frame time"}, &g_cfg.perfCompact, kBool, 0, 1, 1, false, L"Debug", L"PerfOverlayCompact", nullptr, nullptr,
      {L"Маленька панель з одним рядком замість трьох.", L"A small panel with one line instead of three."}, NOTR},
-    {{L"Розмір панелей FPS і статистики, %", L"Size of the FPS and statistics panels, %"}, &g_cfg.perfScale, kInt, 70, 200, 10, false, L"Debug", L"PerfOverlayScale", nullptr, nullptr,
-     {L"Більше значення: більші цифри й панель. Поки меню відкрите, обидві панелі можна перетягнути мишею; подвійний клік по панелі повертає її в кут.", L"More: bigger figures and panel. While the menu is open both panels are dragged with the mouse; a double click on a panel puts it back in its corner."}, NOTR},
-    {{L"Непрозорість тла панелей, %", L"Opacity of the panels' background, %"}, &g_cfg.perfOpacity, kInt, 0, 100, 5, false, L"Debug", L"PerfOverlayOpacity", nullptr, nullptr,
-     {L"0: лише цифри без тла. Текст завжди непрозорий.", L"0: only the figures, no background. The text is always opaque."}, NOTR},
     RESET_ITEM
 };
 constexpr int kFilterCountForMenu = 18;  // kFilterCount of the photo page below (14 filters + 4 own presets)
@@ -1399,6 +1395,8 @@ Item g_pageCheats[] = {
 
 // ---- Diagnostics: the long-session hint and two buttons (the folder with the logs, a report file).
 int g_diagPick = 0;
+int g_panelsDo = 0;
+void PanelEditStart();
 const Tr kOpenNames[1] = {{L"Відкрити", L"Open"}};
 const Tr kWriteNames[1] = {{L"Записати", L"Write"}};
 
@@ -1424,6 +1422,10 @@ Item g_pageDiag[] = {
     {{L"Тека журналів", L"Log folder"}, &g_diagPick, kInt, 0, 1, 1, false, nullptr, nullptr, DoOpenLogs, nullptr,
      {L"Відкриває в Провіднику теку UltimateFix поруч із DP.exe: журнали ufx.log і ufx-prev.log (попередній запуск), звіти про збої crash_*.dmp, резервні копії збережень, знімки екрана, діагностичний звіт. Гра при цьому згорнеться або сховається за вікном Провідника.",
       L"Opens the UltimateFix folder next to DP.exe in Explorer: the logs ufx.log and ufx-prev.log (the previous run), crash dumps crash_*.dmp, save backups, screenshots, the diagnostic report. The game is minimised or goes behind the Explorer window."},
+     NOTR, kOneValue, 1, kOpenNames, nullptr, false},
+    {{L"Розташування панелей", L"Place of the panels"}, &g_panelsDo, kInt, 0, 1, 1, false, nullptr, nullptr, PanelEditStart, nullptr,
+     {L"Панелі мода поверх гри на одному екрані: стартова картка, сповіщення, FPS і статистика кадру. Кожну можна перетягнути мишею, змінити її розмір і тло, вимкнути, вибрати вигляд, а картці й сповіщенням ще й час показу. Працює також із клавіатури й ґеймпада.",
+      L"The mod's panels over the game on one screen: the start card, the notices, the FPS and the frame statistics. Each can be dragged with the mouse, given another size and background, switched off or given another look, the card and the notices also a time to stay. Works from the keyboard and the gamepad too."},
      NOTR, kOneValue, 1, kOpenNames, nullptr, false},
     {{L"Діагностичний звіт", L"Diagnostic report"}, &g_diagPick, kInt, 0, 1, 1, false, nullptr, nullptr, DoReport, nullptr,
      {L"Записує файл UltimateFix\\ufx_report.txt: версія мода, Windows, пам'ять, DXVK чи звичайний Direct3D 9, прапор великої адресації (LAA), які місця гри змінено, а які лишилися як були, і ваші налаштування. У файлі немає імені користувача, назви комп'ютера й назв тек. Додавайте його разом з ufx.log, коли повідомляєте про помилку.",
@@ -2926,6 +2928,26 @@ void ListMouse(float mx, float my, bool click, bool held) {
     }
 }
 
+// The panel editor (panel_edit.h, below the start card).
+struct PanelEditState {
+    bool on;
+    int panel, row;
+    bool dragging, sizing, sliding, boxDrag;  // what the held left button does
+    float grabX, grabY;
+    float fixedX, fixedW;    // while sizing: the side that stays, and the width at 100 %
+    bool right, bottom;      // the side of the screen the panel belongs to: it grows away from it
+    float boxX, boxY;        // the box with the settings
+    bool boxPlaced;
+    float lineX, lineY;      // guide lines of a snap, 0 = none
+    bool dirty;
+    DWORD again;
+    int heldDir;
+};
+PanelEditState g_pe = {};
+void PanelEditInput(unsigned pad);
+void PanelEditDraw();
+void PanelEditEnd();
+
 void HandleInput(bool foreground) {
     if (!foreground) {
         MenuPadRestart(g_pad);  // what is held when the focus comes back is not a press
@@ -2969,6 +2991,10 @@ void HandleInput(bool foreground) {
     }
     if (g_cmp.on) {
         CompareInput(pad);
+        return;
+    }
+    if (g_pe.on) {
+        PanelEditInput(pad);
         return;
     }
     if (g_searching) {
@@ -4599,6 +4625,8 @@ int(WINAPI* r_ShowCursor)(BOOL) = nullptr;
 
 // True while the Esc that closed the menu is still held (it is cleared once the key is up). The game saw Esc as up the
 // whole time the menu was open, so the same press would reach it as a new one (its own pause or back action).
+bool g_hintArrow = false;  // the start card shows the mouse arrow: the game must not take the cursor away
+bool g_hintOver = false;   // and the arrow is over the card, or a click on it is still held: the button is not the game's
 bool SwallowEsc() {
     if (g_swallowEsc && (r_GetAsyncKeyState(VK_ESCAPE) & 0x8000) == 0) g_swallowEsc = false;
     return g_swallowEsc;
@@ -4637,6 +4665,7 @@ SHORT WINAPI H_GetAsyncKeyState(int vk) {
         SwallowRmb();
         return 0;
     }
+    if (vk == VK_LBUTTON && g_hintOver) return 0;
     return r_GetAsyncKeyState(vk);
 }
 
@@ -4645,6 +4674,7 @@ BOOL WINAPI H_GetKeyboardState(PBYTE state) {
         BOOL ok = r_GetKeyboardState(state);
         if (ok && SwallowEsc()) state[VK_ESCAPE] = 0;
         if (ok && SwallowRmb()) state[VK_RBUTTON] = 0;
+        if (ok && g_hintOver) state[VK_LBUTTON] = 0;
         return ok;
     }
     for (int i = 0; i < 256; ++i) state[i] = 0;
@@ -4669,7 +4699,7 @@ BOOL WINAPI H_GetCursorPos(LPPOINT p) {
 bool g_cursorHidden = false;  // where our calls left the real counter: below zero (hidden) or not
 
 int WINAPI H_ShowCursor(BOOL show) {
-    if (g_open) return 0;
+    if (g_open || g_hintArrow) return 0;
     if ((show == FALSE) == g_cursorHidden) return g_cursorHidden ? -1 : 0;  // already as the game wants it
     int count = r_ShowCursor(show);
     g_cursorHidden = count < 0;
@@ -4686,7 +4716,7 @@ void EnsureCursorVisible(bool arrow) {
     SetCursor(arrow ? LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)) : nullptr);
 }
 
-BOOL WINAPI H_SetCursorPos(int x, int y) { return (g_open || FreeCamBlocksInput() || (g_twoRole == 1 && g_padSeenAt)) ? TRUE : r_SetCursorPos(x, y); }
+BOOL WINAPI H_SetCursorPos(int x, int y) { return (g_open || g_hintArrow || FreeCamBlocksInput() || (g_twoRole == 1 && g_padSeenAt)) ? TRUE : r_SetCursorPos(x, y); }
 
 // --- a missing pad, asked about on a worker thread ------------------------------------------------------------
 // With no pad Windows answers joyGetPosEx only after it has looked through the device list: 18-62 ms per call in the
@@ -5070,7 +5100,7 @@ bool IsOpen() { return g_open; }
 // with a list. False: there is no room now and a panel nobody dragged is not drawn.
 bool PanelRoom(float* right, float* top) {
     if (!g_open) return true;
-    if (CompareActive()) return true;
+    if (CompareActive() || g_pe.on) return true;
     if (SideWindow()) {
         *right = kWindowX;
         return true;
@@ -5114,6 +5144,8 @@ bool CameraPad(CameraPadState* out) {
     return true;
 }
 bool CompareActive() { return g_open && g_cmp.on; }
+bool PanelEditOn() { return g_open && g_pe.on; }
+bool HintArrow() { return g_hintArrow; }
 int TriggerPreview() { const int k = g_open ? SelectedTriggerKind() : 0; return k == 5 ? 0 : k; }
 void DrawPadLine(const wchar_t* text, float x, float y, u32 argb, int px, float maxW) { DrawPadLineImpl(text, x, y, argb, px, maxW); }
 
@@ -5174,6 +5206,7 @@ void OpenChanged(bool foreground) {
     g_helpOpen = false;
     g_dragging = false;
     CompareEnd(true);  // closed by F10 while comparing: the value stays
+    PanelEditEnd();
     g_searching = g_choosing = false;
     g_pageFresh = true;
     g_peeking = false;  // every opening starts with the panel in sight
@@ -5217,41 +5250,38 @@ static volatile bool g_wantPhoto = false;
 bool PhotoPageOpen() { return g_open && g_studio; }
 void OpenPhotoPage() { g_wantPhoto = true; }
 
-// The hint at the start: a small card in the top right corner that the menu is on F10. It shows for 15 seconds of the first
-// frames (fading out in the last one) and goes away for good once the menu was opened. [Menu] StartHint=0 turns it off.
+// The card at the start: what the menu holds and that it is on F10. It shows for the first seconds of a start ([Menu]
+// StartHintSeconds, fading out in the last one) and goes away for good once the menu was opened. [Menu] StartHint=0 turns it
+// off. Until a world is loaded the mouse is free, so its parts can be clicked.
 bool g_everOpened = false;
 DWORD g_hintStart = 0;
 
 bool g_hintVisible = false;  // the card is on screen this frame: F9 on it updates
 
-void StartHint(void* device) {
-    g_hintVisible = false;
-    if (!g_cfg.startHint || g_everOpened) return;
-    const DWORD now = GetTickCount();
-    if (!g_hintStart) g_hintStart = now ? now : 1;
-    const DWORD t = now - g_hintStart;
-    const int st = UpdateState();
-    // with a newer release the card stays 40 seconds, and as long as the download runs
-    const DWORD kShow = st == 2 || st == 3 ? t + 2000 : st ? 40000 : 15000, kFade = 1000;
-    if (t >= kShow) {
-        g_everOpened = true;  // shown once per start
-        return;
-    }
-    float a = t > kShow - kFade ? (float)(kShow - t) / (float)kFade : 1.0f;
-    if (t < 250) a = (float)t / 250.0f;  // a quick fade in
+namespace {
+enum HintPart { kHintNone, kHintSettings, kHintPhoto, kHintMods, kHintUpdate, kHintMenu };
+int g_hintState = 0;  // the update's state the card was drawn with
+
+// The part of the card under the mouse, in the card as it was drawn last.
+int HintAt(float mx, float my) {
+    const PanelRect& p = PanelPlaceOf(kPanelStart);
+    if (mx < p.x || mx >= p.x + p.w || my < p.y || my >= p.y + p.h) return kHintNone;
+    const float k = p.w / 420.f, x = (mx - p.x) / k, y = (my - p.y) / k;
+    if (!g_hintState) return y >= 110 ? kHintMenu : x < 145 ? kHintSettings : x < 275 ? kHintPhoto : kHintMods;
+    if (y < 102) return kHintNone;
+    return x >= 300 ? kHintMenu : g_hintState == 1 || g_hintState == 4 ? kHintUpdate : kHintNone;
+}
+
+// Between OverlayBegin and OverlayEnd. st: UpdateState; a: 0..1, its fade; over: the HintPart under the mouse, -1 = an example.
+void DrawStartCard(int st, bool pad, float a, int over) {
     auto alpha = [a](u32 c) { return ((u32)((float)(c >> 24) * a) << 24) | (c & 0xFFFFFF); };
-    if (!OverlayBegin(device)) return;
-    g_hintVisible = true;
     const bool en = g_cfg.language == 1;
+    const float k = (float)g_cfg.panel[kPanelStart].scale / 100.f;
+    auto px = [k](float v) { return (int)(v * k + 0.5f); };
     wchar_t line[128], sub[128];
     const wchar_t* press = nullptr;  // what F9 does now
     u32 lineColor = kText;
     line[0] = sub[0] = 0;
-    // With a pad, the card also names the pad's pair that opens the menu. Once seen it stays: in keyboard mode the game asks
-    // the pad only now and then, and a line that came and went with that made the whole card blink.
-    static bool padSeen = false;
-    if (g_padSeenAt) padSeen = true;
-    const bool pad = g_cfg.menuPadControl && r_joyGetPosEx && padSeen;
     if (st == 1) {
         wsprintfW(line, en ? L"Version %S is out" : L"Вийшла версія %S", UpdateVersion());
         lstrcpyW(sub, en ? L"The game restarts by itself" : L"Гра перезапуститься сама");
@@ -5270,41 +5300,51 @@ void StartHint(void* device) {
     }
     // Three icons with what the menu holds (or the news of an update), and a foot with the keys. It goes under the frame
     // statistics panel when that one is in the corner.
-    const float w = 420, under = FrameStatsBottom(), x = 1280 - w - (under > 0.f ? 24.f : 32.f), y = under > 0.f ? under + 12.f : 32.f;
-    const float upper = st ? 102.f : 110.f, foot = 50, middle = y + upper + foot / 2;
-    FillRect(x, y, w, upper, alpha(Alpha(kBg, 0xED)));
-    FillRect(x, y + upper, w, foot, alpha(0xFF232328));
+    const float upper = (st ? 102.f : 110.f) * k, w = SnapWhole(420 * k), h = SnapWhole(upper + 50 * k), under = FrameStatsBottom();
+    float dy = under > 0.f ? under + 12.f : 32.f;
+    if (dy + h > 720) dy = 720 - h;
+    const PanelRect at = PanelAt(kPanelStart, 1280 - w - (under > 0.f ? 24.f : 32.f), dy, w, h);
+    const float x = at.x, y = at.y, middle = y + upper + 25 * k;
+    if (over >= 0) g_hintState = st;
+    FillRect(x, y, w, upper, alpha(PanelGround(kPanelStart, kBg)));
+    FillRect(x, y + upper, w, h - upper, alpha(PanelGround(kPanelStart, 0xFF232328)));
+    const u32 lit = alpha(0x24FFFFFF);
     if (!st) {
         static const int icons[3] = {kIconSliders, kIconCamera, kIconBox};
         const wchar_t* names[3] = {en ? L"Settings" : L"Налаштування", en ? L"Photo mode" : L"Фоторежим", en ? L"Mods" : L"Моди"};
+        const float cw = (w - 32 * k) / 3;
         for (int i = 0; i < 3; ++i) {
-            const float cw = (w - 32) / 3, cx = x + 16 + cw * ((float)i + 0.5f);
-            DrawIcon(icons[i], cx - 17, y + 24, 34, alpha(kText));
-            const float tw = TextWidth(names[i], 15);
-            DrawFitted(names[i], cx - (tw < cw - 8 ? tw : cw - 8) / 2, MidY(y + 80, 15), alpha(kText), 15, cw - 8);
+            const float cx = x + 16 * k + cw * ((float)i + 0.5f);
+            if (over == kHintSettings + i) FillRect(cx - cw / 2, y + 8 * k, cw, upper - 16 * k, lit);
+            DrawIcon(icons[i], cx - 17 * k, y + 24 * k, 34 * k, alpha(kText));
+            const float tw = TextWidth(names[i], px(15)), room = cw - 8 * k;
+            DrawFitted(names[i], cx - (tw < room ? tw : room) / 2, MidY(y + 80 * k, px(15)), alpha(kText), px(15), room);
         }
+        if (over == kHintMenu) FillRect(x, y + upper, w, h - upper, lit);
     } else {
-        DrawIcon(kIconDownload, x + 24, y + 28, 44, alpha(kText));
-        DrawFitted(line, x + 88, MidY(y + 41, 30), alpha(lineColor), 30, w - 88 - 20, kTitle);
-        DrawFitted(sub, x + 88, MidY(y + 70, 15), alpha(kMuted), 15, w - 88 - 20);
+        DrawIcon(kIconDownload, x + 24 * k, y + 28 * k, 44 * k, alpha(kText));
+        DrawFitted(line, x + 88 * k, MidY(y + 41 * k, px(30)), alpha(lineColor), px(30), w - 108 * k, kTitle);
+        DrawFitted(sub, x + 88 * k, MidY(y + 70 * k, px(15)), alpha(kMuted), px(15), w - 108 * k);
+        if (over == kHintUpdate) FillRect(x, y + upper, 300 * k, h - upper, lit);
+        if (over == kHintMenu) FillRect(x + 300 * k, y + upper, w - 300 * k, h - upper, lit);
     }
     // a key on the foot; with `draw` false only its width
-    auto cap = [&](const wchar_t* label, float at, u32 ground, u32 ink, bool draw) {
-        const float cw = TextWidth(label, 16, kSemibold) + 16;
+    auto cap = [&](const wchar_t* label, float left, u32 ground, u32 ink, bool draw) {
+        const float cw = TextWidth(label, px(16), kSemibold) + 16 * k;
         if (draw) {
-            FillRound(at, middle - 13, cw, 26, 4, alpha(ground));
-            DrawText(label, at + 8, MidY(middle, 16), alpha(ink), 16, kSemibold);
+            FillRound(left, middle - 13 * k, cw, 26 * k, 4 * k, alpha(ground));
+            DrawText(label, left + 8 * k, MidY(middle, px(16)), alpha(ink), px(16), kSemibold);
         }
         return cw;
     };
-    float right = x + w - 18;
-    auto capLeft = [&](const wchar_t* label, u32 ground, u32 ink) { right -= cap(label, 0, ground, ink, false); cap(label, right, ground, ink, true); right -= 8; };
-    auto wordLeft = [&](const wchar_t* word) { right -= TextWidth(word, 15); DrawText(word, right, MidY(middle, 15), alpha(kMuted), 15); right -= 8; };
+    float right = x + w - 18 * k;
+    auto capLeft = [&](const wchar_t* label, u32 ground, u32 ink) { right -= cap(label, 0, ground, ink, false); cap(label, right, ground, ink, true); right -= 8 * k; };
+    auto wordLeft = [&](const wchar_t* word) { right -= TextWidth(word, px(15)); DrawText(word, right, MidY(middle, px(15)), alpha(kMuted), px(15)); right -= 8 * k; };
     if (press) {
-        const float kw = cap(L"F9", x + 18, kAccent, kWhite, true);
-        DrawText(press, x + 18 + kw + 8, MidY(middle, 15), alpha(kText), 15, kSemibold);
+        const float kw = cap(L"F9", x + 18 * k, kAccent, kWhite, true);
+        DrawText(press, x + 26 * k + kw, MidY(middle, px(15)), alpha(kText), px(15), kSemibold);
     } else {
-        DrawText(L"UltimateFIX", x + 18, MidY(middle, 23), alpha(kText), 23, kTitle);
+        DrawText(L"UltimateFIX", x + 18 * k, MidY(middle, px(23)), alpha(kText), px(23), kTitle);
     }
     if (st) {
         wordLeft(en ? L"menu" : L"меню");
@@ -5319,7 +5359,75 @@ void StartHint(void* device) {
         }
         capLeft(L"F10", kLight, kInk);
     }
+}
+#include "panel_edit.h"
+}  // namespace
+
+int g_hintPart = 0;  // the part of the card under the arrow
+
+void StartHint(void* device) {
+    g_hintVisible = false;
+    if (!g_cfg.startHint || g_everOpened) return;
+    const DWORD now = GetTickCount();
+    if (!g_hintStart) g_hintStart = now ? now : 1;
+    if (g_hintPart && now - g_hintStart > 1000) g_hintStart = now - 1000;  // it does not go away under the mouse
+    const DWORD t = now - g_hintStart, usual = (DWORD)g_cfg.startHintSeconds * 1000;
+    const int st = UpdateState();
+    // with a newer release the card stays 40 seconds, and as long as the download runs
+    const DWORD kShow = st == 2 || st == 3 ? t + 2000 : st && usual < 40000 ? 40000 : usual, kFade = 1000;
+    if (t >= kShow) {
+        g_everOpened = true;  // shown once per start
+        return;
+    }
+    float a = t > kShow - kFade ? (float)(kShow - t) / (float)kFade : 1.0f;
+    if (t < 250) a = (float)t / 250.0f;  // a quick fade in
+    if (!OverlayBegin(device)) return;
+    g_hintVisible = true;
+    // With a pad, the card also names the pad's pair that opens the menu. Once seen it stays: in keyboard mode the game asks
+    // the pad only now and then, and a line that came and went with that made the whole card blink.
+    static bool padSeen = false;
+    if (g_padSeenAt) padSeen = true;
+    DrawStartCard(st, g_cfg.menuPadControl && r_joyGetPosEx && padSeen, a, g_hintPart);
     OverlayEnd();
+}
+
+// Before the menu's own input: the arrow over the card. Only while no world is loaded (in play the mouse turns the camera and
+// stays the game's), and only once the mouse was moved; the game's cursor position is left alone, it just cannot put the
+// arrow back into the middle.
+void HintMouse(bool foreground) {
+    static float lastX = 0, lastY = 0;
+    static bool known = false;
+    static DWORD movedAt = 0;
+    const DWORD now = GetTickCount();
+    float mx = 0, my = 0;
+    const bool can = g_hintVisible && !g_open && foreground && !g_twoRole && !PlayerObjectNow() && !FreeCamBlocksInput() && MousePosition(&mx, &my);
+    if (!can) known = false, movedAt = 0;
+    else if (known && (mx - lastX > 1 || lastX - mx > 1 || my - lastY > 1 || lastY - my > 1)) movedAt = now ? now : 1u;
+    if (can) known = true, lastX = mx, lastY = my;
+    const int part = movedAt ? HintAt(mx, my) : 0;
+    const bool arrow = movedAt && (part || now - movedAt < 3000);
+    if (arrow) EnsureCursorVisible(true);
+    else if (g_hintArrow && !g_open && g_cfg.hideCursor) SetCursor(nullptr);
+    g_hintArrow = arrow;
+    g_hintPart = part;
+    g_hintOver = part || (g_hintOver && Down(VK_LBUTTON));
+    if (!part || !Pressed(VK_LBUTTON)) return;
+    RememberKeys();  // the menu must not take the same click again
+    Log("menu: the start card was clicked (%d)", part);
+    if (part == kHintUpdate) {
+        UpdateStart();
+        return;
+    }
+    g_hintArrow = false;
+    g_studio = g_editor = false;
+    if (part == kHintPhoto) {  // as from the Tools page
+        g_open = true;
+        StudioOpen();
+        g_studioFromTools = false;
+    } else {
+        g_open = true;
+        SelectPage(part == kHintSettings ? kGfxScreen : part == kHintMods ? kMods : kHome);
+    }
 }
 
 namespace {
@@ -5502,6 +5610,7 @@ void OnFrame(void* device) {
         g_scroll = 0;
         BuildRows();
     }
+    HintMouse(foreground);
     if (g_open && !wasOpen) {
         PadOpening(byPad);
         LangRefresh();  // a new or an edited file of UltimateFix\lang is picked up without a restart
@@ -5536,6 +5645,11 @@ void OnFrame(void* device) {
     g_openAlpha = MotionProgress(g_openedAt, kFadeSeconds) * (1.f - peek);
     if (g_cmp.on) {  // the panel is gone while comparing
         CompareFrame();
+        OverlayEnd();
+        return;
+    }
+    if (g_pe.on) {  // the panels in their places, and the box with their settings
+        PanelEditDraw();
         OverlayEnd();
         return;
     }

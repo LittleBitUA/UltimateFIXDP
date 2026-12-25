@@ -385,6 +385,7 @@ class Menu:
     def W_HeapAlloc(self, p): return self.alloc(self.u32(p + 8) + 16)
     def W_VirtualAlloc(self, p): return self.alloc(self.u32(p + 4) + 4096)
     def W_LocalAlloc(self, p): return self.alloc(self.u32(p + 4) + 16)
+    def W_GetNativeSystemInfo(self, p): self.u.mem_write(self.u32(p), b'\0' * 36); self.w32(self.u32(p) + 20, 16); return 0
     def W_GetProcessHeap(self, p): return 1
     def W_HeapFree(self, p): return 1
     def W_VirtualFree(self, p): return 1
@@ -498,6 +499,7 @@ class Menu:
 #   pad NAME [NAME..]   the pad's buttons one after another (as the menu names them: A B X Y LB RB LT RT ...)
 #   config              the settings only, no menu   stats NAME   a picture with the frame statistics panel
 #   update N            the start card's news          pads         a gamepad was seen
+#   grab / drop         the left button goes down, up
 #   wait MS             time passes
 #   mouse X Y           the mouse there              click X Y    and its left button
 #   set FIELD VALUE     an ini value: section.key=v before the start       open   starts the mod's code and opens the menu
@@ -518,6 +520,8 @@ def run(menu, script, out):
         elif c == 'config': menu.call('ufx::LoadConfig(', menu.sym('ufx::g_paths') + 1040)
         elif c == 'update': menu.update(int(a[1]))
         elif c == 'pads': menu.w32(menu.sym('ufx::ui::(anonymous namespace)::g_padSeenAt'), 1); menu.w32(menu.sym('ufx::ui::(anonymous namespace)::r_joyGetPosEx'), 1)
+        elif c == 'grab': menu.keys.add(1); menu.frame()
+        elif c == 'drop': menu.keys.discard(1); menu.frame()
         elif c == 'wait': menu.ticks += int(a[1]); menu.frame(back)
         elif c == 'stats': menu.stats(back); menu.im.save(os.path.join(out, a[1] + '.png'))
         elif c == 'key': menu.tap(*a[1:])

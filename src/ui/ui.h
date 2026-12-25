@@ -171,6 +171,9 @@ void PerfOverlayFrame(void* device, double fps, double frameMs, double presentMs
 bool PerfPanelMouse(float mx, float my, bool click, bool held);
 void FrameStatsPush(double frameMs);
 void FrameStatsPanel(void* device, double totalMs, double gameMs, double physicsMs, double presentMs, double worstMs, double busyMs);
+void PerfPanelSample();                         // the panel editor's examples of the two panels (inside OverlayBegin)
+void StatsPanelSample();
+int PanelMostScale(int id);                     // the largest size of a panel, percent
 bool PhotoPageOpen();                           // the menu is open on that page
 void ResidentsPage(int context);                // the timetable viewer (residents.cpp)
 // The open menu's last input came from the gamepad: a page's hint line then names the pad's buttons, drawn by DrawPadLine,

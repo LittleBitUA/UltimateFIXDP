@@ -665,9 +665,9 @@ static const char kDefaultIni[] =
     "PerfOverlayCorner=0\r\n"
     "; 1 = only frames per second and frame time, a small box.\r\n"
     "PerfOverlayCompact=0\r\n"
-    "; Size of this panel and of the frame statistics panel in percent (70..200), and how opaque their background is in\r\n"
-    "; percent (0 = none). With the F10 menu open either panel is dragged with the mouse; a double click puts it back in its\r\n"
-    "; corner (the mod writes the Moved, X and Y keys; FrameStatsMoved, FrameStatsX and FrameStatsY for the statistics).\r\n"
+    "; The panel's size and the density of its background in percent, and its own place (Moved=1: X and Y of its top left corner\r\n"
+    "; in a 1280x720 screen). Easier in F10 -> System -> Panel -> Place of the panels; the frame statistics have the same keys\r\n"
+    "; (FrameStatsScale ...), the start card (StartHintScale ...) and the notices (NoticeScale ...) theirs in [Menu].\r\n"
     "PerfOverlayScale=100\r\n"
     "PerfOverlayOpacity=70\r\n"
     "PerfOverlayMoved=0\r\n"
@@ -675,7 +675,8 @@ static const char kDefaultIni[] =
     "PerfOverlayY=0\r\n"
     "; Separate frame statistics panel (top right): total, game, physics, Present, worst frame, graph.\r\n"
     "FrameStats=0\r\n"
-    "; How that panel looks: 0 = everything (the rate, the graph, the parts of a frame, the computer), 1 = one line.\r\n"
+    "; How that panel looks: 0 = everything (the rate, the graph, the parts of a frame, the computer), 1 = one line,\r\n"
+    "; 2 = the rate and the graph.\r\n"
     "FrameStatsCompact=0\r\n"
     "; 1 = every ten seconds the log gets where an average frame and the worst frame went: the game's world update (and the\r\n"
     "; physics in it), the drawing (and the draw calls in it), the mod's own work, the frame limit's wait and the Present, with\r\n"
@@ -722,6 +723,9 @@ static const char kDefaultIni[] =
     "[Menu]\r\n"
     "; 1 = a small card in the top right corner for the first seconds of a start: the mod's settings are on F10.\r\n"
     "StartHint=1\r\n"
+    "; For how many seconds (3..60), and how long the mod's notices stay, percent of their usual time (50..300).\r\n"
+    "StartHintSeconds=15\r\n"
+    "NoticeTime=100\r\n"
     "; 1 = ask GitHub once at the start whether a newer release is out (one anonymous request). F9 on the start card or on the About\r\n"
     "; page then downloads it, replaces X3DAudio1_7.dll and UltimateFix\\glyphs, keeps this file, mods and backups, and restarts the game.\r\n"
     "CheckUpdates=1\r\n"
@@ -901,6 +905,60 @@ static void DropUnreadKeys(const wchar_t* ini) {
     if (removed) Log("config: %d keys that are no longer read removed (LogLevel, SkipLauncher, old [Waypoint] keys)", removed);
 }
 
+// ---- the panels over the game (PanelId): the same five keys each, in their own sections
+struct PanelKeys {
+    const wchar_t *section, *prefix;
+    int opacity;
+};
+static const PanelKeys kPanelKeys[kPanelCount] = {{L"Menu", L"StartHint", 93}, {L"Menu", L"Notice", 100}, {L"Debug", L"PerfOverlay", 70}, {L"Debug", L"FrameStats", 70}};
+
+void PanelDefaults(int id) { g_cfg.panel[id] = {0, 0, 0, 100, kPanelKeys[id].opacity}; }
+
+static void LoadPanels(const wchar_t* ini) {
+    for (int i = 0; i < kPanelCount; ++i) {
+        const PanelKeys& k = kPanelKeys[i];
+        PanelCfg& p = g_cfg.panel[i];
+        PanelDefaults(i);
+        if (i == kPanelStats) p.scale = g_cfg.panel[kPanelFps].scale, p.opacity = g_cfg.panel[kPanelFps].opacity;  // one pair for both once
+        auto read = [&](const wchar_t* name, int usual, int lo, int hi) {
+            wchar_t key[40];
+            wsprintfW(key, L"%s%s", k.prefix, name);
+            const int v = (int)GetPrivateProfileIntW(k.section, key, usual, ini);
+            return v < lo ? lo : v > hi ? hi : v;
+        };
+        p.moved = read(L"Moved", 0, 0, 1);
+        p.x = read(L"X", 0, 0, 1280);
+        p.y = read(L"Y", 0, 0, 720);
+        p.scale = read(L"Scale", p.scale, 60, 200);
+        p.opacity = read(L"Opacity", p.opacity, 0, 100);
+    }
+}
+
+// Writes everything the panel editor changes.
+void SavePanels() {
+    wchar_t v[16], key[40];
+    auto write = [&](const wchar_t* section, const wchar_t* name, int value) {
+        wsprintfW(v, L"%d", value);
+        WritePrivateProfileStringW(section, name, v, g_paths.iniFile);
+    };
+    static const wchar_t* const names[5] = {L"Moved", L"X", L"Y", L"Scale", L"Opacity"};
+    for (int i = 0; i < kPanelCount; ++i) {
+        const PanelCfg& p = g_cfg.panel[i];
+        const int values[5] = {p.moved, p.x, p.y, p.scale, p.opacity};
+        for (int n = 0; n < 5; ++n) {
+            wsprintfW(key, L"%s%s", kPanelKeys[i].prefix, names[n]);
+            write(kPanelKeys[i].section, key, values[n]);
+        }
+    }
+    write(L"Menu", L"StartHint", g_cfg.startHint);
+    write(L"Menu", L"StartHintSeconds", g_cfg.startHintSeconds);
+    write(L"Menu", L"NoticeTime", g_cfg.noticeTime);
+    write(L"Debug", L"PerfOverlay", g_cfg.perfOverlay);
+    write(L"Debug", L"PerfOverlayCompact", g_cfg.perfCompact);
+    write(L"Debug", L"FrameStats", g_cfg.frameStats);
+    write(L"Debug", L"FrameStatsCompact", g_cfg.statsCompact);
+}
+
 void LoadConfig(const wchar_t* ini) {
     WriteDefaultIniIfMissing(ini);
     DropStaleWorldKeysFromGameplay(ini);
@@ -914,21 +972,11 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.alt3dScale > 3) g_cfg.alt3dScale = 3;
     g_cfg.perfOverlay = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlay", 0, ini);
     g_cfg.perfCompact = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCompact", 0, ini);
-    g_cfg.perfMoved = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayMoved", 0, ini) ? 1 : 0;
-    g_cfg.perfX = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayX", 0, ini);
-    g_cfg.perfY = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayY", 0, ini);
-    g_cfg.statsMoved = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsMoved", 0, ini) ? 1 : 0;
-    g_cfg.statsX = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsX", 0, ini);
-    g_cfg.statsY = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsY", 0, ini);
-    g_cfg.perfScale = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayScale", 100, ini);
-    if (g_cfg.perfScale < 70) g_cfg.perfScale = 70;
-    if (g_cfg.perfScale > 200) g_cfg.perfScale = 200;
-    g_cfg.perfOpacity = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayOpacity", 70, ini);
-    if (g_cfg.perfOpacity < 0) g_cfg.perfOpacity = 0;
-    if (g_cfg.perfOpacity > 100) g_cfg.perfOpacity = 100;
+    LoadPanels(ini);
     g_cfg.perfCorner = (int)GetPrivateProfileIntW(L"Debug", L"PerfOverlayCorner", 0, ini);
     g_cfg.frameStats = (int)GetPrivateProfileIntW(L"Debug", L"FrameStats", 0, ini);
-    g_cfg.statsCompact = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsCompact", 0, ini) ? 1 : 0;
+    g_cfg.statsCompact = (int)GetPrivateProfileIntW(L"Debug", L"FrameStatsCompact", 0, ini);
+    if (g_cfg.statsCompact < 0 || g_cfg.statsCompact >= kStatsLooks) g_cfg.statsCompact = 0;
     g_cfg.frameProfile = (int)GetPrivateProfileIntW(L"Debug", L"FrameProfile", 0, ini) ? 1 : 0;
     g_cfg.charWatch = (int)GetPrivateProfileIntW(L"Debug", L"CharacterWatch", 0, ini);
     g_cfg.triggerFire = (int)GetPrivateProfileIntW(L"Input", L"TriggerFire", 1, ini);
@@ -1364,6 +1412,12 @@ void LoadConfig(const wchar_t* ini) {
     GetPrivateProfileStringW(L"Coop", L"ServerName", L"Greenvale", g_cfg.netServerName, 24, ini);
     g_cfg.waterTest = (int)GetPrivateProfileIntW(L"Debug", L"WaterTest", 0, ini);
     g_cfg.menu = (int)GetPrivateProfileIntW(L"Menu", L"Enabled", 1, ini);
+    auto within = [ini](const wchar_t* key, int usual, int lo, int hi) {
+        const int v = (int)GetPrivateProfileIntW(L"Menu", key, usual, ini);
+        return v < lo ? lo : v > hi ? hi : v;
+    };
+    g_cfg.startHintSeconds = within(L"StartHintSeconds", 15, 3, 60);
+    g_cfg.noticeTime = within(L"NoticeTime", 100, 50, 300);
     g_cfg.startHint = (int)GetPrivateProfileIntW(L"Menu", L"StartHint", 1, ini);
     g_cfg.checkUpdates = GetPrivateProfileIntW(L"Menu", L"CheckUpdates", 1, ini) ? 1 : 0;
     g_cfg.menuOpacity = (int)GetPrivateProfileIntW(L"Menu", L"Opacity", 80, ini);
