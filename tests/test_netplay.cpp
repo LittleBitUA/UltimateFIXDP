@@ -423,6 +423,128 @@ int main() {
         Step(400);
         CHECK(!p.Again(e, g_now));
     }
+    {   // an event that comes once does not come twice
+        OnceBook b;
+        CHECK(!b.Was(271, 5, 1000));
+        b.Began(271, 5, 1000);
+        CHECK(b.Was(271, 5, 1000) && b.Was(271, 5, 200000) && !b.Was(271, 6, 1000) && !b.Was(270, 5, 1000));
+        CHECK(!b.Was(271, 5, 1000 + OnceBook::kKeepMs));
+        for (int i = 0; i < OnceBook::kKept - 1; ++i) b.Began(9, (uint16_t)i, 2000 + (uint32_t)i);
+        b.Began(9, 5, 2900);     // (again: in its own row, nobody gives way)
+        CHECK(b.Was(271, 5, 3000));
+        b.Began(271, 5, 4000);   // (again: in its own row, and the newest now)
+        b.Began(10, 1, 4001);    // the oldest gives way
+        CHECK(b.Was(271, 5, 4002) && b.Was(10, 1, 4002) && !b.Was(9, 0, 4002) && b.Was(9, 1, 4002));
+        b.Clear();
+        CHECK(!b.Was(271, 5, 4002));
+    }
+    {   // York falls out of the world
+        FallWatch w;
+        float at[3] = {5, 100, 7};
+        uint32_t t = 1000;
+        const auto go = [&](float perUpdate, int updates) {
+            int when = -1;
+            for (int i = 0; i < updates; ++i) {
+                at[1] += perUpdate;
+                t += 16;
+                if (w.Look(at, t) && when < 0) when = i;
+            }
+            return when;
+        };
+        CHECK(go(0, 60) < 0 && w.Good() && w.Good()[1] == 100.f);
+        CHECK(go(-0.5f, 40) < 0 && go(0, 60) < 0 && w.Good()[1] == 80.f);   // stairs
+        CHECK(go(-0.6f, 300) < 0);                                          // a long slope, 37 units a second
+        at[1] = 80;
+        CHECK(go(0, 60) < 0 && w.Good()[1] == 80.f);
+        at[1] = 10;                                                         // a script puts him lower at once
+        CHECK(go(0, 60) < 0 && w.Good()[1] == 10.f);
+        at[1] = 80;
+        CHECK(go(0, 60) < 0);
+        const int fell = go(-3.f, 60);
+        CHECK(fell >= 14 && fell <= 26 && w.Good()[1] == 80.f);             // caught, and he goes back to where he stood
+        w.Caught();
+        at[1] = 80;
+        CHECK(go(0, 60) < 0);
+        t += 5000;
+        at[1] = -500;                                                       // another place, after a gap
+        CHECK(go(0, 5) < 0);
+        at[1] = 300;                                                        // put higher
+        CHECK(go(0, 60) < 0);
+        w.Clear();
+        CHECK(!w.Good());
+    }
+    {   // a skip needs everybody who sees the scene
+        const uint32_t key = 0x10048u;
+        struct Seat { SkipVote v; int me; uint32_t on; bool passed; };
+        const auto play = [&](Seat* s, int count, unsigned from, unsigned ms, int presses, unsigned pressAt, uint32_t grace) {
+            std::deque<Msg> air;
+            for (unsigned t = from; t < from + ms; t += 16) {
+                for (int n = 0; n < count; ++n) {
+                    if (!s[n].on || s[n].passed) continue;
+                    uint8_t others = 0;
+                    for (int k = 0; k < count; ++k) if (k != n) others |= (uint8_t)(1u << k);
+                    const bool press = (presses >> n & 1) && t >= pressAt && t < pressAt + 16;
+                    s[n].passed = s[n].v.Ask(s[n].on, press, others, grace, t);
+                    uint32_t k; uint8_t w;
+                    if (s[n].v.Tell(t, &k, &w)) for (int to = 0; to < count; ++to) if (to != n) { StoryMsg m = {}; m.who = (uint8_t)n; m.a = w; m.b = k; air.push_back({t + 60, to, m}); }
+                }
+                while (!air.empty() && (int)(t - air.front().at) >= 0) { s[air.front().to].v.Heard(air.front().m.who, air.front().m.b, air.front().m.a, t); air.pop_front(); }
+            }
+        };
+        for (int count = 1; count <= 4; ++count)
+            for (int presses = 0; presses < 1 << count; ++presses) {
+                Seat s[4] = {};
+                for (int n = 0; n < count; ++n) s[n] = {{}, n, key, false};
+                play(s, count, 5000, 6000, presses, 8000, 1500);
+                for (int n = 0; n < count; ++n) CHECK(s[n].passed == (presses == (1 << count) - 1));
+            }
+        {   // the other is elsewhere: not waited for, but not in the first moments, when he may still be on his way here
+            Seat s[2] = {{{}, 0, key, false}, {{}, 1, 0, false}};
+            play(s, 2, 5000, 1000, 1, 5100, 1500);
+            CHECK(!s[0].passed);
+            play(s, 2, 6000, 1000, 0, 0, 1500);
+            CHECK(s[0].passed);
+        }
+        {   // two presses far apart are no agreement; within the time a wish holds they are
+            Seat a[2] = {{{}, 0, key, false}, {{}, 1, key, false}};
+            play(a, 2, 5000, 14000, 1, 7000, 1500);
+            play(a, 2, 19000, 1000, 2, 19100, 1500);
+            CHECK(!a[0].passed && !a[1].passed);
+            Seat b[2] = {{{}, 0, key, false}, {{}, 1, key, false}};
+            play(b, 2, 5000, 9000, 1, 7000, 1500);
+            play(b, 2, 14000, 1000, 2, 14100, 1500);
+            CHECK(b[0].passed && b[1].passed);
+        }
+        {   // a pass is for this scene alone, and nonsense is no vote
+            SkipVote v;
+            CHECK(v.Ask(key, true, 0, 1500, 5000));
+            CHECK(!v.Ask(key + 1, false, 0, 1500, 5016) && !v.Ask(key, false, 0, 1500, 5032));
+            v.Heard(-1, key, 1, 5032); v.Heard(4, key, 1, 5032); v.Heard(1, key, 3, 5032);
+            CHECK(!v.Ask(key, true, 2, 1500, 5048));
+            bool mine; uint8_t here, agreed;
+            CHECK(v.Shown(5050, &mine, &here, &agreed) && mine && !here && !agreed && !v.Shown(6000, &mine, &here, &agreed));
+        }
+    }
+    {   // the button a scene waits for was pressed here first: the leader's word for it is not taken for the next one like it
+        Begin();
+        PlayEvent e = {};
+        e.dsb = kScripts[1].dsb; e.ev = kScripts[1].ev; e.cls = kScripts[1].cls;
+        g_sim[0].play.Started(e, 500, g_now);
+        g_sim[0].procs.push_back({500, &kScripts[1], 0, 100000, 0});
+        Step(20);
+        int run = -1;
+        for (int i = 0; i < StoryPlay::kRuns; ++i) if (g_sim[1].play.At(i).phase == StoryPlay::kRunning) run = i;
+        CHECK(run >= 0);
+        PlayValue v = {};
+        CHECK(g_sim[1].play.ValueFor(run, 77, &v) == StoryPlay::kWait);
+        g_sim[1].play.AnswerAhead(run, 77);
+        g_sim[0].play.Decided(g_sim[0].play.Own(500), {77, 0, 1, false});
+        Step(20);
+        CHECK(g_sim[1].play.ValueFor(run, 77, &v) == StoryPlay::kWait);
+        g_sim[0].play.Decided(g_sim[0].play.Own(500), {77, 5, 1, false});
+        Step(20);
+        CHECK(g_sim[1].play.ValueFor(run, 77, &v) == StoryPlay::kValue && v.result == 5);
+    }
     // nonsense from the wire
     Begin();
     bool pass;

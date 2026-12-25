@@ -2666,17 +2666,17 @@ int main() {
                 const WireState w = Sent(h, 1, 1000);
                 FromWire(w, &back);
                 const int known = sky >= 1 && sky <= 4 ? sky : 0;
-                CHECK(ValidState(w) && back.health == 77 && back.light == h.light && back.paused == h.paused && back.menu == (h.menu && h.paused));
+                CHECK(ValidState(w) && back.health == 77 && back.light == h.light && back.paused == h.paused && back.menu == h.menu);
                 CHECK(back.floor == h.floor);
                 CHECK(back.tilt == (h.light ? (h.tilt < -127 ? -127 : h.tilt > 127 ? 127 : h.tilt) : 0));
                 CHECK(back.sky == known && back.skyForced == (known && h.skyForced) && !back.inCar && !back.passenger);
             }
-        {   // "in the menu" of a game that runs is nothing
+        {   // in the menu while the game behind it goes on
             WireState w = Sent(At(1.f, 1.f), 1, 1000);
             NetPeerState back = {};
             w.flags |= 0x40u;
             FromWire(w, &back);
-            CHECK(!back.menu && !back.paused);
+            CHECK(back.menu && !back.paused);
         }
         for (uint32_t sky = 5; sky < 8; ++sky) {
             WireState w = Sent(At(1.f, 1.f), 1, 1000);

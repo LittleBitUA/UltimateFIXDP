@@ -40,13 +40,17 @@ enum : u8 {
     kStReady = 40,      // a = the run: everything about its beginning has been told
     kStRun = 41,        // a caller: a = the run he is in, 0 = none; b = bit 0 he plays in it now, bit 1 he stays at his title, bit 2 only news, he lacks nothing
     kStKeysBegin = 42,  // the lists of keys follow, from nothing
-    kStSkipAsk = 53,    // a = serial, b = which scene or film (kWholeEvent: the event itself), c = its leader: a player who does not lead wants it skipped
+    kStSkipVote = 58,   // a = net::SkipVote::Wish, b = the scene (SkipVote's key): said by everybody who sees it, all the time it is on
+    kStText = 59,       // a = the message, b = its line | open << 16, c = area | variant << 8 | room << 16: what this player reads by himself
+    kStGot = 60,        // a = the item, b = how many: the game has just shown this player that he got it
+    kStTitle = 61,      // the server's main menu: a = its state, b = its cursor | the difficulty's cursor << 8
+    kStPress = 62,      // a = serial, b = the command's mark, c = the buttons, d = the leader: who does not lead pressed what the scene waits for
+    kStMark = 63,       // the F7 mark: a = on | area << 1 | floor << 8, b = x, c = (short)y | (its object + 1) << 16, d = z
     kStThingDone = 55,  // a = the thing's number, b = area | variant << 8 | what was done << 16 (a door: the side it is opened from | pushed << 8)
     kStDrop = 57,       // something fell to the ground, or was picked up from it (net::PackDrop)
     kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
-constexpr u32 kChannelVersion = 3;
-constexpr u32 kWholeEvent = 0xFFFFFFFFu;
+constexpr u32 kChannelVersion = 4;
 
 constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
 constexpr u32 kRecordTo = 0x834FF8;
@@ -291,6 +295,18 @@ u8 ClassOf(u16 grp, u16 dsb, u16 ev) {
     g_knownAt = (g_knownAt + 1) % 128;
     return cls;
 }
+net::OnceBook g_once;
+// Does the script begin with "only once" (05)? What may stand before it does nothing one can see (A0, C6, 87).
+bool OnlyOnce(const u8* p) {
+    for (int i = 0; p && i < 6; ++i) {
+        if (IsBadReadPtr(p, 16)) return false;
+        const u8 op = p[4];
+        if (op == 0x05) return true;
+        if (op != 0xA0 && op != 0xC6 && op != 0x87) return false;
+        p += 8 + *(const u16*)(p + 2);
+    }
+    return false;
+}
 bool NobodyElses(u16 dsb, u16 ev, u32 flags) {
     if (ev >= 30000 || (flags & 0x20000000u)) return true;  // the set-up of a place; shopping
     switch (dsb) {
@@ -332,6 +348,9 @@ int OwnScene() {
 
 // ---- starts the game asks for once and never again: what follows an enemy's death (49973B, 4997A7: flags 10000h) or a boss
 // (4C2231, 4C8730, 4C87C4: 20000h). Put off for another player's scene, they are begun when it is over.
+struct Reads { DWORD at; u16 id; u32 line, zone; } g_reads[net::kMaxPlayers];  // what the others read by themselves now
+struct Got { int id, count; bool screen; } g_got[8];                             // what the others got, to be shown here
+int g_gotCount = 0;
 struct Later { bool on; u16 dsb, ev, actor; u32 a, flags, area, variant; DWORD since; } g_later[4];
 void LaterAdd(const PlayEvent& e, DWORD now) {
     if (!(e.flags & 0x30000u) || (e.cls & net::kPlayTalk) || !g_play.PutsOff(e)) return;
@@ -363,8 +382,9 @@ void LaterStep(DWORD now) {
 
 // ---- pages and skips of the leader
 struct Page { bool on; u16 serial; u8 who; u32 id, line; } g_page[24], g_filmSkip[8];
-struct SkipWish { DWORD at; u16 serial; u32 what, part; } g_skipWish;  // (this game leads: another player wants it skipped)
-struct SkipSent { DWORD first, last; u16 serial; u8 who; u32 what; } g_skipSent;  // (this game does not)
+net::SkipVote g_vote;
+struct Press { DWORD at; u16 serial; u32 mark, buttons; } g_press;  // (this game leads: another player pressed the scene's button)
+DWORD g_steppedAt = 0;  // when the channel was read last
 DWORD g_skipPressed = 0;
 int g_pageAt = 0, g_filmAt = 0;
 u32 g_turning[2];       // the page this window is being turned from
@@ -469,6 +489,10 @@ float Far2(const PlayEvent& e) {
     return x * x + z * z;
 }
 int Wish(void*, const PlayEvent& e) {
+    if (g_once.Was(e.dsb, e.ev, GetTickCount())) {
+        if (Say()) Log("story: script %u event %u of player %u has been here already, only its state is taken", e.dsb, e.ev, e.who);
+        return 0;
+    }
     if (e.cls & net::kPlayStory) return 1;
     if (!InPlay() || Zone(0) != e.zone[0] || Zone(1) != e.zone[1]) return 0;
     if (e.zone[1]) return 1;  // inside a building of the story everything is for everybody
@@ -496,7 +520,35 @@ int Ready(void*, const PlayEvent& e) {
         PullTo(e.zone, e.pos, yaw, "a scene of the story");
         return 0;
     }
-    return *(volatile float*)(player + 0x5C) == *(volatile float*)(player + 0x5C) ? 1 : 0;
+    if (*(volatile float*)(player + 0x5C) != *(volatile float*)(player + 0x5C)) return 0;
+    // York is put where the scene begins, and the scene waits until he and the camera stand there: a script that sets no camera of its
+    // own keeps the one it began with (537270), and that would still be the one of the place he came from.
+    static u32 placed = 0;
+    static DWORD placedAt = 0, first = 0;
+    static float before[3];
+    const DWORD now = GetTickCount();
+    const u32 which = (((u32)e.who + 1) << 16) | e.serial;
+    const float high = *(volatile float*)(player + 0x5C) - e.pos[1];
+    NetPeerState s;
+    const float yaw = NetCoopPlayer(e.who, &s) ? s.yaw : *(volatile float*)(player + 0x7C);
+    if (placed != which && !Seated(player) && (Far2(e) > 20.f * 20.f || high > 10.f || high < -10.f)) {
+        placed = which;
+        placedAt = first = (now ? now : 1u);
+        for (int i = 0; i < 3; ++i) before[i] = *(volatile float*)(player + 0x58 + 4 * i);
+        NetPutYork(player, e.pos, yaw);
+        if (Say()) Log("story: York is put where the scene %u/%u begins", e.dsb, e.ev);
+    } else if (placed == which && placedAt && high < -8.f) {  // no ground under him yet: he is held there until there is
+        if (now - first > 6000) {
+            if (Say()) Log("story: there is no ground here where the scene %u/%u begins, York goes back and only its state is taken", e.dsb, e.ev);
+            placedAt = 0;
+            NetPutYork(player, before, *(volatile float*)(player + 0x7C));
+            return -1;
+        }
+        placedAt = (now ? now : 1u);
+        NetPutYork(player, e.pos, yaw);
+    }
+    if (placed == which && now - placedAt < 400) return 0;
+    return 1;
 }
 int Start(void*, const PlayEvent& e) {
     Desc d = {};
@@ -507,12 +559,6 @@ int Start(void*, const PlayEvent& e) {
     if (!Record(d, &code) || !code) {
         if (Say()) Log("story: script %u event %u is not loaded here", e.dsb, e.ev);
         return -1;
-    }
-    if (Far2(e) > 20.f * 20.f) {
-        NetPeerState s;
-        u8* p = Player();
-        for (int i = 0; i < 3; ++i) *(volatile float*)(p + 0x58 + 4 * i) = *(volatile float*)(p + 0x3B0 + 4 * i) = e.pos[i];
-        if (NetCoopPlayer(e.who, &s)) *(volatile float*)(p + 0x7C) = *(volatile float*)(p + 0x6C) = s.yaw;
     }
     if (e.cls & net::kPlayTalk) {  // what the talk's start leaves for its script (440140)
         u8* ev = Ev();
@@ -527,9 +573,36 @@ int Start(void*, const PlayEvent& e) {
     g_mirrorStart = true;
     const int id = ((int(THISCALL*)(void*, const Desc*, u32, u32))(uintptr_t)0x70E300)(Core(), &d, e.a, e.flags);
     g_mirrorStart = false;
+    if (id > 0 && OnlyOnce(code)) g_once.Began(e.dsb, e.ev, GetTickCount());
     if (Say()) Log("story: player %u's script %u event %u runs here as well: %d", e.who, e.dsb, e.ev, id);
     if (id != -1) g_turnOn = false;
     return id;
+}
+// York falls through the ground: he is put beside another player who stands, or where he last stood himself.
+net::FallWatch g_fall;
+void FallStep(DWORD now) {
+    static DWORD lastCatch = 0;
+    static int catches = 0;
+    u8* player = g_live && InPlay() ? Player() : nullptr;
+    if (!player || g_pull || Seated(player)) { g_fall.Clear(); return; }
+    float at[3];
+    for (int i = 0; i < 3; ++i) at[i] = *(volatile float*)(player + 0x58 + 4 * i);
+    if (!g_fall.Look(at, now)) return;
+    if (now - lastCatch > 20000) catches = 0;
+    if (catches >= 12) return;  // (the game's own end of it, then)
+    const float* to = nullptr;
+    NetPeerState best;
+    const u32 here[3] = {Zone(0), Zone(1), Zone(2)};
+    for (int n = 0; n < net::kMaxPlayers && !to && catches < 4; ++n)
+        if (n != NetMyNumber() && NetCoopPlayer(n, &best) && !best.inCar && net::SamePlace(best.zone, here) && best.pos[1] > at[1] + 30.f) to = best.pos;
+    if (!to) to = g_fall.Good();
+    if (!to) return;
+    const float where[3] = {to[0], to[1] + 1.f, to[2]};
+    lastCatch = now;
+    ++catches;
+    NetPutYork(player, where, *(volatile float*)(player + 0x7C));
+    g_fall.Caught();
+    if (Say()) Log("story: York fell through the ground at %d %d %d and is put at %d %d %d", (int)at[0], (int)at[1], (int)at[2], (int)where[0], (int)where[1], (int)where[2]);
 }
 bool Alive(void*, int id) { return Process(id) != nullptr; }
 void SkipRun(void*, int) {}  // (through the game's own skip: SkipHook)
@@ -1419,11 +1492,15 @@ void Bind(u8* base) {
     for (Moving& m : g_moving) m.on = false;
     g_changeCount = 0;
     const StoryPlay::Game game = {nullptr, Tell, Wish, Ready, Start, Alive, SkipRun, MirrorOn};
+    g_once.Clear();
+    g_fall.Clear();
     g_play.Bind(game, NetMyNumber() < 0 ? 0 : NetMyNumber());
     for (Child& c : g_child) c.id = 0;
     for (Page& p : g_page) p.on = false;  // (the numbers of the events begin anew too)
     for (Page& p : g_filmSkip) p.on = false;
-    g_skipWish.at = g_skipSent.last = g_skipPressed = 0;
+    g_press.at = g_skipPressed = 0;
+    g_gotCount = 0;
+    for (Reads& r : g_reads) r.at = 0;
     for (Later& l : g_later) l.on = false;
     g_turnOn = false;
     g_keysCount = 0;
@@ -1572,11 +1649,129 @@ void LeaveGame() {
     *(volatile u32*)(uintptr_t)0xBE1EB4 = 0;
 }
 
+// ---- the F7 mark is everybody's: whoever sets it or takes it away does it for all (waypoint.cpp keeps it)
+void MarkSend(const WaypointMark& w, int to) {
+    const int y = w.pos[1] < -32000.f ? -32000 : w.pos[1] > 32000.f ? 32000 : (int)w.pos[1];
+    const u32 node = w.node >= 0 && w.node < 0xFFFF ? (u32)w.node + 1u : 0u;
+    Send(kStMark, (u16)((w.on ? 1u : 0u) | ((u32)w.area & 0x7Fu) << 1 | ((u32)w.floor & 0xFFu) << 8), net::StoryBits(w.pos[0]), ((u32)y & 0xFFFFu) | node << 16, net::StoryBits(w.pos[2]), to);
+}
+void MarkTell(int to) {
+    WaypointMark w;
+    if (WaypointGet(&w) && w.on) MarkSend(w, to);
+}
+void MarkStep() {
+    WaypointMark w;
+    if (WaypointMine(&w)) MarkSend(w, -1);
+}
+void MarkHeard(const StoryMsg& m) {
+    WaypointMark w = {};
+    w.on = (m.a & 1u) != 0;
+    w.area = (int)(m.a >> 1 & 0x7Fu);
+    w.floor = (int)(signed char)(m.a >> 8);
+    w.pos[0] = Number(m.b, 200000.f);
+    w.pos[1] = (float)(short)(m.c & 0xFFFFu);
+    w.pos[2] = Number(m.d, 200000.f);
+    w.node = (int)(m.c >> 16) - 1;
+    if (w.area >= 0x60) return;
+    WaypointSet(w);
+    if (Say()) Log("story: player %d %s the mark, %d %d (area %d)", m.who, w.on ? "sets" : "takes away", (int)w.pos[0], (int)w.pos[2], w.area);
+}
+
+// ---- what another player got: this game shows it as well, in its own way
+typedef void*(THISCALL* GotFn)(void* screen, int item, int count, u8 flag);
+GotFn g_gotWas = nullptr;
+bool g_gotShow = false;
+bool WindowOpen() {
+    const u8* msg = *(const u8* volatile*)(uintptr_t)0xBDA000;
+    return msg && *(volatile const int*)(msg + 0x120A8) >= 0;
+}
+void* THISCALL GotHook(void* screen, int item, int count, u8 flag) {
+    if (g_on && g_live && !g_gotShow && item > 0 && item < 379 && count > 0) {
+        const int root = RootOf(g_nowProcess);
+        // (a script everybody runs shows it in every game by itself)
+        if (!g_inScripts || (g_play.Own(root) < 0 && g_play.Mirror(root) < 0)) Send(kStGot, (u16)item, (u32)(count > 999 ? 999 : count), 0, 0);
+    }
+    return g_gotWas(screen, item, count, flag);
+}
+void GotStep() {
+    if (!g_gotCount || !FreePlay() || WindowOpen() || ui::IsOpen() || *(volatile u8*)(uintptr_t)kMenuOpenVa || *(volatile u8*)(uintptr_t)0x147693C) return;
+    u8* p = Player();
+    if (*(volatile u32*)(p + 0x654) == 0x40 || (*(volatile u32*)(uintptr_t)kActionGateVa & 0x268u)) return;
+    const Got g = g_got[0];
+    for (int i = 1; i < g_gotCount; ++i) g_got[i - 1] = g_got[i];
+    --g_gotCount;
+    if (g.screen && !Seated(p)) {  // a card, or the first of its kind: the game's own screen with its picture
+        g_gotShow = true;
+        ((GotFn)(uintptr_t)kSiteStoryGot.va)((void*)(uintptr_t)0x1470F28, g.id, g.count, 0);
+        g_gotShow = false;
+    } else {
+        *(volatile int*)(Game() + 8 + 4 * g.id) = g.count;  // the game's queue of "obtained" lines (454590)
+    }
+    if (Say()) Log("story: item %d, which another player got, is shown here (%s)", g.id, g.screen ? "its screen" : "a line");
+}
+
+// ---- what a player reads by himself: he examined something, or talks where no scene is shown. The others beside him see the text.
+void ReadsStep(DWORD now) {
+    static u32 told = 0, toldLine = 0;
+    static DWORD toldAt = 0;
+    const u8* msg = *(const u8* volatile*)(uintptr_t)0xBDA000;
+    const int id = msg ? *(volatile const int*)(msg + 0x120A8) : -1;
+    const u32 st = *(volatile u32*)(Player() + 0x654), line = msg ? *(volatile const u32*)(msg + 0x120AC) & 0xFFFFu : 0;
+    const bool reads = id > 0 && id < 0xFFFF && id != 0x3B70 && id != 0x3B73 && MirrorScene() < 0 && OwnScene() < 0 &&
+                       (st == 0x45 || st == 0x46 || (*(volatile u32*)(Ev() + 0x44) & 0x10u) || !FreePlay());
+    const u32 want = reads ? (u32)id : 0;
+    if (want == told && (!want || (line == toldLine && now - toldAt < 2000))) return;
+    Send(kStText, (u16)(want ? want : told), line | (want ? 0x10000u : 0u), (Zone(0) & 0xFF) | (Zone(1) & 0xFF) << 8 | (Zone(2) & 0xFF) << 16, 0);
+    if (want && want != told && Say()) Log("story: this player reads text %u, the others beside him see it", want);
+    told = want;
+    toldLine = line;
+    toldAt = now;
+}
+typedef void(__cdecl* WindowFn)(void* task, u32 what);
+WindowFn g_windowWas = nullptr;
+void ReadsDraw() {
+    if (!g_on || !g_live || !FreePlay() || WindowOpen() || MirrorScene() >= 0 || OwnScene() >= 0 || ui::IsOpen()) return;
+    u8* msg = *(u8* volatile*)(uintptr_t)0xBDA000;
+    const u8* texts = msg ? *(const u8* volatile*)(msg + 0x44) : nullptr;
+    if (!texts) return;
+    const u32 zone = (Zone(0) & 0xFF) | (Zone(1) & 0xFF) << 8 | (Zone(2) & 0xFF) << 16;
+    const DWORD now = GetTickCount();
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        const Reads& r = g_reads[n];
+        if (!r.at || now - r.at > 5000 || r.zone != zone || n == NetMyNumber()) continue;
+        NetPeerState s;
+        if (!NetCoopPlayer(n, &s)) continue;
+        const u8* p = Player();
+        const float x = *(volatile const float*)(p + 0x58) - s.pos[0], z = *(volatile const float*)(p + 0x60) - s.pos[2];
+        if (!Zone(1) && x * x + z * z > 250.f * 250.f) continue;
+        // the number came over the wire: only a record this game has, and a line of it (MES: count at +8, offsets from +0Ch)
+        if (r.id >= *(const u32*)(texts + 8)) continue;
+        const u32 at = *(const u32*)(texts + 12 + 4 * r.id);
+        if (!at || r.line >= *(const u16*)(texts + at + 2)) continue;
+        const float left = (float)*(volatile int*)(uintptr_t)0x885890 + (float)*(volatile double*)(uintptr_t)0x772268, top = *(volatile float*)(uintptr_t)0x772254;
+        ((int(THISCALL*)(void*, float, float, int, const float*, u32, int, int, int, float, int))(uintptr_t)0x45C9F0)(msg, left, top, 3, nullptr, r.id, 1, (int)r.line, 2, 1.0f, -1);
+        return;
+    }
+}
+void __cdecl WindowHook(void* task, u32 what) {
+    g_windowWas(task, what);
+    if ((what & 0xFF) == 0x12) ReadsDraw();
+}
+
+struct TitleOf { DWORD at; u32 state; int cursor, sub; } g_titleOf;  // (a guest's) where the server's main menu stands
+
 void Receive() {
     StoryMsg m;
     int from = 0;
     for (int k = 0; k < 4000 && NetStoryNext(&from, &m); ++k) {
         const bool server = Server();
+        if (m.kind == kStSkipVote) {  // (the opening film is on before anybody is in play)
+            if (server && !(from > 0 && from < net::kMaxPlayers && g_runOf[from] == g_run)) continue;
+            g_vote.Heard(server ? from : m.who, m.b, m.a, GetTickCount());
+            for (int n = 1; server && n < net::kMaxPlayers; ++n)
+                if (n != from) NetStoryTell(n, m);
+            continue;
+        }
         // Only from those who are in this run: a guest still in the game before it (the server loaded a save) tells what is no more.
         if (server && m.kind != kStRun && !(g_live && from > 0 && from < net::kMaxPlayers && g_runOf[from] == g_run)) continue;
         if (m.kind == net::kStKey) {
@@ -1675,17 +1870,32 @@ void Receive() {
                     if (n != m.who) NetStoryTell(n, m);
             if (g_live && InPlay() && (m.b & 0xFF) == (u32)Zone(0) && (m.b >> 8 & 0xFF) == (u32)Zone(1)) Changed(nullptr, kDoorSwing, (m.b & 0xFFFFu) | (u32)m.a << 16, m.b >> 16 | (m.c & 0xFFFFu) << 16);
             break;
-        case kStSkipAsk: {
-            if (m.c >= (u32)net::kMaxPlayers) break;
-            if ((int)m.c != NetMyNumber()) {
-                if (server) NetStoryTell((int)m.c, m);
+        case kStText:
+        case kStGot:
+        case kStMark: {
+            if (m.who >= net::kMaxPlayers) break;
+            if (server)
+                for (int n = 1; n < net::kMaxPlayers; ++n)
+                    if (n != m.who) NetStoryTell(n, m);
+            if (!g_live || !Game()) break;
+            if (m.kind == kStText) {
+                g_reads[m.who] = {(m.b >> 16 & 1u) ? StampNow() : 0, m.a, m.b & 0xFFFFu, m.c};
+            } else if (m.kind == kStGot) {
+                if (m.a < 1 || m.a >= 379 || m.b < 1 || m.b > 999 || g_gotCount >= 8) break;
+                const bool had = (Game()[0x98F5C + (m.a >> 3)] >> (m.a & 7) & 1) != 0;  // (4FDFB0; the state itself comes a moment later)
+                g_got[g_gotCount++] = {m.a, (int)m.b, !had || (m.a >= 236 && m.a <= 300)};
+            } else {
+                MarkHeard(m);
+            }
+            break;
+        }
+        case kStPress: {
+            if (m.d >= (u32)net::kMaxPlayers) break;
+            if ((int)m.d != NetMyNumber()) {
+                if (server) NetStoryTell((int)m.d, m);
                 break;
             }
-            g_skipWish.at = StampNow();
-            g_skipWish.serial = m.a;
-            g_skipWish.what = m.b;
-            g_skipWish.part = m.d;
-            if (Say()) Log("story: player %d wants the scene skipped", m.who);
+            g_press = {StampNow(), m.a, m.b, m.c & 0x0FFFFFFFu};
             break;
         }
         case kStRun:
@@ -1714,6 +1924,9 @@ void Receive() {
                     g_on = g_hooks;
                 }
                 if (g_on && m.b == kChannelVersion) RunAgain();  // (every time: he may have been away)
+                break;
+            case kStTitle:
+                g_titleOf = {StampNow(), m.a, (int)(m.b & 0xFF), (int)(m.b >> 8 & 0xFF)};
                 break;
             case kStNew:
                 if (!m.a || !g_on) break;
@@ -1818,6 +2031,7 @@ void Talk() {
 }
 void SessionStep() {
     static int mode = kNetOff;
+    g_steppedAt = GetTickCount();
     const int now = NetMode();
     if (now != mode) {
         if (mode == kNetClient && g_on && g_myRun) NetSaveMoved("the co-op story is over");
@@ -1832,6 +2046,9 @@ void SessionStep() {
         g_first.id = 0;
         for (int& e : g_enter) e = 0;
         g_play.Clear();
+        g_once.Clear();
+        g_vote.Clear();
+        g_titleOf.at = 0;
         NetFoeForget();
     }
     if (now < kNetHost) return;
@@ -1918,6 +2135,7 @@ void Before() {
             if (g_wantsRuns[n]) {
                 To to = {n};
                 g_play.TellRuns(n, TellOne, &to);
+                MarkTell(n);
                 g_wantsRuns[n] = false;
                 g_toldAt[n] = StampNow();
             }
@@ -1943,6 +2161,8 @@ void Before() {
         FusesStep();
         ShownStep(MirrorScene() >= 0);
         DropsStep();
+        GotStep();
+        MarkStep();
     }
     PullStep();
     FollowStep();
@@ -1950,6 +2170,7 @@ void Before() {
 void After() {
     if (!g_on || !g_live || !InPlay()) return;
     const DWORD now = GetTickCount();
+    ReadsStep(now);
     for (int i = 0; i < StoryPlay::kRuns; ++i) {  // the leader skipped his scene
         const StoryPlay::Run& r = g_play.At(i);
         if (r.phase != StoryPlay::kOwn) continue;
@@ -1999,6 +2220,7 @@ void THISCALL UpdateHook(void* ev) {
     for (int i = 0; i < StoryPlay::kRuns; ++i) g_partWas[i] = g_play.At(i).phase == StoryPlay::kFree ? 0 : g_play.At(i).part;
     ((void(THISCALL*)(void*))(uintptr_t)0x4474F0)(ev);
     After();
+    FallStep(GetTickCount());
     NetSceneClears();  // (a script has just begun one)
     NetHeldTick();
 }
@@ -2080,8 +2302,14 @@ int THISCALL StartHook(void* core, const Desc* d, u32 a, u32 flags) {
         return -1;
     }
     const bool copy = g_play.Again(e, now);
+    const bool once = OnlyOnce(code);
+    if (once && !copy && g_once.Was(e.dsb, e.ev, now)) {
+        if (Say()) Log("story: script %u event %u is one that comes once, and it has been here", e.dsb, e.ev);
+        return -1;
+    }
     const int id = g_startWas(core, d, a, flags);
     if (id == -1 || copy) return id;
+    if (once) g_once.Began(e.dsb, e.ev, now);
     g_play.Started(e, id, now);
     if (Say()) Log("story: script %u event %u begins here (class %u%s), run %d", e.dsb, e.ev, e.cls, g_play.Own(id) >= 0 ? ", led from here" : ", another player leads it", id);
     return id;
@@ -2371,17 +2599,49 @@ void THISCALL ChoiceHook(u8* ev) {
     *(volatile u32*)(ev + 4) &= ~0x2000002u;
     if (Say()) Log("story: the leader's answer is %u", v.result);
 }
+// A scene that waits for one button, "go on" (the start of a profiling): whoever presses it does so for everybody. The buttons to be
+// pressed in time stay the leader's.
+bool WaitsForGo(const u8* thread) { return (*(volatile const u32*)(thread + 0x7C) & 0x0FFFFFFFu) == 1u; }
 int THISCALL ButtonsHook(u8* thread) {
     typedef int(THISCALL * Fn)(void*);
     const Fn original = (Fn)(uintptr_t)0x723BE0;
-    const int run = MirrorOfProcess(*(volatile int*)(thread + 0x20));
+    const int root = g_on && g_live ? RootOf(*(volatile int*)(thread + 0x20)) : -1;
+    const int own = root > 0 ? g_play.Own(root) : -1;
+    if (own >= 0) {
+        const int did = original(thread);
+        const Pending& p = g_pending[SlotOf(thread)];
+        if (did || !g_press.at || !WaitsForGo(thread) || p.root != root || g_press.serial != g_play.At(own).e.serial || g_press.mark != p.mark) return did;
+        g_press.at = 0;
+        *(volatile u32*)(thread + 0x74) = 1;
+        if (Say()) Log("story: another player pressed the button the scene waits for");
+        return 1;
+    }
+    const int run = root > 0 ? g_play.Mirror(root) : -1;
     if (run < 0) return original(thread);
     PlayValue v;
     const Waiting& asked = g_waiting[SlotOf(thread)];
     const StoryPlay::Answer a = g_play.ValueFor(run, asked.mark, &v);
-    if (a == StoryPlay::kNever || (a == StoryPlay::kWait && GetTickCount() - asked.since > kButtonsMs)) return original(thread);
-    *(volatile u32*)(thread + 0x74) = a == StoryPlay::kValue ? v.buttons : 0;
-    return a == StoryPlay::kValue ? 1 : 0;
+    if (a == StoryPlay::kValue) {
+        *(volatile u32*)(thread + 0x74) = v.buttons;
+        return 1;
+    }
+    if (a == StoryPlay::kNever || GetTickCount() - asked.since > kButtonsMs) return original(thread);
+    *(volatile u32*)(thread + 0x74) = 0;
+    if (!WaitsForGo(thread)) return 0;
+    volatile u32& wants = *(volatile u32*)(thread + 0x7C);
+    const u32 all = wants;
+    wants = 1;  // (without the bits of the clock: the time is the leader's)
+    const int did = original(thread);
+    wants = all;
+    if (!did || *(volatile u32*)(thread + 0x74) != 1u) {
+        *(volatile u32*)(thread + 0x74) = 0;
+        return 0;
+    }
+    const StoryPlay::Run& r = g_play.At(run);
+    Send(kStPress, r.e.serial, asked.mark, 1, r.e.who);
+    g_play.AnswerAhead(run, asked.mark);
+    if (Say()) Log("story: this player pressed the button the scene waits for, player %d goes on with him", r.e.who);
+    return 1;
 }
 
 typedef int(THISCALL* PadFn)(void* pad, u32 which, int mode, u32 mask);
@@ -2390,76 +2650,54 @@ int PadAsk(void* pad, u32 which, int mode, u32 mask) { return ((PadFn)(uintptr_t
 // front, or while the menu, the chat or the free camera has them).
 bool EnterAsked() { return ((SHORT(WINAPI*)(int))(*(void* volatile*)(uintptr_t)0x76E248))(0x0D) != 0; }
 bool EnterDown() { return EnterAsked() && *(volatile u8*)(uintptr_t)0x14810F0 == 0; }
-// The button of a player who does not lead goes to the one who does: he skips, and everybody with him. True: he has been asked for
-// a second already and said nothing (he is past this scene, or not in it yet).
-bool SkipAsk(const StoryPlay::Run& r, u32 what) {
+// A skip needs everybody who sees the scene (net::SkipVote). `key` = what is on the screen.
+bool Vote(u32 key, bool asked, DWORD graceMs) {
     const DWORD now = GetTickCount();
-    SkipSent& s = g_skipSent;
-    const bool same = s.last && s.serial == r.e.serial && s.who == r.e.who && s.what == what && now - s.first < 15000;
-    if (same && now - s.last < 400) return now - s.first > 1000;
-    if (!same) {
-        s.first = now;
-        s.serial = r.e.serial;
-        s.who = r.e.who;
-        s.what = what;
-        if (Say()) Log("story: this player skips a scene that player %d leads: he is asked", r.e.who);
+    if (now - g_steppedAt > 100) SessionStep();  // (a film may hold up the update the channel is read in)
+    const bool pass = g_vote.Ask(key, asked, OthersMask(), graceMs, now);
+    u32 k;
+    u8 wish;
+    if (g_vote.Tell(now, &k, &wish)) Send(kStSkipVote, wish, k, 0, 0);
+    if (pass) {
+        static u32 told = 0;
+        if (told != key && Say()) Log("story: %08X is skipped, everybody who sees it agrees", key);
+        told = key;
     }
-    s.last = (now ? now : 1u);
-    Send(kStSkipAsk, r.e.serial, what, r.e.who, what == kWholeEvent ? (u32)r.part : 0u);  // (which part he sees: the leader may be in the next)
-    return same && now - s.first > 1000;
+    return pass;
 }
-bool SkipWished(u16 serial, u32 what, u32 part, DWORD ms) {
-    return g_skipWish.at && g_skipWish.serial == serial && g_skipWish.what == what && g_skipWish.part == part && GetTickCount() - g_skipWish.at < ms;
-}
+bool CanSkip() { return Ev() && ((bool(__attribute__((fastcall))*)(void*))(uintptr_t)0x4332C0)(Ev()); }  // (the game's own rule; false under a film)
 int THISCALL SkipHook(void* pad, u32 which, int mode, u32 mask) {  // (the key's own test behind it is passed over: both are asked here)
     const bool asked = PadAsk(pad, which, mode, mask) != 0 || EnterDown();
     if (!g_on || !g_live) return asked;
-    const int m = MirrorScene();
-    if (m < 0) {
-        const int own = OwnScene();
-        const bool all = asked || (own >= 0 && SkipWished(g_play.At(own).e.serial, kWholeEvent, (u32)g_play.At(own).part, 500));
-        if (all && own >= 0) g_skipPressed = StampNow();
-        return all;
-    }
-    const StoryPlay::Run& r = g_play.At(m);
-    // (a scene or a film on the screen has its own question, FilmSkip: one press is one wish)
-    const bool alone = asked && !r.ended && r.part >= r.skipTo && *(volatile int*)(uintptr_t)kEventModeVa >= 0 && *(volatile int*)(uintptr_t)0x8A721C >= 0 && *(volatile int*)(uintptr_t)0x8C4C14 >= 0 && SkipAsk(r, kWholeEvent);
-    if (alone) g_play.SkipAlone(m);  // (he sits in his menu, or is past this part)
-    const bool skips = alone || g_play.SkipsHere(m, asked);
-    static u32 told = 0;
-    const u32 now = r.e.serial + ((u32)r.part << 16) + ((u32)r.e.who << 28) + 1u;
-    if (skips && told != now) {
-        told = now;
-        if (Say()) Log("story: the scene %u/%u, part %d, is skipped here too (the leader: up to %d%s%s)", r.e.dsb, r.e.ev, r.part, r.skipTo, alone ? ", he did not answer" : "", r.ended ? ", he is done with it" : "");
-    }
-    return skips;
+    const int m = MirrorScene(), own = m < 0 ? OwnScene() : -1;
+    if (m < 0 && own < 0) return asked;
+    const StoryPlay::Run& r = g_play.At(m >= 0 ? m : own);
+    if (m >= 0 && g_play.SkipsHere(m, false)) return 1;  // the leader is past this part
+    if (!CanSkip()) return 0;
+    const u32 key = 0x80000000u | ((((r.e.dsb * 16777619u) ^ r.e.ev) * 16777619u) ^ (u32)r.part);
+    if (!Vote(key, asked, m >= 0 && r.ended ? 0 : 1500)) return 0;
+    if (own >= 0) g_skipPressed = StampNow();
+    else g_play.SkipAlone(m);  // (he does not wait for the leader's words of this part)
+    return 1;
 }
 constexpr u32 kProfileVa = 0x8C4C20;  // the number of the profiling on the screen (its module 627AB0h)
 u32 FilmNow(bool scene) { return scene ? *(volatile u32*)(uintptr_t)0x8A6078 & 0xFFFF : 0x10000u | (*(volatile u32*)(uintptr_t)0x8A7220 & 0xFFFF); }
 int FilmSkipOf(int asked, u32 film) {
-    if (!g_on || !g_live) return asked;
-    const int m = MirrorScene();
+    if (!g_on) return asked;
+    const int m = g_live ? MirrorScene() : -1, own = g_live && m < 0 ? OwnScene() : -1;
     if (m >= 0) {
         const StoryPlay::Run& r = g_play.At(m);
         for (const Page& p : g_filmSkip)
             if (p.on && p.serial == r.e.serial && p.who == r.e.who && p.id == film) return 1;
-        if (r.ended) return asked || r.part < r.skipTo;  // (the leader is out of it: what he skipped is not shown here to the end)
-        return asked && SkipAsk(r, film) ? 1 : 0;
+        if (r.ended && r.part < r.skipTo) return 1;  // (the leader is out of it: what he skipped is not shown here to the end)
     }
+    if (!Vote(film, asked != 0, g_live ? 1500 : 6000)) return 0;
     static u32 told = 0;
-    const int own = OwnScene();
-    if (!asked && own >= 0 && SkipWished(g_play.At(own).e.serial, film, 0, 3000)) asked = 1;
-    static u32 alone = 0;
-    if (asked && own < 0 && alone != film) {
-        alone = film;
-        if (Say()) Log("story: the scene %X is skipped here, and it is not a shared one", film);
-    }
-    if (asked && own >= 0 && told != film + ((u32)g_play.At(own).e.serial << 17)) {
+    if (own >= 0 && told != film + ((u32)g_play.At(own).e.serial << 17)) {
         told = film + ((u32)g_play.At(own).e.serial << 17);
         Send(kStSceneSkip, g_play.At(own).e.serial, film, 0, 0);
-        if (Say()) Log("story: the scene %X is skipped here, the others are told", film);
     }
-    return asked;
+    return 1;
 }
 int FilmSkip(int asked, bool scene) { return FilmSkipOf(asked, FilmNow(scene)); }
 int THISCALL ProfileSkipHook(void* pad, u32 which, int mode, u32 mask) {
@@ -2524,6 +2762,7 @@ void NewRun(int kind) {
     for (DWORD& t : g_liveOf) t = 0;
     for (DWORD& t : g_beganAt) t = 0;
     g_play.Clear();
+    g_once.Clear();
     NetFoeForget();
     g_kind = kind;
     g_run = (u16)(g_run + 1 ? g_run + 1 : 1);
@@ -2659,6 +2898,43 @@ bool Call(const SiteDef& s, const void* hook) { return PatchCall(s.va, s.bytes, 
 
 }  // namespace
 
+// The line under a scene somebody wants skipped; false: nobody does.
+bool NetStorySkipLine(wchar_t* out) {
+    bool mine;
+    u8 here, agreed;
+    if (!g_on || !g_vote.Shown(GetTickCount(), &mine, &here, &agreed)) return false;
+    int all = 1, yes = mine ? 1 : 0, other = -1;
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        if (!(here >> n & 1)) continue;
+        ++all;
+        const bool his = (agreed >> n & 1) != 0;
+        yes += his ? 1 : 0;
+        if (other < 0 && his != mine) other = n;  // the one who has not agreed yet; or, if this player has not, the one who asks
+    }
+    const bool en = g_cfg.language == 1;
+    if (mine && other < 0) lstrcpyW(out, en ? L"Skipping..." : L"Пропускаємо...");
+    else if (mine) wsprintfW(out, en ? L"Waiting for %s to agree to skip (%d of %d)" : L"Чекаємо, поки %s теж натисне пропуск (%d з %d)", NetNickOf(other), yes, all);
+    else wsprintfW(out, en ? L"%s wants to skip this. Press the skip button too (%d of %d)" : L"%s хоче пропустити. Натисніть пропуск і ви (%d з %d)", NetNickOf(other), yes, all);
+    return true;
+}
+// The server's main menu, told to those who wait at theirs.
+void NetTitleTell(int state, int cursor, int sub) {
+    static u32 was = 0;
+    static DWORD at = 0;
+    if (!g_on || !Server()) return;
+    const u32 now = ((u32)state & 0xFFFFu) | ((u32)cursor & 0xFFu) << 16 | ((u32)sub & 0xFFu) << 24;
+    if (now == was && GetTickCount() - at < 1000) return;
+    was = now;
+    at = GetTickCount();
+    Send(kStTitle, (u16)state, ((u32)cursor & 0xFFu) | ((u32)sub & 0xFFu) << 8, 0, 0);
+}
+bool NetTitleOfServer(int* state, int* cursor, int* sub) {
+    if (!g_on || Server() || !g_titleOf.at || GetTickCount() - g_titleOf.at > 3000) return false;
+    *state = (int)g_titleOf.state;
+    *cursor = g_titleOf.cursor;
+    *sub = g_titleOf.sub;
+    return true;
+}
 bool NetStoryOn() { return g_on; }
 bool NetStoryLive() { return g_on && g_live; }
 bool NetBlastNear(const float* at) {
@@ -2714,14 +2990,15 @@ void InstallNetStory() {
     // Looked at first, all of them: half of these hooks would be worse than none.
     const SiteDef* all[] = {&kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter,
                             &kSiteStorySceneSkip, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryMovieEnter, &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2],
-                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
+                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryGot, &kSiteStoryWindow, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
                             &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3]};
     for (const SiteDef* s : all)
         if (!BytesMatch(s->va, s->bytes, s->len)) {
             Log("story: %s at %08X differs from DP.exe 1.01b, no co-op story", s->name, s->va);
             return;
         }
-    static const struct { u32 va; u8 bytes[8]; } calls[] = {{0x454110, {0x51, 0x53, 0x55, 0x56, 0x57, 0x8D, 0xA9, 0x6A}}, {0x6C5DA0, {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x8B}},
+    static const struct { u32 va; u8 bytes[8]; } calls[] = {{0x4332C0, {0x56, 0x57, 0x8B, 0xF9, 0xF7, 0x47, 0x04, 0x00}},
+                                                            {0x454110, {0x51, 0x53, 0x55, 0x56, 0x57, 0x8D, 0xA9, 0x6A}}, {0x6C5DA0, {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x8B}},
                                                             {0x455690, {0x8B, 0x44, 0x24, 0x04, 0x50, 0xE8, 0x86, 0xFF}},
                                                             {0x6C86C0, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D}},
                                                             {0x5CFE40, {0x0F, 0xB6, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x28}}};
@@ -2740,7 +3017,8 @@ void InstallNetStory() {
     for (const SiteDef& s : kSiteStoryProfileSkip) ok = ok && Call(s, (const void*)ProfileSkipHook);
     for (const SiteDef& s : kSiteStoryPage) ok = ok && Call(s, (const void*)PageHook);
     ok = ok && Call(kSiteStoryDoor, (const void*)SwingHook) && Detour(kSiteStoryDrop, (const void*)DropHook, (void**)&g_dropWas) &&
-         Detour(kSiteStoryPlace, (const void*)PlaceHook, (void**)&g_placeWas);
+         Detour(kSiteStoryPlace, (const void*)PlaceHook, (void**)&g_placeWas) && Detour(kSiteStoryGot, (const void*)GotHook, (void**)&g_gotWas) &&
+         Detour(kSiteStoryWindow, (const void*)WindowHook, (void**)&g_windowWas);
     ok = ok && Call(kSiteStoryLoad, (const void*)LoadHook) && Call(kSiteStoryNew, (const void*)NewHook) && Call(kSiteStoryReplay, (const void*)ReplayHook) &&
          Call(kSiteStoryRetry, (const void*)RetryHook);
     g_hooks = ok;

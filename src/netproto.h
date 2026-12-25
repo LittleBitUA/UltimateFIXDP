@@ -41,7 +41,7 @@ struct NetPeerState {
     bool light;             // his torch is on
     int floor;              // what he walks on, 0..15: the game's own row of step sounds for it (469590)
     int tilt;               // and how far up or down it points: the upright part of its direction, -127..127 (straight up); 0 = level
-    bool menu;              // while `paused`: it is the game's menu (or the mod's) that he has open
+    bool menu;              // he has a menu open: the game's, the mod's, or the storage (his game may go on behind it, so not only while `paused`)
     int sky;                // the look of his sky as the game numbers it: 1 clear, 2 cloudy, 3 rain, 4 the fourth row of its table; 0 = not told
     bool skyForced;         // ... and a script of the story holds it so
     int seat;               // while `passenger`: which seat he took, 0 = beside the driver, 1 = behind (net::kPassengerSeats of them)
@@ -493,7 +493,7 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->light = (p.flags & 0x20) != 0;
     s->tilt = s->light ? (int)(int8_t)(p.flags >> 24) : 0;
     if (s->tilt < -127) s->tilt = -127;
-    s->menu = s->paused && (p.flags & 0x40) != 0;
+    s->menu = (p.flags & 0x40) != 0;
     s->sky = (int)(p.flags >> 16 & 7u);
     if (s->sky > 4) s->sky = 0;
     s->floor = (int)(p.flags >> 20 & 15u);
@@ -537,7 +537,7 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     }
     p->yaw = s.yaw;
     p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u) | (s.passenger ? 0x10u : 0u) |
-               (s.light ? 0x20u | (uint32_t)(uint8_t)(int8_t)(s.tilt < -127 ? -127 : s.tilt > 127 ? 127 : s.tilt) << 24 : 0u) | (s.paused && s.menu ? 0x40u : 0u) | (s.health >= 1 && s.health <= 100 ? (uint32_t)s.health << 8 : 0u) |
+               (s.light ? 0x20u | (uint32_t)(uint8_t)(int8_t)(s.tilt < -127 ? -127 : s.tilt > 127 ? 127 : s.tilt) << 24 : 0u) | (s.menu ? 0x40u : 0u) | (s.health >= 1 && s.health <= 100 ? (uint32_t)s.health << 8 : 0u) |
                (s.sky >= 1 && s.sky <= 4 ? (uint32_t)s.sky << 16 | (s.skyForced ? 0x80000u : 0u) : 0u) | ((uint32_t)s.floor & 15u) << 20;
     p->car = (uint32_t)s.car;
     p->motion = s.motion;

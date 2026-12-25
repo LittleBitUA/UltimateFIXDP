@@ -290,8 +290,63 @@ bool ReadyToLaunch(int state) {
     return (state == 2 || state == kPageState) && FadeState() == 2 && *(volatile u32*)(uintptr_t)0xBE5AD0 == 0 && *(volatile u32*)(uintptr_t)0x1474CE8 == 0 && !LoaderBusy();
 }
 
+// ---- what the server's player does in his menu is seen by those who wait at theirs
+struct Watch { int state, cursor, sub; };
+int g_watchPast = 0;  // the player waved this screen away (Back); it comes again with the next one
+bool Watching(Watch* w) {
+    if (g_typing || !NetTitleOfServer(&w->state, &w->cursor, &w->sub) || NetStoryAway()) return false;
+    const int s = w->state;
+    if (s != 0x5A && s != 3 && s != 5 && s != 6) {
+        g_watchPast = 0;
+        return false;
+    }
+    return g_watchPast != s;
+}
+void WatchUpdate(const Watch& w) {
+    static const wchar_t* const kHardUk[3] = {L"Легко", L"Нормально", L"Складно"};
+    static const wchar_t* const kHardEn[3] = {L"Easy", L"Normal", L"Hard"};
+    wchar_t uk[100], en[100];
+    const wchar_t* who = NetNickOf(0);
+    const wchar_t *does = L"починає нову гру", *doesEn = L"starts a new game";
+    if (w.state == 6 && w.cursor == 1) does = L"обирає збереження", doesEn = L"chooses a save";
+    else if (w.state == 0x5A) does = L"починає нову гру замість збереженої", doesEn = L"starts a new game over the saved one";
+    else if (w.state == 3) does = L"обирає складність", doesEn = L"chooses the difficulty";
+    else if (w.state == 5) does = L"підтверджує складність", doesEn = L"confirms the difficulty";
+    wsprintfW(uk, L"%s %s", who, does);
+    wsprintfW(en, L"%s %s", who, doesEn);
+    Say(kIdLine1, uk, en);
+    Say(kIdLine2, L"Ви підете у гру разом", L"You go into the game together");
+    if (w.state == 3 || w.state == 5)
+        for (int i = 0; i < 3; ++i) Say(kIdRow0 + i, kHardUk[i], kHardEn[i]);
+    if (FadeState() == 2 && Pressed(1, *(volatile u32*)(uintptr_t)0xA0021C)) {
+        Sound(kSoundNo);
+        g_watchPast = w.state;
+    }
+}
+void WatchDraw(const Watch& w) {
+    ((void(__cdecl*)())(uintptr_t)0x641B00)();
+    Draw(640, 150, 2, nullptr, kIdHead, 1, 1.0f);
+    Draw(640, 250, 2, nullptr, kIdLine1, 1, 1.0f);
+    if ((w.state == 3 || w.state == 5) && w.sub >= 0 && w.sub < 3)
+        for (int i = 0; i < 3; ++i) Draw(640, 330 + 44.0f * (float)i, 2, i == w.sub ? kRed : kGrey, (u32)(kIdRow0 + i), 1, 1.0f);
+    Draw(640, 592, 2, kGrey, kIdLine2, 1, 0.85f);
+}
+void FollowCursor() {  // the server's player moves in the same main menu: the choice here goes with his
+    static int last = -1;
+    Watch w;
+    if (!NetTitleOfServer(&w.state, &w.cursor, &w.sub) || w.state != 2) {
+        last = -1;
+        return;
+    }
+    if (w.cursor == last) return;
+    last = w.cursor;
+    if (w.cursor > 5 || (w.cursor == 1 && !HasSave()) || (w.cursor == 4 && !HasSpecial()) || (w.cursor == kEntry && !g_shown)) return;
+    Cursor() = w.cursor;
+}
+
 u32 __cdecl OnUpdate() {
     const int state = State();
+    if (state) NetTitleTell(state, Cursor(), *(volatile int*)(uintptr_t)0x14736E0);
     if (state == 0) {  // after a restart that brought this game out of its own story
         volatile u32* restart = (volatile u32*)(uintptr_t)0xBE1EB8;
         const int kind = NetStoryTitle(false);
@@ -320,11 +375,22 @@ u32 __cdecl OnUpdate() {
         Log("story: from the title into the %s game", kind == 1 ? "new" : "server's");
         return kUpdateOut;
     }
+    Watch w;
+    if ((state == 2 || state == kPageState) && g_ready && LabTextsIn() && Watching(&w)) {
+        WatchUpdate(w);
+        return kUpdateOut;
+    }
+    if (state == 2 && FadeState() == 2) FollowCursor();
     if (state != kPageState) return 0;
     PageUpdate();
     return kUpdateOut;
 }
 u32 __cdecl OnDraw() {
+    Watch w;
+    if ((State() == 2 || State() == kPageState) && g_ready && LabTextsIn() && Watching(&w)) {
+        WatchDraw(w);
+        return kDrawOut;
+    }
     if (State() != kPageState) return 0;
     PageDraw();
     return kDrawOut;

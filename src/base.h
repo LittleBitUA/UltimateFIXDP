@@ -691,6 +691,10 @@ void NetRaceStep(u8* car);                       // the player's update: `car` =
 bool NetRaceFrame();                             // each frame; true = NetRaceDraw has something to show
 void NetRaceDraw();
 void InstallNetRace();
+struct WaypointMark { bool on; int area, floor, node; float pos[3]; };
+bool WaypointGet(WaypointMark* out);             // the player's mark as it stands (not a race's); false: the waypoint is off
+bool WaypointMine(WaypointMark* out);            // this player has just set it or taken it away
+void WaypointSet(const WaypointMark& w);         // another player of the shared story did
 void WaypointLend(const float* place, int node = -1);           // waypoint.cpp: the waypoint is a race's until null gives it back
 // The time and the weather an administrator chose (net_world.cpp): kept until York is in free play. minute 0..1439;
 // weather 1..3, 4 = the game's own.
@@ -700,6 +704,7 @@ void NetSkySet(int weather);
 // The places of netplace.h (net_place.cpp): York goes there as through a door, when the game lets him. Any thread.
 void NetGoPlace(int value);
 void NetHeldTick();                              // combat_strafe.cpp: the game's event update; the players' step while a script holds York
+void NetPutYork(u8* player, const float pos[3], float yaw);  // combat_strafe.cpp: York on foot stands there now, the camera behind him
 bool NetFreePlay();                              // combat_strafe.cpp: no scene, no script holds the player
 void NetPlaceStep(u8* player);                   // the player's update
 void NetSceneClears();                           // combat_strafe.cpp: a scene has begun: the figures, their cars and torches go
@@ -729,6 +734,9 @@ bool NetBlastNear(const float* at);              // a barrel another player blew
 void NetHoldDrops(bool on);                      // (what an enemy or a thing leaves behind lies in the game of who broke it alone)
 u16 NetStoryRun();                               // the number of the game this one plays in
 bool NetStoryLive();                             // ... and this game is in it
+bool NetStorySkipLine(wchar_t* out);             // the line under a scene somebody wants skipped (100 letters)
+void NetTitleTell(int state, int cursor, int sub);                // the server's main menu, for those who wait at theirs
+bool NetTitleOfServer(int* state, int* cursor, int* sub);         // false: it is not at its main menu
 bool NetStoryHooks();                            // the game's code is as expected, and the switch is on
 bool NetStoryWaits();                            // a story is on, this game is not in it yet
 void NetStoryWant(bool on);                      // the server that is about to start plays a story

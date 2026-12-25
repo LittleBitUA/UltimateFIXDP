@@ -266,6 +266,29 @@ int main() {
         p.foe[0].flags = 3;
         CHECK(!FoeOk(p.foe[0]));
     }
+    {   // one who holds another player's York, and how he falls
+        FoeBook b;
+        b.Clear();
+        b.SetMe(1);
+        b.Enter(5, 1);
+        CHECK(b.Ask(9, 1, 1000) == FoeBook::kWait && !b.HoldsAnother(9, 1000));
+        WireFoes p = {};
+        p.who = 0; p.area = 5; p.variant = 1; p.count = 1; p.seq = 1;
+        p.foe[0].key = 9; p.foe[0].to = 0xFF; p.foe[0].epoch = 1; p.foe[0].health = 100; p.foe[0].state = 5;
+        CHECK(b.Take(p, 1100) && !b.HoldsAnother(9, 1100));
+        p.seq = 2; p.foe[0].state = 0xD;
+        CHECK(b.Take(p, 1200) && b.HoldsAnother(9, 1200) && !b.HoldsAnother(10, 1200));
+        CHECK(!b.HoldsAnother(9, 1200 + kFoeSilentMs));                     // (his game is silent: nobody knows any more)
+        p.seq = 3; p.foe[0].state = 5;
+        CHECK(b.Take(p, 1300) && !b.HoldsAnother(9, 1300));                 // he has let go
+        p.seq = 4; p.foe[0].state = 0xC; p.foe[0].to = 1;
+        CHECK(b.Take(p, 1400) && !b.HoldsAnother(9, 1400));                 // led from here: this game knows itself
+        CHECK(FoeFall(0xF, 20) == (0xF | 20 << 8) && FoeFall(0x10, 10) && FoeFall(0x13, 0) == 0x13);
+        CHECK(!FoeFall(0xF, 100) && !FoeFall(0x13, 20) && !FoeFall(0xC, 0) && !FoeFall(5, 0) && !FoeFall(0, 0) && !FoeFall(0x10, 0));
+        int one = 0;
+        for (int k = 0; k < 1000; ++k) { const int l = FoeLies((uint16_t)k); CHECK(l == 1 || l == 2); one += l == 1; }
+        CHECK(one > 350 && one < 650);
+    }
     {   // a boss: one health for all
         BossShare a, b;
         a.Begin(10000);          // player 1 has fought for a minute, player 0 comes in now

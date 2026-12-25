@@ -1975,6 +1975,16 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     const bool heardPeer = who >= 0 && NetCoopPlayer(who, &peer);
     const bool see = heardPeer && !turned && net::SamePlace(peer.zone, mine.zone);
     const bool ridingThis = g_ride.on && g_ride.who == who;  // York sits in this player's car
+    if (see && peer.paused && !peer.inCar) {
+        // His game stands: his last motion would be held at one frame, and the figure's own blending would tug at it. It stands and
+        // breathes instead until his next step.
+        peer.kind = 0;
+        peer.motion = peer.layerMotion = -1;
+        peer.motionFrame = -1.f;
+        peer.motionRate = 1.f;
+        peer.layerOn = peer.waistOn = false;
+        peer.carSpeed = 0.f;
+    }
     const int suitWanted = see ? (peer.suit == g_netSuitFailed ? 0 : peer.suit) : g_netSuitRow;
     if (suitWanted != g_netSuitRow && (!f.suitAt || GetTickCount() - f.suitAt > 5000)) {  // another suit: the figure is made again in it
         f.suitAt = GetTickCount() | 1u;
@@ -2414,6 +2424,17 @@ void PartnerTick(u8* player, u8* doll) {
     FigureApply(doll, want, false);
 }
 
+void NetPutYork(u8* player, const float pos[3], float yaw) {  // (the steps of RideEnd, for a York who walks)
+    for (int i = 0; i < 3; ++i) *(volatile float*)(player + 0x58 + 4 * i) = *(volatile float*)(player + 0x3B0 + 4 * i) = pos[i];
+    *(volatile float*)(player + 0x7C) = *(volatile float*)(player + 0x6C) = yaw;
+    ((PlayerFn)(uintptr_t)kPoseResetFn)(player);
+    ((PlayerFn)(uintptr_t)kToGroundFn)(player);
+    u8* cam = *(u8* volatile*)(uintptr_t)kCameraObjPtrVa;
+    if (cam && (uintptr_t)cam >= 0x10000) {
+        *(volatile float*)(cam + 0x70) = yaw;
+        *(volatile u32*)(cam + 0x11C) |= 4u;  // at once, not by degrees (536D33)
+    }
+}
 bool NetFreePlay() { return RideFreePlay(); }
 int NetBodies(float (*out)[3], int max) {
     if (!g_cfg.netBodies || NetMode() < kNetHost || !RideFreePlay()) return 0;  // (a scene moves York as it likes)

@@ -660,7 +660,9 @@ void NetChatFrame(void* device) {
     }
     bool mark = false;
     for (const Mark& k : g_marks) mark = mark || (now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f);
-    if (!visible && !g_open && !name && !mark && !otherCount && !panel && !race) return;
+    wchar_t skip[120];
+    const bool asks = !ui::IsOpen() && NetStorySkipLine(skip);
+    if (!visible && !g_open && !name && !mark && !otherCount && !panel && !race && !asks) return;
     if (!ui::OverlayBegin(device)) return;
     for (int i = 0; i < nameCount; ++i) {
         const float w = ui::PlainWidth(nameOf[i], 16, ui::kSemibold);
@@ -733,6 +735,11 @@ void NetChatFrame(void* device) {
                 first = false;
             }
         }
+    }
+    if (asks) {  // under the picture's top edge: the subtitles and the game's own prompts lie below
+        const float w = ui::PlainWidth(skip, 18, ui::kSemibold) + 40.f, x = ui::SnapWhole(640.f - w * 0.5f);
+        ui::FillRoundFramed(x, 40.f, w, 38.f, 8, 0xE0101216, 0x60FFFFFF, 1.f);
+        ui::DrawPlain(skip, x + 20.f, 49.f, 0xFFF2F4F7, 18, ui::kSemibold);
     }
     if (panel) PlayersPanel();
     else if (race) NetRaceDraw();

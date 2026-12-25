@@ -780,16 +780,27 @@ u32 YorkNow() {
     return ((u32(__attribute__((thiscall))*)(void*, u32))(uintptr_t)0x6C5FD0)(table, handle);
 }
 
+bool g_heldLast = false;  // the last state that went out was a held one
+// What the others see as the mark over his head: the mod's menu, the game's, or the storage box (opened by 64D810, closed by 4F50F8;
+// the camera asks for both bytes at 537270).
+// The card of an item he has just got (its window's handle at 1470F24) stops his game too.
+bool CardNow() { return *(volatile u32*)(uintptr_t)0x1470F24 != 0; }
+bool MenuNow() { return CardNow() || ui::IsOpen() || *(volatile u8*)(uintptr_t)kMenuOpenVa != 0 || *(volatile u8*)(uintptr_t)0x147693C != 0; }
+
 // The picture's frame: what came in is read also while the game's own update does not run (the pause, the menu).
 void NetPumpFrame() {
     if (g_sock == INVALID_SOCKET) return;
     Lock lock;
     const DWORD now = GetTickCount();
+    // Under a card, the pause or the storage nothing more comes from the game: that is told at once, or his figure would run on.
+    const bool stands = g_haveMine && (int)(now - g_lastGameSend) > 150 && (CardNow() || *(volatile u8*)(uintptr_t)kMenuOpenVa || *(volatile u8*)(uintptr_t)0x147693C);
+    if ((int)(now - g_lastGameSend) < 100) g_heldLast = false;
     // The game's own update does not run in the pause and under the menu, so no state goes out from there. Four times a second
     // the last one is sent again from here, marked "paused": the other game keeps the session and the figure stands. Before the
     // game's update has run at all in this session (joined from the menu, or a scene plays), a state that only says "here I
     // am" goes out instead: without it a game that joins from the F10 menu never reaches the server.
-    if (g_mode >= kNetHost && g_s.HaveTarget() && (!g_haveMine || (int)(now - g_lastGameSend) > 500) && (int)(NetClock() - g_lastSend) >= 250) {
+    if (g_mode >= kNetHost && g_s.HaveTarget() && (!g_haveMine || (int)(now - g_lastGameSend) > 500 || stands) && (int)(NetClock() - g_lastSend) >= (stands && !g_heldLast ? 60 : 250)) {
+        g_heldLast = true;
         NetPeerState held = g_mineLast;
         if (!g_haveMine) {
             net::NowhereYet(&held);
@@ -803,7 +814,7 @@ void NetPumpFrame() {
             }
         }
         held.paused = true;
-        held.menu = ui::IsOpen() || *(volatile u8*)(uintptr_t)kMenuOpenVa != 0;
+        held.menu = MenuNow();
         held.kind = held.inCar ? 3 : 0;
         SendState(now, held);
     }
@@ -847,15 +858,17 @@ const wchar_t* NetRecent(int i) {
 }
 
 // This York's state goes out (20 times a second at most) and what came in is read. Game thread, never waits.
-void NetCoopExchange(const NetPeerState& mine) {
-    const bool moved = g_mineZone[0] != mine.zone[0] || g_mineZone[1] != mine.zone[1] || g_mineZone[2] != mine.zone[2];
-    for (int i = 0; i < 3; ++i) g_mineZone[i] = mine.zone[i];
+void NetCoopExchange(const NetPeerState& given) {
+    const bool moved = g_mineZone[0] != given.zone[0] || g_mineZone[1] != given.zone[1] || g_mineZone[2] != given.zone[2];
+    for (int i = 0; i < 3; ++i) g_mineZone[i] = given.zone[i];
     if (g_mode == kNetOff) return;
     static int placesSaid = 0;
     if (moved && placesSaid < 30) {
         ++placesSaid;
-        Log("multiplayer: York's place is %u %u %u now, at %d %d %d", mine.zone[0], mine.zone[1], mine.zone[2], (int)mine.pos[0], (int)mine.pos[1], (int)mine.pos[2]);
+        Log("multiplayer: York's place is %u %u %u now, at %d %d %d", given.zone[0], given.zone[1], given.zone[2], (int)given.pos[0], (int)given.pos[1], (int)given.pos[2]);
     }
+    NetPeerState mine = given;
+    mine.menu = MenuNow();  // (the mod's menu does not stop the game in a session)
     Lock lock;
     const DWORD now = GetTickCount();  // read under the lock: a time taken before it could be older than what the other thread stored
     const u32 clock = NetClock();
@@ -970,7 +983,7 @@ bool NetInMenu(int who) {
     Lock lock;
     if (who < 0 || who >= kPlayers || g_mode < kNetHost || !Fresh(who, GetTickCount())) return false;
     const NetPeerState& s = g_s.View(who).last;
-    return s.paused && s.menu;
+    return s.menu;
 }
 int NetHealthOf(int who) {
     Lock lock;
@@ -1028,7 +1041,7 @@ int NetPlayers(NetPlayer* out, int max) {
         o.falls = line.falls;
         const NetPeerState& s = mine ? g_mineLast : g_s.View(n).last;
         o.paused = !mine && s.paused;
-        o.menu = o.paused && s.menu;
+        o.menu = !mine && s.menu;
         o.health = !mine || g_haveMine ? s.health : 0;
         o.inCar = (!mine || g_haveMine) && (s.inCar || s.passenger);
         o.here = mine || (g_mode != kNetMirror && net::SamePlace(s.zone, g_mineZone)) || g_mode == kNetMirror;

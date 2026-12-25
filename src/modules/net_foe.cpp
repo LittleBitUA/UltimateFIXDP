@@ -54,6 +54,7 @@ struct Led { u16 key; FoeWire w; DWORD at; } g_led[kNear];
 int g_ledCount = 0;
 u32 g_seq = 0;
 void* g_stepWas = nullptr;
+void* g_hitWas = nullptr;
 bool g_ready = false;
 int g_said = 0;
 u8* g_boss = nullptr;
@@ -77,10 +78,12 @@ float Root(float v) { __asm__("fsqrt" : "+t"(v)); return v; }
 
 int Kind(u8* npc) { return (signed char)((char(THISCALL*)(void*))(uintptr_t)(*(u32**)npc)[0xA4 / 4])(npc); }
 void SetState(u8* npc, int state, int step) { ((void(THISCALL*)(void*, int, int))(uintptr_t)(*(u32**)npc)[0xF4 / 4])(npc, state, step); }
-void Kill(u8* npc) {  // by another player's hand
+// `how` = the state and the step the other game began with (net::FoeFall), 0 = not known.
+void Kill(u8* npc, u16 how = 0) {  // by another player's hand
     NetHoldDrops(true);
     *(volatile short*)(npc + 0x66E) = 0;
     if (*(volatile u8*)(npc + 0x621) == 5) SetState(npc, 0xF, 0x32);  // (the one on the walls falls first)
+    else if (how) SetState(npc, how & 0xFF, how >> 8);
     else SetState(npc, 0x13, 0);
     NetHoldDrops(false);
 }
@@ -124,14 +127,14 @@ Known* Find(u8* npc, u16 key, DWORD now) {
     return spare;
 }
 
-void Tell(u8 kind, u16 key, u32 flags, u32 c) {
+void Tell(u8 kind, u16 key, u32 flags, u32 c, u16 angle = 0) {
     StoryMsg m = {};
     m.kind = kind;
     m.who = (u8)(NetMyNumber() < 0 ? 0 : NetMyNumber());
     m.a = key;
     m.b = (u32)Area() | (u32)Variant() << 8 | flags << 16;
     m.c = c;
-    m.d = (u32)NetStoryRun() << 16;
+    m.d = (u32)NetStoryRun() << 16 | angle;
     if (NetMode() == kNetHost)
         for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
     else NetStoryTell(0, m);
@@ -225,7 +228,18 @@ void MadeStep(u8 before, DWORD now) {
 }
 
 bool Reels(int state) { return state >= 0xF && state <= 0x13; }
-bool Grips(int state) { return state == 0xC || state == 0xD; }
+bool Grips(int state) { return net::FoeGrips(state); }
+
+// The game's own step. One who falls dead takes the motion his number says: the game would throw dice for it (499170, step 0).
+void RunStep(u8* npc, u16 key) {
+    const bool falls = g_others && *(volatile u8*)(npc + 0x618) == 0x13 && *(volatile u8*)(npc + 0x619) == 0;
+    ((void(THISCALL*)(void*))g_stepWas)(npc);
+    const int lies = *(volatile u8*)(npc + 0x619), want = net::FoeLies(key);
+    if (!falls || *(volatile u8*)(npc + 0x618) != 0x13 || (lies != 1 && lies != 2) || lies == want) return;
+    if (*(volatile u8*)(npc + 0x621) == 2 && (*(volatile u32*)(npc + 0x6A0) & 0x40000u)) return;  // (that one has a single way)
+    ((void(THISCALL*)(void*, int, float, int))(uintptr_t)0x478880)(npc, want == 1 ? 0x2800 : 0x2801, 0.f, 1);
+    *(volatile u8*)(npc + 0x619) = (u8)want;
+}
 
 // Another place, or this game's first: everything known of the last one is let go, whoever notices it first.
 void EnterPlace() {
@@ -340,6 +354,8 @@ void THISCALL StepHook(u8* npc) {
     volatile short* health = (volatile short*)(npc + 0x66E);
 
     const int state = *(volatile signed char*)(npc + 0x618);
+    // What a hit since the last step began, before its first step runs (it is another number after that).
+    const u16 began = !fresh && *health < k->health ? net::FoeFall(state, *(volatile u8*)(npc + 0x619)) : (u16)0;
     // (one that holds York falls when the grip is over: only the grip's own end lets York and the game's lock go, 498587)
     if (g_book.Dead(key) && *health > 0 && !k->dead && !Grips(state)) {
         k->dead = k->theirs = true;
@@ -351,7 +367,7 @@ void THISCALL StepHook(u8* npc) {
         }
         k->health = 0;
         Kill(npc);
-        return original(npc);
+        return RunStep(npc, key);
     }
 
     const bool held = (*(volatile u32*)(npc + 0x1C) & 6) != 0;  // a script has him
@@ -372,7 +388,7 @@ void THISCALL StepHook(u8* npc) {
     // +698h bit 10000h: he cannot be hit now (rising out of the ground, 4A0A68). Only his own states take it away again.
     const bool busy = (*(volatile u32*)(npc + 0x698) & 0x10000u) != 0;
     if (held || role != FoeBook::kFollow || *health <= 0 || Reels(state) || Grips(state) || busy || waits || theirWaits) {
-        original(npc);
+        RunStep(npc, key);
     } else {
         volatile u32* bits = (volatile u32*)(npc + 0x69C);
         const u32 thinks = *bits & 0x40u;  // (he would think in spite of the pause, 483081)
@@ -390,6 +406,7 @@ void THISCALL StepHook(u8* npc) {
     }
     // (what a barrel lit in another game takes from him is told from there)
     if (!fresh && *health > 0 && *health < k->health && NetBlastNear((const float*)(npc + 0x58))) *health = (short)k->health;
+    if (!fresh && k->health > 0 && *health < k->health && g_book.HoldsAnother(key, now)) *health = (short)k->health;  // (HitHook refuses the rest)
     // what he lost since the last look, by whatever hand of this game
     const int has = *health < 0 ? 0 : *health;
     const int after = *(volatile signed char*)(npc + 0x618);
@@ -404,7 +421,9 @@ void THISCALL StepHook(u8* npc) {
     k->waits = waitsNow;
     if (!fresh && has < k->health) {
         g_book.Loss(key, now);
-        Tell(kStFoeHit, key, Reels(after) && !Reels(k->state) ? 1u : 0u, (u32)(k->health - has));
+        const float turn = *(volatile float*)(npc + 0x744) * (65536.f / 6.28318531f);  // the way the blow went
+        Tell(kStFoeHit, key, (Reels(after) && !Reels(k->state) ? 1u : 0u) | (has <= 0 ? 2u : 0u), (u32)(k->health - has) | (u32)began << 16,
+             turn > -1.0e6f && turn < 1.0e6f ? (u16)(int)turn : (u16)0);
     }
     if (has <= 0 && !k->dead && !fresh && g_book.Dead(key)) k->dead = k->theirs = true;  // (another player was first: what he leaves lies there)
     if (has <= 0 && !k->dead && !fresh) {
@@ -416,6 +435,21 @@ void THISCALL StepHook(u8* npc) {
     k->health = has;
     k->state = after;
     if (role == FoeBook::kLead && has > 0 && !held) Lead(npc, key, now);
+}
+
+// May he be hit? (48DCF0, asked at the head of every hit before anything of it is done.)
+int THISCALL HitHook(u8* npc, const u8* hit) {
+    if (Active() && g_others) {
+        const DWORD now = GetTickCount();
+        for (const Known& k : g_known)
+            if (k.used && k.npc == npc && k.handle == *(volatile u32*)(npc + 0x3C) && now - k.seen < 500 && g_book.HoldsAnother(k.key, now)) {
+                static u16 told = 0xFFFF;
+                if (told != k.key && Say()) Log("enemies: number %u holds another player's York, he cannot be hit now", k.key);
+                told = k.key;
+                return 0;
+            }
+    }
+    return ((int(THISCALL*)(void*, const void*))g_hitWas)(npc, hit);
 }
 
 void Bosses() {
@@ -528,12 +562,17 @@ bool NetFoeTake(const StoryMsg& m) {
     }
     const int loss = (int)(m.c & 0x7FFF);
     if (!loss) return true;
+    const bool fell = (m.b >> 16 & 2) != 0;
+    const u16 how = net::FoeFall((int)(m.c >> 16 & 0xFF), (int)(m.c >> 24));
     g_book.Loss(m.a, now);
     for (Known& k : g_known) {
         if (!k.used || k.key != m.a || now - k.seen > 500 || k.health <= 0 || Object(k.handle) != k.npc) continue;
         volatile short* health = (volatile short*)(k.npc + 0x66E);
-        const int left = *health - loss;
+        const int left = fell ? 0 : *health - loss;
         const int state = *(volatile signed char*)(k.npc + 0x618);
+        if (Grips(state) && !fell) continue;  // (shot before that game knew that he holds this York: it does not count)
+        const bool plays = how && *(volatile u8*)(k.npc + 0x621) != 5 && !Grips(state);
+        if (plays) *(volatile float*)(k.npc + 0x744) = (float)(short)(u16)m.d * (6.28318531f / 65536.f);
         if (left <= 0 && Grips(state)) {
             *health = 1;
             k.health = 1;
@@ -542,12 +581,13 @@ bool NetFoeTake(const StoryMsg& m) {
             k.health = 0;
             k.dead = k.theirs = true;
             g_book.Died(m.a, now);
-            Kill(k.npc);
+            Kill(k.npc, plays ? how : (u16)0);
             if (Say()) Log("enemies: number %u falls by another player's hand", m.a);
         } else {
             *health = (short)left;
             k.health = left;
-            if ((m.b >> 16 & 1) && !Reels(state) && !Grips(state)) SetState(k.npc, 0xF, 0);
+            if (plays && (how & 0xFF) != 0x13) SetState(k.npc, how & 0xFF, how >> 8);
+            else if ((m.b >> 16 & 1) && !Reels(state) && !Grips(state)) SetState(k.npc, 0xF, 0);
         }
     }
     return true;
@@ -609,17 +649,26 @@ void InstallNetFoe() {
     NetFoeForget();
     static const struct { u32 va; u8 bytes[8]; } calls[] = {
         {0x480210, {0x80, 0xB9, 0x27, 0x06, 0x00, 0x00, 0x01, 0x75}}, {0x47A160, {0xD9, 0x44, 0x24, 0x04, 0x56, 0x51, 0xD9, 0x1C}}, {0x4A0740, {0x56, 0x8B, 0xF1, 0x66, 0x83, 0xBE, 0x6E, 0x06}},
-        {0x4AB200, {0x51, 0x8B, 0x4C, 0x24, 0x08, 0x0F, 0xBE, 0x41}}, {0x47C320, {0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x38, 0x00, 0x75}}};
-    bool ok = BytesMatch(kSiteFoeStep.va, kSiteFoeStep.bytes, kSiteFoeStep.len) && BytesMatch(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len);
+        {0x478880, {0x8B, 0x54, 0x24, 0x0C, 0xD9, 0x44, 0x24, 0x08}}, {0x4AB200, {0x51, 0x8B, 0x4C, 0x24, 0x08, 0x0F, 0xBE, 0x41}}, {0x47C320, {0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x38, 0x00, 0x75}}};
+    bool ok = BytesMatch(kSiteFoeStep.va, kSiteFoeStep.bytes, kSiteFoeStep.len) && BytesMatch(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len) &&
+              BytesMatch(kSiteFoeHit.va, kSiteFoeHit.bytes, kSiteFoeHit.len);
     for (const auto& c : calls) ok = ok && BytesMatch(c.va, c.bytes, 8);
-    u8* stub = ok ? AllocStub(16) : nullptr;
-    if (stub) {
-        const SiteDef& s = kSiteFoeStep;
+    const auto keep = [](const SiteDef& s) -> u8* {  // the bytes a jump takes the place of, and the way back behind them
+        u8* stub = AllocStub(16);
+        if (!stub) return nullptr;
         for (int i = 0; i < s.len; ++i) stub[i] = s.bytes[i];
         stub[s.len] = 0xE9;
         PutRel32(stub + s.len + 1, (u32)(uintptr_t)stub + s.len + 5, s.va + s.len);
+        return stub;
+    };
+    u8* stub = ok ? keep(kSiteFoeStep) : nullptr;
+    u8* hit = stub ? keep(kSiteFoeHit) : nullptr;
+    if (stub && hit) {
+        const SiteDef& s = kSiteFoeStep;
         g_stepWas = stub;
-        g_ready = PatchJump(s.va, s.bytes, s.len, (const void*)StepHook) && PatchCall(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len, (const void*)MakeHook);
+        g_hitWas = hit;
+        g_ready = PatchJump(s.va, s.bytes, s.len, (const void*)StepHook) && PatchCall(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len, (const void*)MakeHook) &&
+                  PatchJump(kSiteFoeHit.va, kSiteFoeHit.bytes, kSiteFoeHit.len, (const void*)HitHook);
     }
     Log("enemies: the shared story's enemies are %s%s", g_ready ? "ready" : "not ready, the game's code differs", g_ready && !g_cfg.netFoes ? " (switched off)" : "");
 }

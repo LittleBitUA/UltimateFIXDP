@@ -397,10 +397,44 @@ constexpr int kMaxObjectives = 16;
 // A race of the multiplayer takes the waypoint for its next point; null gives the player's own back as it was. Called every frame:
 // the place is written only when it is another one, so the waypoint key still takes it away.
 // `node` = the game's own objective object that stands there and shows its arrows now, -1 = none: the mod's arrows keep away then.
+namespace {
+bool lent = false, wasActive = false;
+float was[3], now[3];
+int wasArea = 0, wasFloor = 0, wasNode = -1;
+volatile unsigned g_mineSeq = 0;  // goes up each time this player sets the mark or takes it away
+}  // namespace
+bool WaypointGet(WaypointMark* out) {
+    if (!g_installed || !g_cfg.waypoint) return false;
+    if (lent) *out = {wasActive, wasArea, wasFloor, wasNode, {was[0], was[1], was[2]}};
+    else *out = {g_active, g_area, g_floor, g_objNode, {g_x, g_y, g_z}};
+    return true;
+}
+bool WaypointMine(WaypointMark* out) {
+    static unsigned told = 0;
+    if (told == g_mineSeq) return false;
+    told = g_mineSeq;
+    return WaypointGet(out);
+}
+void WaypointSet(const WaypointMark& w) {
+    if (!g_installed || !g_cfg.waypoint) return;
+    if (lent) {  // (a race has the mark now: his is there after it)
+        for (int i = 0; i < 3; ++i) was[i] = w.pos[i];
+        wasArea = w.area;
+        wasFloor = w.floor;
+        wasNode = w.node;
+        wasActive = w.on;
+        return;
+    }
+    g_active = false;
+    g_x = w.pos[0];
+    g_y = w.pos[1];
+    g_z = w.pos[2];
+    g_area = w.area;
+    g_floor = w.floor;
+    g_objNode = w.node;
+    g_active = w.on;
+}
 void WaypointLend(const float* place, int node) {
-    static bool lent = false, wasActive = false;
-    static float was[3], now[3];
-    static int wasArea = 0, wasFloor = 0, wasNode = -1;
     if (!place) {
         if (!lent) return;
         lent = false;
@@ -456,6 +490,7 @@ bool WaypointToObjective() {
     RememberArea();
     g_objNode = o.node;
     g_active = true;
+    ++g_mineSeq;
     Log("waypoint: set on the game's objective %d of %d (map point type %d, node %d) at %d %d, %d yards away (area %d)", pick + 1, n,
         o.type, o.node, (int)g_x, (int)g_z, (int)(Sqrt(o.distance2) * kYardsPerUnit), g_area);
     return true;
@@ -688,6 +723,7 @@ void WaypointFrame(void* dev) {
         return;
     }
     if (!press) return;
+    if (mapOpen || inWorld || shift) ++g_mineSeq;
     if (shift) {
         g_active = false;
         Log("waypoint: removed");

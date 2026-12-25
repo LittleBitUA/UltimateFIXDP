@@ -78,6 +78,8 @@ public:
         int count, known;  // known = how many of the values that come next are here already (the start was told again)
         PlayValue value[kValues];
         bool used[kValues];
+        uint32_t ahead[4];  // (a mirror's) commands this player answered before the leader's word for them came
+        int aheads;
     };
 
     void Bind(const Game& g, int me) {
@@ -241,6 +243,12 @@ public:
             --r->known;
         } else {
             Keep(r, {m.b, m.c, m.d & 0x7FFFFFFFu, (m.d >> 31) != 0});
+            for (int i = 0; i < r->aheads; ++i)
+                if (r->ahead[i] == m.b) {
+                    r->used[r->count - 1] = true;
+                    r->ahead[i] = r->ahead[--r->aheads];
+                    break;
+                }
         }
         return true;
     }
@@ -410,6 +418,10 @@ public:
             }
         return r.ended || r.part < r.skipTo || r.part < r.aloneTo ? kNever : kWait;
     }
+    // This player pressed the button a scene waits for, before its leader did: the leader's word for that command is old when it comes.
+    void AnswerAhead(int run, uint32_t mark) {
+        if (run >= 0 && run_[run].phase == kRunning && run_[run].aheads < 4) run_[run].ahead[run_[run].aheads++] = mark;
+    }
     uint32_t Missed() const { return missed_; }
 
 private:
@@ -482,7 +494,7 @@ private:
         r->id = -1;
         r->since = now;
         r->endedAt = 0;
-        r->count = r->known = 0;
+        r->count = r->known = r->aheads = 0;
     }
     Run* Room() {
         for (Run& r : run_)
@@ -534,6 +546,156 @@ private:
     Run run_[kRuns];
     Part part_[kPeople];
     Past past_[8];
+};
+
+// Does York fall out of the world? He was put beside another player, or a scene moved him, to where his game has no ground yet. A fall
+// is told from a slope, stairs or a ladder by its speed: his own feet do not take him down so fast. Fed once an update with his place;
+// true = he must be caught.
+class FallWatch {
+public:
+    static constexpr float kDrop = 50.f, kFast = 45.f, kJump = 600.f;  // units (ten to a metre), units a second
+    static constexpr uint32_t kLookMs = 100, kGapMs = 400, kStandMs = 500;
+    void Clear() { on_ = have_ = false; }
+    bool Look(const float at[3], uint32_t now) {
+        if (!(at[1] > -1.0e6f && at[1] < 1.0e6f)) { on_ = false; return false; }
+        const uint32_t since = now - last_;
+        const bool put = on_ && y_ - at[1] > kJump * (float)(since + 16u) / 1000.f;  // (a script or a door put him lower)
+        if (!on_ || since > kGapMs || put || at[1] > y_ + 0.5f) {
+            on_ = true;
+            top_ = from_ = at[1];
+            fromAt_ = stands_ = now;
+        }
+        const float moved = at[1] - y_;
+        if (moved > 0.05f || moved < -0.05f) stands_ = now;
+        y_ = at[1];
+        last_ = now;
+        if (now - fromAt_ >= kLookMs) {
+            if ((from_ - at[1]) * 1000.f < kFast * (float)(now - fromAt_)) top_ = at[1];
+            from_ = at[1];
+            fromAt_ = now;
+        }
+        if (now - stands_ >= kStandMs) {
+            have_ = true;
+            for (int i = 0; i < 3; ++i) good_[i] = at[i];
+        }
+        return top_ - at[1] > kDrop;
+    }
+    const float* Good() const { return have_ ? good_ : nullptr; }  // where he last stood for half a second
+    void Caught() { on_ = false; }
+
+private:
+    bool on_ = false, have_ = false;
+    float top_ = 0, y_ = 0, from_ = 0, good_[3] = {};
+    uint32_t last_ = 0, fromAt_ = 0, stands_ = 0;
+};
+
+// Events that begin with the script's own "only once" (command 05) and have been on this screen. Two Yorks at one place, or a start
+// told late, would bring such a one again before its flag has gone through the story: it does not begin a second time.
+class OnceBook {
+public:
+    static constexpr int kKept = 32;
+    static constexpr uint32_t kKeepMs = 300000;
+    void Clear() { for (One& o : one_) o.at = 0; }
+    void Began(uint16_t dsb, uint16_t ev, uint32_t now) {
+        One* to = &one_[0];
+        for (One& o : one_) {
+            if (o.at && o.dsb == dsb && o.ev == ev) { to = &o; break; }
+            if (!o.at) { if (to->at) to = &o; }
+            else if (to->at && (int32_t)(o.at - to->at) < 0) to = &o;
+        }
+        to->dsb = dsb;
+        to->ev = ev;
+        to->at = now ? now : 1u;
+    }
+    bool Was(uint16_t dsb, uint16_t ev, uint32_t now) const {
+        for (const One& o : one_)
+            if (o.at && o.dsb == dsb && o.ev == ev && now - o.at < kKeepMs) return true;
+        return false;
+    }
+
+private:
+    struct One { uint16_t dsb = 0, ev = 0; uint32_t at = 0; };
+    One one_[kKept];
+};
+
+// A scene is skipped when everybody who sees it wants that. Every game asks here each time the game asks for its skip button; a wish
+// goes to the others and is counted for ten seconds. Who is not at this scene (another place, his film is over, he sits in a loading
+// screen) is not waited for, but for that the first moments of a scene are not enough: `grace`.
+class SkipVote {
+public:
+    static constexpr int kPeople = 4;
+    static constexpr uint32_t kWishMs = 10000, kHereMs = 2500, kPassMs = 3000, kGapMs = 1500, kTellMs = 700;
+    enum Wish : uint8_t { kNo = 0, kYes = 1, kPassed = 2 };
+
+    void Clear() { *this = SkipVote(); }
+    void Heard(int who, uint32_t key, uint32_t wish, uint32_t now) {
+        if (who < 0 || who >= kPeople || wish > kPassed) return;
+        other_[who] = {key, now, (uint8_t)wish, true};
+    }
+    // Is the scene `key` on this screen skipped now? `pressed` = this player's button has just gone down; `others` = the other players
+    // of this story, as bits.
+    bool Ask(uint32_t key, bool pressed, uint8_t others, uint32_t grace, uint32_t now) {
+        if (!on_ || key != key_ || now - asked_ > kGapMs || (passed_ && now - passedAt_ > kPassMs)) {
+            if (!on_ || key != key_ || now - asked_ > kGapMs) since_ = now;
+            on_ = true;
+            key_ = key;
+            wish_ = passed_ = false;
+        }
+        asked_ = now;
+        others_ = others;
+        if (pressed) {
+            wish_ = true;
+            wishAt_ = now;
+        } else if (wish_ && now - wishAt_ > kWishMs) {
+            wish_ = false;
+        }
+        bool missing = false;
+        here_ = agreed_ = 0;
+        for (int n = 0; n < kPeople; ++n) {
+            if (!(others >> n & 1)) continue;
+            const Other& o = other_[n];
+            if (!o.on || o.key != key || now - o.at > kHereMs) {
+                missing = missing || now - since_ < grace;
+                continue;
+            }
+            if (o.wish == kPassed && !passed_) Pass(now);  // (he counted everybody already)
+            here_ |= (uint8_t)(1u << n);
+            if (o.wish) agreed_ |= (uint8_t)(1u << n);
+        }
+        if (!passed_ && wish_ && !missing && agreed_ == here_) Pass(now);
+        return passed_;
+    }
+    // Something to say to the others now?
+    bool Tell(uint32_t now, uint32_t* key, uint8_t* wish) {
+        if (!on_ || now - asked_ > 500) return false;
+        const uint8_t w = passed_ ? kPassed : wish_ ? kYes : kNo;
+        if (told_ && toldKey_ == key_ && toldWish_ == w && now - toldAt_ < kTellMs) return false;
+        told_ = true;
+        toldKey_ = key_;
+        toldWish_ = w;
+        toldAt_ = now;
+        *key = key_;
+        *wish = w;
+        return true;
+    }
+    // For the line on the screen: false = nobody has asked for a skip here.
+    bool Shown(uint32_t now, bool* mine, uint8_t* here, uint8_t* agreed) const {
+        if (!on_ || now - asked_ > 400 || passed_ || !(wish_ || agreed_) || !others_) return false;
+        *mine = wish_;
+        *here = here_;
+        *agreed = agreed_;
+        return true;
+    }
+
+private:
+    struct Other { uint32_t key, at; uint8_t wish; bool on; } other_[kPeople] = {};
+    uint32_t key_ = 0, since_ = 0, asked_ = 0, wishAt_ = 0, passedAt_ = 0, toldKey_ = 0, toldAt_ = 0;
+    uint8_t toldWish_ = 0, here_ = 0, agreed_ = 0, others_ = 0;
+    bool on_ = false, wish_ = false, passed_ = false, told_ = false;
+    void Pass(uint32_t now) {
+        passed_ = true;
+        passedAt_ = now;
+    }
 };
 
 }  // namespace net

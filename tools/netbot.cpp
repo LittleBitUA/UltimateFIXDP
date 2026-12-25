@@ -202,7 +202,7 @@ struct Bot {
         if (host && story)
             for (int n = 1; n < kMaxPlayers; ++n) {
                 if (!session.StoryWith(n)) toldMode[n] = false;
-                else if (!toldMode[n]) toldMode[n] = session.TellStory(n, Rec(kMode, 0, 1));
+                else if (!toldMode[n]) toldMode[n] = session.TellStory(n, Rec(kMode, 0, 4));
             }
         StoryMsg m;
         int from = 0;

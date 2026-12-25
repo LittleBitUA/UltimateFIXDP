@@ -53,7 +53,11 @@ Every event of the story is a DSB script started by one function, `FUN_0070E300`
 - A place's own script (event 30001, started by `FUN_00446AF0` at every arrival) begins its scenes with the command `0Bh`, which runs another script inside the same process, so `FUN_0070E300` never hears of them. The opening scene of a new game is one of these. The mod looks at that command in such scripts (and at its condition, `FUN_007239A0`) and shares the scene by itself; the rest of the place's script stays each game's own. The event a save or a retry goes on with (`00446F12`, `00447012`) is shared too: the server holds it for up to nine seconds, until the others are told the beginning.
 - A game that comes into the story while a scene runs is told the start, what was decided so far and whether the scene was skipped. The same telling repairs a link that broke. A start that is known already is not begun twice.
 - Answers, timed buttons and random numbers are the leader's. `FUN_00447B50` runs every command of a script; when a mirror comes to a command whose result the leader decided, it waits for that value and takes it. A command is known by its place in the script: the interpreter (`FUN_00722B70`) copies each header to the same spot on the stack (`FUN_00448C20`), so the pointer a command gets says nothing.
-- Pages of a talk turn when the leader turns them; a player whose leader is at another page already, or who has waited eight seconds, turns his own. A scene is skipped for everybody when any player skips it: whoever does not lead asks the leader (`kStSkipAsk`), the leader's game skips and tells the others. The request names the part he sees, so it cannot skip the next one. If the leader does not answer within a second, the next press skips that part in this one game, and the mirror waits for nothing more in it. The word of a skip counts after the word of the end too: a short script ends in the same update it is skipped in, and both arrive together.
+- Pages of a talk turn when the leader turns them; a player whose leader is at another page already, or who has waited eight seconds, turns his own. A scene or a film is skipped only when **everybody who sees it** wants that (`net::SkipVote`): a press is a wish that counts for ten seconds and is told with the number of the scene and its part, a line at the top says who is waited for, and players elsewhere are not asked. The word of a skip counts after the word of the end too: a short script ends in the same update it is skipped in, and both arrive together.
+- A command that waits for one button ("start profiling", command `10h` with its time without end) is answered by whoever presses first, for all.
+- York is put where the scene begins **before** its script starts, with the camera, and the script waits 0.4 s: a script that sets no camera of its own keeps the one it began with (`FUN_00537270`). If there is no ground under him in this game he is held there for six seconds and then goes back; the scene then only gives its state. A York who falls through the ground at any time in the story (more than five metres, faster than 45 units a second: `net::FallWatch`) is put beside another player or where he last stood.
+- An event whose script begins with "only once" (command `05h`) and that has been on this screen does not begin again for five minutes, whoever starts it (`net::OnceBook`).
+- What one player reads by himself (a look at a thing, a word in passing) is shown to the others near him as text; an item one player got is shown to all by the game's own card or line.
 - If the leader leaves or says nothing for long, the mirror decides for itself. Nothing waits for ever.
 - The same event begun in two games at once is led by the lower number.
 - Scripts the game asks for only once, such as what follows an enemy's death (`0049973B`), are begun after another player's scene instead of being refused.
@@ -182,6 +186,10 @@ A set with four pictures (`77DB14`, the picture at `+45Ch`) and a knob (`7787FC`
 - For two of the bosses the stage of the fight is worked out from the share that is left (`FUN_0068D280`, `FUN_006981D0`), and others compare it with fixed bounds, so common health gives a common stage. What a boss does (`boss+698h`, his own table of states; the motion through his method `+88h`) and where he stands is each game's own, because every state looks at that game's York.
 - Many enemies are made with the place and lie hidden until a York walks into their zone (message `277Eh`, `FUN_0049F090`). Every game asks only its own York, so one player had an enemy the other did not see. Now whoever's York wakes him first says so (kind 54) and he comes out in every game.
 
+**One who holds a York.** While the game that leads an enemy has him in states `Ch` or `Dh` (the grip), the other games refuse every hit on him: `FUN_0048DCF0`, which the hit handler asks first, answers no. Before that, a shot from the side made him reel or die in one game while he went on gripping in the other. A blow that was already on its way does not count either, unless it was the last one: he then falls when the grip is over.
+
+**The same fall.** A hit is told with the state and the step it began (`net::FoeFall`: reeling, thrown back, knocked down, falling dead) and the way it went (`+744h`), and the others begin the same one. The game throws dice for one of two ways to fall dead (`FUN_00499170`, motions `2800h` and `2801h`); in the story the number of the enemy decides, so the body lies the same way and fades at the same time. (By reading, not yet seen in the game.)
+
 ## 7. Rules of the mode
 
 No damage between players. A blow that would kill knocks York down instead: he gets up with 35 % of his health and is safe for three seconds. Some grips and timed buttons can still end in a Game Over; a guest who tries again comes back beside the server's York, and when the server's player tries again, everybody goes back with him. Races, `/go`, `/all`, `/switch` and friendly fire are off, because they would pull the story apart.
@@ -190,9 +198,13 @@ No damage between players. A blow that would kill knocks York down instead: he g
 
 The title is one function (`FUN_00642640`) with a state number. The mod adds the entry in the free place of its second row and a page behind it, drawn with the game's letters and moved through with the game's buttons and sounds. If the code of the title or of the scripts differs from 1.01b, the entry does not appear and nothing is hooked.
 
+The guests see what the server's player does there: his cursor, a new game, the difficulty he looks at, the save he chooses.
+
 ## 9. What goes over the wire
 
 Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, and datagrams of enemies ten times a second. A field is named by its row in the mod's own list, a script by its number in the game's own list, a place by its area. There is no text, path, address or code, and a number outside its bounds is refused and counted. The server writes whose record it is, so nobody can speak for another player.
+
+Records added with channel 4: `58` a wish to skip, `59` a text that is read, `60` an item somebody got, `61` what the server's player does in the title, `62` the button a scene waits for, `63` the mark of F7. A text is told as the number of the message and its line, never as letters.
 
 ## 10. What is not shared
 
@@ -201,6 +213,7 @@ Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, a
 - Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
 - A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
 - Where a boss stands and which blow he is in.
+- The voice of a text another player reads, and a mark set on the game's map before that map is closed.
 - Fishing, shops and most small games are played by one player; their results (items, money, flags) are common.
 
 ## 11. How it was tested

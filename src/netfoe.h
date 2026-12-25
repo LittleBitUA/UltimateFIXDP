@@ -22,6 +22,16 @@ inline bool Made(uint16_t key) { return key >= 0x8000u && key != 0xFFFFu; }
 inline uint16_t MadeKey(int player, uint32_t serial) { const uint16_t k = (uint16_t)(0x8000u | (uint32_t)(player & 3) << 12 | (serial & 0xFFFu)); return k; }
 enum FoeFlag : uint8_t { kFoeDead = 1, kFoeWaits = 2 };  // waits = he lies in wait for a York and has not come out yet
 
+// His states (+618h). A hit of another player begins the same one here, not merely "he reels": thrown back, knocked down and falling dead
+// look different and take different times, and the body lies and fades from there. Only these beginnings are taken from the wire.
+inline bool FoeGrips(int state) { return state == 0xC || state == 0xD; }
+inline uint16_t FoeFall(int state, int step) {
+    const bool ok = state == 0xF ? step == 0 || step == 10 || step == 20 : state == 0x10 ? step == 10 || step == 20 : state == 0x13 && step == 0;
+    return ok ? (uint16_t)(state | step << 8) : (uint16_t)0;
+}
+// The game throws dice for one of two ways to fall dead; the number of the enemy decides instead, the same in every game.
+inline int FoeLies(uint16_t key) { return 1 + ((key ^ key >> 1 ^ key >> 4) & 1); }
+
 struct FoeWire {
     uint16_t key;
     uint8_t epoch, to;      // `to` = the player the lead is offered to, FFh nobody
@@ -188,6 +198,11 @@ public:
         return f && f->up;
     }
     const Foe* At(uint16_t key) const { return Find(key); }
+    // He holds the York of the game that leads him: no blow of another player counts until that is over.
+    bool HoldsAnother(uint16_t key, uint32_t now) const {
+        const Foe* f = Find(key);
+        return f && f->heard && f->leader != me_ && f->leader < 4 && now - f->heardAt < kFoeSilentMs && FoeGrips(f->last.state);
+    }
     const Foe& Nth(int i) const { return foe_[i]; }  // (0..kFoesMax-1, used or not)
     // Health was lost here or somebody told of a loss: what the leader says of it is old for a moment.
     void Loss(uint16_t key, uint32_t now) {
