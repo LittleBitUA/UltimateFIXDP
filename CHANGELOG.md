@@ -2,8 +2,20 @@
 
 The two newest versions are in the [README](README.md). The Releases page keeps only the newest version; the source of every version is under its tag.
 
-## What's new in 0.8.10 to 0.8.40
+## What's new in 0.8.10 to 0.8.41
 
+- 0.8.41: **It was a pre-release, only for testing.** Everything new is in the multiplayer; without a session the game works as in 0.8.40.
+- 0.8.41: **Co-op: play the whole story together** (_experimental, switched off_). The server's player starts a new game or loads a save, and the others go over into the same game. Switch it on for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. While it is off, there is neither the menu entry nor any code hook of it.
+- 0.8.41: **"Online" in the game's main menu**: start a server or join one, in the game's own style and with the game's own buttons.
+- 0.8.41: **Shared by everybody**: cutscenes, talks, answers, quests, chapters, items, money, time, weather, doors and locks, things picked up or broken, enemies and their health. Suit, health, hunger and the weapon in the hand are each player's own. Players cannot hurt each other.
+- 0.8.41: **Skipping**: any player can skip a scene, a film or the profiling, and it ends for everybody, part by part.
+- 0.8.41: **Saving**: only the server's player saves, a guest's game never writes `dp.sav`. **Copy `savedata\dp.sav` before the first try.**
+- 0.8.41: **You see more of the others**: in any session their torch and a mark over the name of who is in the menu, and players stop each other instead of walking through. In the co-op also how they pick up, look at things and talk; `/come` brings you to another player.
+- 0.8.41: **A second game window** for trying it alone (_experimental_): one computer, two games, the pad in the first and the keyboard in the second. **F10 → Multiplayer**, once the co-op is on.
+- 0.8.41: **One place is gone from `/go`**, because it gives the story away.
+- 0.8.41: **Seen in the game**: two windows on one computer, the opening and the first forest scenes, talks in step, York stopped by another figure, a bot's hits on enemies. **Not yet**: skipping for all, doors that open for everybody, gestures, the torch, the menu mark, common ambushes and weather; the rest of the story; a game between two computers.
+- 0.8.41: **Known gaps**: opened cupboards and moved crates show to the others on the next visit; the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, his health is common.
+- 0.8.41: **Every player needs the same version.** Please send `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
 - 0.8.40: **The game is no longer saved during the multiplayer** (_the multiplayer is still being tested_). A telephone, a bed and the end of a chapter do not open the save screen in a session, and the file `dp.sav` stays as it was. Before, a state the story does not expect could get into your only save.
 - 0.8.40: **After the session** you can save again. If the multiplayer took you to another place, changed the time or the hero, or put your car on the grid of a race, load a save from the main menu first.
 - 0.8.40: **Save before you start or join a server**: nothing that happens in a session gets into the save.

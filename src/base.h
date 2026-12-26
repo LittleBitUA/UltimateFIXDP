@@ -16,7 +16,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
-constexpr const char* kVersion = "0.8.42";
+constexpr const char* kVersion = "1.0.0";
 
 // The mod's own panels over the game: where each one is, its size and how dense its background is ("Place of the panels").
 enum PanelId { kPanelStart, kPanelNotice, kPanelFps, kPanelStats, kPanelCount };

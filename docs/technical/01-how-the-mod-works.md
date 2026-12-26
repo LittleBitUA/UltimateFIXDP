@@ -473,7 +473,7 @@ The DLL itself does nothing inside the launcher process: `Startup()` returns at 
 
 ## 16. The F10 panel: layout table and interface languages
 
-Release 0.8.0 replaced the flat list of pages with a panel of sections and tabs: a home page with ready presets, a "Basic / All" switch, a search (Ctrl+F), one line of description under every setting, and tools (photo mode, free camera, quest editor) that open as windows of their own. The new panel, the language list and the mod library were confirmed in the game by the project owner. Two pieces of its construction matter to anyone who adds a setting.
+Release 0.8.0 replaced the flat list of pages with a panel of sections and tabs: a home page with ready presets, a "Basic / All" switch, a search (Ctrl+F), one line of description under every setting, and tools (photo mode, free camera, quest editor) that open as windows of their own. The new panel, the language list and the mod library were confirmed in the game by the project owner. Release 1.0.0 drew it anew over the whole screen: sections across the top, tabs under them, the list at the left and the description at the right, with the Fira fonts and pictures from `UltimateFix\fonts` and `UltimateFix\menu` (without those folders it falls back to a Windows font and plain tiles). Two pieces of its construction matter to anyone who adds a setting.
 
 ### The layout table
 
@@ -488,11 +488,11 @@ struct Place {
 };
 ```
 
-`PageId` lists the tabs in screen order: the home page; four tabs of Graphics (screen, sharpness, light and shadows, colour and style); four of Controls; four of Game and world (gameplay, map and marker, distance, experimental); Mods; Tools with the cheats, multiplayer and guide pages under it; five of System (fixes, saves, diagnostics, panel, about); and the language list. The order of the lines is the order of the rows on the screen.
+`PageId` lists the tabs in screen order: the home page; four tabs of Graphics (screen, sharpness, light and shadows, colour and style); four of Controls; four of Game and world (gameplay, map and marker, distance, experimental); two of Mods; five of Multiplayer (lobby, servers, places, races, try it alone); Tools with the cheats and guide pages; and System (fixes, saves, diagnostics, panel, language, about). The order of the lines is the order of the rows on the screen.
 
 `tools/check_layout.py`, run by `make test`, reads both files and fails on a setting without a line, a line that names no setting, a setting placed twice, or two settings with one label. Adding a setting therefore means adding its `Item` and its line; forgetting the second stops the tests.
 
-The home page suggests one of three graphics presets from the name of the video card and the width of the monitor (`src/recommend.h`, host-tested): integrated graphics get the light one, recent cards the quality one at up to 1920 pixels of width and the balanced one above, an unrecognised card gets no suggestion. Nothing changes until the player presses Apply.
+The row "Graphics quality" suggests one of three graphics presets from the name of the video card and the width of the monitor (`src/recommend.h`, host-tested): integrated graphics get the light one, recent cards the quality one at up to 1920 pixels of width and the balanced one above, an unrecognised card gets no suggestion. Nothing changes until the player applies the choice.
 
 ### Interface languages
 

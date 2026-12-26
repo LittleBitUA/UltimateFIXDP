@@ -32,9 +32,10 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 0.8.40.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>**0.8.41 is a pre-release for testing**: co-op, the whole story together, switched off until you switch it on.
-> <br>Newest: the experimental co-op, the whole story played together by up to four players, now being tested — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 1.0.0.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: the F10 menu drawn anew, more settings without a restart, and a save of its own for the experimental co-op — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+
+<img src="docs/screenshots/f10-home.jpg" alt="The new F10 menu"/>
 
 ### Features
 
@@ -50,7 +51,7 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 #### Picture
 
 - 🖥️ **Real output resolution** — the picture and the HUD at your monitor's resolution instead of 1280×720, borderless window, no DPI blur
-- ✨ **Graphics** — supersampling 1×–3×, horizon-based ambient occlusion (HBAO), SMAA and FXAA, adaptive sharpening (AMD RCAS), wet reflections, 16× anisotropic filtering, sharper shadows, longer draw distance (doors of buildings no longer missing from across the street)
+- ✨ **Graphics** — supersampling 1×–4×, horizon-based ambient occlusion (HBAO), SMAA and FXAA, adaptive sharpening (AMD RCAS), wet reflections, 16× anisotropic filtering, sharper shadows, longer draw distance (doors of buildings no longer missing from across the street)
 - 📺 **Xbox 360 look** — the console's colour grading and TV gamma on top of the PC picture, and (experimental) the console's depth of field and soft focus
 - 🌫️ **No more flickering far textures** — the game's camera wasted depth precision; far roads, roofs and decals no longer fight each other
 - 💨 **The prologue's smoke is smoke again** — a dark smoke with grey wisps as on the console instead of a solid black blob (with a texture found by Darkanioid1997)
@@ -84,7 +85,7 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 - 🧰 **Cheats** — money, time of day, weather, ammunition, god mode, York flies (F3)
 - 👥 **Play as** another of the game's own playable characters, with its model and motions, in free play
 - 🚗 **Spawner** — any of the game's 16 cars by name in front of York; any item by number and name
-- 🤝 **Co-op: the whole story together** (_a test in the pre-release 0.8.41, off by default_) — common cutscenes, talks, quests, items and enemies; how it works: [11-co-op-story.md](docs/technical/11-co-op-story.md)
+- 🤝 **Co-op: the whole story together** (_experimental, off by default_) — common cutscenes, talks, quests, items and enemies, a save file of its own; how it works: [11-co-op-story.md](docs/technical/11-co-op-story.md)
 - 🌐 **Multiplayer for up to four** (_experimental_) — your own server or joining by address; every other player is a York of their own with a name, weapon, shots and car; rides together, fights, races, chat and commands on T
 - 🎮 **A partner on the gamepad** (_experimental_) — a first try at local co-op: a second character walks by the gamepad while York keeps the keyboard and mouse
 
@@ -99,9 +100,9 @@ No installer: press **F10** in game and everything is there. The mod also gives 
 - 🔒 **Only game files** — a mod archive is checked when it is opened and when it is installed; programs and scripts are refused
 - 🖼️ **The texture mod "Fix" by Darkanioid1997 comes with the mod** — the prologue's smoke texture and Greenvale signs from the Xbox 360 version, switched on by itself
 - 🔄 **Updates itself** — a new version is offered on the start card; F9 downloads it, replaces the files and restarts the game
-- 🎛️ **Settings panel** — F10: sections with tabs, a start page with ready presets, "Basic / All settings", a search (Ctrl+F) and a description under every row; works from a gamepad too
+- 🎛️ **Settings panel** — F10, over the whole screen: eight sections with tabs, "Basic / All / Changed", a search (Ctrl+F) and a description beside every setting; most graphics settings change at once; works from a gamepad too
 - 🧪 **Experimental tab** — what came out of comparing the game's code with the Xbox 360 build or out of players' reports and nobody has checked in the game yet (tip time, sun shadow distance, item effects by time, the car rows and more), off by default
-- 📊 **Tools** — an FPS panel in the corner you choose, frame statistics panel, built-in profiler, crash dumps and a readable log for support
+- 📊 **Tools** — an FPS panel and a frame statistics panel, placed and sized as you like, built-in profiler, crash dumps and a readable log for support
 - 🇺🇦🇬🇧 **Interface languages** — Ukrainian and English come with the mod and are switched in the menu; every text is in a file in `UltimateFix\lang`, so anyone can add a language ([how](lang/README.md))
 
 ### Engine fixes (RE-based)
@@ -208,6 +209,23 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**1.0.0**
+
+- **A new F10 menu** over the whole screen: eight sections at the top, their tabs below, settings at the left, the description of the chosen one at the right. A "Basic / All / Changed" switch, search on **Ctrl+F**, pictures on the tiles. Mouse, keyboard and gamepad.
+- **More settings without a restart**: 3D resolution (now up to 4×), shadows, blur and seven more fixes. "Graphics quality" sets everything in one row. A restart is still needed for the output resolution, the map, sound, the co-op and a few protective fixes.
+- **A new start card**: settings, photo mode and mods in one click, until the game's world has loaded.
+- **Panels where you want them**: "System → Panel → Place of the panels" moves the start card, the notices, the FPS counter and the frame statistics, and changes their size and background. The frame statistics have three looks: in detail, in short, only the graph.
+- **The menu's keys have changed**: Q / E for the section, Tab for the tab, Del for the default, F1 for the whole description. On a gamepad LB / RB for the section, LT / RT for the tab, X for the default, Y for the search.
+- **The co-op has a save of its own**, `savedata\dp_coop.sav` (_the co-op is experimental and off by default_). A shared game no longer changes your `dp.sav`. To go on together from where you are, choose "Go on together from my own save".
+- **Story events wait for everybody**: nothing begins until all have come, and you see who is awaited. `/start` in the chat begins the event at once.
+- **A scene is skipped only when everybody agrees.** Before, one player was enough.
+- **More is shared**: items received, the texts of things looked at with their voice, F7 marks, what is done in the main menu, the place and actions of bosses, the bodies of enemies. An enemy who holds one player cannot be hurt by another.
+- **After the first game of two players** these are dealt with: falling out of the map inside buildings, a red barrier that could not be passed, the likely cause of a crash at the wardrobe, enemies turned the wrong way. The chat opens during scenes too.
+- **Checked in the game**: the new menu. Two players on two computers tried the co-op on an earlier test build: joining, common scenes and skipping worked. **Not checked yet**: the co-op changes made after that game (its own save, waiting events, bosses and the rest), and changing settings without a restart everywhere in the game.
+- **Known gaps of the co-op**: shops, fishing and minigames are played by one player, with a common result; the town's people make their small movements in each game by themselves; some scenes still carry every player to them; of the first boss only the health is common.
+- **Every co-op player needs 1.0.0**: the shared story does not start with an older version. To switch it on: **F10 → Game and world → Experimental → "Co-op: play the story together"**, then restart the game.
+- **Something wrong?** Open an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues) with `UltimateFix\ufx.log`, for the co-op from every player, and the `.dmp` file if the game crashed.
+
 **0.8.42**
 
 - **Co-op: play the whole story together, now in an ordinary release** (_experimental, switched off_). It first came in the test version 0.8.41. The server's player starts a new game or loads a save, and the others go over into the same game: cutscenes, talks, quests, items, money, time, weather and enemies are shared.
@@ -223,24 +241,22 @@ port with the Xbox 360 original:
 - **Every player needs 0.8.42**: the co-op does not start with an older version. Only the server's player saves. **Copy `savedata\dp.sav` before the first try.**
 - **Please test the co-op**, above all as two players on two computers. Tell us in an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues) what worked and what did not, with `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
 
-**0.8.41 (a test version)**
-
-- **It was a pre-release, only for testing.** Everything new is in the multiplayer; without a session the game works as in 0.8.40.
-- **Co-op: play the whole story together** (_experimental, switched off_). The server's player starts a new game or loads a save, and the others go over into the same game. Switch it on for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. While it is off, there is neither the menu entry nor any code hook of it.
-- **"Online" in the game's main menu**: start a server or join one, in the game's own style and with the game's own buttons.
-- **Shared by everybody**: cutscenes, talks, answers, quests, chapters, items, money, time, weather, doors and locks, things picked up or broken, enemies and their health. Suit, health, hunger and the weapon in the hand are each player's own. Players cannot hurt each other.
-- **Skipping**: any player can skip a scene, a film or the profiling, and it ends for everybody, part by part.
-- **Saving**: only the server's player saves, a guest's game never writes `dp.sav`. **Copy `savedata\dp.sav` before the first try.**
-- **You see more of the others**: in any session their torch and a mark over the name of who is in the menu, and players stop each other instead of walking through. In the co-op also how they pick up, look at things and talk; `/come` brings you to another player.
-- **A second game window** for trying it alone (_experimental_): one computer, two games, the pad in the first and the keyboard in the second. **F10 → Multiplayer**, once the co-op is on.
-- **One place is gone from `/go`**, because it gives the story away.
-- **Seen in the game**: two windows on one computer, the opening and the first forest scenes, talks in step, York stopped by another figure, a bot's hits on enemies. **Not yet**: skipping for all, doors that open for everybody, gestures, the torch, the menu mark, common ambushes and weather; the rest of the story; a game between two computers.
-- **Known gaps**: opened cupboards and moved crates show to the others on the next visit; the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, his health is common.
-- **Every player needs the same version.** Please send `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
-
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
 ### Screenshots
+
+_The new F10 menu, section by section:_
+
+<table>
+<tr>
+<td><img src="docs/screenshots/f10-graphics.jpg" alt="Graphics section"/><br>Graphics: the quality in one row</td>
+<td><img src="docs/screenshots/f10-controls.jpg" alt="Controls section, DualSense tab"/><br>Controls: DualSense and its triggers</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/f10-mods.jpg" alt="Mods section"/><br>Mods: order, pictures, switches</td>
+<td><img src="docs/screenshots/f10-multiplayer.jpg" alt="Multiplayer section, the lobby"/><br>Multiplayer: the lobby for four</td>
+</tr>
+</table>
 
 <img src="docs/screenshots/multiplayer.jpg" alt="Multiplayer: York and a second player's figure"/>
 
@@ -249,17 +265,6 @@ _Multiplayer, in testing: York with a revolver and a stand-in player with a name
 <img src="docs/screenshots/multiplayer-diner.jpg" alt="Multiplayer: two players in the diner"/>
 
 _The same inside a building: `/go` and `/all` bring the players to the diner._
-
-<table>
-<tr>
-<td><img src="docs/screenshots/menu-controls.jpg" alt="Controls page"/></td>
-<td><img src="docs/screenshots/menu-world.jpg" alt="Game and world page"/></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/menu-fixes.jpg" alt="Fixes page"/></td>
-<td><img src="docs/screenshots/menu-about.jpg" alt="About page"/></td>
-</tr>
-</table>
 
 ### The second game: UltimateFIXDP2
 
@@ -290,6 +295,7 @@ The code is our own (MIT). The ideas, facts and addresses came from earlier comm
 | **[CrashFix](https://github.com/Behelit09/DeadlyPremonition-CrashFix)** · **[MapFix](https://github.com/Behelit09/Deadly-Premonition-The-Director-s-Cut-MapFix)** · **[FreeCam](https://github.com/Behelit09/DeadlyPremonition-FreeCam)** | Behelit09 | Navigation crash, the full map, free camera |
 | **[DPRecomp](https://github.com/LittleBitUA/DPRecomp)** | «Little Bit» | Our Xbox 360 recompilation: the reference the PC port is compared with |
 | **[Kenney Input Prompts](https://kenney.nl/assets/input-prompts)** | Kenney | Gamepad button icons (CC0) |
+| **[Fira Sans](https://github.com/mozilla/Fira)** | Mozilla, Carrois | The typeface of the F10 menu (SIL Open Font License) |
 | **Fix** (texture mod, shipped with the mod) | Darkanioid1997 | The smoke texture of the prologue and the Greenvale signs, from the Xbox 360 version; the finding that the PC port uses a black texture for the smoke |
 | **[AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR)** | AMD | The RCAS formula of the adaptive sharpening, written in our own HLSL (MIT) |
 
@@ -367,7 +373,8 @@ If the menu does not open, `UltimateFix/ufx.log` in the game's folder says what 
 | Key | Action |
 |---|---|
 | **F10** | Settings menu |
-| **View + Menu** (DualSense: **Create + Options**) | Settings menu on a gamepad: the D-pad or left stick moves, A / Cross picks, B / Circle closes, LB / RB the section, LT / RT a screen of rows, Y / Triangle the default, R3 the whole description, X / Square a mod's folder on the Mods page, elsewhere the restart while settings wait for one, L3 held on the photo mode page the picture without the menu (`[Menu] PadControl`) |
+| **In the menu** | **Q / E** the section, **Tab** the tab, arrows and **Enter** change a setting, **Del** its default, **Ctrl+F** search, **V** before / after, **F1** the whole description, **R** the restart while settings wait for one, **Esc** back to the game |
+| **View + Menu** (DualSense: **Create + Options**) | Settings menu on a gamepad: the D-pad or left stick moves, A / Cross picks, B / Circle closes, LB / RB the section, LT / RT the tab, X / Square the default (on the Mods page the mod's folder), Y / Triangle search, R3 the whole description, L3 before / after (`[Menu] PadControl`) |
 | **F7** | Set a waypoint (on the pause map or in the world) · **Shift+F7** removes it · **Ctrl+F7** to the game's objective |
 | **Shift+S** | Quick turn (on a pad: the Xbox 360 combination) |
 | **F6** | Photo mode |
@@ -377,7 +384,7 @@ If the menu does not open, `UltimateFix/ufx.log` in the game's folder says what 
 
 ### Making a mod
 
-A mod is a folder in `UltimateFix\mods\` (next to `DP.exe`). F10 → Mods lists every mod with its picture, name, version and author; the selected one gets a card with the picture at 350×350 (at 1080p), what the mod brings and its whole description. What a mod folder can hold:
+A mod is a folder in `UltimateFix\mods\` (next to `DP.exe`). F10 → Mods lists every mod with its picture, name, version and author; the selected one gets a card with its picture as a band across the top and its description. What a mod folder can hold:
 
 | File or folder | What it is |
 |---|---|
@@ -399,7 +406,7 @@ A mod is a folder in `UltimateFix\mods\` (next to `DP.exe`). F10 → Mods lists 
    Description: The whole game in Ukrainian.\nMenus, letters and subtitles included.
    ```
    For a longer text with paragraphs, put it in `description.txt` instead (it wins over `Description:`; up to 1023 characters).
-4. Restart the game: the mods are read at start. F10 → Mods shows the picture in the list and at 350×350 in the card (at 1080p; smaller on a smaller window). The log says `mods: <folder>: cover cover.png found`.
+4. Restart the game: the mods are read at start. F10 → Mods shows the picture as a square in the list and its middle as a band in the card. The log says `mods: <folder>: cover cover.png found`.
 
 None of these files is ever taken for a game file. For example:
 
@@ -439,9 +446,10 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 0.8.40.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>**0.8.41 — попередній випуск для перевірки**: кооператив, уся історія разом, вимкнений, доки ви його не ввімкнете.
-> <br>Найновіше: експериментальний кооператив, уся історія разом до чотирьох гравців, який зараз тестуємо — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 1.0.0.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: нове меню F10, більше налаштувань без перезапуску й окреме збереження для експериментального кооперативу — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+
+<img src="docs/screenshots/f10-home.jpg" alt="Нове меню F10"/>
 
 ### Можливості
 
@@ -457,7 +465,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 #### Картинка
 
 - 🖥️ **Справжня вихідна роздільність** — картинка й HUD у роздільності монітора, а не 1280×720, вікно без рамки, без розмиття від масштабування Windows
-- ✨ **Графіка** — суперсемплінг 1×–3×, затінення по горизонту (HBAO), SMAA і FXAA, адаптивна різкість (AMD RCAS), мокрі відбиття, анізотропна фільтрація 16×, чіткіші тіні, більша дальність промальовування (двері будівель більше не зникають через дорогу)
+- ✨ **Графіка** — суперсемплінг 1×–4×, затінення по горизонту (HBAO), SMAA і FXAA, адаптивна різкість (AMD RCAS), мокрі відбиття, анізотропна фільтрація 16×, чіткіші тіні, більша дальність промальовування (двері будівель більше не зникають через дорогу)
 - 📺 **Вигляд Xbox 360** — кольорокорекція й гамма телевізора консолі поверх картинки PC, а також (експериментально) консольні глибина різкості й м'який фокус
 - 🌫️ **Далекі текстури більше не блимають** — камера гри марнувала точність глибини; далекі дороги, дахи й написи більше не «перебивають» одне одного
 - 💨 **Дим у пролозі знову дим** — темний дим із сірими пасмами, як на консолі, замість суцільної чорної плями (з текстурою, яку знайшов Darkanioid1997)
@@ -491,7 +499,7 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - 🧰 **Читкоди** — гроші, час доби, погода, набої, невразливість, політ Йорка (F3)
 - 👥 **Грати за** іншого персонажа, за якого гра сама дає грати, з його моделлю й анімаціями, у вільній грі
 - 🚗 **Спавнер** — будь-яка з 16 машин гри за назвою перед Йорком; будь-який предмет за номером і назвою
-- 🤝 **Кооператив: уся історія разом** (_тест у попередньому випуску 0.8.41, типово вимкнено_) — спільні заставки, розмови, завдання, предмети й вороги; як це працює: [11-co-op-story.md](docs/technical/11-co-op-story.md)
+- 🤝 **Кооператив: уся історія разом** (_експериментально, типово вимкнено_) — спільні заставки, розмови, завдання, предмети й вороги, окремий файл збереження; як це працює: [11-co-op-story.md](docs/technical/11-co-op-story.md)
 - 🌐 **Мультиплеєр до чотирьох гравців** (_експериментально_) — свій сервер або підключення за адресою; кожен інший гравець — окремий Йорк з ім'ям, зброєю, пострілами й машиною; спільні поїздки, бої, перегони, чат і команди на T
 - 🎮 **Напарник із ґеймпада** (_експериментально_) — перша проба локального кооперативу: другий персонаж ходить за ґеймпадом, а Йорк лишається на клавіатурі й миші
 
@@ -506,9 +514,9 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - 🔒 **Лише файли гри** — архів мода перевіряється під час відкриття і під час встановлення; програми й скрипти відхиляються
 - 🖼️ **Текстурний мод «Fix» від Darkanioid1997 іде разом із модом** — текстура диму прологу й вивіски Greenvale з версії для Xbox 360, вмикається сам
 - 🔄 **Оновлюється сам** — нову версію мод пропонує на стартовій плашці; F9 завантажує її, замінює файли й перезапускає гру
-- 🎛️ **Панель налаштувань** — F10: розділи з вкладками, стартова сторінка з готовими пресетами, «Основні / Усі налаштування», пошук (Ctrl+F) й опис під кожним рядком; працює і з ґеймпада
+- 🎛️ **Панель налаштувань** — F10, на весь екран: вісім розділів із вкладками, «Основне / Усе / Змінені», пошук (Ctrl+F) й опис поруч із кожним налаштуванням; більшість налаштувань графіки діє одразу; працює і з ґеймпада
 - 🧪 **Вкладка «Експериментальне»** — те, що дало порівняння коду гри з версією для Xbox 360 або звіти гравців і чого в грі ще ніхто не перевірив (час підказок, дальність тіней сонця, дія предметів за часом, рядки машини та інше), типово вимкнене
-- 📊 **Інструменти** — панель FPS у вибраному куті, панель статистики кадрів, вбудований профайлер, дампи крашів і зрозумілий журнал для підтримки
+- 📊 **Інструменти** — панель FPS і панель статистики кадру з власним місцем і розміром, вбудований профайлер, дампи крашів і зрозумілий журнал для підтримки
 - 🇺🇦🇬🇧 **Мови інтерфейсу** — українська та англійська йдуть із модом і перемикаються в меню; кожен текст лежить у файлі в `UltimateFix\lang`, тож мову може додати будь-хто ([як](lang/README.md))
 
 ### Виправлення рушія (на основі reverse engineering)
@@ -613,6 +621,23 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**1.0.0**
+
+- **Нове меню F10** на весь екран: вісім розділів угорі, вкладки під ними, налаштування ліворуч, опис вибраного праворуч. Перемикач «Основне / Усе / Змінені», пошук на **Ctrl+F**, картинки на плитках. Миша, клавіатура й ґеймпад.
+- **Більше налаштувань без перезапуску**: роздільність 3D (тепер до 4×), тіні, розмиття й ще сім виправлень. «Якість графіки» міняє все одним рядком. Перезапуск і далі потрібен для вихідної роздільності, мапи, звуку, кооперативу й кількох захисних виправлень.
+- **Нова стартова картка**: налаштування, фоторежим і моди одним клацанням, доки не завантажено світ гри.
+- **Панелі там, де вам зручно**: «Система → Панель → Розташування панелей» пересуває стартову картку, сповіщення, лічильник FPS і статистику кадру та міняє їхній розмір і тло. Статистика кадру має три вигляди: докладно, коротко, лише графік.
+- **Клавіші меню змінилися**: Q / E — розділ, Tab — вкладка, Del — типове значення, F1 — увесь опис. На ґеймпаді LB / RB — розділ, LT / RT — вкладка, X — типове значення, Y — пошук.
+- **Кооператив має власне збереження**, `savedata\dp_coop.sav` (_кооператив експериментальний і типово вимкнений_). Спільна гра більше не змінює ваш `dp.sav`. Щоб піти вдвох далі зі свого місця, виберіть «Продовжити разом із мого збереження».
+- **Події сюжету чекають на всіх**: ніщо не починається, доки не підійдуть усі, і видно, на кого чекаємо. `/start` у чаті починає подію одразу.
+- **Пропуск сцени лише за згодою всіх.** Раніше досить було одного гравця.
+- **Спільного побільшало**: отримані предмети, тексти огляду з голосом, мітки F7, дії в головному меню, місце й дії босів, тіла ворогів. Ворога, який схопив одного гравця, інший поранити не може.
+- **Після першої гри двох гравців** прибрано падіння за мапу в будівлях, непрохідний червоний бар'єр, ймовірну причину вильоту біля шафи з костюмами й неправильно повернутих ворогів. Чат відкривається і в сценах.
+- **Що перевірено в грі**: нове меню. Кооператив двоє гравців на двох комп'ютерах пробували на ранішій тестовій збірці: з'єднання, спільні сцени й пропуск працювали. **Ще не перевірено**: зміни кооперативу, зроблені після тієї гри (окреме збереження, очікування подій, боси та решта), і зміна налаштувань без перезапуску в усіх місцях гри.
+- **Відомі межі кооперативу**: магазини, риболовлю й мініігри грає хтось один, а результат спільний; дрібні рухи мешканців у кожного свої; деякі сцени й далі переносять до себе всіх гравців; у першого боса спільне лише здоров'я.
+- **Усім гравцям кооперативу потрібна 1.0.0**: зі старішою версією спільна історія не почнеться. Увімкнути: **F10 → Гра і світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру.
+- **Щось не так?** Напишіть у [звернення](https://github.com/LittleBitUA/UltimateFIXDP/issues) і додайте `UltimateFix\ufx.log`, для кооперативу від кожного гравця, та файл `.dmp`, якщо гра вилетіла.
+
 **0.8.42**
 
 - **Кооператив: пройти всю історію разом, тепер у звичайному випуску** (_експериментально, вимкнено_). Він з'явився в тестовій 0.8.41. Гравець сервера починає нову гру або завантажує збереження, решта переходить у ту саму гру: заставки, розмови, завдання, предмети, гроші, час, погода й вороги спільні.
@@ -628,20 +653,22 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Усім гравцям потрібна 0.8.42**: зі старішою версією кооператив не почнеться. Зберігає лише гравець сервера. **Перед першою спробою зробіть копію `savedata\dp.sav`.**
 - **Просимо тестувати кооператив**, найбільше вдвох на двох комп'ютерах. Напишіть у [звернення](https://github.com/LittleBitUA/UltimateFIXDP/issues), що спрацювало, а що ні, і додайте `UltimateFix\ufx.log` від кожного гравця (друге вікно пише `ufx2.log`).
 
-**0.8.41 (тестова)**
+Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
-- **Це був попередній випуск, лише для перевірки.** Усе нове — у мультиплеєрі; без сеансу гра працює, як у 0.8.40.
-- **Кооператив: пройти всю історію разом** (_експериментально, вимкнено_). Гравець сервера починає нову гру або завантажує збереження, решта переходить у ту саму гру. Увімкніть у кожного гравця: **F10 → Світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру. Поки вимкнено, немає ні пункту меню, ні жодного перехоплення коду цього режиму.
-- **«Онлайн» у головному меню гри**: створити сервер або приєднатися, у стилі самої гри та її кнопками.
-- **Спільне для всіх**: заставки, розмови, відповіді, завдання, розділи, предмети, гроші, час, погода, двері й замки, підібрані й розбиті речі, вороги та їхнє здоров'я. Костюм, здоров'я, голод і зброя в руках у кожного свої. Шкодити одне одному не можна.
-- **Пропуск**: заставку, ролик чи профілювання пропускає будь-хто, і вони закінчуються в усіх, частина за частиною.
-- **Збереження**: зберігає лише гравець сервера, гра гостя ніколи не пише `dp.sav`. **Перед першою спробою зробіть копію `savedata\dp.sav`.**
-- **Інших видно краще**: у будь-якому сеансі їхній ліхтарик і значок над тим, хто в меню, а гравці спиняють одне одного, а не проходять наскрізь. У кооперативі ще й те, як вони підбирають, оглядають і говорять; `/come` переносить вас до іншого гравця.
-- **Друге вікно гри**, щоб спробувати самому (_експериментально_): один комп'ютер, дві гри, ґеймпад у першій, клавіатура в другій. **F10 → Мультиплеєр**, коли кооператив увімкнено.
-- **Одну локацію прибрано з `/go`**, бо вона видає сюжет.
-- **Побачено в грі**: два вікна на одному комп'ютері, початок і перші лісові сцени, узгоджені розмови, Йорка спиняє інша фігура, бот шкодить ворогам. **Ще ні**: пропуск для всіх, двері, що відчиняються в усіх, жести, ліхтарик, значок меню, спільні засідки й погода; решта історії; гра між двома комп'ютерами.
-- **Відомі межі**: відчинені шафи й пересунуті ящики інші бачать після повторного входу; дрібні рухи мешканців у кожній грі свої; бос у кожного стоїть в іншому місці, здоров'я в нього спільне.
-- **Усім гравцям потрібна та сама версія.** Просимо `UltimateFix\ufx.log` від кожного гравця (друге вікно пише `ufx2.log`).
+### Знімки
+
+_Нове меню F10 за розділами:_
+
+<table>
+<tr>
+<td><img src="docs/screenshots/f10-graphics.jpg" alt="Розділ «Графіка»"/><br>Графіка: якість одним рядком</td>
+<td><img src="docs/screenshots/f10-controls.jpg" alt="Розділ «Керування», вкладка DualSense"/><br>Керування: DualSense і його триґери</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/f10-mods.jpg" alt="Розділ «Моди»"/><br>Моди: порядок, картинки, перемикачі</td>
+<td><img src="docs/screenshots/f10-multiplayer.jpg" alt="Розділ «Мультиплеєр», лобі"/><br>Мультиплеєр: лобі на чотирьох</td>
+</tr>
+</table>
 
 <img src="docs/screenshots/multiplayer.jpg" alt="Мультиплеєр: Йорк і фігура другого гравця"/>
 
@@ -650,8 +677,6 @@ _Мультиплеєр, тестуємо: Йорк із револьвером 
 <img src="docs/screenshots/multiplayer-diner.jpg" alt="Мультиплеєр: двоє гравців у закусочній"/>
 
 _Те саме в приміщенні: `/go` і `/all` приводять гравців до закусочної._
-
-Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
 ### Друга частина: UltimateFIXDP2
 
@@ -682,6 +707,7 @@ _Те саме в приміщенні: `/go` і `/all` приводять гр�
 | **[CrashFix](https://github.com/Behelit09/DeadlyPremonition-CrashFix)** · **[MapFix](https://github.com/Behelit09/Deadly-Premonition-The-Director-s-Cut-MapFix)** · **[FreeCam](https://github.com/Behelit09/DeadlyPremonition-FreeCam)** | Behelit09 | Виліт навігації, повна мапа, вільна камера |
 | **[DPRecomp](https://github.com/LittleBitUA/DPRecomp)** | «Little Bit» | Наша рекомпіляція версії для Xbox 360: еталон, з яким порівнюємо PC-порт |
 | **[Kenney Input Prompts](https://kenney.nl/assets/input-prompts)** | Kenney | Іконки кнопок ґеймпада (CC0) |
+| **[Fira Sans](https://github.com/mozilla/Fira)** | Mozilla, Carrois | Шрифт меню F10 (ліцензія SIL Open Font License) |
 | **Fix** (текстурний мод, іде разом із модом) | Darkanioid1997 | Текстура диму прологу й вивіски Greenvale з версії для Xbox 360; знахідка, що комп'ютерна версія малює дим чорною текстурою |
 | **[AMD FidelityFX FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR)** | AMD | Формула RCAS для адаптивної різкості, переписана нашим власним HLSL (MIT) |
 
@@ -759,7 +785,8 @@ _Те саме в приміщенні: `/go` і `/all` приводять гр�
 | Клавіша | Дія |
 |---|---|
 | **F10** | Меню налаштувань |
-| **View + Menu** (DualSense: **Create + Options**) | Меню налаштувань на ґеймпаді: хрестовина або лівий стік ходять, A / хрестик вибирає, B / коло закриває, LB / RB розділ, LT / RT на екран рядків, Y / трикутник типове, R3 увесь опис, X / квадрат теку мода на сторінці «Моди», затиснутий L3 на сторінці фоторежиму кадр без меню (`[Menu] PadControl`) |
+| **У меню** | **Q / E** розділ, **Tab** вкладка, стрілки й **Enter** міняють налаштування, **Del** типове значення, **Ctrl+F** пошук, **V** до / після, **F1** увесь опис, **R** перезапуск, коли на нього чекають налаштування, **Esc** назад у гру |
+| **View + Menu** (DualSense: **Create + Options**) | Меню налаштувань на ґеймпаді: хрестовина або лівий стік ходять, A / хрестик вибирає, B / коло закриває, LB / RB розділ, LT / RT вкладка, X / квадрат типове значення (на сторінці «Моди» тека мода), Y / трикутник пошук, R3 увесь опис, L3 до / після (`[Menu] PadControl`) |
 | **F7** | Поставити мітку (на мапі паузи або у світі) · **Shift+F7** прибирає · **Ctrl+F7** на ціль гри |
 | **Shift+S** | Швидкий розворот (на ґеймпаді: комбінація Xbox 360) |
 | **F6** | Фоторежим |
@@ -769,7 +796,7 @@ _Те саме в приміщенні: `/go` і `/all` приводять гр�
 
 ### Як зробити мод
 
-Мод — це тека в `UltimateFix\mods\` (поруч із `DP.exe`). F10 → Моди показує кожен мод із картинкою, назвою, версією й автором; вибраний мод отримує картку з картинкою 350×350 (на 1080p), тим, що він несе, і повним описом. Що може лежати в теці мода:
+Мод — це тека в `UltimateFix\mods\` (поруч із `DP.exe`). F10 → Моди показує кожен мод із картинкою, назвою, версією й автором; вибраний мод отримує картку з картинкою смугою вгорі й описом. Що може лежати в теці мода:
 
 | Файл або тека | Що це |
 |---|---|
@@ -791,7 +818,7 @@ _Те саме в приміщенні: `/go` і `/all` приводять гр�
    Опис: Уся гра українською.\nМеню, листи й субтитри теж.
    ```
    Довший текст з абзацами покладіть в `опис.txt` або `description.txt` (він важливіший за `Опис:`; до 1023 символів).
-4. Перезапустіть гру: моди читаються на старті. F10 → Моди покаже картинку в списку і 350×350 у картці (на 1080p; на меншому вікні менше). У журналі буде `mods: <тека>: cover cover.png found`.
+4. Перезапустіть гру: моди читаються на старті. F10 → Моди покаже картинку квадратом у списку, а її середину смугою в картці. У журналі буде `mods: <тека>: cover cover.png found`.
 
 Жоден із цих файлів не вважається файлом гри. Наприклад:
 
