@@ -2660,7 +2660,7 @@ int main() {
                 h.light = bits & 1;
                 h.tilt = sky * 40 - 100;
                 h.floor = (sky * 5 + 3) & 15;
-                h.busy = (sky + 1) & 15;
+                h.busy = (sky + 1 + bits * 3) & 15;
                 h.menu = bits & 2;
                 h.paused = bits & 4;
                 h.skyForced = bits & 8;
@@ -2673,6 +2673,11 @@ int main() {
                 CHECK(back.sky == known && back.skyForced == (known && h.skyForced) && !back.inCar && !back.passenger);
             }
         {   // what an angler holds up, and his line
+            NetPeerState drives = At(1.f, 1.f), back = {};
+            drives.inCar = true;
+            drives.busy = kBusyLine;  // (a car's place is no water)
+            FromWire(Sent(drives, 1, 1000), &back);
+            CHECK(back.inCar && !back.busy);
             CHECK(BusyOfCatch(0x75, 0) == 4 && BusyOfCatch(0x77, 5) == 6 && BusyOfCatch(0, 2) == 7 && BusyOfCatch(0, 7) == 12 && !BusyOfCatch(0, 1) && !BusyOfCatch(0, 8) && !BusyOfCatch(0x78, 0));
             for (int b = -2; b < 20; ++b) CHECK((CatchOf(b) != nullptr) == (b >= 4 && b <= 12) && BusyKind(b) == (b >= 4 && b <= 13 ? kBusyFishing : b));
             CHECK(CatchOf(BusyOfCatch(0, 2))->model == 0xEC9 && CatchOf(BusyOfCatch(0, 7))->model == 0xEC5 && CatchOf(BusyOfCatch(0x76, 0))->textures == 0xDA5);
