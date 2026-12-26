@@ -41,7 +41,7 @@ struct FoeWire {
     uint16_t motion;        // the number of his motion, 0 = not known
     uint16_t frame;         // sixteenths
     int16_t health;
-    uint8_t state, flags, rate, spare;  // rate: thirty-seconds
+    uint8_t state, flags, rate, step;  // rate: thirty-seconds; step: of a boss's state
     int16_t turn[4];
 };
 static_assert(sizeof(FoeWire) == 36, "the wire format of an enemy");
@@ -119,6 +119,75 @@ public:
 
 private:
     uint32_t began_ = 0, told_ = 0, struck_ = 0;
+};
+
+// Where a boss stands and what he does. One game leads him, chosen like the leader of any enemy (FoeBook, under a key no file uses);
+// the others stand theirs in the same place and begin the same states. A boss that holds a York, falls or goes over to the next part
+// of the fight is about his own game, so only the states in `begins` are ever taken from another one.
+struct BossKind {
+    uint32_t vtable, begin;   // his class, and its own function that begins a state
+    uint32_t begins;          // the states that may be begun from outside, as bits
+    bool motion;              // that function takes a motion too (-1 = its own)
+};
+constexpr BossKind kBossKinds[] = {
+    {0x782974, 0x67B750, 0x0AE1FFu, true},  {0x782ABC, 0x681210, 0x0AE1FFu, true},  {0x783094, 0x687200, 0x0AE1FFu, true},
+    {0x783144, 0x68D1B0, 0x0007FFu, false}, {0x783264, 0x6934D0, 0x00047Bu, false}, {0x78334C, 0x6980B0, 0x00007Fu, false},
+};
+constexpr int kBossKindCount = 6;
+constexpr uint8_t kBossSteps = 12;
+inline uint16_t BossKey(int kind, uint32_t part) { return (uint16_t)(0x7F00u | (uint32_t)kind << 4 | (part & 0xFu)); }
+inline bool IsBossKey(uint16_t key) { return (key & 0xFF00u) == 0x7F00u; }
+inline bool BossBegins(const BossKind& k, uint32_t state) { return state < 32 && (k.begins >> state & 1); }
+
+// What a game that does not lead does about his state. His own head goes on thinking (that is what keeps his blows, sparks and sounds
+// whole), so he may choose something else for a moment; he is put right when the leader, asked later than that, still says otherwise.
+class BossFollow {
+public:
+    enum Do { kNothing, kBegin, kForward };  // kForward: the next step of the state he is in
+    static constexpr uint32_t kGraceMs = 250, kAgainMs = 200, kBehindMs = 300;
+    void Clear() { *this = BossFollow(); }
+    // `heardAt` = when the leader's word came. *state = what to begin.
+    Do Look(const BossKind& k, uint32_t mine, uint32_t step, uint32_t told, uint32_t toldStep, uint32_t heardAt, uint32_t now, uint32_t* state) {
+        if (!known_ || mine != mine_) {
+            mine_ = mine;
+            changedAt_ = now;
+            behind_ = false;
+        }
+        const bool news = !known_ || told != told_;
+        told_ = told;
+        known_ = true;
+        if (!BossBegins(k, mine)) return kNothing;           // (he is at something of this game's own)
+        const uint32_t want = BossBegins(k, told) ? told : 0;  // (the leader's is at something of that game's own: this one waits)
+        if (want != mine) {
+            behind_ = false;
+            if (news) owed_ = true;
+            if (!owed_ && (int32_t)(heardAt - changedAt_) < (int32_t)kGraceMs) return kNothing;
+            if (asked_ && now - askedAt_ < kAgainMs) return kNothing;
+            asked_ = true;
+            askedAt_ = now;
+            *state = want;
+            return kBegin;
+        }
+        owed_ = false;
+        // He waits here for something the leader's has already met (York is near that one, not this one).
+        if (want != told || toldStep <= step || toldStep > kBossSteps) {
+            behind_ = false;
+            return kNothing;
+        }
+        if (!behind_ || step != behindStep_) {
+            behind_ = true;
+            behindStep_ = step;
+            behindAt_ = now;
+            return kNothing;
+        }
+        if (now - behindAt_ < kBehindMs) return kNothing;
+        behind_ = false;
+        return kForward;
+    }
+
+private:
+    uint32_t mine_ = 0, told_ = 0, changedAt_ = 0, askedAt_ = 0, behindAt_ = 0, behindStep_ = 0;
+    bool known_ = false, owed_ = false, asked_ = false, behind_ = false;
 };
 
 class FoeBook {

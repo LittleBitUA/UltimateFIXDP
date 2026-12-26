@@ -175,7 +175,7 @@ struct Bot {
         Foe* best = nullptr;
         float least = strikesGun ? 250.f : 15.f;
         for (Foe& f : foes) {
-            if (!f.at || now - f.at > 1500 || (f.w.flags & kFoeDead) || f.w.health <= 0 || f.area != mine.zone[0] || f.variant != mine.zone[1]) continue;
+            if (!f.at || now - f.at > 1500 || (f.w.flags & kFoeDead) || f.w.health <= 0 || IsBossKey(f.w.key) || f.area != mine.zone[0] || f.variant != mine.zone[1]) continue;
             const float x = f.w.pos[0] - mine.pos[0], z = f.w.pos[2] - mine.pos[2], d = sqrtf(x * x + z * z);
             const float along = d > 0.1f ? (x * sinf(mine.yaw) + z * cosf(mine.yaw)) / d : 1.f;
             if (d >= least || along < (strikesGun ? 0.94f : 0.3f) || fabsf(f.w.pos[1] - mine.pos[1]) > 30.f) continue;

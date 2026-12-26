@@ -1833,6 +1833,32 @@ void ReadsStep(DWORD now) {
     toldLine = line;
     toldAt = now;
 }
+// ... and hear it, from where he stands. The voice of a text is a file with the text's own number (46A430), and bit 8000h of the text
+// says that it has one. The number came over the wire: a text this game has not got is not asked for.
+void ReadsHear() {
+    static struct { u16 id; int voice; } on[net::kMaxPlayers];  // voice: the game's handle + 1, 0 = none
+    const u8* msg = *(const u8* volatile*)(uintptr_t)0xBDA000;
+    const u8* texts = msg ? *(const u8* volatile*)(msg + 0x44) : nullptr;
+    const u32 zone = (Zone(0) & 0xFF) | (Zone(1) & 0xFF) << 8 | (Zone(2) & 0xFF) << 16;
+    const DWORD now = GetTickCount();
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        const Reads& r = g_reads[n];
+        const bool reads = r.at && now - r.at <= 5000 && r.zone == zone && n != NetMyNumber() && texts && FreePlay() && !WindowOpen() && MirrorScene() < 0 && OwnScene() < 0;
+        const u16 id = reads ? r.id : (u16)0;
+        if (id == on[n].id) continue;
+        void* sounds = ((void*(__cdecl*)())(uintptr_t)0x4183D0)();
+        if (on[n].voice) ((void(THISCALL*)(void*, int, int))(uintptr_t)0x46B0E0)(sounds, on[n].voice - 1, 0);
+        on[n] = {id, 0};
+        NetPeerState s;
+        if (!id || id >= *(const u32*)(texts + 8) || !NetCoopPlayer(n, &s)) continue;
+        const u32 at = *(const u32*)(texts + 12 + 4 * id);
+        if (!at || !(*(const u16*)(texts + at + 4) & 0x8000u)) continue;
+        const float from[3] = {s.pos[0], s.pos[1] + 15.f, s.pos[2]};
+        const int voice = ((int(THISCALL*)(void*, int, const float*, int, int))(uintptr_t)0x46B050)(sounds, id, from, 0, 0);
+        on[n].voice = voice == -1 ? 0 : voice + 1;
+        if (Say()) Log("story: the voice of text %u, which player %d reads, %s", id, n, voice == -1 ? "is not to be had here" : "is heard from where he stands");
+    }
+}
 DWORD g_lineAt = 0;  // when the game drew the line about a skip itself
 typedef void(__cdecl* WindowFn)(void* task, u32 what);
 WindowFn g_windowWas = nullptr;
@@ -2282,6 +2308,7 @@ void After() {
     if (!g_on || !g_live || !InPlay()) return;
     const DWORD now = GetTickCount();
     ReadsStep(now);
+    ReadsHear();
     for (int i = 0; i < StoryPlay::kRuns; ++i) {  // the leader skipped his scene
         const StoryPlay::Run& r = g_play.At(i);
         if (r.phase != StoryPlay::kOwn) continue;
@@ -3010,6 +3037,10 @@ bool Call(const SiteDef& s, const void* hook) { return PatchCall(s.va, s.bytes, 
 }  // namespace
 
 // The line under a scene somebody wants skipped; false: nobody does.
+// The picture's frame. On the game's own map nothing of the event module runs, so a mark set there would be told only when it is closed.
+void NetStoryFrame() {
+    if (g_on && g_live && Game() && *(volatile u8*)(uintptr_t)kMenuOpenVa) MarkStep();
+}
 bool NetStoryLineDrawn() { return g_lineAt && GetTickCount() - g_lineAt < 150; }
 bool NetStoryScene() { return g_on && g_live && (MirrorScene() >= 0 || OwnScene() >= 0) && !FreePlay(); }
 float NetStoryVeil(const wchar_t** who) {
@@ -3126,7 +3157,8 @@ void InstallNetStory() {
                                                             {0x455690, {0x8B, 0x44, 0x24, 0x04, 0x50, 0xE8, 0x86, 0xFF}},
                                                             {0x6C86C0, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D}},
                                                             {0x5CFE40, {0x0F, 0xB6, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x28}},
-                                                            {0x5DF5B0, {0x81, 0xEC, 0x84, 0x00, 0x00, 0x00, 0xA1, 0xCC}}};
+                                                            {0x5DF5B0, {0x81, 0xEC, 0x84, 0x00, 0x00, 0x00, 0xA1, 0xCC}},
+                                                            {0x46B050, {0x8B, 0x44, 0x24, 0x04, 0x83, 0xEC, 0x28, 0x6A}}, {0x46B0E0, {0x8B, 0x44, 0x24, 0x08, 0x8B, 0x4C, 0x24, 0x04}}};
     for (const auto& c : calls)
         if (!BytesMatch(c.va, c.bytes, 8)) {
             Log("story: the function at %08X differs from DP.exe 1.01b, no co-op story", c.va);

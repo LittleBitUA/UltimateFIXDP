@@ -740,6 +740,7 @@ void NetHoldDrops(bool on);                      // (what an enemy or a thing le
 u16 NetStoryRun();                               // the number of the game this one plays in
 bool NetStoryLive();                             // ... and this game is in it
 bool NetStorySkipLine(wchar_t* out, bool en);    // the line under a scene somebody wants skipped (100 letters)
+void NetStoryFrame();                            // once per frame, after NetPumpFrame
 bool NetStoryLineDrawn();                        // the game's own drawing has just shown it, in its own letters
 float NetStoryVeil(const wchar_t** who);         // 1 = the picture is dark: York is being put somewhere else, 0 = nothing of it
 bool GameLine(float y, const wchar_t* uk, const wchar_t* en, float scale);  // net_title.cpp: one line in the game's own letters, while it draws its 2D

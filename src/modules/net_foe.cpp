@@ -11,8 +11,9 @@
 //                alone, so whoever's comes first tells the others (kStFoeUp), and theirs come out too, the way the message does it.
 //   a hit        works at once in the game of who shot; the health it took is told as a number and taken off everywhere. A reeling
 //                or dying enemy plays that out by the game's own states, in every game.
-//   a boss       is fought by every game for itself; only the health is common, and it ends in the game of whoever ends it: the
-//                event that follows is shared by the story.
+//   a boss       has one health for all, and ends in the game of whoever ends it: the event that follows is shared by the story. His
+//                place and what he does are led by one game like any enemy's (BossStep), but nobody holds his head still: a boss's
+//                blows, sparks and helpers are made by it. The others put him in the leader's place and begin the leader's states.
 //
 // Read in the code of DP.exe 1.01b; NOT yet run in a game with two players.
 #include "../base.h"
@@ -61,6 +62,7 @@ u8* g_boss = nullptr;
 u32 g_bossHandle = 0;  // (another one may be made at the same address)
 float g_bossHealth = 0;
 net::BossShare g_share;
+net::BossFollow g_bossFollow;
 u8 g_others = 0;
 float g_place[4][3];
 
@@ -491,6 +493,82 @@ void Bosses() {
     if (g_others && has > 1.f && whole > 1.f && g_share.Due(now)) Tell(kStBossHas, net::BossShare::Of(has, whole), *(volatile u32*)(game + 0xCEB5C) & 0xFFu, g_share.Age(now));
 }
 
+// His place, his turn and his state (+698h, its step +6A0h). The same fields in all six classes; how a state begins is each one's own.
+bool g_bossReady = false;
+void BossStep(DWORD now) {
+    static u32 handle = 0xFFFFFFFFu;
+    static u16 before = 0xFFFF;
+    static int role = -1;
+    u8* boss = g_boss;
+    u8* york = York();
+    if (!g_bossReady || !boss || !york || !g_others) return;
+    int kind = -1;
+    for (int i = 0; i < net::kBossKindCount; ++i)
+        if (*(volatile u32*)boss == net::kBossKinds[i].vtable) kind = i;
+    if (kind < 0) return;  // (the first one of all is built in another way: each game its own, as before)
+    const net::BossKind& k = net::kBossKinds[kind];
+    // The part of the fight is in the key: two games in different parts leave each other alone until the health brings them together.
+    const u16 key = net::BossKey(kind, *(volatile u32*)(Game() + 0xCEB5C));
+    if (handle != g_bossHandle || before != key) {
+        handle = g_bossHandle;
+        before = key;
+        role = -1;
+        g_bossFollow.Clear();
+    }
+    const FoeBook::Role is = g_book.Ask(key, g_others, now);
+    if (is != role && Say()) Log("enemies: the big one (kind %d) is %s", kind, is == FoeBook::kLead ? "led by this game" : is == FoeBook::kFollow ? "led by another game" : "not led yet");
+    role = is;
+    volatile float* at = (volatile float*)(boss + 0x58);
+    const u32 state = *(volatile u32*)(boss + 0x698), step = *(volatile u32*)(boss + 0x6A0);
+    // Is this York in his hands? (The states the game itself does not let him be hit in, 52E780.)
+    const u32 doing = *(volatile u32*)(york + 0x654);
+    const bool held = doing == 0x7E || (doing >= 0x80 && doing <= 0x84) || (*(volatile u32*)(york + 0x638) & 0x20000000u);
+    const bool own = held || !net::BossBegins(k, state);
+    if (is == FoeBook::kLead) {
+        float dist[4] = {-1.f, -1.f, -1.f, -1.f};
+        const float x = *(volatile float*)(york + 0x58) - at[0], z = *(volatile float*)(york + 0x60) - at[2];
+        for (int n = 0; n < 4; ++n) {
+            if (!(g_others & (1u << n))) continue;
+            const float dx = g_place[n][0] - at[0], dz = g_place[n][2] - at[2];
+            dist[n] = Root(dx * dx + dz * dz);
+        }
+        g_book.Offer(key, Root(x * x + z * z), dist, own, now);
+        int slot = g_ledCount;
+        for (int i = 0; i < g_ledCount; ++i)
+            if (g_led[i].key == key) slot = i;
+        if (slot >= kNear) return;
+        if (slot == g_ledCount) ++g_ledCount;
+        Led& l = g_led[slot];
+        l = {};
+        l.key = key;
+        l.at = now;
+        for (int i = 0; i < 3; ++i) l.w.pos[i] = at[i];
+        const float yaw = *(volatile float*)(boss + 0x6C);
+        l.w.yaw = yaw > -100.f && yaw < 100.f ? (u16)(int)(yaw * (65536.f / 6.28318531f)) : (u16)0;
+        l.w.health = 1;  // (his health goes its own way: kStBossHit, kStBossHas)
+        l.w.state = (u8)(state & 0x3F);
+        l.w.step = (u8)(step < 255 ? step : 255);
+        l.w.rate = 32;
+        return;
+    }
+    const FoeBook::Foe* f = g_book.At(key);
+    float to[3], yaw;
+    if (is != FoeBook::kFollow || own || g_bossHealth <= 1.f || !f || now - f->heardAt > 600 || !g_book.Where(key, now, to, &yaw)) return;
+    for (int i = 0; i < 3; ++i) at[i] = to[i];
+    *(volatile float*)(boss + 0x6C) = yaw;
+    *(volatile float*)(boss + 0x7C) = yaw;
+    u32 want = 0;
+    const net::BossFollow::Do todo = g_bossFollow.Look(k, state, step, f->last.state, f->last.step, f->heardAt, now, &want);
+    if (todo == net::BossFollow::kForward) {
+        *(volatile u32*)(boss + 0x6A0) = step + 1;
+        *(volatile float*)(boss + 0x6A4) = 0.f;
+    } else if (todo == net::BossFollow::kBegin) {
+        if (k.motion) ((int(THISCALL*)(void*, u32, int))(uintptr_t)k.begin)(boss, want, -1);
+        else ((int(THISCALL*)(void*, u32))(uintptr_t)k.begin)(boss, want);
+        if (Say()) Log("enemies: the big one goes from %u to %u as in player %u's game", state, want, f->leader);
+    }
+}
+
 // For the log alone: an enemy another game tells of who should be beside this York and is not here at all.
 void AbsentStep(DWORD now) {
     static DWORD last = 0;
@@ -501,7 +579,7 @@ void AbsentStep(DWORD now) {
     last = now;
     for (int i = 0; i < net::kFoesMax; ++i) {
         const FoeBook::Foe& f = g_book.Nth(i);
-        if (!f.used || !f.heard || f.dead || net::Made(f.key) || f.leader == g_book.Me() || now - f.heardAt > 500 || now - f.since < 3000) continue;
+        if (!f.used || !f.heard || f.dead || net::Made(f.key) || net::IsBossKey(f.key) || f.leader == g_book.Me() || now - f.heardAt > 500 || now - f.since < 3000) continue;
         const float x = f.at[0] - *(const volatile float*)(york + 0x58), z = f.at[2] - *(const volatile float*)(york + 0x60);
         bool known = x * x + z * z > 100.f * 100.f;
         for (const Known& k : g_known) known = known || (k.used && k.key == f.key && now - k.seen < 1000);
@@ -618,6 +696,7 @@ void NetFoeStep() {
     MadeStep(before, now);
     AbsentStep(now);
     Bosses();
+    BossStep(now);
     for (int i = 0; i < g_ledCount;) {  // the ones that are gone, or led by somebody else now
         if (now - g_led[i].at > 200) g_led[i] = g_led[--g_ledCount];
         else ++i;
@@ -658,6 +737,9 @@ void InstallNetFoe() {
     bool ok = BytesMatch(kSiteFoeStep.va, kSiteFoeStep.bytes, kSiteFoeStep.len) && BytesMatch(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len) &&
               BytesMatch(kSiteFoeHit.va, kSiteFoeHit.bytes, kSiteFoeHit.len);
     for (const auto& c : calls) ok = ok && BytesMatch(c.va, c.bytes, 8);
+    static const u8 george[8] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x57, 0x8D}, kaysen[8] = {0x56, 0x8B, 0xF1, 0x8B, 0x86, 0x98, 0x06, 0x00}, second[8] = {0x51, 0x56, 0x8B, 0xF1, 0x8B, 0x86, 0x98, 0x06};
+    g_bossReady = BytesMatch(0x67B750, george, 8) && BytesMatch(0x681210, george, 8) && BytesMatch(0x687200, george, 8) && BytesMatch(0x68D1B0, kaysen, 8) && BytesMatch(0x6980B0, kaysen, 8) &&
+                  BytesMatch(0x6934D0, second, 8);
     const auto keep = [](const SiteDef& s) -> u8* {  // the bytes a jump takes the place of, and the way back behind them
         u8* stub = AllocStub(16);
         if (!stub) return nullptr;

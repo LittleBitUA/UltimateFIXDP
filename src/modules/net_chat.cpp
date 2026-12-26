@@ -592,6 +592,7 @@ void NetMapMark(float x, float y, float w, float h, int who, const wchar_t* nick
 
 void NetChatFrame(void* device) {
     NetPumpFrame();
+    NetStoryFrame();
     const bool race = NetRaceFrame();
     if (!NetCoopOn()) {
         g_open = g_block = false;

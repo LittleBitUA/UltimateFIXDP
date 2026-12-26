@@ -349,6 +349,92 @@ int main() {
         CHECK(!a.Take(0, 72, 0, 1, 30000, 81500) && !a.Take(0, 0xFFFFFFFFu, 40000, 1, 30000, 81500));
         CHECK(BossShare::Of(50.f, 100.f) == 32767 && BossShare::Of(120.f, 100.f) == 65535 && BossShare::Of(-1.f, 100.f) == 0);
     }
+    {   // a boss: which of his states come from another game
+        for (const BossKind& k : kBossKinds) CHECK(BossBegins(k, 0) && !BossBegins(k, 0x16) && !BossBegins(k, 32) && !BossBegins(k, 0xFFFFFFFFu));
+        const BossKind& g = kBossKinds[0];
+        CHECK(BossBegins(g, 8) && !BossBegins(g, 9) && !BossBegins(g, 0xC) && BossBegins(g, 0xD) && !BossBegins(g, 0x15) && BossBegins(g, 0x13) && !BossBegins(g, 0x12) && !BossBegins(g, 0x14));
+        CHECK(BossBegins(kBossKinds[3], 10) && !BossBegins(kBossKinds[3], 11) && !BossBegins(kBossKinds[4], 8) && !BossBegins(kBossKinds[4], 7) && !BossBegins(kBossKinds[5], 7) && !BossBegins(kBossKinds[5], 8));
+        CHECK(IsBossKey(BossKey(5, 9)) && !Made(BossKey(5, 9)) && !IsBossKey(0x7E00) && !IsBossKey(0x8000) && BossKey(1, 3) != BossKey(1, 4) && BossKey(1, 3) != BossKey(2, 3));
+
+        BossFollow f;
+        uint32_t want = 99, t = 5000;
+        f.Clear();
+        CHECK(f.Look(g, 0, 0, 0, 0, t, t, &want) == BossFollow::kNothing);
+        // the leader's begins something: here too, at once
+        CHECK(f.Look(g, 0, 0, 2, 0, t + 100, t + 110, &want) == BossFollow::kBegin && want == 2);
+        CHECK(f.Look(g, 2, 0, 2, 0, t + 100, t + 126, &want) == BossFollow::kNothing);
+        // this one chooses before he has heard: he is left to it while the word may be on its way, then put right
+        t = 6000;
+        CHECK(f.Look(g, 7, 0, 2, 1, t - 50, t, &want) == BossFollow::kNothing);
+        CHECK(f.Look(g, 7, 0, 2, 1, t + 150, t + 160, &want) == BossFollow::kNothing);
+        CHECK(f.Look(g, 7, 0, 2, 1, t + 260, t + 270, &want) == BossFollow::kBegin && want == 2);
+        CHECK(f.Look(g, 7, 0, 2, 1, t + 260, t + 286, &want) == BossFollow::kNothing);  // (not in every frame, should he refuse)
+        CHECK(f.Look(g, 7, 0, 2, 1, t + 460, t + 480, &want) == BossFollow::kBegin);
+        // and if the leader chose the same, nothing happens
+        f.Clear();
+        CHECK(f.Look(g, 2, 1, 2, 1, t, t, &want) == BossFollow::kNothing && f.Look(g, 6, 0, 2, 1, t, t + 16, &want) == BossFollow::kNothing);
+        CHECK(f.Look(g, 6, 1, 6, 1, t + 100, t + 110, &want) == BossFollow::kNothing);
+        // his own business is his own, whatever the leader says
+        for (uint32_t s : {9u, 0xAu, 0xBu, 0xCu, 0x12u, 0x14u, 0x15u, 0x16u, 0x17u})
+            for (uint32_t at = 0; at < 3000; at += 100) CHECK(f.Look(g, s, 0, 2, 0, t + at, t + at, &want) == BossFollow::kNothing);
+        // the leader's holds his York: this one goes to rest and is not sent into the grip
+        f.Clear();
+        CHECK(f.Look(g, 2, 1, 2, 1, t, t, &want) == BossFollow::kNothing);
+        CHECK(f.Look(g, 2, 1, 0xC, 0, t + 100, t + 110, &want) == BossFollow::kBegin && want == 0);
+        CHECK(f.Look(g, 0, 0, 0xC, 1, t + 200, t + 210, &want) == BossFollow::kNothing && f.Look(g, 0, 0, 0xC, 5, t + 900, t + 910, &want) == BossFollow::kNothing);
+        // the same state, a step behind: York is not near here
+        f.Clear();
+        CHECK(f.Look(g, 3, 1, 3, 3, t, t, &want) == BossFollow::kNothing && f.Look(g, 3, 1, 3, 3, t + 200, t + 290, &want) == BossFollow::kNothing);
+        CHECK(f.Look(g, 3, 1, 3, 3, t + 300, t + 310, &want) == BossFollow::kForward);
+        CHECK(f.Look(g, 3, 2, 3, 3, t + 300, t + 326, &want) == BossFollow::kNothing && f.Look(g, 3, 3, 3, 3, t + 600, t + 700, &want) == BossFollow::kNothing);
+        CHECK(f.Look(g, 3, 4, 3, 3, t + 900, t + 1900, &want) == BossFollow::kNothing);  // (ahead: he is waited for)
+        f.Clear();
+        CHECK(f.Look(g, 3, 1, 3, 4, t, t, &want) == BossFollow::kNothing && f.Look(g, 3, 2, 3, 4, t + 200, t + 290, &want) == BossFollow::kNothing);
+        CHECK(f.Look(g, 3, 2, 3, 4, t + 300, t + 320, &want) == BossFollow::kNothing);  // (he goes on by himself: counted anew from each step)
+        f.Clear();
+        for (uint32_t at = 0; at < 3000; at += 16) CHECK(f.Look(g, 3, 1, 3, 200, t + at, t + at, &want) == BossFollow::kNothing);  // no such step
+    }
+    for (int lossy = 0; lossy < 2; ++lossy) {   // two bosses with heads of their own, the word ten times a second and late: how much of the time do they do the same?
+        std::srand(7 + lossy);
+        const BossKind& k = kBossKinds[5];
+        FoeBook book[2];
+        BossFollow follow;
+        uint32_t state[2] = {0, 0}, until[2] = {0, 0};
+        struct Word { uint32_t at; WireFoes p; };
+        std::vector<Word> way;
+        uint32_t seq = 0, same = 0, all = 0, sent = 0, apart = 0, longest = 0;
+        for (int n = 0; n < 2; ++n) { book[n].Clear(); book[n].Enter(3, 0); book[n].SetMe(n); }
+        const uint16_t key = BossKey(5, 7);
+        for (uint32_t now = 1000; now < 181000; now += 16) {
+            for (int n = 0; n < 2; ++n)
+                if (now >= until[n]) { state[n] = std::rand() % 7; until[n] = now + 600 + std::rand() % 2500; }
+            const FoeBook::Role lead = book[0].Ask(key, 2, now), role = book[1].Ask(key, 1, now);
+            if (lead == FoeBook::kLead && now - sent >= kFoeSendMs) {
+                sent = now;
+                WireFoes p = {};
+                p.count = 1; p.who = 0; p.area = 3; p.seq = ++seq;
+                FoeWire& w = p.foe[0];
+                book[0].Fill(key, &w);
+                w.health = 1; w.state = (uint8_t)state[0];
+                CHECK(FoesOk(p, FoesSize(1)));
+                if (!lossy || std::rand() % 100 >= 30) way.push_back({now + 40 + (uint32_t)std::rand() % 60, p});
+            }
+            for (size_t i = 0; i < way.size();) {
+                if (now >= way[i].at) { book[1].Take(way[i].p, now); way.erase(way.begin() + (long)i); }
+                else ++i;
+            }
+            const FoeBook::Foe* f = book[1].At(key);
+            uint32_t want = 0;
+            if (role == FoeBook::kFollow && f && follow.Look(k, state[1], 0, f->last.state, 0, f->heardAt, now, &want) == BossFollow::kBegin) { state[1] = want; until[1] = now + 600 + std::rand() % 2500; }
+            if (now < 5000) continue;
+            CHECK(role == FoeBook::kFollow);
+            ++all;
+            if (state[0] == state[1]) { ++same; apart = 0; }
+            else { apart += 16; if (apart > longest) longest = apart; }
+        }
+        CHECK(same * 100 > all * (lossy ? 65u : 75u) && longest < (lossy ? 2000u : 900u));
+        std::printf("a boss of two games: the same in %u %% of the time%s, never apart for more than %u ms\n", same * 100 / all, lossy ? " with a third of the words lost" : "", longest);
+    }
     std::printf("netfoe: %d of %d checks failed\n", g_bad, g_all);
     return g_bad ? 1 : 0;
 }
