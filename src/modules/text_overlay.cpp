@@ -666,6 +666,7 @@ const LabText kLabTexts[] = {
     {0x443B, kMenuStyle, " ", " "},
     {0x443C, kMenuStyle, " ", " "},
     {0x443D, kMenuStyle, " ", " "},
+    {0x443E, kMenuStyle, " ", " "},  // the line about a skip (GameLine)
 };
 constexpr u32 kLabSlotBytes = 512;  // the room of one lab record (255 words at most and the end word)
 u8* g_labFile = nullptr;            // the bound copy the lab records lie in

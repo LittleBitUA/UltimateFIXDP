@@ -609,7 +609,7 @@ void NetChatFrame(void* device) {
         else Typing();
     } else if (front && !ui::IsOpen()) {
         const bool t = Down('T') && !Down(VK_CONTROL) && !Down(VK_MENU);
-        if (t && !g_prev['T'] && WorldActive()) {
+        if (t && !g_prev['T'] && (WorldActive() || NetStoryOn())) {  // (in a scene York has no updates)
             g_open = true;
             g_inputLen = 0;
             for (int vk = 0; vk < 256; ++vk) g_prev[vk] = Down(vk);
@@ -661,9 +661,20 @@ void NetChatFrame(void* device) {
     bool mark = false;
     for (const Mark& k : g_marks) mark = mark || (now - k.at < 100 && k.v[2] > 100.f && k.v[3] > 100.f);
     wchar_t skip[120];
-    const bool asks = !ui::IsOpen() && NetStorySkipLine(skip);
-    if (!visible && !g_open && !name && !mark && !otherCount && !panel && !race && !asks) return;
+    const bool asks = !ui::IsOpen() && !NetStoryLineDrawn() && NetStorySkipLine(skip, En());  // (under a film the game draws nothing of its own)
+    const wchar_t* whose = nullptr;
+    const float veil = NetStoryVeil(&whose);
+    if (!visible && !g_open && !name && !mark && !otherCount && !panel && !race && !asks && !(veil > 0.f)) return;
     if (!ui::OverlayBegin(device)) return;
+    if (veil > 0.f) {  // York is put where the others are: not at one blow
+        const u32 alpha = (u32)(veil * 255.f);
+        ui::FillRect(-400, -200, 2080, 1120, alpha << 24);
+        if (whose && whose[0]) {
+            wchar_t text[80];
+            wsprintfW(text, En() ? L"To %s..." : L"До гравця %s...", whose);
+            ui::DrawPlain(text, ui::SnapWhole(640.f - ui::PlainWidth(text, 20, ui::kSemibold) * 0.5f), 350.f, alpha << 24 | 0xE8EAEE, 20, ui::kSemibold);
+        }
+    }
     for (int i = 0; i < nameCount; ++i) {
         const float w = ui::PlainWidth(nameOf[i], 16, ui::kSemibold);
         Shadowed(nameOf[i], ui::SnapWhole(nameX[i] - w * 0.5f), ui::SnapWhole(nameY[i] - 26.f), 0xFFFFFFFF, 16, ui::kSemibold);

@@ -17,6 +17,8 @@
 // Read in the code of DP.exe 1.01b; NOT yet run in a game with two players.
 #include "../base.h"
 #include "../sites.h"
+#undef near
+#include "../netbody.h"
 #include "../netplay.h"
 
 namespace ufx {
@@ -50,7 +52,7 @@ enum : u8 {
     kStDrop = 57,       // something fell to the ground, or was picked up from it (net::PackDrop)
     kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
-constexpr u32 kChannelVersion = 4;
+constexpr u32 kChannelVersion = 5;
 
 constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
 constexpr u32 kRecordTo = 0x834FF8;
@@ -391,6 +393,45 @@ u32 g_turning[2];       // the page this window is being turned from
 bool g_turnOn = false;
 u32 g_pageTold[2];
 
+// ---- the rooms
+// A building is made of rooms with a model and a ground of their own (UPDATA/BG/<area>/<variant>/<room>), and only those near York are in
+// memory: his door loads the one he comes into, and boxes on the floor load and drop the next ones (5026B0, kind 6). The third number of
+// a place is the room. York put into a room that is not there falls out of the map. So the room is asked for first, the way those boxes
+// do it (5DF5B0), and he is put there when its ground (+274h of its object) has come.
+bool RoomHere(u32 room) {
+    if (room >= 0x40 || (*(volatile u32*)(Game() + 0x8C5EC) & 2u)) return true;  // (open country is made of cells and follows the camera)
+    const u8* r = *(const u8* volatile*)(uintptr_t)(0x1437688 + 4 * room);
+    return r && *(const void* volatile*)(r + 0x274);
+}
+bool RoomFor(u32 room, const char* why) {
+    static DWORD asked[0x40], first[0x40];
+    static u32 place = 0xFFFFFFFFu;
+    if (RoomHere(room)) return true;
+    const DWORD now = GetTickCount();
+    const u32 here = Zone(0) << 8 | Zone(1);
+    if (here != place) {
+        place = here;
+        for (int i = 0; i < 0x40; ++i) asked[i] = first[i] = 0;
+    }
+    if (!first[room]) first[room] = (now ? now : 1u);
+    if (now - first[room] > 6000) return true;  // (some have no model of their own: nothing more will come)
+    if (asked[room] && now - asked[room] < 4000) return false;
+    asked[room] = (now ? now : 1u);
+    ((void(THISCALL*)(void*, int))(uintptr_t)0x5DF5B0)((void*)(uintptr_t)0x13936F0, (int)room);
+    if (Say()) Log("story: room %u of place %u %u is not in memory, it is loaded: %s", room, Zone(0), Zone(1), why);
+    return false;
+}
+
+// York is about to be put somewhere else in the same place: the picture goes dark, he is put, and it comes back.
+struct { DWORD at, until; u8 who; } g_veil;
+constexpr DWORD kDarkMs = 250;
+bool Dark(int who, DWORD now) {  // asked in every update while he is to go; true = dark enough
+    if (!g_veil.at || (int)(now - g_veil.until) > 0) g_veil.at = (now ? now : 1u);
+    g_veil.until = now + 300;
+    g_veil.who = (u8)who;
+    return now - g_veil.at >= kDarkMs;
+}
+
 // ---- going to where the story is
 volatile bool g_pull = false;
 u8 g_pullZone[4];
@@ -422,6 +463,9 @@ void PutPlace(u8* g, const u8 zone[4], const float pos[3], float yaw) {  // into
     float* r = (float*)(g + 0x99058);
     r[0] = r[2] = r[3] = 0.f;
     r[1] = yaw;
+    // The rooms that were in memory there (451450 writes them, 5D2100 loads by them). They were the ones of York's own last place, and the
+    // room he came into was often not among them: he fell out of the map. Its own room, as with a door; the boxes load the next ones.
+    *(u32*)(g + 0x99068) = zone[2] < 0x40 ? 1u << (zone[2] & 31) : 0u;
 }
 void PullStep() {
     if (!g_pull) return;
@@ -531,7 +575,10 @@ int Ready(void*, const PlayEvent& e) {
     const float high = *(volatile float*)(player + 0x5C) - e.pos[1];
     NetPeerState s;
     const float yaw = NetCoopPlayer(e.who, &s) ? s.yaw : *(volatile float*)(player + 0x7C);
-    if (placed != which && !Seated(player) && (Far2(e) > 20.f * 20.f || high > 10.f || high < -10.f)) {
+    const bool goes = placed != which && !Seated(player) && (Far2(e) > 20.f * 20.f || high > 10.f || high < -10.f);
+    if (goes) {
+        const bool dark = Dark(e.who, now);
+        if (!RoomFor(e.zone[2], "a scene begins there") || !dark) return 0;
         placed = which;
         placedAt = first = (now ? now : 1u);
         for (int i = 0; i < 3; ++i) before[i] = *(volatile float*)(player + 0x58 + 4 * i);
@@ -547,7 +594,7 @@ int Ready(void*, const PlayEvent& e) {
         placedAt = (now ? now : 1u);
         NetPutYork(player, e.pos, yaw);
     }
-    if (placed == which && now - placedAt < 400) return 0;
+    if (placed == which && now - placedAt < 400) { Dark(e.who, now); return 0; }
     return 1;
 }
 int Start(void*, const PlayEvent& e) {
@@ -595,7 +642,9 @@ void FallStep(DWORD now) {
     const u32 here[3] = {Zone(0), Zone(1), Zone(2)};
     for (int n = 0; n < net::kMaxPlayers && !to && catches < 4; ++n)
         if (n != NetMyNumber() && NetCoopPlayer(n, &best) && !best.inCar && net::SamePlace(best.zone, here) && best.pos[1] > at[1] + 30.f) to = best.pos;
+    if (to && !RoomFor(best.zone[2], "York fell")) to = nullptr;  // (beside him there is no ground here yet)
     if (!to) to = g_fall.Good();
+    RoomFor(Zone(2), "York fell");
     if (!to) return;
     const float where[3] = {to[0], to[1] + 1.f, to[2]};
     lastCatch = now;
@@ -1284,9 +1333,52 @@ void ThingSay(u8* thing, u32 time, u32 what, u32 third, u32 fourth) {
 }
 // A barrier or a set the files switch on, switched off by a script: the game keeps an empty record of it, which says nothing to the
 // others. It gets a mark of the mod's own (net::StoryObjects::kOffMark), and that goes the way of every other flag.
+struct Bar { u8* thing; bool theirs; } g_bars[8];  // the bars that are on; theirs = another player's game has put it up, or it stood there when York came
+void BarNow(u8* thing, bool on, bool theirs) {
+    Bar* free = nullptr;
+    for (Bar& b : g_bars) {
+        if (b.thing == thing) {
+            if (!on) b.thing = nullptr;
+            return;
+        }
+        if (!b.thing && !free) free = &b;
+    }
+    if (on && free) *free = {thing, theirs};
+}
 bool Switched(const u8* thing) {  // is it on now?
     const u32 table = *(const volatile u32*)thing;
     return table == 0x77AE8C ? thing[0x4B1] != 0 : table == 0x77AF3C ? thing[0x466] != 0 : (*(const volatile u32*)(thing + 0x434) & 2) != 0;
+}
+// A fight bars the way out. Where it is another player's fight, its bar must not keep this York out: he goes through to him.
+void BarredStep(DWORD now) {
+    static net::BarredWay way;
+    static DWORD lastAt = 0;
+    static int to = -1;
+    const u8* york = Player();
+    bool behind = false;
+    if (york && FreePlay() && !Seated(york) && !g_pull && (!lastAt || now - lastAt > 5000)) {
+        const float me[3] = {*(const volatile float*)(york + 0x58), *(const volatile float*)(york + 0x5C), *(const volatile float*)(york + 0x60)};
+        const u32 here[3] = {Zone(0), Zone(1), Zone(2)};
+        for (Bar& b : g_bars) {
+            if (!b.thing || !b.theirs || behind) continue;
+            const float bar[3] = {*(const volatile float*)(b.thing + 0x58), *(const volatile float*)(b.thing + 0x5C), *(const volatile float*)(b.thing + 0x60)};
+            NetPeerState s;
+            for (int n = 0; n < net::kMaxPlayers && !behind; ++n)
+                if (n != NetMyNumber() && NetCoopPlayer(n, &s) && !s.inCar && !s.passenger && s.zone[1] == here[1] && net::SamePlace(s.zone, here) && net::BarredWay::Behind(me, bar, s.pos)) {
+                    behind = true;
+                    to = n;
+                }
+        }
+    }
+    if (!way.Look(behind, now)) return;
+    NetPeerState s;
+    if (!NetCoopPlayer(to, &s)) return;
+    const bool dark = Dark(to, now);
+    if (!RoomFor(s.zone[2], "a barred way") || !dark) return;
+    lastAt = (now ? now : 1u);
+    way.since = 0;
+    NetPutYork((u8*)york, s.pos, s.yaw);
+    if (Say()) Log("story: the way is barred by player %d's fight, York goes through to him", to);
 }
 void SwitchesStep() {
     static struct { u8* thing; bool on; } was[24];
@@ -1298,9 +1390,13 @@ void SwitchesStep() {
     last = now;
     const int count = *(volatile int*)(uintptr_t)0x1437A28;
     if (!*(volatile u8*)(uintptr_t)0x1437A24 || count < 0 || count > 4000) return;
-    if (here != place)
+    const bool came = here != place;
+    if (came) {
         for (auto& w : was) w.thing = nullptr;
+        for (Bar& b : g_bars) b.thing = nullptr;
+    }
     place = here;
+    bool stands[8] = {};
     decltype(was) seen = {};
     int n = 0;
     for (int i = 0; i < count && n < 24; ++i) {
@@ -1310,6 +1406,12 @@ void SwitchesStep() {
         if (table != 0x77AE8C && table != 0x77AF3C && table != 0x77DB14) continue;
         seen[n].thing = thing;
         seen[n].on = Switched(thing);
+        if (table != 0x77DB14) {
+            bool known = false;
+            for (const auto& w : was) known = known || w.thing == thing;
+            BarNow(thing, seen[n].on, !known);  // (a new one that is on already: put up before York came)
+            for (int k = 0; k < 8; ++k) stands[k] = stands[k] || g_bars[k].thing == thing;
+        }
         for (const auto& w : was)
             if (w.thing == thing && w.on != seen[n].on)
                 if (u8* record = ((u8*(THISCALL*)(void*, void*))(uintptr_t)0x455620)(Game(), thing)) {
@@ -1319,6 +1421,8 @@ void SwitchesStep() {
         ++n;
     }
     for (int i = 0; i < 24; ++i) was[i].thing = seen[i].thing, was[i].on = seen[i].on;
+    for (int k = 0; k < 8; ++k)
+        if (!stands[k]) g_bars[k].thing = nullptr;
 }
 // Damaged, not broken yet: every kind that breaks goes through two stages, and the first comes when its strength is down to a bound.
 // So its strength is put there and it gets a blow of no weight, which draws the cracks, sounds and writes the record by itself.
@@ -1368,10 +1472,12 @@ void ThingTold(u16 id, u32 bits) {
         }
         case 0x77AE8C:  // the way barred, and free
             if (!(on || off) || on == Switched(thing)) return;  // (neither: the record says nothing of it)
+            BarNow(thing, on, true);
             ThingSay(thing, 0, on ? 0x6Au : 0x6Bu);
             break;
         case 0x77AF3C:  // the same, over a door
             if (!(on || off) || on == Switched(thing)) return;
+            BarNow(thing, on, true);
             ThingSay(thing, 0, on ? 0x6Au : 0x6Bu);
             break;
         case 0x77D7A4:  // runs, and stands
@@ -1727,6 +1833,7 @@ void ReadsStep(DWORD now) {
     toldLine = line;
     toldAt = now;
 }
+DWORD g_lineAt = 0;  // when the game drew the line about a skip itself
 typedef void(__cdecl* WindowFn)(void* task, u32 what);
 WindowFn g_windowWas = nullptr;
 void ReadsDraw() {
@@ -1755,7 +1862,10 @@ void ReadsDraw() {
 }
 void __cdecl WindowHook(void* task, u32 what) {
     g_windowWas(task, what);
-    if ((what & 0xFF) == 0x12) ReadsDraw();
+    if ((what & 0xFF) != 0x12) return;
+    ReadsDraw();
+    wchar_t uk[120], en[120];
+    if (g_on && !ui::IsOpen() && NetStorySkipLine(uk, false) && NetStorySkipLine(en, true) && GameLine(34.f, uk, en, 0.8f)) g_lineAt = StampNow();
 }
 
 struct TitleOf { DWORD at; u32 state; int cursor, sub; } g_titleOf;  // (a guest's) where the server's main menu stands
@@ -2158,6 +2268,7 @@ void Before() {
     if (g_live && InPlay()) {
         LiftsStep();
         SwitchesStep();
+        BarredStep(now);
         FusesStep();
         ShownStep(MirrorScene() >= 0);
         DropsStep();
@@ -2899,7 +3010,21 @@ bool Call(const SiteDef& s, const void* hook) { return PatchCall(s.va, s.bytes, 
 }  // namespace
 
 // The line under a scene somebody wants skipped; false: nobody does.
-bool NetStorySkipLine(wchar_t* out) {
+bool NetStoryLineDrawn() { return g_lineAt && GetTickCount() - g_lineAt < 150; }
+bool NetStoryScene() { return g_on && g_live && (MirrorScene() >= 0 || OwnScene() >= 0) && !FreePlay(); }
+float NetStoryVeil(const wchar_t** who) {
+    if (!g_veil.at || !g_on) return 0.f;
+    const DWORD now = GetTickCount();
+    *who = NetNickOf(g_veil.who);
+    const DWORD in = now - g_veil.at;
+    const float dark = in >= kDarkMs ? 1.f : (float)in / (float)kDarkMs;
+    if ((int)(now - g_veil.until) <= 0) return dark;
+    const DWORD out = now - g_veil.until;
+    if (out < 350) return dark * (1.f - (float)out / 350.f);
+    g_veil.at = 0;
+    return 0.f;
+}
+bool NetStorySkipLine(wchar_t* out, bool en) {
     bool mine;
     u8 here, agreed;
     if (!g_on || !g_vote.Shown(GetTickCount(), &mine, &here, &agreed)) return false;
@@ -2911,7 +3036,6 @@ bool NetStorySkipLine(wchar_t* out) {
         yes += his ? 1 : 0;
         if (other < 0 && his != mine) other = n;  // the one who has not agreed yet; or, if this player has not, the one who asks
     }
-    const bool en = g_cfg.language == 1;
     if (mine && other < 0) lstrcpyW(out, en ? L"Skipping..." : L"Пропускаємо...");
     else if (mine) wsprintfW(out, en ? L"Waiting for %s to agree to skip (%d of %d)" : L"Чекаємо, поки %s теж натисне пропуск (%d з %d)", NetNickOf(other), yes, all);
     else wsprintfW(out, en ? L"%s wants to skip this. Press the skip button too (%d of %d)" : L"%s хоче пропустити. Натисніть пропуск і ви (%d з %d)", NetNickOf(other), yes, all);
@@ -3001,7 +3125,8 @@ void InstallNetStory() {
                                                             {0x454110, {0x51, 0x53, 0x55, 0x56, 0x57, 0x8D, 0xA9, 0x6A}}, {0x6C5DA0, {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x8B}},
                                                             {0x455690, {0x8B, 0x44, 0x24, 0x04, 0x50, 0xE8, 0x86, 0xFF}},
                                                             {0x6C86C0, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D}},
-                                                            {0x5CFE40, {0x0F, 0xB6, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x28}}};
+                                                            {0x5CFE40, {0x0F, 0xB6, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x28}},
+                                                            {0x5DF5B0, {0x81, 0xEC, 0x84, 0x00, 0x00, 0x00, 0xA1, 0xCC}}};
     for (const auto& c : calls)
         if (!BytesMatch(c.va, c.bytes, 8)) {
             Log("story: the function at %08X differs from DP.exe 1.01b, no co-op story", c.va);

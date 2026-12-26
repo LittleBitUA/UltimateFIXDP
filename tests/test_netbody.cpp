@@ -2,7 +2,9 @@
 #include <math.h>
 #include <stdio.h>
 #include "netbody.h"
+using ufx::net::BarredWay;
 using ufx::net::BodyStop;
+using ufx::net::StepAside;
 
 static int g_all = 0, g_bad = 0;
 static void Check(bool ok, const char* what) {
@@ -85,6 +87,47 @@ int main() {
             Check(Off(to, two[0]) > 6.9f && Off(to, two[1]) > 6.9f && Off(at, to) < 0.6f, "two side by side");
             for (int j = 0; j < 3; ++j) at[j] = to[j];
         }
+    }
+    for (int ms = 4; ms <= 40; ms += 12) {  // two in one another part, at any frame rate, and then stay as they are
+        StepAside a;
+        float me[3] = {base[0], 225.f, base[2]}, add[2];
+        uint32_t now = 1000;
+        for (int i = 0; i < 1000 / ms; ++i, now += (uint32_t)ms)
+            if (a.Step(me, base, 0.6f, 0.8f, now, (uint32_t)ms, add)) {
+                Check(fabsf(add[0]) + fabsf(add[1]) < 0.0245f * 1.5f * (float)ms, "a walk, no jump");
+                me[0] += add[0], me[2] += add[1];
+            }
+        Check(Off(me, base) >= StepAside::kOut && Off(me, base) < StepAside::kOut + 1.5f, "they have parted");
+        Check(!a.Step(me, base, 0.6f, 0.8f, now, (uint32_t)ms, add), "and he stands");
+    }
+    {  // a wall on that side: he gets out by the other
+        StepAside a;
+        float me[3] = {base[0], 225.f, base[2]}, add[2];
+        uint32_t now = 1000;
+        for (int i = 0; i < 400; ++i, now += 16)
+            if (a.Step(me, base, 0.f, 1.f, now, 16, add)) {
+                me[0] += add[0], me[2] += add[1];
+                if (me[0] > base[0] + 2.f) me[0] = base[0] + 2.f;
+            }
+        Check(Off(me, base) >= StepAside::kOut, "round the wall");
+    }
+    {
+        StepAside a;
+        float add[2];
+        const float over[3] = {base[0], 245.f, base[2]}, by[3] = {base[0] + 6.f, 225.f, base[2]}, bad[3] = {NAN, 225.f, base[2]};
+        Check(!a.Step(over, base, 0, 1, 1000, 16, add), "another floor");
+        Check(!a.Step(by, base, 0, 1, 1000, 16, add), "side by side is well");
+        Check(!a.Step(bad, base, 0, 1, 1000, 16, add), "no number");
+    }
+    {  // the barred way
+        BarredWay w;
+        const float bar[3] = {0, 0, 0}, me[3] = {10, 0, 3}, in[3] = {-60, 0, 10}, out[3] = {40, 0, 0}, away[3] = {40, 0, 3}, far1[3] = {-900, 0, 0};
+        Check(BarredWay::Behind(me, bar, in), "he is behind it");
+        Check(!BarredWay::Behind(me, bar, out), "both are before it");
+        Check(!BarredWay::Behind(away, bar, in), "not close to it");
+        Check(!BarredWay::Behind(me, bar, far1), "somewhere else");
+        Check(!w.Look(true, 0) && !w.Look(true, 1400) && w.Look(true, 1600), "after a while");
+        Check(!w.Look(false, 1700) && !w.Look(true, 1800), "from the beginning");
     }
     printf("netbody: %d of %d checks failed\n", g_bad, g_all);
     return g_bad ? 1 : 0;

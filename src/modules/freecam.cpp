@@ -757,7 +757,16 @@ void __attribute__((thiscall)) GroundPhysics(void* player) {
     float body[8][3];
     const int count = p && !(*(volatile u32*)(p + 0xDC) & 4u) ? NetBodies(body, 8) : 0;  // (not while he sits in a car)
     const DWORD now = GetTickCount();
-    if (count) {
+    static net::StepAside aside;
+    float other[3], add[2];
+    if (count && NetGivesWay(other)) {
+        const float yaw = *(volatile float*)(p + 0x7C), me[3] = {*(volatile float*)(p + 0x58), *(volatile float*)(p + 0x5C), *(volatile float*)(p + 0x60)};
+        if (aside.Step(me, other, Sin(yaw), Cos(yaw), now, now - before, add)) {
+            *(volatile float*)(p + 0x58) = me[0] + add[0];
+            *(volatile float*)(p + 0x60) = me[2] + add[1];
+        }
+    } else aside.on = false;
+    if (count && !aside.on) {
         float from[3], to[3];
         for (int i = 0; i < 3; ++i) {
             from[i] = *(volatile float*)(p + 0x3B0 + 4 * i);

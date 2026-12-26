@@ -20,7 +20,8 @@ constexpr uint32_t kFoeSendMs = 100, kFoeSilentMs = 1500, kFoeWaitMs = 1000, kFo
 constexpr uint32_t kFoeForgetMs = 10000;
 inline bool Made(uint16_t key) { return key >= 0x8000u && key != 0xFFFFu; }
 inline uint16_t MadeKey(int player, uint32_t serial) { const uint16_t k = (uint16_t)(0x8000u | (uint32_t)(player & 3) << 12 | (serial & 0xFFFu)); return k; }
-enum FoeFlag : uint8_t { kFoeDead = 1, kFoeWaits = 2 };  // waits = he lies in wait for a York and has not come out yet
+enum FoeFlag : uint8_t { kFoeDead = 1, kFoeWaits = 2, kFoeTurned = 4 };  // waits = he lies in wait for a York and has not come out yet;
+// turned = he goes on walls and ceilings, `turn` says how he is turned (a quaternion, ten-thousandths)
 
 // His states (+618h). A hit of another player begins the same one here, not merely "he reels": thrown back, knocked down and falling dead
 // look different and take different times, and the body lies and fades from there. Only these beginnings are taken from the wire.
@@ -41,8 +42,9 @@ struct FoeWire {
     uint16_t frame;         // sixteenths
     int16_t health;
     uint8_t state, flags, rate, spare;  // rate: thirty-seconds
+    int16_t turn[4];
 };
-static_assert(sizeof(FoeWire) == 28, "the wire format of an enemy");
+static_assert(sizeof(FoeWire) == 36, "the wire format of an enemy");
 struct WireFoes {
     uint32_t mark;
     uint16_t version;
@@ -53,15 +55,30 @@ struct WireFoes {
     uint16_t run;  // the story's game: what is told of the one before a load is not taken
     FoeWire foe[kFoesPerPacket];
 };
-static_assert(sizeof(WireFoes) == 20 + 28 * kFoesPerPacket, "the wire format of the enemies");
+static_assert(sizeof(WireFoes) == 20 + 36 * kFoesPerPacket, "the wire format of the enemies");
 
 inline bool FoeFinite(float v) { return v > -100000.f && v < 100000.f; }  // (false for what is not a number)
+inline bool FoeTurnOk(const int16_t t[4]) {  // of length one, as near as makes no matter
+    int64_t sum = 0;
+    for (int i = 0; i < 4; ++i) sum += (int64_t)t[i] * t[i];
+    return sum > 98000000 && sum < 102000000;
+}
+// The turn of a quaternion into the wire; false = it is none.
+inline bool FoeTurn(const float q[4], int16_t t[4]) {
+    float sum = 0.f;
+    for (int i = 0; i < 4; ++i) {
+        if (!(q[i] > -1.01f && q[i] < 1.01f)) return false;
+        sum += q[i] * q[i];
+        t[i] = (int16_t)(int)(q[i] * 10000.f + (q[i] < 0.f ? -0.5f : 0.5f));
+    }
+    return sum > 0.985f && sum < 1.015f && FoeTurnOk(t);
+}
 inline bool FoeOk(const FoeWire& f) {
     return f.key != 0xFFFF && (f.to == 0xFF || f.to < 4) && FoeFinite(f.pos[0]) && FoeFinite(f.pos[1]) && FoeFinite(f.pos[2]) && f.health >= 0 && f.health < 30000 && f.state < 0x40 &&
-           f.flags <= kFoeWaits && f.motion < 0x5000;
+           (f.flags & ~kFoeTurned) <= kFoeWaits && f.motion < 0x5000 && (!(f.flags & kFoeTurned) || FoeTurnOk(f.turn));
 }
 // The length of a datagram of `count` enemies, and whether one that came is whole.
-inline int FoesSize(int count) { return 20 + 28 * count; }
+inline int FoesSize(int count) { return 20 + 36 * count; }
 inline bool FoesOk(const WireFoes& p, int size) {
     if (p.count > kFoesPerPacket || size != FoesSize(p.count) || p.area >= 0x60 || p.variant >= 8 || p.who >= 4) return false;
     for (int i = 0; i < p.count; ++i)
@@ -116,6 +133,7 @@ public:
         FoeWire last;
         float from[3], at[3];   // the two last places told
         uint16_t fromYaw, atYaw;
+        int16_t fromTurn[4];
         uint32_t fromMs, atMs;
     };
 
@@ -266,6 +284,27 @@ public:
         return true;
     }
 
+    // How one on the walls is turned now: between the two last told, the short way round, of length one again.
+    bool Turned(uint16_t key, uint32_t now, float q[4]) const {
+        const Foe* f = Find(key);
+        if (!f || !f->heard || !(f->last.flags & kFoeTurned)) return false;
+        const uint32_t span = f->atMs - f->fromMs;
+        float t = span > 0 && span < 1000u ? (float)(int32_t)(now - f->atMs) / (float)span : 1.f;
+        t = t < 0.f ? 0.f : t > 1.f ? 1.f : t;
+        float dot = 0.f, len = 0.f;
+        for (int i = 0; i < 4; ++i) dot += (float)f->fromTurn[i] * (float)f->last.turn[i];
+        for (int i = 0; i < 4; ++i) {
+            const float a = dot < 0.f ? -(float)f->fromTurn[i] : (float)f->fromTurn[i];
+            q[i] = (a + ((float)f->last.turn[i] - a) * t) / 10000.f;
+            len += q[i] * q[i];
+        }
+        if (!(len > 0.2f)) return false;
+        float r = len > 1.f ? len : 1.f;
+        for (int i = 0; i < 12; ++i) r = 0.5f * (r + len / r);
+        for (int i = 0; i < 4; ++i) q[i] /= r;
+        return true;
+    }
+
     // The datagrams of a leader: Begin, Add for each enemy he leads (those it returns true for go in), End when it is time.
     bool Due(uint32_t now) const { return !sentAt_ || now - sentAt_ >= kFoeSendMs; }
     void Sent(uint32_t now) { sentAt_ = (now ? now : 1u); }
@@ -344,6 +383,7 @@ private:
             f.at[i] = w.pos[i];
         }
         f.fromYaw = first ? w.yaw : f.atYaw;
+        for (int i = 0; i < 4; ++i) f.fromTurn[i] = first || !(f.last.flags & kFoeTurned) ? w.turn[i] : f.last.turn[i];
         f.atYaw = w.yaw;
         f.fromMs = first ? now - kFoeSendMs : f.atMs;
         f.atMs = now;

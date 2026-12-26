@@ -7,6 +7,8 @@
 // locked on also sidesteps. Filtering the bound buttons would leave no strafe at all, so the conflict stays (the menu text says so).
 #include "../base.h"
 #include "../sites.h"
+#undef near
+#include "../netbody.h"
 #include "../stubs.h"
 #include "../lab_dsb.h"
 
@@ -614,6 +616,26 @@ void DollRemove(const char* why) {
     Log("doll: removed (%s)", why);
 }
 
+// The wardrobe loads every suit of its list as group 5Eh (5FB8C0, by 40B4C0) and when York leaves it all of that group is let go at once
+// (6B29E0), whoever else counts on it. A figure in one of those suits stood there with its model gone, and the game crashed. So what a
+// figure wears is moved to the costumes' own group (0Ah), in every update: the wardrobe may have been first or come later.
+void NetSuitKeep(int row) {
+    if (row < 0 || row > 40) return;
+    const u8* res = (const u8*)((ResMgrFn)(uintptr_t)kResourceMgrFn)();
+    if (!res) return;
+    u8* rows = *(u8* volatile*)(res + 0xC);
+    const int count = *(volatile const int*)(res + 4);
+    const int id[3] = {((const int*)(uintptr_t)0x8C3380)[row], ((const int*)(uintptr_t)0x8C3428)[row], ((const int*)(uintptr_t)0x8C34D0)[row]};
+    for (int i = 0; i < 3; ++i) {
+        if (!rows || id[i] <= 0 || id[i] >= count) continue;
+        volatile u8* group = rows + id[i] * 0x30 + 0x2E;
+        if (*group != 0x5E) continue;
+        *group = 0xA;
+        static int said = 0;
+        if (said < 20 && ++said) Log("net partner: suit file %04X is kept for a figure, the wardrobe would have let it go", id[i]);
+    }
+}
+
 void DollSpawn(u8* player) {
     static const u8 kFactory[8] = {0x6A, 0xFF, 0x68, 0x64, 0x78, 0x76, 0x00, 0x64}, kLoad[8] = {0x8B, 0x44, 0x24, 0x08, 0x8B, 0x4C, 0x24, 0x04},
                     kSet[8] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x5B, 0x87}, kDel[8] = {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x8B},
@@ -896,6 +918,7 @@ struct NetFig {
     bool shown = false, carShown = false, bodiesTaken = false;
     int bodyWait = 3;        // updates the figure stays without bodies of the physics (it is hidden, or it has just jumped)
     DWORD clothesAt = 0;     // when its clothes were measured last
+    DWORD clothesLook = 0, clothesBad = 0, clothesMade = 0;  // since when they fly or stand up; when they were made anew
     float carAt[3] = {0.f, 0.f, 0.f}, carRot[3] = {0.f, 0.f, 0.f};
     int who = -1;           // the number of the player it shows
     int shownNumber = -1;   // the number of the game's car that shows his
@@ -1900,15 +1923,60 @@ int ClothesReach(const u8* obj) {
     return (int)(root * 10.f);
 }
 
+// How many free bones of the clothes stand up instead of hanging: the way from the led bone they hang on is longer than 2.5 units (a
+// tie, a coat's tail; not the hair), and the bone is above that one. A bone's parent is in its model: byte +0Fh of its record there, 90h
+// bytes each (592070), FFh = none.
+int ClothesStand(const u8* obj) {
+    const u8* const* body = *(const u8* const* volatile*)(obj + 0x264);
+    const u8* bones = *(const u8* volatile*)(obj + 0x1E8);
+    const u8* nodes = *(const u8* volatile*)(obj + 0x1E4);
+    const u8* model = *(const u8* volatile*)(obj + 0x160);
+    const u8* data = model ? *(const u8* volatile*)(model + 4) : nullptr;
+    if (!body || !bones || !nodes || !data || !*(const int*)(data + 0x68)) return 0;
+    const u8* tree = data + *(const int*)(data + 0x68);
+    int most = 0;
+    for (int k = 0; k < 64 && body[k]; ++k) {
+        const u32* tied = *(const u32* const*)(body[k] + 4);
+        if (!tied || *tied >= 255 || !(*(const u32*)(nodes + *tied * 0xA0 + 0x70) & 0x10)) continue;
+        float way = 0.f;
+        u32 at = *tied;
+        const float* tip = (const float*)(bones + at * 0x40 + 0x30);
+        const float* a = tip;
+        for (int up = 0; up < 24 && (*(const u32*)(nodes + at * 0xA0 + 0x70) & 0x10); ++up) {
+            const u32 next = tree[at * 0x90 + 0xF];
+            if (next == 0xFF || next == at) break;
+            const float* b = (const float*)(bones + next * 0x40 + 0x30);
+            way += net::BodyStop::Root((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+            a = b;
+            at = next;
+        }
+        if (way > 2.5f && tip[1] > a[1] + 0.1f * way) ++most;
+    }
+    return most;
+}
+
 // Clothes that fly show in the log: the figure's reach against York's own, once in five seconds and when it is out of measure.
 void NetClothesWatch(const u8* player, const u8* doll, int who) {
     static int lines = 0;
     const DWORD now = GetTickCount();
-    if (lines >= 60 || now - g_nf.clothesAt < 500) return;
+    if (now - g_nf.clothesLook < 200) return;
+    g_nf.clothesLook = now;
     const int his = ClothesReach(doll), own = ClothesReach(player);
     if (his < 0) return;
     const bool flies = own > 0 && his > own * 3 / 2 + 10;
-    if (!flies && now - g_nf.clothesAt < 5000) return;
+    // They fly, or the tie stands up: the bodies are made anew at the bones (as after a jump), once in five seconds at most.
+    const int up = ClothesStand(doll);
+    const bool stands = up > 0 && !ClothesStand(player);
+    if (!flies && !stands) g_nf.clothesBad = 0;
+    else if (!g_nf.clothesBad) g_nf.clothesBad = StampNow();
+    else if (now - g_nf.clothesBad > 1500 && now - g_nf.clothesMade > 5000) {
+        g_nf.clothesBad = 0;
+        g_nf.clothesMade = StampNow();
+        g_nf.bodyWait = 3;
+        static int said = 0;
+        if (said < 20 && ++said) Log("net partner: the clothes of player %d are made anew (%s, %d bones stand up)", who, flies ? "they fly" : "they do not hang", up);
+    }
+    if (lines >= 60 || now - g_nf.clothesAt < (flies ? 500u : 5000u)) return;
     g_nf.clothesAt = now;
     ++lines;
     Log("net partner: clothes of player %d reach %d tenths of a unit from his root, York's %d%s", who, his, own, flies ? " (they fly)" : "");
@@ -1973,7 +2041,10 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     NetCarUse(who);  // his car is the one the car calls below are about
     NetPeerState peer = {};
     const bool heardPeer = who >= 0 && NetCoopPlayer(who, &peer);
-    const bool see = heardPeer && !turned && net::SamePlace(peer.zone, mine.zone);
+    NetSuitKeep(g_netSuitRow);
+    // A scene of the story everybody sees plays with one York, this game's own: the others' would stand in the middle of him.
+    const bool inScene = NetStoryScene() && !peer.inCar && !peer.passenger;
+    const bool see = heardPeer && !turned && !inScene && net::SamePlace(peer.zone, mine.zone);
     const bool ridingThis = g_ride.on && g_ride.who == who;  // York sits in this player's car
     if (see && peer.paused && !peer.inCar) {
         // His game stands: his last motion would be held at one frame, and the figure's own blending would tug at it. It stands and
@@ -2126,7 +2197,7 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
         g_bodyOf[who].at = onFoot ? GetTickCount() | 1u : 0;
         for (int i = 0; i < 3; ++i) g_bodyOf[who].pos[i] = g_dollBase[i];
     }
-    if (onFoot != f.shown) Log("net partner: the figure of player %d is %s", who, onFoot ? "shown on foot" : see ? "with a car" : "hidden (another place or nothing heard)");
+    if (onFoot != f.shown) Log("net partner: the figure of player %d is %s", who, onFoot ? "shown on foot" : see ? "with a car" : "hidden (another place, a shared scene or nothing heard)");
     f.shown = onFoot;
     return true;
 }
@@ -2436,6 +2507,24 @@ void NetPutYork(u8* player, const float pos[3], float yaw) {  // (the steps of R
     }
 }
 bool NetFreePlay() { return RideFreePlay(); }
+// Two Yorks stand in one another (a scene has put both to its one place): the higher number steps out. `other` = the nearest of those
+// this one gives way to.
+bool NetGivesWay(float other[3]) {
+    const u8* player = (const u8*)(uintptr_t)PlayerObjectNow();
+    if (!player || !RideFreePlay()) return false;
+    float best = net::StepAside::kOut * net::StepAside::kOut;
+    bool any = false;
+    for (int n = 0; n < net::kMaxPlayers && n < NetMyNumber(); ++n) {
+        const auto& b = g_bodyOf[n];
+        if (!b.at || GetTickCount() - (b.at & ~1u) >= 250) continue;
+        const float x = b.pos[0] - *(const volatile float*)(player + 0x58), z = b.pos[2] - *(const volatile float*)(player + 0x60);
+        if (!(x * x + z * z < best)) continue;
+        best = x * x + z * z;
+        any = true;
+        for (int i = 0; i < 3; ++i) other[i] = b.pos[i];
+    }
+    return any;
+}
 int NetBodies(float (*out)[3], int max) {
     if (!g_cfg.netBodies || NetMode() < kNetHost || !RideFreePlay()) return 0;  // (a scene moves York as it likes)
     int count = 0;

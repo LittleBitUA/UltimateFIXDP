@@ -68,5 +68,55 @@ struct BodyStop {
     }
 };
 
+// Two Yorks at one spot (a scene has put both where it needs its one): the one with the higher number walks out of the other, a
+// little in every update, as a wish the walls still decide about. Where he does not get out, he tries another way.
+struct StepAside {
+    static constexpr float kIn = 5.f, kOut = 8.f, kPace = 24.f;  // units; units a second
+    static constexpr uint32_t kTryMs = 1200;
+    bool on = false;
+    float dir[2] = {};
+    uint32_t since = 0;
+    // `add` = what to add to York's place in this update of `ms`. False = nothing.
+    bool Step(const float me[3], const float his[3], float yawSin, float yawCos, uint32_t now, uint32_t ms, float add[2]) {
+        const float x = me[0] - his[0], z = me[2] - his[2], up = me[1] - his[1], d = BodyStop::Flat(me, his);
+        const bool level = up < BodyStop::kHigh && up > -BodyStop::kHigh && x * x + z * z < 1.0e6f;  // (false for what is no number)
+        if (!level || !(d < (on ? kOut : kIn))) { on = false; return false; }
+        if (!on) {
+            on = true;
+            since = now;
+            const bool away = d >= 1.f;  // of two in the very same place there is no "away": to his side then
+            dir[0] = away ? x / d : yawCos;
+            dir[1] = away ? z / d : -yawSin;
+        } else if (now - since > kTryMs) {
+            since = now;
+            const float was = dir[0];
+            dir[0] = dir[1];
+            dir[1] = -was;
+        }
+        const float go = kPace * (float)(ms > 100 ? 100 : ms) / 1000.f;
+        add[0] = dir[0] * go;
+        add[1] = dir[1] * go;
+        return true;
+    }
+};
+
+// A way that another player's game has barred (it runs his fight, this York stands before it): when York has stood close to it for a
+// while and that player is behind it, York is let through to him.
+struct BarredWay {
+    static constexpr float kClose = 22.f, kFar = 600.f;
+    static constexpr uint32_t kStandMs = 1500;
+    uint32_t since = 0;
+    static bool Behind(const float me[3], const float bar[3], const float his[3]) {  // the bar is between them
+        const float a = me[0] - bar[0], b = me[2] - bar[2], c = his[0] - bar[0], d = his[2] - bar[2];
+        const float dy = me[1] - bar[1];
+        return a * a + b * b < kClose * kClose && dy < 30.f && dy > -30.f && c * c + d * d < kFar * kFar && a * c + b * d < 0.f;
+    }
+    bool Look(bool behind, uint32_t now) {
+        if (!behind) { since = 0; return false; }
+        if (!since) { since = now ? now : 1u; return false; }
+        return now - since >= kStandMs;
+    }
+};
+
 }  // namespace net
 }  // namespace ufx

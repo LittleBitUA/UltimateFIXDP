@@ -1,4 +1,5 @@
 // The enemies of a shared story (src/netfoe.h): one leader each, whatever is lost on the way; the hand-over; the dead; bad datagrams.
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -198,6 +199,45 @@ int main() {
         q = p; q.foe[0].health = -5; CHECK(!FoesOk(q, FoesSize(1)));
         q = p; q.count = 200; CHECK(!FoesOk(q, FoesSize(200)));
         q = p; q.who = 7; CHECK(!FoesOk(q, FoesSize(1)));
+        {  // one on the walls: how he is turned
+            FoeWire& w = p.foe[0];
+            const FoeWire kept = w;
+            const float one[4] = {0.f, 0.f, 0.70710678f, 0.70710678f}, two[4] = {-0.5f, -0.5f, -0.5f, -0.5f};
+            int16_t t[4];
+            const float none[4] = {0.f, 0.f, 0.f, 0.f}, big[4] = {5.f, 0.f, 0.f, 0.f};
+            CHECK(!FoeTurn(none, t) && !FoeTurn(big, t) && FoeTurn(one, w.turn));
+            w.flags = kFoeTurned;
+            CHECK(FoesOk(p, FoesSize(1)));
+            w.turn[0] = 9000;
+            CHECK(!FoesOk(p, FoesSize(1)));
+            w.turn[0] = 0;
+            FoeBook b;
+            b.Clear();
+            b.SetMe(3);
+            b.Enter(p.area, p.variant);
+            WireFoes r = p;
+            r.who = 1;
+            r.foe[0].to = 0xFF;
+            r.seq = 10;
+            CHECK(b.Take(r, 5000));
+            CHECK(FoeTurn(two, r.foe[0].turn));
+            r.seq = 11;
+            CHECK(b.Take(r, 5100));
+            float q[4];
+            CHECK(b.Turned(r.foe[0].key, 5100, q) && fabsf(q[2] * one[2] + q[3] * one[3]) > 0.999f);  // begins where he was (or its mirror)
+            CHECK(b.Turned(r.foe[0].key, 5150, q));
+            float len = 0.f, like = 0.f;
+            for (int i = 0; i < 4; ++i) len += q[i] * q[i], like += q[i] * two[i];
+            CHECK(len > 0.99f && len < 1.01f && like * like > 0.75f);
+            CHECK(b.Turned(r.foe[0].key, 5400, q));
+            like = 0.f;
+            for (int i = 0; i < 4; ++i) like += q[i] * two[i];
+            CHECK(like * like > 0.999f);
+            r.foe[0].flags = 0;
+            r.seq = 12;
+            CHECK(b.Take(r, 5500) && !b.Turned(r.foe[0].key, 5500, q));
+            w = kept;
+        }
     }
     {   // two say they lead him: the higher epoch, then the lower number; the epoch goes round past 255
         std::unique_ptr<FoeBook> b(new FoeBook());

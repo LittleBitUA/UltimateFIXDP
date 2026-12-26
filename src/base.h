@@ -705,6 +705,8 @@ void NetSkySet(int weather);
 void NetGoPlace(int value);
 void NetHeldTick();                              // combat_strafe.cpp: the game's event update; the players' step while a script holds York
 void NetPutYork(u8* player, const float pos[3], float yaw);  // combat_strafe.cpp: York on foot stands there now, the camera behind him
+bool NetGivesWay(float other[3]);                // combat_strafe.cpp: York stands in a player he is to step out of
+bool NetStoryScene();                            // net_story.cpp: a scene the players see together is on this screen
 bool NetFreePlay();                              // combat_strafe.cpp: no scene, no script holds the player
 void NetPlaceStep(u8* player);                   // the player's update
 void NetSceneClears();                           // combat_strafe.cpp: a scene has begun: the figures, their cars and torches go
@@ -734,7 +736,10 @@ bool NetBlastNear(const float* at);              // a barrel another player blew
 void NetHoldDrops(bool on);                      // (what an enemy or a thing leaves behind lies in the game of who broke it alone)
 u16 NetStoryRun();                               // the number of the game this one plays in
 bool NetStoryLive();                             // ... and this game is in it
-bool NetStorySkipLine(wchar_t* out);             // the line under a scene somebody wants skipped (100 letters)
+bool NetStorySkipLine(wchar_t* out, bool en);    // the line under a scene somebody wants skipped (100 letters)
+bool NetStoryLineDrawn();                        // the game's own drawing has just shown it, in its own letters
+float NetStoryVeil(const wchar_t** who);         // 1 = the picture is dark: York is being put somewhere else, 0 = nothing of it
+bool GameLine(float y, const wchar_t* uk, const wchar_t* en, float scale);  // net_title.cpp: one line in the game's own letters, while it draws its 2D
 void NetTitleTell(int state, int cursor, int sub);                // the server's main menu, for those who wait at theirs
 bool NetTitleOfServer(int* state, int* cursor, int* sub);         // false: it is not at its main menu
 bool NetStoryHooks();                            // the game's code is as expected, and the switch is on

@@ -257,6 +257,10 @@ void Follow(u8* npc, u16 key, DWORD now) {
     at[3] = 1.f;
     ((void(THISCALL*)(void*, const float*))(uintptr_t)0x480210)(npc, at);
     ((void(THISCALL*)(void*, float))(uintptr_t)0x47A160)(npc, yaw);
+    // +DCh bit 80h: he is turned by a quaternion (on walls and ceilings), and the call above only notes his yaw at +748h. Told by the
+    // yaw alone he stood askew.
+    float turn[4];
+    if ((*(volatile u32*)(npc + 0xDC) & 0x80u) && g_book.Turned(key, now, turn)) ((void(THISCALL*)(void*, const float*))(uintptr_t)0x478940)(npc, turn);
     const int motion = f->last.motion;
     if (!motion) return;
     const void* want = ((void*(THISCALL*)(void*, u32, u32))(uintptr_t)0x6B2BE0)(Resources(), (u32)motion, 1);
@@ -312,6 +316,7 @@ void Lead(u8* npc, u16 key, DWORD now) {
     w.health = (short)(health < 0 ? 0 : health > 29999 ? 29999 : health);
     w.state = (u8)(*(volatile u8*)(npc + 0x618) & 0x3F);
     w.flags = Kind(npc) == 3 && Waits(npc) ? net::kFoeWaits : 0;
+    if ((*(volatile u32*)(npc + 0xDC) & 0x80u) && net::FoeTurn((const float*)(npc + 0x78), w.turn)) w.flags |= net::kFoeTurned;
 }
 
 bool Active() { return g_cfg.netFoes && NetStoryLive() && Game() && *(volatile int*)(uintptr_t)kGameplayModeVa == 3; }

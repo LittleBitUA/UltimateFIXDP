@@ -42,7 +42,8 @@ bool LoaderBusy() { return ((u8(THISCALL*)(void*))(uintptr_t)0x6B3030)(((void*(_
 // ---- the texts: the mod's own message records, rewritten when what they say changes
 enum { kIdEntry = 0x4430, kIdHead, kIdLine1, kIdLine2, kIdRow0 };  // the rows follow (text_overlay.cpp has the same ids)
 constexpr int kMaxRows = 10;
-wchar_t g_said[kIdRow0 - kIdEntry + kMaxRows][100];
+constexpr int kIdGame = kIdRow0 + kMaxRows;  // GameLine
+wchar_t g_said[kIdGame - kIdEntry + 1][100];
 
 bool Put(int id, const wchar_t* text) {
     char utf[400];
@@ -483,6 +484,14 @@ void InstallNetTitle() {
     for (const auto& h : all) ok = ok && Hook(*h.site, h.fn);
     g_ready = ok;
     Log("multiplayer: the main menu's page is %s", ok ? "ready" : "not ready, a hook could not be set");
+}
+
+// One line in the middle, in the letters of the game's own menus; only from inside the game's 2D drawing. False: its texts are not in.
+bool GameLine(float y, const wchar_t* uk, const wchar_t* en, float scale) {
+    if (!LabTextsIn()) return false;
+    Say(kIdGame, uk, en);
+    Draw(640, y, 2, nullptr, kIdGame, 1, scale);
+    return true;
 }
 
 }  // namespace ufx
