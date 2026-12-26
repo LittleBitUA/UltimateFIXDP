@@ -210,9 +210,16 @@ test-netproto: $(OUT)/test_netproto
 $(OUT)/test_spray: tests/test_spray.cpp src/spray.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_spray.cpp
-test: test-spray
+test: test-spray test-dxtsolid
 test-spray: $(OUT)/test_spray
 	$(OUT)/test_spray
+
+$(OUT)/test_dxtsolid: tests/test_dxtsolid.cpp src/dxtsolid.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_dxtsolid.cpp
+test: test-dxtsolid
+test-dxtsolid: $(OUT)/test_dxtsolid
+	$(OUT)/test_dxtsolid
 
 # the table of switchable textures (LiveTextures), driven as texture_override.cpp drives it
 $(OUT)/test_pairtable: tests/test_pairtable.cpp src/pairtable.h

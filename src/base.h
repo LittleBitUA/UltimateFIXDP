@@ -264,6 +264,7 @@ struct Config {
     int expReplayBalance;  // chapter replay: enemies by the real save's chapter, difficulty of the replay menu (restart)
     int expEventFade;      // seconds the sounds of an event take to fade when it is left (1 = the game; restart from 1)
     int expCarEngine;      // the player's car: the drive torque, % of the game's (100 = the game's)
+    int expBridge;         // the underside of June Bridge drawn closed (dxtsolid.h, issue 19), read when its texture is loaded
     int expTwoSided;       // a check: world models drawn from both sides (the bridge without an underside, issue 19)
     int expVoiceWait;      // seconds a talk waits for a line's voice after its text is over before the voice is cut (0 = for ever, the game)
     int expSceneFloor;     // the HDR scene kept at zero and above before the composite (subtractive particles go black on PC, issue 41)

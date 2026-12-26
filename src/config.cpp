@@ -610,7 +610,11 @@ static const char kDefaultIni[] =
     "; contact, slip, the force it passed on, suspension, axle speed, steering angle, motor and brake torque, and what the mod's\r\n"
     "; own rules did. About 4 MB a minute, 48 MB at most; a new file with every start of the game. Changes at once.\r\n"
     "CarTrace=0\r\n"
-    "; A check for issue 19 (a bridge that is see-through from below): 1 = every world model is drawn from both sides. Not for\r\n"
+    "; The underside of June Bridge closed, as on the Xbox 360 (issue 19): the game's own picture of it has a rusty plate behind the\r\n"
+    "; girders, but the PC cuts the plate out and the sky shows through. 1 = the plate is drawn. A texture pack that replaces this\r\n"
+    "; picture (68cf7e2d) decides for itself. Takes effect after a restart. Not seen in the game yet.\r\n"
+    "BridgeUnderside=0\r\n"
+    "; A check for see-through models (it was made for issue 19; no menu row since 1.0.1): 1 = every world model is drawn from both sides. Not for\r\n"
     "; normal play (back sides are lit wrongly). Shadows and reflections are not changed. Changes at once.\r\n"
     "TwoSidedModels=0\r\n"
     "; Issue 41 (the blood of the shadows is black on PC and purple on the console): 1 = the scene is kept at zero and above\r\n"
@@ -1042,6 +1046,7 @@ void LoadConfig(const wchar_t* ini) {
         g_cfg.expCarDownforce = ranged(L"CarDownforce", 0, 0, 3);
         g_cfg.expSteerRate = ranged(L"SteerRate", 100, 25, 200);
         g_cfg.expTwoSided = ranged(L"TwoSidedModels", 0, 0, 1);
+        g_cfg.expBridge = ranged(L"BridgeUnderside", 0, 0, 1);
         g_cfg.expSceneFloor = ranged(L"SceneFloor", 0, 0, 1);
         // 0.8.32: with the option on, the game's videos were black. It is switched off once in every file that has it on.
         if (GetPrivateProfileIntW(L"Experimental", L"SceneFloorMigrated", 0, ini) == 0) {

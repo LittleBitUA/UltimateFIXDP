@@ -8,6 +8,7 @@
 // as <hash>.dds or <hash>.png. The folders are indexed once at start, and only with TextureOverride on. The same hook also
 // serves GlyphTheme (the pad icon atlas) and DumpTextures, so it is installed for those even when no pack is present.
 #include "../base.h"
+#include "../dxtsolid.h"
 #include "../hash.h"
 #include "../inflate.h"
 #include "../mipgen.h"
@@ -840,6 +841,24 @@ void PairsRefresh(void* dev) {
         toRepl, toOrig, loaded, failed, stuck, pairs);
 }
 
+// The picture of June Bridge's underside with its plate (dxtsolid.h): a copy for the load, given back after it. The game's data stay.
+u8* BridgeDeck(const void* data, UINT size) {
+    if (size != kBridgeDeckSize) return nullptr;
+    u8* copy = (u8*)HeapAlloc(GetProcessHeap(), 0, size);
+    if (!copy) return nullptr;
+    memcpy(copy, data, size);
+    static bool told = false;
+    if (!DxtSolid(copy, size, 512, 256)) {
+        if (!told) Log("textures: the bridge's underside 68cf7e2d is not what the mod expects, left as the game's");
+        told = true;
+        HeapFree(GetProcessHeap(), 0, copy);
+        return nullptr;
+    }
+    if (!told) Log("textures: June Bridge's underside is closed (68cf7e2d)");
+    told = true;
+    return copy;
+}
+
 HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, UINT mips, DWORD usage, DWORD fmt, DWORD pool,
                         DWORD filter, DWORD mipFilter, DWORD colorKey, void* info, void* palette, void** out) {
     // One start for every path below: a file that cannot be loaded and the original made after it are one load to the game.
@@ -861,7 +880,7 @@ HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, 
     const bool dump = g_cfg.dumpTextures != 0;
     // one pass over the data, and only when something needs the hash (a pack or the dump)
     const bool smoke = g_cfg.smokeTune && data && size >= 128 + kSmokeW * kSmokeH && size <= 128 + kSmokeW * kSmokeH * 2 && out;  // a DXT3 of that size, with mipmaps or without
-    const u32 hash = (data && hashed && (g_count || dump || g_cfg.smokeTune)) ? SuperFastHash((const u8*)data, (int)hashed) : 0;
+    const u32 hash = (data && hashed && (g_count || dump || g_cfg.smokeTune || g_cfg.expBridge)) ? SuperFastHash((const u8*)data, (int)hashed) : 0;
     if (dump && data && hashed) DumpTexture(hash, data, size);
     if (g_cfg.smokeTune && data && out && size != 0x7FFFFFFFu && VoidTextureLoad(dev, data, size, out)) {
         NoteLoad(2, started, data, size);
@@ -929,7 +948,9 @@ HRESULT FromMemoryInner(void* dev, const void* data, UINT size, UINT w, UINT h, 
             Log("textures: override %08x could not be loaded (%08X), original kept", hash, (u32)hr);
         }
     }
-    const HRESULT made = LoadGameTexture(dev, data, size, w, h, mips, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out, started, true);
+    u8* const deck = g_cfg.expBridge && hash == kBridgeDeckHash ? BridgeDeck(data, size) : nullptr;
+    const HRESULT made = LoadGameTexture(dev, deck ? deck : data, size, w, h, mips, usage, fmt, pool, filter, mipFilter, colorKey, info, palette, out, started, true);
+    if (deck) HeapFree(GetProcessHeap(), 0, deck);
     // a mod that is off has a replacement for it: the pair is noted, the replacement is loaded when that mod is switched on
     if (made >= 0 && pairOff && out && *out) AddPair(*out, -2, nullptr, hash, mips, usage, fmt, filter, mipFilter, colorKey, 0, OwnLevelsOk(data, size, usage));
     return made;

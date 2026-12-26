@@ -170,7 +170,7 @@ const Place kPlaces[] = {
     {L"Бризки тіней, як на Xbox 360", kWorldExperimental, 0, {L"Яскраві пурпурові краплі замість темної плями", L"Bright magenta drops instead of a dark splash"}},
     {L"Консольне розмиття", kWorldExperimental, 0, {L"Глибина різкості й м'який фокус, як на Xbox 360", L"Depth of field and soft focus as on the Xbox 360"}},
     {L"Консольне світіння", kWorldExperimental, 0, {L"Ореол ламп такої ширини, як на Xbox 360", L"The glow of lamps as wide as on the Xbox 360"}},
-    {L"Двобічні поверхні (перевірка)", kWorldExperimental, 0, {L"Чи є в мосту низ", L"Whether the bridge has an underside"}},
+    {L"Низ мосту June Bridge", kWorldExperimental, 0, {L"Чи закритий міст знизу", L"Whether the bridge is closed from below"}},
     {L"Ще 13 лічильників для високого FPS", kWorldExperimental, 0, {L"Таймери, що стоять понад 120 к/с", L"Timers that stand still above 120 fps"}},
     // ---- cheats
     {L"Невразливість (повне здоров'я)", kCheatPlayer, 0, {L"Здоров'я завжди повне", L"Health stays full"}},
