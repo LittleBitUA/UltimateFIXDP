@@ -254,7 +254,7 @@ _The new F10 menu, section by section:_
 </tr>
 <tr>
 <td><img src="docs/screenshots/f10-mods.jpg" alt="Mods section"/><br>Mods: order, pictures, switches</td>
-<td><img src="docs/screenshots/f10-multiplayer.jpg" alt="Multiplayer section, the lobby"/><br>Multiplayer: the lobby for four</td>
+<td><img src="docs/screenshots/f10-lobby.jpg" alt="Multiplayer section, the lobby"/><br>Multiplayer: the lobby for four</td>
 </tr>
 </table>
 
@@ -670,7 +670,7 @@ _Нове меню F10 за розділами:_
 </tr>
 <tr>
 <td><img src="docs/screenshots/f10-mods.jpg" alt="Розділ «Моди»"/><br>Моди: порядок, картинки, перемикачі</td>
-<td><img src="docs/screenshots/f10-multiplayer.jpg" alt="Розділ «Мультиплеєр», лобі"/><br>Мультиплеєр: лобі на чотирьох</td>
+<td><img src="docs/screenshots/f10-lobby.jpg" alt="Розділ «Мультиплеєр», лобі"/><br>Мультиплеєр: лобі на чотирьох</td>
 </tr>
 </table>
 
