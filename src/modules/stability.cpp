@@ -121,18 +121,33 @@ extern "C" __attribute__((naked)) void RouteFlushStub() {
 
 namespace ufx {
 
+bool InstallFasterLoading() {
+    const SiteDef& s = kSiteLoaderSleep;
+    static const u8 one = 0x01;
+    if (BytesMatch(s.va, s.bytes, s.len) && WriteCode(s.va + 5, &one, 1)) {
+        Log("stability: the loader thread waits 1 ms instead of 16 between requests");
+        return true;
+    }
+    Log("stability: the loader wait at %08X differs from DP.exe 1.01b, left as it is", s.va);
+    return false;
+}
+
+bool InstallQteFix() {
+    const SiteDef& s = kSiteQteGauge;
+    u8* stub = BytesMatch(s.va, s.bytes, s.len) ? AllocStub(32) : nullptr;
+    if (!stub) {
+        Log("stability: the waggle QTE site at %08X differs from DP.exe 1.01b, left as it is", s.va);
+        return false;
+    }
+    BuildQteGaugeStub(stub, 0x14AFFE0);
+    if (!PatchCall(s.va, s.bytes, s.len, stub)) return false;
+    Log("stability: the stick-waggle QTE gauge no longer shrinks above 60 FPS");
+    return true;
+}
+
 bool InstallStability() {
     bool any = false;
-    if (g_cfg.fasterLoading) {
-        const SiteDef& s = kSiteLoaderSleep;
-        static const u8 one = 0x01;
-        if (BytesMatch(s.va, s.bytes, s.len) && WriteCode(s.va + 5, &one, 1)) {
-            Log("stability: the loader thread waits 1 ms instead of 16 between requests");
-            any = true;
-        } else {
-            Log("stability: the loader wait at %08X differs from DP.exe 1.01b, left as it is", s.va);
-        }
-    }
+    if (g_cfg.fasterLoading) any = InstallFasterLoading() || any;
     if (g_cfg.serialSetThread) {
         const SiteDef& s = kSiteSetThreadWake;
         if (PatchCall(s.va, s.bytes, s.len, (const void*)SetThreadSerialStub)) {
@@ -149,19 +164,7 @@ bool InstallStability() {
         any = any || a || b;
     }
     // the stick-waggle QTE counts each swap as at 60 FPS (above 60 the frame delta made every swap count less)
-    if (g_cfg.qteFix) {
-        const SiteDef& s = kSiteQteGauge;
-        u8* stub = BytesMatch(s.va, s.bytes, s.len) ? AllocStub(32) : nullptr;
-        if (stub) {
-            BuildQteGaugeStub(stub, 0x14AFFE0);
-            if (PatchCall(s.va, s.bytes, s.len, stub)) {
-                Log("stability: the stick-waggle QTE gauge no longer shrinks above 60 FPS");
-                any = true;
-            }
-        } else {
-            Log("stability: the waggle QTE site at %08X differs from DP.exe 1.01b, left as it is", s.va);
-        }
-    }
+    if (g_cfg.qteFix) any = InstallQteFix() || any;
     // The window is not swapped for a white "not responding" ghost while a long load keeps the game thread busy.
     typedef void(WINAPI * GhostFn)();
     if (GhostFn ghost = (GhostFn)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "DisableProcessWindowsGhosting")) ghost();

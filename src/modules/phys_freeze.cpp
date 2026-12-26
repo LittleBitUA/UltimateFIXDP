@@ -223,6 +223,18 @@ bool InstallPhysicsFreeze() {
 // The hooks of the whole-step plan. They are installed whatever HighFpsPhysics says, so the menu can switch it at once; with it
 // off, and in every frame of a whole step or more, they change nothing. Nothing is patched unless every site matches, and the
 // plan cannot act before the three calls it needs are in place.
+static u8* g_tickStub = nullptr;  // the counters' stub, once the module is in
+
+// Experimental: the same load a few instructions before _ftol2. At the start or from the menu (live_options.cpp).
+bool InstallMoreTicks() {
+    if (!g_tickStub) return false;
+    int more = 0;
+    for (const SiteDef& s : kSiteMoreTicks)
+        if (BytesMatch(s.va, s.bytes, s.len) && PatchCall(s.va, s.bytes, 6, g_tickStub)) ++more;
+    Log("physics steps: %d of %d more tick counters (experimental)", more, (int)(sizeof(kSiteMoreTicks) / sizeof(kSiteMoreTicks[0])));
+    return more > 0;
+}
+
 bool InstallHighFpsPhysics() {
     if (!g_stepHooked) {
         Log("physics steps: the physics step call is not hooked, skipped");
@@ -255,12 +267,8 @@ bool InstallHighFpsPhysics() {
         // the rest of the game's (int)dt counters: each one on its own (one that another mod changed is just left out)
         for (const SiteDef& s : kSiteGameTicks)
             if (PatchCall(s.va, s.bytes, 6, stub)) ++gameTicks;
-        if (g_cfg.expMoreTicks) {  // experimental: the same load a few instructions before _ftol2
-            int more = 0;
-            for (const SiteDef& s : kSiteMoreTicks)
-                if (BytesMatch(s.va, s.bytes, s.len) && PatchCall(s.va, s.bytes, 6, stub)) ++more;
-            Log("physics steps: %d of %d more tick counters (experimental)", more, (int)(sizeof(kSiteMoreTicks) / sizeof(kSiteMoreTicks[0])));
-        }
+        g_tickStub = stub;
+        if (g_cfg.expMoreTicks) InstallMoreTicks();
     }
     if (PointOperand(kSiteCarRamps[0], &g_ramp[0])) ++ramps;
     if (PointOperand(kSiteCarRamps[1], &g_ramp[0])) ++ramps;

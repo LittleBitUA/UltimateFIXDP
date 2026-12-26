@@ -2380,11 +2380,11 @@ void NoteVsConst(UINT start, const float* data, UINT count) {
 HRESULT WINAPI H_SetPsConstF(void* dev, UINT start, const float* data, UINT count) {
     if (ProfHere()) ++g_prof.constants;
     NotePsConst(start, data, count);
-    if (start == 0 && count >= 1 && data && g_cfg.shadowScale > 100) {
+    if (start == 0 && count >= 1 && data && g_shadowMapSize != 1024) {
         const u32* b = (const u32*)data;
         int base = b[0] == 0x44000000u ? 512 : (b[0] == 0x44800000u ? 1024 : 0);  // 512.0f, 1024.0f
         if (base && b[1] == 0 && b[2] == 0 && b[3] == 0) {
-            float v[4] = {(float)(base * g_cfg.shadowScale / 100), 0.f, 0.f, 0.f};
+            float v[4] = {(float)((u32)base * g_shadowMapSize / 1024), 0.f, 0.f, 0.f};
             return r_SetPsConstF(dev, start, v, 1);
         }
     }
@@ -2483,7 +2483,7 @@ void PatchDevice(void* dev) {
             Log("fog: draw hooks in (%d%d%d): %s%s", c, d && e, f, g_cfg.smokeFix ? "the smoke is drawn the Xbox way (SmokeFix)" : "",
                 g_cfg.fogFix ? (g_cfg.smokeFix ? ", smoke volumes kept out of the G-buffer" : "smoke volumes kept out of the G-buffer") : "");
     }
-    if (g_cfg.shadowPrecision && !g_cfg.traceResources)
+    if (!g_cfg.traceResources)  // always: ShadowPrecision is switched in the menu while the game runs (live_buffers.cpp)
         PatchSlot(vt, kCreateTexture, (void*)H_CreateTexture, (void**)&r_CreateTexture);
     if (!g_cfg.traceResources) return;
     bool a = PatchSlot(vt, kCreateTexture, (void*)H_CreateTexture, (void**)&r_CreateTexture);
@@ -2807,6 +2807,8 @@ void WaterFrame() {
         held6 = d6;
     }
 }  // display.cpp, at the first Present
+
+bool D3dLayerFull() { return g_fullLayer && r_Direct3DCreate9; }
 
 bool InstallD3dTrace(bool full) {
     if (g_cfg.traceWater) {

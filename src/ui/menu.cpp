@@ -24,6 +24,7 @@
 #include <mmsystem.h>
 
 namespace ufx {
+int RenderScalePercent(int baseW);      // render_scale.cpp: the scale as it is really applied
 extern bool g_dpfixPresent;             // main.cpp: DPfix manages the picture, so no preset fits
 void XInputRightStick(void* raw);       // xinput_input.cpp
 void XInputStickForget();
@@ -179,7 +180,7 @@ void FormatResolution(int w, wchar_t* out) {
     wsprintfW(out, L"%d×%d", w, WantedHeight(w));
 }
 
-// What runs right now (the settings below only change after a restart), shown when it differs from what is chosen.
+// What runs right now, shown when it differs from what is chosen (the output waits for a restart, the scene for a moment).
 void RunningOutput(wchar_t* out) {
     out[0] = 0;
     int running = g_outputW ? g_outputW : 1280;
@@ -190,8 +191,7 @@ void RunningOutput(wchar_t* out) {
 void RunningScene(wchar_t* out) {
     out[0] = 0;
     int baseWanted = g_cfg.outputWidth ? g_cfg.outputWidth : 1280;
-    int wanted = baseWanted * (g_cfg.renderScale < 100 ? 100 : g_cfg.renderScale) / 100;
-    if (wanted > 7680) wanted = 7680;
+    int wanted = baseWanted * RenderScalePercent(baseWanted) / 100;
     int running = g_sceneWidth ? g_sceneWidth : (g_outputW ? g_outputW : 1280);
     int baseH = g_cfg.outputWidth ? WantedHeight(baseWanted) : 720;
     int wantedH = wanted * baseH / baseWanted;
@@ -242,7 +242,7 @@ void FormatScale(int v, wchar_t* out) {
 const int kScalePresets[5] = {100, 150, 200, 300, 400};
 const Tr kScaleNames[5] = {{L"1×", L"1x"}, {L"1,5×", L"1.5x"}, {L"2×", L"2x"}, {L"3×", L"3x"}, {L"4×", L"4x"}};
 
-// ---- Quick quality presets: one click sets the whole picture block (some of it applies after a restart).
+// ---- Quick quality presets: one click sets the whole picture block (a new output resolution waits for a restart, the rest applies at once).
 int g_qualityPick = 0;
 
 void PutValue(int* field, const wchar_t* section, const wchar_t* key, int v) {
@@ -299,7 +299,7 @@ void ApplyQuality() {
     PutValue(&g_cfg.keepBlurLook, L"Graphics", L"KeepBlurLook", blur[i]);
     PutValue(&g_cfg.framePacing, L"Time", L"FramePacing", 0);
     ApplyGraphicsTweaks();
-    Log("menu: quality preset %d applied (resolution, shadows and blur need a restart)", q);
+    Log("menu: quality preset %d applied (%s)", q, LiveBuffers() ? "at once, only a new output resolution needs a restart" : "resolution, shadows and blur need a restart");
 }
 
 #define NOTR {nullptr, nullptr}
@@ -323,8 +323,16 @@ const Tr kQualityNames[3] = {{L"Легкий", L"Light"}, {L"Баланс", L"Ba
 void QualityPicked() {
     if (!g_qualityPick) return;
     ApplyQuality();
-    ShowNotice(L"Якість графіки застосовано", L"Graphics quality applied", L"Роздільність, тіні й розмиття зміняться після перезапуску гри.",
-               L"Resolution, shadows and blur change after the game is restarted.", 6);
+    wchar_t output[96];
+    RunningOutput(output);
+    if (!LiveBuffers())
+        ShowNotice(L"Якість графіки застосовано", L"Graphics quality applied", L"Роздільність, тіні й розмиття зміняться після перезапуску гри.",
+                   L"Resolution, shadows and blur change after the game is restarted.", 6);
+    else if (output[0])
+        ShowNotice(L"Якість графіки застосовано", L"Graphics quality applied", L"Вихідна роздільність зміниться після перезапуску гри, решта вже діє.",
+                   L"The output resolution changes after the game is restarted, the rest is on already.", 6);
+    else
+        ShowNotice(L"Якість графіки застосовано", L"Graphics quality applied", L"Усе вже діє, перезапуск не потрібен.", L"All of it is on already, no restart is needed.", 4);
 }
 // The preset the video card is good for, -1 while its name is not known (or DPfix runs).
 int SuggestedPreset() {
@@ -340,8 +348,8 @@ int SuggestedPreset() {
 
 Item g_pageDisplay[] = {
     {{L"Якість графіки", L"Graphics quality"}, &g_qualityPick, kInt, 0, 3, 1, false, nullptr, nullptr, QualityPicked, nullptr,
-     {L"Ставить усю графіку одним вибором. Легкий: 3D 1×, тіні 100 %, анізотропія 8×. Баланс: 3D 1,25×, тіні 200 %, затінення в кутках, анізотропія 16×. Якість: 3D 2×, тіні 200 %, затінення в кутках, анізотропія 16×. Стрілки вибирають, Enter застосовує. Роздільність, тіні й розмиття зміняться після перезапуску.",
-      L"Sets all of the graphics with one choice. Light: 3D 1x, shadows 100 %, anisotropy 8x. Balanced: 3D 1.25x, shadows 200 %, ambient occlusion, anisotropy 16x. Quality: 3D 2x, shadows 200 %, ambient occlusion, anisotropy 16x. The arrows pick, Enter applies. Resolution, shadows and blur change after a restart."},
+     {L"Ставить усю графіку одним вибором. Легкий: 3D 1×, тіні 100 %, анізотропія 8×. Баланс: 3D 1,25×, тіні 200 %, затінення в кутках, анізотропія 16×. Якість: 3D 2×, тіні 200 %, затінення в кутках, анізотропія 16×. Стрілки вибирають, Enter застосовує. Діє одразу; перезапуску потребує лише нова вихідна роздільність.",
+      L"Sets all of the graphics with one choice. Light: 3D 1x, shadows 100 %, anisotropy 8x. Balanced: 3D 1.25x, shadows 200 %, ambient occlusion, anisotropy 16x. Quality: 3D 2x, shadows 200 %, ambient occlusion, anisotropy 16x. The arrows pick, Enter applies. It works at once; only a new output resolution needs a restart."},
      NOTR, kQualityValues, 3, kQualityNames, nullptr, false},
     {{L"Режим без рамки", L"Borderless window"}, &g_cfg.borderless, kBool, 0, 1, 1, false, L"Display", L"Borderless", nullptr, nullptr,
      {L"Вікно без рамки на весь екран: миттєвий Alt+Tab, без зміни режиму екрана.", L"A window without a border over the whole screen: instant Alt+Tab, no screen mode change."},
@@ -404,7 +412,7 @@ Item g_pageGraphics[] = {
     {{L"Глибина тіней 32-біт", L"32-bit shadow depth"}, &g_cfg.shadowPrecision, kBool, 0, 1, 1, true, L"Graphics", L"ShadowPrecision", nullptr, nullptr,
      {L"Прибирає смуги й «танцюючі» краї тіней (як у DPfix і ZachFix). Якщо тіні зникли чи стали жорсткими, вимкніть.", L"Removes banding and dancing shadow edges (as DPfix and ZachFix do). If shadows vanish or turn hard, turn it off."}, NOTR},
     {{L"Розмиття не меншає з роздільністю", L"Keep blur size at high resolution"}, &g_cfg.keepBlurLook, kBool, 0, 1, 1, true, L"Graphics", L"KeepBlurLook", nullptr, nullptr,
-     {L"Свічення, глибина різкості й розмиття лишаються такими ж за розміром на екрані, як у 720p. Без цього при RenderScale вони стають вужчими. Потребує перезапуску.", L"Bloom, depth of field and blur keep the same size on screen as at 720p. Without it they get narrower with RenderScale. Needs a restart."},
+     {L"Свічення, глибина різкості й розмиття лишаються такими ж за розміром на екрані, як у 720p. Без цього при більшій роздільності 3D вони стають вужчими.", L"Bloom, depth of field and blur keep the same size on screen as at 720p. Without it they get narrower with a higher 3D resolution."},
      {L"Чіткість і вигляд", L"Sharpness and look"}},
     {{L"Затінення в кутках (SSAO), %", L"Ambient occlusion (SSAO), %"}, &g_cfg.ambientOcclusion, kInt, 0, 100, 10, false, L"Graphics", L"AmbientOcclusion", nullptr, nullptr,
      {L"Притемнює щілини й місця, де предмети стикаються. Рахується з буфера глибини гри. Змінюється одразу. Починайте з 40–60.", L"Darkens creases and contact areas. Computed from the game's depth buffer. Changes at once. Start with 40–60."},
@@ -476,8 +484,8 @@ Item g_pageGraphics[] = {
      {L"Дальній каскад сонячних тіней (приблизно від 200 одиниць) гра читає одним відліком, тому вдалині краї тіней стовпів, парканів і будинків жорсткі, «сходинками» й повзуть, коли рухається камера. Мод фільтрує його тими самими чотирма відліками, що й гра два ближчі каскади. Це виправлення шейдера гри, не відновлення з консолі. Змінюється одразу. У грі ще не перевірено.",
       L"The game reads the far sun shadow cascade (from about 200 units out) with a single tap, so far shadow edges of poles, fences and houses are hard, stair-stepped and crawl as the camera moves. The mod filters it with the same four taps the game uses for the two near cascades. A fix to the game's shader, not a console restoration. Changes at once. Not yet verified in the game."}, NOTR},
     {{L"Міпмапи для текстур без них", L"Mipmaps for textures without them"}, &g_cfg.generateMips, kBool, 0, 1, 1, true, L"Graphics", L"GenerateMips", nullptr, nullptr,
-     {L"Частина текстур гри збережена без зменшених копій (міпмапів): вдалині вони мерехтять і «кипять», коли камера рухається. Мод будує ці копії під час завантаження. Потрібен перезапуск; трохи більше відеопам'яті.",
-      L"Some of the game's textures are stored without their smaller copies (mipmaps): far away they shimmer as the camera moves. The mod builds those copies when they load. Restart needed; a little more video memory."}, NOTR},
+     {L"Частина текстур гри збережена без зменшених копій (міпмапів): вдалині вони мерехтять і «кипять», коли камера рухається. Мод будує ці копії під час завантаження, тож зміну видно на текстурах, які гра завантажить далі. Трохи більше відеопам'яті.",
+      L"Some of the game's textures are stored without their smaller copies (mipmaps): far away they shimmer as the camera moves. The mod builds those copies when they load, so a change shows on the textures the game loads next. A little more video memory."}, NOTR},
     {{L"Кут огляду в грі, %", L"Field of view in play, %"}, &g_cfg.gameFov, kInt, 70, 150, 5, false, L"Graphics", L"FieldOfView", nullptr, nullptr,
      {L"У відсотках від кута самої гри (близько 65°): 100 як у грі, 120 приблизно 78°, 140 приблизно 91°. Наближення при прицілюванні й камера в машині зберігаються, лише ширші. Катсцени й фоторежим не змінюються. Змінюється одразу.",
       L"In percent of the game's own angle (about 65°): 100 as the game, 120 about 78°, 140 about 91°. The zoom when aiming and the car camera stay, only wider. Cutscenes and the photo mode are not changed. Changes at once."}, NOTR},
@@ -534,14 +542,14 @@ Item g_pageWorld[] = {
      {L"Краї тіней «танцюють» і повзуть, коли рухається чи повертається камера (так робить і гра без мода). Причина: кожну з трьох мап тіней гра щокадру заново підганяє під погляд, повертаючи й розтягуючи її вздовж напрямку камери, тож жоден піксель мапи не лишається на своєму місці на землі. З цією опцією мапи підганяє мод: вони тримають напрямок у світі, не міняють розмір при повороті камери й зсуваються лише на цілі пікселі мапи. Ціна: ігрова підгонка віддає більше мапи ближнім тіням, тож найближчі тіні можуть стати трохи м'якшими (збільште «Розмір мап тіней»); можливі тонкі смуги на освітлених поверхнях або тінь, що відстає від об'єкта. Змінюється одразу, тож порівняти легко: увімкніть і вимкніть, дивлячись на ту саму тінь. StableShadowsPad в ini — запас у бік сонця. У 0.8.34 опція не діяла через помилку мода (виправлено в 0.8.35); її картинку в грі ще ніхто не підтвердив.",
       L"The edges of shadows dance and crawl as the camera moves or turns (the game alone does it too). The cause: the game fits each of its three shadow maps to the view anew every frame, turning and stretching it along the camera's direction, so no pixel of a map stays on its spot of the ground. With this on, the mod fits the maps: they keep their direction in the world, keep their size while the camera turns and move by whole pixels of the map only. The price: the game's fit gives more of the map to near shadows, so the nearest shadows can get a little softer (raise 'Shadow map size'); thin stripes on lit surfaces or a shadow standing off its object are possible. Changes at once, so it is easy to compare: switch it on and off while looking at the same shadow. StableShadowsPad in the ini is the margin towards the sun. In 0.8.34 the option did nothing because of a fault of the mod (fixed in 0.8.35); nobody has confirmed its picture in the game yet."}, NOTR},
     {{L"Ефекти предметів за часом, а не кадрами", L"Item effects by time, not frames"}, &g_cfg.expItemTimers, kBool, 0, 1, 1, true, L"Experimental", L"ItemTimersByTime", nullptr, nullptr,
-     {L"Дія їжі й напоїв на швидкість голоду та сну в порті рахується за кадри: при 60 кадрах/с закінчується удвічі раніше, ніж на Xbox 360, при 180 — ушестеро. З цим параметром триває стільки ж, скільки на Xbox 360, за будь-якої кількості кадрів. Потрібен перезапуск гри. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
-      L"The effect of food and drinks on the hunger and sleep rates is counted in frames by the port: at 60 frames/s it ends twice as early as on the Xbox 360, at 180 six times. With this it lasts as long as on the Xbox 360 at any frame rate. Needs a restart of the game. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+     {L"Дія їжі й напоїв на швидкість голоду та сну в порті рахується за кадри: при 60 кадрах/с закінчується удвічі раніше, ніж на Xbox 360, при 180 — ушестеро. З цим параметром триває стільки ж, скільки на Xbox 360, за будь-якої кількості кадрів. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"The effect of food and drinks on the hunger and sleep rates is counted in frames by the port: at 60 frames/s it ends twice as early as on the Xbox 360, at 180 six times. With this it lasts as long as on the Xbox 360 at any frame rate. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
     {{L"Повтор розділу: баланс, як на Xbox 360", L"Chapter replay: balance as on the Xbox 360"}, &g_cfg.expReplayBalance, kBool, 0, 1, 1, true, L"Experimental", L"ReplayBalance", nullptr, nullptr,
      {L"Під час повтору розділу на Xbox 360 сила ворогів і зброї береться за розділом вашого справжнього збереження, а складність — та, яку вибрано в меню повтору. Порт бере розділ, який повторюєте (вороги слабші), і скидає складність. Параметр повертає поведінку Xbox 360: змінює баланс повторів. Потрібен перезапуск гри. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
       L"In a chapter replay on the Xbox 360 the strength of enemies and weapons follows the chapter of your real save, and the difficulty is the one chosen in the replay menu. The port takes the replayed chapter (weaker enemies) and resets the difficulty. This brings the Xbox 360 behaviour back: it changes the balance of replays. Needs a restart of the game. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
     {{L"Згасання звуків після події, с", L"Sound fade after an event, s"}, &g_cfg.expEventFade, kInt, 1, 10, 1, true, L"Experimental", L"EventSoundFade", ApplyExperimental, nullptr,
-     {L"Коли подія закінчується (наприклад, гонка), гра глушить усі її звуки за 1 секунду, тож переможна мелодія обривається. Тут — за скільки секунд вони згасають: 1 — як у грі. Діє на всі події, тож голоси й звуки сцен теж стихатимуть довше. Перший раз (з 1 на більше) потрібен перезапуск гри, далі змінюється одразу. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
-      L"When an event ends (a race, for example) the game fades all its sounds in 1 second, so the victory jingle is cut. This is how many seconds the fade takes: 1 is the game. It applies to every event, so voices and scene sounds also fade longer. The first change (from 1 to more) needs a restart of the game, after that it changes at once. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+     {L"Коли подія закінчується (наприклад, гонка), гра глушить усі її звуки за 1 секунду, тож переможна мелодія обривається. Тут — за скільки секунд вони згасають: 1 — як у грі. Діє на всі події, тож голоси й звуки сцен теж стихатимуть довше. Змінюється одразу. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"When an event ends (a race, for example) the game fades all its sounds in 1 second, so the victory jingle is cut. This is how many seconds the fade takes: 1 is the game. It applies to every event, so voices and scene sounds also fade longer. Changes at once. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
     {{L"Кермо м'якшає зі швидкістю, %", L"Steering eases off with speed, %"}, &g_cfg.expSteerEase, kInt, 0, 80, 10, false, L"Experimental", L"SteerEase", nullptr, nullptr,
      {L"Машина надто різко реагує на кермо на великій швидкості, особливо з клавіатури. Це число звужує найбільший кут повороту коліс: на повній швидкості машини на стільки відсотків, нижче — пропорційно. 0 — як у грі; спробуйте 30–50. Діє лише на машину, якою керуєте ви. Змінюється одразу. Експеримент: у грі ще не перевірено.",
       L"The car answers the wheel too sharply at high speed, most of all from the keyboard. This number narrows the largest angle the wheels may turn: by that many percent at the car's top speed, in proportion below it. 0 is the game's handling; try 30 to 50. Only for the car you drive. Changes at once. Experimental: not yet checked in the game."}, NOTR},
@@ -609,8 +617,8 @@ Item g_pageWorld[] = {
      {L"Наскільки сильно шини вашої машини тримають дорогу, у відсотках від того, що дає гра: 100 — як у грі. Більше — машину менше заносить і розвертає на нерівностях і в поворотах; спробуйте 150–200. Діє лише на машину, якою керуєте ви. Змінюється одразу. Доки стоїть 100, мод нічого не чіпає. Експеримент: у грі ще не перевірено.",
       L"How hard the tyres of your car hold the road, in percent of what the game gives: 100 is the game. More means the car slides and spins less on bumps and in turns; try 150 to 200. Only for the car you drive. Changes at once. While it stays at 100 the mod touches nothing. Experimental: not yet checked in the game."}, NOTR},
     {{L"Ще 13 лічильників для високого FPS", L"13 more counters for high FPS"}, &g_cfg.expMoreTicks, kBool, 0, 1, 1, true, L"Experimental", L"MoreTickCounters", nullptr, nullptr,
-     {L"Гра рахує частину таймерів цілими кроками кадру; понад 120 кадрів/с такі лічильники стоять. Мод уже виправляє 88 з них, тут ще 13, знайдених пізніше (серед них лічильник часу гри). Працює разом із «Фізика в реальному часі понад 120 к/с». Потрібен перезапуск гри. Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
-      L"The game counts some timers in whole frame steps; above 120 frames/s such counters stand still. The mod already fixes 88 of them, these are 13 more found later (the play time counter among them). Works together with \"Real-time physics above 120 fps\". Needs a restart of the game. Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
+     {L"Гра рахує частину таймерів цілими кроками кадру; понад 120 кадрів/с такі лічильники стоять. Мод уже виправляє 88 з них, тут ще 13, знайдених пізніше (серед них лічильник часу гри). Працює разом із «Фізика в реальному часі понад 120 к/с». Експеримент: знайдено порівнянням із кодом Xbox 360, у грі ще не перевірено.",
+      L"The game counts some timers in whole frame steps; above 120 frames/s such counters stand still. The mod already fixes 88 of them, these are 13 more found later (the play time counter among them). Works together with \"Real-time physics above 120 fps\". Experimental: found by comparing with the Xbox 360 code, not yet checked in the game."}, NOTR},
     {{L"Дальність, клас 3 (гра 5000)", L"Draw distance, class 3 (game: 5000)"}, &g_cfg.farClass3, kInt, 5000, 10000, 1000, false, L"World", L"FarClass3", ApplyWorldDistance, nullptr,
      {L"Далі цієї відстані об'єкти класу 3 не малюються. Числа це одиниці світу: усе місто близько 80000 завширшки, а гра завантажує навколо вас область приблизно 10000. Тому більше 10000 поставити не можна: це нічого не додало б. Типово 5000 (як у грі).", L"Class 3 objects farther than this are not drawn. The numbers are world units: the whole town is about 80000 wide and the game loads an area of about 10000 around you, so the value stops at 10000: more would add nothing. Default 5000 (as the game)."}, {L"Дальність малювання", L"Draw distance"}},
     {{L"Дальність, клас 4 (гра 1000)", L"Draw distance, class 4 (game: 1000)"}, &g_cfg.farClass4, kInt, 1000, 5000, 500, false, L"World", L"FarClass4", ApplyWorldDistance, nullptr,
@@ -1653,7 +1661,8 @@ void BuildLayout() {
 // another set too) works at once, only switching them on from off waits for the restart.
 bool LiveOnceInstalled(const Item& it) {
     return it.value == &g_cfg.waypoint || it.value == &g_cfg.waypointMinimap || it.value == &g_cfg.waypointBeacon ||
-           it.value == &g_cfg.showMessageId || it.value == &g_cfg.glyphLog || it.value == &g_cfg.glyphTheme;
+           it.value == &g_cfg.showMessageId || it.value == &g_cfg.glyphLog || it.value == &g_cfg.glyphTheme ||
+           it.value == &g_cfg.generateMips;
 }
 
 // What every restart row started this run with. ui::Install merges the pages last of all modules, after LoadConfig clamped
@@ -1669,8 +1678,14 @@ void SnapshotBoot() {
     }
 }
 
+// The rows whose buffers are made again while the game runs (modules/live_buffers.cpp).
+bool BufferRow(const Item& it) {
+    return it.value == &g_cfg.renderScale || it.value == &g_cfg.scalePostBuffers || it.value == &g_cfg.shadowScale ||
+           it.value == &g_cfg.shadowPrecision || it.value == &g_cfg.keepBlurLook;
+}
+
 // A change of the row needs a restart in this run: a restart row, unless its module is installed and reads it live.
-bool RestartRow(const Item& it) { return it.restart && it.value && it.boot != kNoDefault; }
+bool RestartRow(const Item& it) { return it.restart && it.value && it.boot != kNoDefault && !(LiveBuffers() && BufferRow(it)) && !LiveOption(it.value); }
 // The row's value differs from what runs: it waits for a restart.
 bool Pending(const Item& it) { return RestartRow(it) && *it.value != it.boot; }
 
@@ -4115,9 +4130,8 @@ void DrawHome(int context) {
     for (int i = 0; i < ModCount(); ++i)
         if (ModAt(i)->enabled) ++on;
     wsprintfW(line, en ? L"%d of %d on" : L"Увімкнено %d з %d", on, ModCount());
-    Tile(en ? L"Mods" : L"Моди", line, 56 + 592, y, w, th, nullptr, 0, 0, 28, 15, 16, 12, GoPage, kMods);
-    DrawIcon(kIconBox, 56 + 592 + 16, y + 16, 60, kWhite);
-    Tile(en ? L"Residents" : L"Жителі", en ? L"Who is where, and what is next" : L"Хто де зараз і куди піде", 56 + 888, y, w, th, L"diner.jpg", 0.5f, 0.5f, 28, 15, 16, 12, GoPage, kGuideResidents);
+    Tile(en ? L"Mods" : L"Моди", line, 56 + 592, y, w, th, L"mods.jpg", 0.5f, 0.5f, 28, 15, 16, 12, GoPage, kMods);
+    Tile(en ? L"Residents" : L"Жителі", en ? L"Who is where, and what is next" : L"Хто де зараз і куди піде", 56 + 888, y, w, th, L"residents.jpg", 0.5f, 0.3f, 28, 15, 16, 12, GoPage, kGuideResidents);
 }
 
 void DrawTools(int context) {
@@ -4126,12 +4140,11 @@ void DrawTools(int context) {
     const float w = (1168 - 32) / 3.f;
     Tile(en ? L"Photo mode" : L"Фоторежим", en ? L"Free camera, poses, faces, filters. Opens in a window of its own, F6" : L"Вільна камера, пози, міміка, фільтри. Відкривається своїм вікном, F6",
          56, 172, 2 * w + 16, 264, L"emily.jpg", 0.5f, 0.08f, 44, 17, 20, 16, GoPhoto, 0);
-    Tile(en ? L"Guide" : L"Довідник", en ? L"The residents' timetable, the episode and the quests" : L"Розклад жителів, епізод і завдання", 56 + 2 * (w + 16), 172, w, 264, L"diner.jpg", 0.12f, 0.5f, 32, 16, 20, 16,
+    Tile(en ? L"Guide" : L"Довідник", en ? L"The residents' timetable, the episode and the quests" : L"Розклад жителів, епізод і завдання", 56 + 2 * (w + 16), 172, w, 264, L"guide.jpg", 0.2f, 0.5f, 32, 16, 20, 16,
          GoPage, kGuideResidents);
     Tile(en ? L"Quest editor" : L"Редактор квестів", en ? L"Quests of your own, tried in the game" : L"Власні квести й перевірка їх у грі", 56, 452, w, 160, L"quests.jpg", 0.5f, 0.5f, 32, 16, 20, 16, GoQuests, 0);
     Tile(en ? L"Cheats" : L"Читкоди", en ? L"Health, flying, money, time and weather" : L"Здоров'я, політ, гроші, час і погода", 56 + w + 16, 452, w, 160, L"heroes.jpg", 0.5f, 0.5f, 32, 16, 20, 16, GoPage, kCheatPlayer);
-    Tile(en ? L"Items and cars" : L"Предмети й машини", en ? L"Get an item, place a car" : L"Дати предмет, поставити машину", 56 + 2 * (w + 16), 452, w, 160, nullptr, 0, 0, 32, 16, 20, 16, GoPage, kCheatThings);
-    DrawIcon(kIconCar, 56 + 2 * (w + 16) + 20, 456, 72, kWhite);
+    Tile(en ? L"Items and cars" : L"Предмети й машини", en ? L"Get an item, place a car" : L"Дати предмет, поставити машину", 56 + 2 * (w + 16), 452, w, 160, L"car.jpg", 0.4f, 0.55f, 32, 16, 20, 16, GoPage, kCheatThings);
 }
 
 int g_langScroll = 0;

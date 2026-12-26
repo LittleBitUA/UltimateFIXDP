@@ -76,6 +76,7 @@ The console's picture was studied from RenderDoc captures of the Xbox 360 versio
 | [make_glyph_atlas.py](make_glyph_atlas.py) | the gamepad button atlases from the Kenney Input Prompts pack (needs Pillow) |
 | [gen_item_limits.py](gen_item_limits.py) | `src/item_limits.h` from the game's `ITEM.PRM` |
 | [emu_resguard.py](emu_resguard.py) | runs the game's resource readers with and without the mod's guard in an x86 emulator (needs Unicorn) |
+| [live_buffers_check.py](live_buffers_check.py) | the change of resolution and shadows in a running game, tried with the game's own code on a make-believe video card (needs Unicorn and `make menu-preview`) |
 | [laa_patch.cpp](laa_patch.cpp), [ufx_play.cpp](ufx_play.cpp), [netbot.cpp](netbot.cpp), [textfix_check.cpp](textfix_check.cpp) | the large-address patcher, the launcher, a stand-in second player for multiplayer tests, a checker of text fix files |
 
 ## Credits

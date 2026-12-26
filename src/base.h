@@ -588,6 +588,9 @@ bool InstallRenderScale();
 extern int g_outputW;  // 0 when the output resolution module is not active
 extern int g_outputH;
 bool InstallShadowScale();
+bool InstallLiveBuffers();          // after the device layer: resolution and shadows changed while the game runs
+bool LiveOption(const int* value);  // the setting is a few bytes of code that are switched while the game runs (live_options.cpp)
+bool LiveBuffers();                 // true once the running game's buffers were found to be the known ones
 extern u32 g_shadowMapSize;  // the side of a sun cascade's map in texels (1024 x ShadowScale)
 bool InstallGameplay();
 bool InstallFramePacer();

@@ -1097,6 +1097,29 @@ u32 __stdcall VoiceWait(u32 handle) {
     return playing;
 }
 
+bool InstallItemTimers() {
+    if (!Matches(kSiteItemTimers[0]) || !Matches(kSiteItemTimers[1])) return false;
+    u8* st = AllocStub(32);
+    if (!st) return false;
+    BuildItemTimerStub(st, kFrameDeltaVa, (u32)(uintptr_t)&g_itemScale, (u32)(uintptr_t)&g_itemStep);
+    int n = 0;
+    for (const SiteDef& s : kSiteItemTimers)
+        if (PatchCall(s.va, s.bytes, s.len, st)) ++n;
+    Log("experimental: item effects on hunger and sleep count game time, not frames (%d of 2 timers)", n);
+    return n > 0;
+}
+
+bool InstallEventFade() {
+    if (!Matches(kSiteEventSoundFade[0]) || !Matches(kSiteEventSoundFade[1])) return false;
+    u8* st = AllocStub(16);
+    if (!st) return false;
+    BuildEventFadeStub(st, (u32)(uintptr_t)&g_fadeUnits);
+    g_fadeUnits = g_cfg.expEventFade * 60;
+    g_fadeReady = PatchCall(kSiteEventSoundFade[0].va, kSiteEventSoundFade[0].bytes, 7, st) &&
+                  PatchCall(kSiteEventSoundFade[1].va, kSiteEventSoundFade[1].bytes, 7, st);
+    return g_fadeReady;
+}
+
 bool InstallExperimental() {
     int on = 0;
     {   // lamp lights: all six operands or none
@@ -1165,25 +1188,10 @@ bool InstallExperimental() {
         Log("experimental: steady sun shadows %d (%s; maps of %u texels, margin towards the sun %d units)", g_cfg.expStableShadows,
             g_stableReady ? "both fits' calls go through the mod" : "could not be hooked", g_shadowMapSize, g_cfg.expStableShadowsPad);
     }
-    // The three below put a stub of the mod into the game's code, so they go in only when asked for at start.
-    if (g_cfg.expItemTimers && Matches(kSiteItemTimers[0]) && Matches(kSiteItemTimers[1])) {
-        if (u8* st = AllocStub(32)) {
-            BuildItemTimerStub(st, kFrameDeltaVa, (u32)(uintptr_t)&g_itemScale, (u32)(uintptr_t)&g_itemStep);
-            int n = 0;
-            for (const SiteDef& s : kSiteItemTimers)
-                if (PatchCall(s.va, s.bytes, s.len, st)) ++n;
-            Log("experimental: item effects on hunger and sleep count game time, not frames (%d of 2 timers)", n);
-            on += n ? 1 : 0;
-        }
-    }
-    if (g_cfg.expEventFade > 1 && Matches(kSiteEventSoundFade[0]) && Matches(kSiteEventSoundFade[1])) {
-        if (u8* st = AllocStub(16)) {
-            BuildEventFadeStub(st, (u32)(uintptr_t)&g_fadeUnits);
-            g_fadeReady = PatchCall(kSiteEventSoundFade[0].va, kSiteEventSoundFade[0].bytes, 7, st) &&
-                          PatchCall(kSiteEventSoundFade[1].va, kSiteEventSoundFade[1].bytes, 7, st);
-            if (g_fadeReady) ++on;
-        }
-    }
+    // The three below put a stub of the mod into the game's code, so they go in only when asked for; the first two also later,
+    // when they are switched on in the menu (live_options.cpp).
+    if (g_cfg.expItemTimers && InstallItemTimers()) ++on;
+    if (g_cfg.expEventFade > 1 && InstallEventFade()) ++on;
     if (g_cfg.expReplayBalance && Matches(kSiteBalanceChapter)) {
         if (u8* st = AllocStub(48)) {
             BuildBalanceChapterStub(st, (u32)(uintptr_t)&g_replayOn, kLiveChapterOffset, kReplayFlagsOffset, kSavedChapterOffset);

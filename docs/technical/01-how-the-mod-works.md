@@ -245,10 +245,10 @@ The keys of 0.8.2:
 |---|---|---|---|
 | `TipTime` | 100 | 100..400 (% of the game's 2 seconds) | at once |
 | `SunShadowDistance` | 1000 | 1000..3000 (game units) | at once |
-| `ItemTimersByTime` | 0 | 0 or 1 | after a restart |
+| `ItemTimersByTime` | 0 | 0 or 1 | at once |
 | `ReplayBalance` | 0 | 0 or 1 | after a restart |
-| `EventSoundFade` | 1 | 1..10 (seconds) | at once; from 1 to more after a restart |
-| `MoreTickCounters` | 0 | 0 or 1 | after a restart |
+| `EventSoundFade` | 1 | 1..10 (seconds) | at once |
+| `MoreTickCounters` | 0 | 0 or 1 | at once |
 | `SteerEase` | 0 | 0 to 80 (%) | at once |
 | `CarEngine` | 100 | 25 to 300 (%) | at once |
 | `CarBrakes` | 100 | 25 to 300 (%) | at once |

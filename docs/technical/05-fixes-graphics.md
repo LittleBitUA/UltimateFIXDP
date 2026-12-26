@@ -127,6 +127,27 @@ An honest limit: the interface textures are atlases drawn for 720p. Geometry, gl
 
 **Status.** confirmed in the game by the tester (`RenderScale`). `ScalePostBuffers=1` has no separate confirmation on record.
 
+### 3.1 Changed while the game runs
+
+**Goal.** `RenderScale`, `ScalePostBuffers`, `KeepBlurLook`, `ShadowScale` and `ShadowPrecision` take effect at once in the F10 menu, without a restart.
+
+**What the game offers.** FUN_006B5AD0 makes a drawing buffer from a 20h-byte target object. Called again on the same object it lets the old texture and its cached surface go, takes the old entry off the list the game restores after a lost device (0x148BBD8, entries of 18h bytes), makes the new texture, lists it and stores the new size at +0Ch / +0Eh. Whoever draws asks the object for its texture and size each time, so nothing of an old buffer survives a frame. Right after each frame the main loop calls FUN_004011B0 (from 0x700C22), whose dead branch would resize the scene through FUN_006D2290: a remainder of the console version, whose flag the PC game never sets to 1.
+
+**What the mod does.** The call at 0x700C22 goes through the mod. When a setting has stood still for 0.3 s and the device is ready, every buffer whose size differs from what the settings ask for is made again: 34 known buffers (19 of the scene object at [0xBD7670], 15 of the post-processing object at [0xBD7790]; the table is `src/livebuf.h`). No device Reset is involved. New render targets are filled with black, so the one frame that might show them does not show leftovers of video memory.
+
+- *The table is checked first.* Once, before anything is touched, each of the 34 objects must exist and have the size and use the table gives for the settings of the start. If one differs, the mod leaves all of them alone and the menu says "after a restart" as before.
+- *Blur tables.* The game keeps three gaussian tables until their strength changes and does not know of a new buffer size (a flag at 0x1490C28, strengths at 0x1490D3C and 0x1490CD4). They are marked stale after every change.
+- *Not enough video memory.* Everything goes back to the sizes that worked, the settings and the ini too, and the player is told. A buffer that could not be made stays on the game's Reset list, because the game looks entries up by the texture, and there is none: the mod takes it off with a stand-in, otherwise a later Alt+Tab would make it twice.
+- *A device lost at that moment* refuses every buffer. The new sizes are listed all the same, and the game makes them after its Reset.
+
+The output resolution (section 2) still needs a restart: it changes the back buffer, which Direct3D 9 only does in a Reset, and the window with it.
+
+**Code.** `src/modules/live_buffers.cpp`, `src/livebuf.h`; sites `kSiteFrameTailCall`, `kSiteTargetMake`, `kSiteTargetUnlist`. Seven settings that are a few bytes of code (`ItemTimersByTime`, `EventSoundFade`, `MoreTickCounters`, `QteFix`, `FasterLoading`, `AimTolerance`, `LockOnAim`) are switched from the same place by `src/modules/live_options.cpp`, which puts the game's own bytes back when one is turned off.
+
+**Checked outside the game.** `tests/test_livebuf.cpp` (the table) and `tools/live_buffers_check.py`: the game's own start-up code runs in an x86 emulator against a make-believe Direct3D device that counts every texture and reference, then the mod's code changes the settings. After a change to 150 % all buffers have the sizes the game's own start gives at 150 %; 13 shortages of memory at different points all ended in the previous state.
+
+**Status.** not seen in the game yet.
+
 ---
 
 ## 4. Blur, bloom and depth-of-field size
@@ -139,7 +160,7 @@ An honest limit: the interface textures are atlases drawn for 720p. Geometry, gl
 
 The mod's own mistake, fixed in 0.7.1: the first version compensated without a limit. At 300 % of a 1920 output the scale is 4.5, the fixed taps sat 4.5 texels apart, and the "blur" became a few shifted copies of the picture: the doubled depth-of-field edges. The compensation now stops at twice the spacing, where bilinear filtering of each tap still covers the gaps. On a very large scene the blur is a little narrower than at 1280, never doubled.
 
-**Code.** `src/modules/blur_look.cpp`, sites `kGaussCalls`. Off by default (`KeepBlurLook=0`), needs a restart.
+**Code.** `src/modules/blur_look.cpp`, sites `kGaussCalls`. Off by default (`KeepBlurLook=0`), changes at once (section 3.1).
 
 **Status.** not confirmed in the game (no explicit confirmation on record for the option or for the 2x cap).
 
@@ -212,7 +233,7 @@ A near plane that follows the nearest geometry from the depth buffer, and revers
 
 **Fix.** In the `CreateTexture` hook, a square depth-stencil texture of 512 or more in the default pool asked for as D16 is created as 32-bit float (D3DFMT_D32F_LOCKABLE) instead. If the device refuses, the original format is used; one log line says which happened. DPfix and ZachFix do the same.
 
-**Code.** `H_CreateTexture` in `src/d3d/trace.cpp`. Setting: `[Graphics] ShadowPrecision=1`, restart.
+**Code.** `H_CreateTexture` in `src/d3d/trace.cpp`. Setting: `[Graphics] ShadowPrecision=1`, changes at once (section 3.1).
 
 **Status.** not confirmed in the game (no explicit confirmation on record).
 
@@ -224,7 +245,7 @@ A near plane that follows the nearest geometry from the depth buffer, and revers
 
 **What the mod does.** The literals are multiplied by `ShadowScale / 100` (up to 400 %). The `SetPixelShaderConstantF` slot is hooked so that a write of exactly `{512.0, 0, 0, 0}` or `{1024.0, 0, 0, 0}` to c0 becomes the enlarged size; otherwise the filter steps would no longer match the texels.
 
-**Code.** `InstallShadowScale` in `src/modules/render_scale.cpp`, `H_SetPsConstF` in `src/d3d/trace.cpp`, table `kShadowSites`. Setting: `[Graphics] ShadowScale=100`, restart.
+**Code.** `InstallShadowScale` in `src/modules/render_scale.cpp`, `H_SetPsConstF` in `src/d3d/trace.cpp`, table `kShadowSites`. Setting: `[Graphics] ShadowScale=100`, changes at once (section 3.1).
 
 **Status.** not confirmed in the game (no explicit confirmation on record).
 

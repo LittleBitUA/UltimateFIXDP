@@ -27,6 +27,8 @@ SRC      += src/modules/stability.cpp
 SRC      += src/ui/l10n.cpp
 # updates of mods from GitHub (the rules of what they may hold: src/modcheck.h)
 SRC      += src/modules/mod_update.cpp
+# Resolution and shadows changed while the game runs
+SRC      += src/modules/live_buffers.cpp src/modules/live_options.cpp
 # [Debug] CharacterWatch
 SRC      += src/modules/char_watch.cpp
 
@@ -175,6 +177,12 @@ $(OUT)/narrow: $(wildcard src/modules/net_*.cpp) $(wildcard src/*.h src/modules/
 	@! grep -nE '\.a = .*<< *(16|24)' $(wildcard src/modules/net_*.cpp) src/netstory.h src/netplay.h
 	@printf '%s\n' $(wildcard src/modules/net_*.cpp) | xargs -P 5 -n 1 sh -c '$(CXX) $(CXXFLAGS) -Wconversion -Werror=conversion -c -o /dev/null $$0' && echo "narrow: no number is cut off in the multiplayer's messages"
 	@touch $@
+test: test-livebuf
+test-livebuf: $(OUT)/test_livebuf
+	$(OUT)/test_livebuf
+$(OUT)/test_livebuf: tests/test_livebuf.cpp src/livebuf.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_livebuf.cpp
 test-netbody: $(OUT)/test_netbody
 	$(OUT)/test_netbody
 $(OUT)/test_netbody: tests/test_netbody.cpp src/netbody.h

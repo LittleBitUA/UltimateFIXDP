@@ -322,7 +322,7 @@ ret
 
 The frame delta counts 1/60 s, and the console loses 1.0 every 1/30 s, so the scale is 0.5 delta units: 30 a second at any frame rate.
 
-**Setting.** `[Experimental] ItemTimersByTime=0`; needs a restart (a stub).
+**Setting.** `[Experimental] ItemTimersByTime=0`; changes at once.
 
 **Status.** **not run in the game.**
 
@@ -369,7 +369,7 @@ jmp  eax
 
 `eax` holds nothing the game still needs at either place. The stub is installed only when the setting is above 1 at start; after that the length changes at once.
 
-**Setting.** `[Experimental] EventSoundFade=1`, seconds, 1..10; going from 1 to more needs a restart. The setting lengthens the fade of every event's sounds, not only of that jingle.
+**Setting.** `[Experimental] EventSoundFade=1`, seconds, 1..10; changes at once. The setting lengthens the fade of every event's sounds, not only of that jingle.
 
 **Status.** **not run in the game.**
 
@@ -397,7 +397,7 @@ According to the release notes the play time counter is among them. A fourteenth
 
 **What the mod does.** With the option on, `InstallHighFpsPhysics()` replaces the six-byte load at each site with a call to the stub the other counters use (`BuildCarTicksStub`): it loads the whole ticks of the frame's step plan while a plan is in force and the frame delta itself otherwise. Each site is checked on eleven bytes and patched on its own, so one that differs is simply left out; the log says `physics steps: N of 13 more tick counters (experimental)`. Nothing changes at 60 frames a second and below. It needs the hooks of `[Time] HighFpsPhysics`.
 
-**Setting.** `[Experimental] MoreTickCounters=0`; needs a restart.
+**Setting.** `[Experimental] MoreTickCounters=0`; changes at once.
 
 **Status.** **not run in the game.** What each of the thirteen counters drives was not traced one by one.
 

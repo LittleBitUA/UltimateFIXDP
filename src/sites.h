@@ -83,6 +83,21 @@ constexpr uint32_t kPostInitFn = 0x6E8930;
 constexpr uint32_t kLogicalWidthVa = 0x01480974;
 constexpr uint32_t kLogicalHeightVa = 0x01480970;
 
+// The buffers changed while the game runs (modules/live_buffers.cpp): the main loop's call right after a frame, the maker of a
+// drawing buffer (thiscall, 7 arguments, makes it again in its place), the scene and post-processing objects that hold the
+// buffers, and what the game remembers of its three gaussian tables (a flag and two strengths).
+constexpr SiteDef kSiteFrameTailCall = {"main loop after a frame", 0x700C22, 5, {0xE8, 0x89, 0x05, 0xD0, 0xFF}};
+constexpr SiteDef kSiteTargetMake = {"drawing buffer maker", 0x6B5AD0, 9, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x70, 0x89, 0x4D, 0x94}};
+constexpr SiteDef kSiteTargetUnlist = {"drawing buffer taken off the Reset list", 0x6CBAC0, 8, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x24, 0x33, 0xC0}};
+constexpr uint32_t kFrameTailFn = 0x4011B0;
+constexpr uint32_t kTargetUnlistFn = 0x6CBAC0;  // void __cdecl (IDirect3DTexture9*)
+constexpr uint32_t kTargetMakeFn = 0x6B5AD0;
+constexpr uint32_t kSceneObjectVa = 0x00BD7670;
+constexpr uint32_t kPostObjectVa = 0x00BD7790;
+constexpr uint32_t kGaussDoneVa = 0x01490C28;
+constexpr uint32_t kGaussSigma1Va = 0x01490D3C;
+constexpr uint32_t kGaussSigma2Va = 0x01490CD4;
+
 // Storage buffers of the blur/bloom passes are sized by literals, not by the logical resolution:
 // push 504 / push 896 and push 252 / push 448 in front of two calls of the buffer-creation wrapper.
 constexpr SiteDef kSiteStorageH1 = {"blur storage height 504", 0x6E8A72, 5, {0x68, 0xF8, 0x01, 0x00, 0x00}};
@@ -1239,7 +1254,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kStorySites[5], &kStorySites[6], &kStorySites[7], &kStorySites[8], &kStorySites[9], &kStorySites[10],
     &kSiteZeroDelta, &kSiteHouseListFormat, &kSiteExtraJoyPoll, &kSiteSkipIntro,
     &kSiteResetRefresh, &kSitePresentCall, &kSitePreResetCall, &kSiteAniso1, &kSiteAniso2,
-    &kSiteReflectionBias, &kSiteSceneInitCall, &kSitePostInitCall,
+    &kSiteReflectionBias, &kSiteSceneInitCall, &kSitePostInitCall, &kSiteFrameTailCall, &kSiteTargetMake, &kSiteTargetUnlist,
     &kCompositeShader, &kCompositeAliasShader,
     &kSiteStorageH1, &kSiteStorageW1, &kSiteStorageH2, &kSiteStorageW2,
     &kSiteWorldUpdateCalls[0], &kSiteWorldUpdateCalls[1], &kSiteCarDriveCall, &kSiteCarAfterStepCall, &kSiteCarTicks[0], &kSiteCarTicks[1], &kSiteCarTicks[2],
