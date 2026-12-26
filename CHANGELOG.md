@@ -2,8 +2,20 @@
 
 The two newest versions are in the [README](README.md). The Releases page keeps only the newest version; the source of every version is under its tag.
 
-## What's new in 0.8.10 to 0.8.41
+## What's new in 0.8.10 to 0.8.42
 
+- 0.8.42: **Co-op: play the whole story together, now in an ordinary release** (_experimental, switched off_). It first came in the test version 0.8.41. The server's player starts a new game or loads a save, and the others go over into the same game: cutscenes, talks, quests, items, money, time, weather and enemies are shared.
+- 0.8.42: **How to switch it on**, for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. "Online" appears in the main menu. While it is off, this mode's code does not touch the game.
+- 0.8.42: **Doors, lifts, heavy doors**: one player opens them, they open for everybody.
+- 0.8.42: **Crates, cupboards, gates, barriers** change for everybody at once. In 0.8.41 this showed only on the next visit.
+- 0.8.42: **Loot** from enemies and broken things lies in every game; who picks it up first takes it, and it goes to everybody. Before, there could be twice as many items.
+- 0.8.42: **Barrels of powder, cracks and broken windows** are the same for everybody. You hear the other players' steps.
+- 0.8.42: **Bosses**: who joins the fight late sees the health the boss has left.
+- 0.8.42: **Two players changing one thing at the same moment** end with one state, which the server decides.
+- 0.8.42: **Not checked in the game**: everything above from the doors on was made from the game's code and tested outside the game. Seen in the game so far: two windows on one computer, the opening and the first forest scenes, talks in step. Nobody has tried a game between two computers yet.
+- 0.8.42: **Known gaps**: the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, though his health is common.
+- 0.8.42: **Every player needs 0.8.42**: the co-op does not start with an older version. Only the server's player saves. **Copy `savedata\dp.sav` before the first try.**
+- 0.8.42: **Please test the co-op**, above all as two players on two computers. Tell us in an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues) what worked and what did not, with `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
 - 0.8.41: **It was a pre-release, only for testing.** Everything new is in the multiplayer; without a session the game works as in 0.8.40.
 - 0.8.41: **Co-op: play the whole story together** (_experimental, switched off_). The server's player starts a new game or loads a save, and the others go over into the same game. Switch it on for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. While it is off, there is neither the menu entry nor any code hook of it.
 - 0.8.41: **"Online" in the game's main menu**: start a server or join one, in the game's own style and with the game's own buttons.

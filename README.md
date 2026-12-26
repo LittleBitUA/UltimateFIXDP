@@ -32,8 +32,8 @@ _Універсальний фікс для_ **Deadly Premonition: The Director'
 One DLL in the game folder instead of DPfix, a stability fix, a map fix and a crash fix, for the Steam and GOG versions of the game (1.01b) on Windows, Steam Deck and Linux.
 No installer: press **F10** in game and everything is there. The mod also gives the game 4 GB of memory by itself (from the second start).
 
-> **Version 1.0.0.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
-> <br>Newest: the F10 menu drawn anew, more settings without a restart, and a save of its own for the experimental co-op — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
+> **Version 1.0.1.** Most features are tested in game, the rest are marked _experimental_; the Experimental tab holds what is unchecked and off by default. Back up `savedata\dp.sav` first.
+> <br>Newest: more of the experimental co-op is shared (darts, fishing, the first boss, the town's people) — see [What's new](#whats-new). Earlier versions: [CHANGELOG.md](CHANGELOG.md).
 
 <img src="docs/screenshots/f10-home.jpg" alt="The new F10 menu"/>
 
@@ -209,6 +209,21 @@ port with the Xbox 360 original:
 
 ### What's new
 
+**1.0.1**
+
+- **Please test the co-op** (_experimental and off by default_). Everything new below was made from the game's code and tested outside the game, **not in the game itself yet**. Copy `savedata\dp.sav` first.
+- **Darts together**: another player's darts are seen in the board, and it lights up the part they hit in your game too. Only in the shared story.
+- **Fishing**: another player is seen with the rod, the movements, the line in the water and the catch in the hand.
+- **The first boss** stands in the same place for everybody and begins the same actions. Before, only his health was common.
+- **The town's people** walk the same stretch of their way in every game and move alike while they stand. Those in cars, and the crowd, are still each game's own.
+- **Shops**: a thing there is only one of is not sold twice. The game refuses the second player and takes no money.
+- **The list of players (Tab)** says who is fishing, playing darts or standing in a shop.
+- **Other players' empty hands**: if your game has not loaded their weapon or movement yet, the mod now takes it from the game's own files.
+- **June Bridge's underside** (_experimental, off by default_, [#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): from below you see the sky through this bridge, because on PC its plate is cut out by transparency. To switch it on: **F10 → Game and world → Experimental → "June Bridge's underside"**, then restart the game.
+- **Known gaps of the co-op**: another player's cast, float, dart in flight and score are not seen; a fish in the hand hangs stiff; some scenes still carry every player to them.
+- **Every co-op player needs 1.0.1**: the shared story does not start with an older version. To switch it on: **F10 → Game and world → Experimental → "Co-op: play the story together"**, then restart the game.
+- **Something wrong?** Open an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues) with `UltimateFix\ufx.log`, for the co-op from every player, and the `.dmp` file if the game crashed.
+
 **1.0.0**
 
 - **A new F10 menu** over the whole screen: eight sections at the top, their tabs below, settings at the left, the description of the chosen one at the right. A "Basic / All / Changed" switch, search on **Ctrl+F**, pictures on the tiles. Mouse, keyboard and gamepad.
@@ -225,21 +240,6 @@ port with the Xbox 360 original:
 - **Known gaps of the co-op**: shops, fishing and minigames are played by one player, with a common result; the town's people make their small movements in each game by themselves; some scenes still carry every player to them; of the first boss only the health is common.
 - **Every co-op player needs 1.0.0**: the shared story does not start with an older version. To switch it on: **F10 → Game and world → Experimental → "Co-op: play the story together"**, then restart the game.
 - **Something wrong?** Open an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues) with `UltimateFix\ufx.log`, for the co-op from every player, and the `.dmp` file if the game crashed.
-
-**0.8.42**
-
-- **Co-op: play the whole story together, now in an ordinary release** (_experimental, switched off_). It first came in the test version 0.8.41. The server's player starts a new game or loads a save, and the others go over into the same game: cutscenes, talks, quests, items, money, time, weather and enemies are shared.
-- **How to switch it on**, for every player: **F10 → World → Experimental → "Co-op: play the story together"**, then restart the game. "Online" appears in the main menu. While it is off, this mode's code does not touch the game.
-- **Doors, lifts, heavy doors**: one player opens them, they open for everybody.
-- **Crates, cupboards, gates, barriers** change for everybody at once. In 0.8.41 this showed only on the next visit.
-- **Loot** from enemies and broken things lies in every game; who picks it up first takes it, and it goes to everybody. Before, there could be twice as many items.
-- **Barrels of powder, cracks and broken windows** are the same for everybody. You hear the other players' steps.
-- **Bosses**: who joins the fight late sees the health the boss has left.
-- **Two players changing one thing at the same moment** end with one state, which the server decides.
-- **Not checked in the game**: everything above from the doors on was made from the game's code and tested outside the game. Seen in the game so far: two windows on one computer, the opening and the first forest scenes, talks in step. Nobody has tried a game between two computers yet.
-- **Known gaps**: the town's people make their small movements in each game by themselves; a boss stands in a different place for each player, though his health is common.
-- **Every player needs 0.8.42**: the co-op does not start with an older version. Only the server's player saves. **Copy `savedata\dp.sav` before the first try.**
-- **Please test the co-op**, above all as two players on two computers. Tell us in an [issue](https://github.com/LittleBitUA/UltimateFIXDP/issues) what worked and what did not, with `UltimateFix\ufx.log` from every player (the second window writes `ufx2.log`).
 
 Earlier versions: [CHANGELOG.md](CHANGELOG.md). The Releases page keeps only the newest version.
 
@@ -450,8 +450,8 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 Одна DLL у теці гри замість DPfix, фіксу стабільності, фіксу мапи й фіксу вильотів, для версій гри зі Steam і GOG (1.01b) на Windows, Steam Deck і Linux.
 Без інсталятора: натисніть **F10** у грі, і все там. Мод також сам дає грі 4 ГБ пам'яті (з другого запуску).
 
-> **Версія 1.0.0.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
-> <br>Найновіше: нове меню F10, більше налаштувань без перезапуску й окреме збереження для експериментального кооперативу — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
+> **Версія 1.0.1.** Більшість функцій перевірено в грі, решту позначено як _експериментальні_; у вкладці «Експериментальне» зібрано неперевірене, типово вимкнене. Спершу зробіть копію `savedata\dp.sav`.
+> <br>Найновіше: в експериментальному кооперативі побільшало спільного (дартс, риболовля, перший бос, мешканці) — див. [Що нового](#що-нового). Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md).
 
 <img src="docs/screenshots/f10-home.jpg" alt="Нове меню F10"/>
 
@@ -625,6 +625,21 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 
 ### Що нового
 
+**1.0.1**
+
+- **Просимо протестувати кооператив** (_експериментальний і типово вимкнений_). Усе нове нижче зроблено за кодом гри й перевірено поза грою, **у самій грі ще ні**. Спершу зробіть копію `savedata\dp.sav`.
+- **Дартс удвох**: дротики іншого гравця видно в мішені, і вона підсвічує його влучання й у вас. Лише у спільній історії.
+- **Риболовля**: іншого гравця видно з вудкою, його рухами, волосінню у воді та здобиччю в руці.
+- **Перший бос**: у всіх на тому самому місці й починає ті самі дії. Раніше спільним було лише його здоров'я.
+- **Мешканці міста** йдуть у всіх тим самим відрізком шляху, а коли стоять, рухаються однаково. Мешканці в машинах і натовп лишаються в кожного свої.
+- **Крамниці**: річ, яка є в одному екземплярі, двічі не продадуть. Другому гравцеві гра відмовить і грошей не візьме.
+- **Список гравців (Tab)** показує, хто рибалить, грає в дартс чи стоїть у крамниці.
+- **Порожні руки в інших гравців**: якщо у вашій грі ще не завантажено їхню зброю чи рух, мод тепер бере їх із файлів самої гри.
+- **Низ мосту June Bridge** (_експериментально, типово вимкнено_, [#19](https://github.com/LittleBitUA/UltimateFIXDP/issues/19)): знизу крізь цей міст видно небо, бо на ПК плиту вирізано прозорістю. Увімкнути: **F10 → Гра і світ → Експериментальне → «Низ мосту June Bridge»**, тоді перезапустіть гру.
+- **Відомі межі кооперативу**: не видно, як інший кидає вудку, поплавка, дротика в польоті й рахунку; риба в руці нерухома; деякі сцени й далі переносять до себе всіх гравців.
+- **Усім гравцям кооперативу потрібна 1.0.1**: зі старішою версією спільна історія не почнеться. Увімкнути: **F10 → Гра і світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру.
+- **Щось не так?** Напишіть у [звернення](https://github.com/LittleBitUA/UltimateFIXDP/issues) і додайте `UltimateFix\ufx.log`, для кооперативу від кожного гравця, та файл `.dmp`, якщо гра вилетіла.
+
 **1.0.0**
 
 - **Нове меню F10** на весь екран: вісім розділів угорі, вкладки під ними, налаштування ліворуч, опис вибраного праворуч. Перемикач «Основне / Усе / Змінені», пошук на **Ctrl+F**, картинки на плитках. Миша, клавіатура й ґеймпад.
@@ -641,21 +656,6 @@ Every patch checks the game's bytes first: if they differ, only that patch switc
 - **Відомі межі кооперативу**: магазини, риболовлю й мініігри грає хтось один, а результат спільний; дрібні рухи мешканців у кожного свої; деякі сцени й далі переносять до себе всіх гравців; у першого боса спільне лише здоров'я.
 - **Усім гравцям кооперативу потрібна 1.0.0**: зі старішою версією спільна історія не почнеться. Увімкнути: **F10 → Гра і світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру.
 - **Щось не так?** Напишіть у [звернення](https://github.com/LittleBitUA/UltimateFIXDP/issues) і додайте `UltimateFix\ufx.log`, для кооперативу від кожного гравця, та файл `.dmp`, якщо гра вилетіла.
-
-**0.8.42**
-
-- **Кооператив: пройти всю історію разом, тепер у звичайному випуску** (_експериментально, вимкнено_). Він з'явився в тестовій 0.8.41. Гравець сервера починає нову гру або завантажує збереження, решта переходить у ту саму гру: заставки, розмови, завдання, предмети, гроші, час, погода й вороги спільні.
-- **Як увімкнути**, в кожного гравця: **F10 → Світ → Експериментальне → «Кооператив: пройти гру разом»**, тоді перезапустіть гру. У головному меню з'явиться «Онлайн». Поки вимкнено, код цього режиму гру не чіпає.
-- **Двері, ліфти, важкі двері**: один відчиняє, відчиняється в усіх.
-- **Ящики, шафи, ворота, перешкоди** змінюються в усіх одразу. У 0.8.41 це було видно лише після повторного входу.
-- **Здобич** із ворогів і розбитих речей лежить у всіх, бере її той, хто перший підняв, а дістається вона всім. Раніше предметів могло стати вдвічі більше.
-- **Бочки з порохом, тріщини й розбиті вікна** однакові в усіх. Кроки інших гравців чути.
-- **Боси**: хто зайшов у бій пізніше, бачить те здоров'я, яке в боса лишилося.
-- **Двоє одночасно міняють ту саму річ**: в усіх лишається один стан, його вирішує сервер.
-- **Не перевірено в грі**: усе перелічене вище від дверей і далі зроблено за кодом гри й перевірено тестами поза нею. У самій грі поки бачили два вікна на одному комп'ютері, початок і перші лісові сцени, узгоджені розмови. Гру між двома комп'ютерами ще ніхто не пробував.
-- **Відомі межі**: дрібні рухи мешканців у кожного свої; бос у кожного стоїть в іншому місці, хоча здоров'я спільне.
-- **Усім гравцям потрібна 0.8.42**: зі старішою версією кооператив не почнеться. Зберігає лише гравець сервера. **Перед першою спробою зробіть копію `savedata\dp.sav`.**
-- **Просимо тестувати кооператив**, найбільше вдвох на двох комп'ютерах. Напишіть у [звернення](https://github.com/LittleBitUA/UltimateFIXDP/issues), що спрацювало, а що ні, і додайте `UltimateFix\ufx.log` від кожного гравця (друге вікно пише `ufx2.log`).
 
 Попередні версії: [CHANGELOG_UA.md](CHANGELOG_UA.md). На сторінці Releases лежить лише найновіша версія.
 
