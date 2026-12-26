@@ -132,7 +132,7 @@ struct BossKind {
 constexpr BossKind kBossKinds[] = {
     {0x782974, 0x67B750, 0x0AE1FFu, true},  {0x782ABC, 0x681210, 0x0AE1FFu, true},  {0x783094, 0x687200, 0x0AE1FFu, true},
     {0x783144, 0x68D1B0, 0x0007FFu, false}, {0x783264, 0x6934D0, 0x00047Bu, false}, {0x78334C, 0x6980B0, 0x00007Fu, false},
-    {0x783724, 0x6A0170, 0x00077Fu, false},
+    {0x783724, 0x6A0170, 0x0007FFu, false},
 };
 constexpr int kBossKindCount = 7;
 // The last of the list stands on one of four turning tiers and nowhere else: each update of his puts him back on the one he is on, at the

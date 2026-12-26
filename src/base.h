@@ -774,6 +774,10 @@ void NetFoeForget();
 void NetFoeAnew();                                // York begins again from his last save: a boss is met anew
 void NetFoesSend(net::WireFoes& p);              // net_coop.cpp
 bool NetFoesNext(net::WireFoes* p);
+void InstallNetGames();                          // net_games.cpp: another player's darts and the lamps of his board
+bool NetGamesTake(const net::StoryMsg& m);
+void NetGamesStep();
+void NetGamesForget();
 void InstallNetTitle();                          // net_title.cpp: the Online entry of the main menu
 // net_coop.cpp: the story's channel. n = a player, -1 = everybody it reaches
 void NetStoryOpen(bool on);

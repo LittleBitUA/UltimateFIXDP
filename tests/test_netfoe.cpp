@@ -356,7 +356,7 @@ int main() {
         CHECK(BossBegins(kBossKinds[3], 10) && !BossBegins(kBossKinds[3], 11) && !BossBegins(kBossKinds[4], 8) && !BossBegins(kBossKinds[4], 7) && !BossBegins(kBossKinds[5], 7) && !BossBegins(kBossKinds[5], 8));
         CHECK(IsBossKey(BossKey(5, 9)) && !Made(BossKey(5, 9)) && !IsBossKey(0x7E00) && !IsBossKey(0x8000) && BossKey(1, 3) != BossKey(1, 4) && BossKey(1, 3) != BossKey(2, 3));
 
-        CHECK(kBossKinds[kBossTiers].vtable == 0x783724 && BossBegins(kBossKinds[6], 6) && !BossBegins(kBossKinds[6], 7) && BossBegins(kBossKinds[6], 10) && !BossBegins(kBossKinds[6], 11) &&
+        CHECK(kBossKinds[kBossTiers].vtable == 0x783724 && BossBegins(kBossKinds[6], 6) && BossBegins(kBossKinds[6], 7) && BossBegins(kBossKinds[6], 10) && !BossBegins(kBossKinds[6], 11) &&
               IsBossKey(BossKey(6, 9)));
         {   // the one on the tiers
             BossTier b = {};

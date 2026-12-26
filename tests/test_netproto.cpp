@@ -2668,10 +2668,17 @@ int main() {
                 FromWire(w, &back);
                 const int known = sky >= 1 && sky <= 4 ? sky : 0;
                 CHECK(ValidState(w) && back.health == 77 && back.light == h.light && back.paused == h.paused && back.menu == h.menu);
-                CHECK(back.floor == h.floor && back.busy == (h.light || h.busy > 3 ? 0 : h.busy));
+                CHECK(back.floor == h.floor && back.busy == (h.light || h.busy > 13 ? 0 : h.busy));
                 CHECK(back.tilt == (h.light ? (h.tilt < -127 ? -127 : h.tilt > 127 ? 127 : h.tilt) : 0));
                 CHECK(back.sky == known && back.skyForced == (known && h.skyForced) && !back.inCar && !back.passenger);
             }
+        {   // what an angler holds up, and his line
+            CHECK(BusyOfCatch(0x75, 0) == 4 && BusyOfCatch(0x77, 5) == 6 && BusyOfCatch(0, 2) == 7 && BusyOfCatch(0, 7) == 12 && !BusyOfCatch(0, 1) && !BusyOfCatch(0, 8) && !BusyOfCatch(0x78, 0));
+            for (int b = -2; b < 20; ++b) CHECK((CatchOf(b) != nullptr) == (b >= 4 && b <= 12) && BusyKind(b) == (b >= 4 && b <= 13 ? kBusyFishing : b));
+            CHECK(CatchOf(BusyOfCatch(0, 2))->model == 0xEC9 && CatchOf(BusyOfCatch(0, 7))->model == 0xEC5 && CatchOf(BusyOfCatch(0x76, 0))->textures == 0xDA5);
+            const float his[3] = {100.f, 5.f, 100.f}, near[3] = {150.f, 0.f, 90.f}, away[3] = {700.f, 0.f, 100.f}, none[3] = {NAN, 0.f, 0.f};
+            CHECK(LineOk(his, near) && !LineOk(his, his) && !LineOk(his, away) && !LineOk(his, none));
+        }
         {   // the rods, and what is asked of the disk for a figure
             CHECK(FigureItem(0x9F) && FigureItem(0xA0) && !FigureItem(0x9E) && !FigureItem(0xA1) && !WeaponItem(0x9F) && !WeaponItem(0xA0) && FigureItem(30) && !FigureItem(31) && !FigureItem(0));
             NetPeerState h = At(1.f, 1.f), back = {};

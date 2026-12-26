@@ -1049,7 +1049,7 @@ int NetPlayers(NetPlayer* out, int max) {
         const NetPeerState& s = mine ? g_mineLast : g_s.View(n).last;
         o.paused = !mine && s.paused;
         o.menu = !mine && s.menu;
-        o.busy = mine ? 0 : s.busy;
+        o.busy = mine ? 0 : net::BusyKind(s.busy);
         o.health = !mine || g_haveMine ? s.health : 0;
         o.inCar = (!mine || g_haveMine) && (s.inCar || s.passenger);
         o.here = mine || (g_mode != kNetMirror && net::SamePlace(s.zone, g_mineZone)) || g_mode == kNetMirror;

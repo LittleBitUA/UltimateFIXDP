@@ -282,7 +282,34 @@ inline int RodMotion(int angler) {
         if (p[0] == angler) return p[1];
     return 0;
 }
-constexpr int kBusyFishing = 1, kBusyDarts = 2, kBusyShop = 3;
+// Fishing has more to say: 4..12 = he holds up what he caught (its number below), 13 = his line is in the water, and `carPos` (he
+// sits in no car) is where it meets it. A game that does not know these takes them for 0.
+constexpr int kBusyFishing = 1, kBusyDarts = 2, kBusyShop = 3, kBusyCatch = 4, kBusyLine = 13;
+inline int BusyKind(int busy) { return busy >= kBusyCatch && busy <= kBusyLine ? kBusyFishing : busy; }
+// What an angler can hold up: the three things that lie in the water, and the six fishes. The files' numbers and the place in his
+// hand are the game's own (614555..614A72). The fishes' third file, for their slack bodies, is left out.
+struct Catch {
+    uint16_t model, textures;
+    float at[3];
+};
+constexpr int kCatches = 9;
+inline const Catch* CatchOf(int busy) {
+    static const Catch kList[kCatches] = {{0xDA1, 0xDA2, {0.1f, -0.2f, -0.05f}}, {0xDA4, 0xDA5, {0.f, 0.f, 0.f}}, {0xDA7, 0xDA8, {0.25f, -0.25f, 0.08f}},
+                                          {0xEC9, 0xECB, {0.f, 0.f, 0.f}}, {0xECD, 0xECF, {0.f, 0.f, 0.f}}, {0xED1, 0xED3, {0.f, 0.f, 0.f}},
+                                          {0xED5, 0xED7, {0.f, 0.f, 0.f}}, {0xED9, 0xEDB, {0.f, 0.f, 0.f}}, {0xEC5, 0xEC7, {0.f, 0.f, 0.f}}};
+    const int n = busy - kBusyCatch;
+    return n >= 0 && n < kCatches ? &kList[n] : nullptr;
+}
+// The same from the angler's side: `item` = the thing on his hook (75h..77h), else `fish` = 2..7. 0 = nothing known.
+inline int BusyOfCatch(int item, int fish) {
+    if (item >= 0x75 && item <= 0x77) return kBusyCatch + item - 0x75;
+    return fish >= 2 && fish <= 7 ? kBusyCatch + 3 + fish - 2 : 0;
+}
+// Where the line of an angler who stands at `his` may meet the water.
+inline bool LineOk(const float his[3], const float water[3]) {
+    const float x = water[0] - his[0], y = water[1] - his[1], z = water[2] - his[2], d = x * x + y * y + z * z;
+    return d > 1.f && d < 500.f * 500.f;
+}
 
 // Files a figure needs and this game has not in memory (a motion, a weapon's model): each is asked for once a minute at most, and no more
 // than so many different ones in a session, whatever numbers come from the other side.
@@ -529,7 +556,7 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->tilt = s->light ? (int)(int8_t)(p.flags >> 24) : 0;
     if (s->tilt < -127) s->tilt = -127;
     s->busy = s->light ? 0 : (int)(p.flags >> 24 & 15u);
-    if (s->busy > kBusyShop) s->busy = 0;
+    if (s->busy > kBusyLine || (s->busy == kBusyLine && s->inCar)) s->busy = 0;
     s->menu = (p.flags & 0x40) != 0;
     s->sky = (int)(p.flags >> 16 & 7u);
     if (s->sky > 4) s->sky = 0;

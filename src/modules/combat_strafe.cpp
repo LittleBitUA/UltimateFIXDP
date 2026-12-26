@@ -604,8 +604,33 @@ void NetWeaponDrop(const char* why) {
     g_netWeaponItem = 0;
 }
 
-void DollRemove(const char* why) {
+// What the friend's figure holds up in its other hand while he shows his catch (net::CatchOf).
+u8* g_netCatch = nullptr;
+u32 g_netCatchHandle = 0;
+int g_netCatchKind = 0;
+u8* NetCatchAlive() {
+    if (!g_netCatch) return nullptr;
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    if (!mgr || ((ObjLookupFn)(uintptr_t)kObjLookupFn)(mgr, g_netCatchHandle) != g_netCatch) g_netCatch = nullptr;
+    return g_netCatch;
+}
+void NetCatchDrop() {
+    if (u8* c = NetCatchAlive()) {
+        typedef void(__attribute__((thiscall)) * DetachFn)(void*, void*, const char*, const float*, const float*, const char*, int);
+        typedef void(__attribute__((thiscall)) * DeleteSelfFn)(void*);
+        if (*(volatile u32*)(c + 0xDC) & 4) ((DetachFn)(uintptr_t)0x6C2880)(c, nullptr, nullptr, nullptr, nullptr, nullptr, 0);
+        ((DeleteSelfFn)(uintptr_t)(*(u32* volatile*)c)[0x30 / 4])(c);
+    }
+    g_netCatch = nullptr;
+    g_netCatchKind = 0;
+}
+void NetHandsDrop(const char* why) {
     NetWeaponDrop(why);
+    NetCatchDrop();
+}
+
+void DollRemove(const char* why) {
+    NetHandsDrop(why);
     u8* doll = DollAlive();
     if (!doll) return;
     void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
@@ -1606,6 +1631,123 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
         }
     }
 }
+float FRoot(float v) { __asm__("fsqrt" : "+t"(v)); return v; }
+// ---- The friend's fishing: what he holds up, and his line ----
+// The catch is an object made and hung into the hand as the game does it for its angler (614555..614A72), without the mind of its own
+// a fish there has (612BA0) and without the bodies of the physics.
+void NetCatchShow(u8* doll, void* res, int busy) {
+    const net::Catch* c = net::CatchOf(busy);
+    if (NetCatchAlive() && (!c || g_netCatchKind != busy)) NetCatchDrop();
+    static DWORD asked = 0;
+    if (!c || g_netCatch || !res || !NetFnsOk() || (asked && GetTickCount() - asked < 1000)) return;
+    static const u8 kMake[8] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x62, 0x88}, kModel[8] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x5B, 0x87};
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    void* body = *(void* volatile*)(doll + 0x160);
+    if (!mgr || !body || !BytesMatch(0x6C5930, kMake, 8) || !BytesMatch(kSetModelFn, kModel, 8)) return;
+    asked = StampNow();
+    if (((NodeIndexFn)(uintptr_t)kNodeIndexFn)(body, "PN_HANDL") < 0) return;
+    const auto file = [res](int id) {
+        void* f = ((ResObjectFn)(uintptr_t)kResObjectFn)(res, (u32)id, 1);
+        return f || !NetFetch(id, "what he caught") ? f : ((ResObjectFn)(uintptr_t)kResObjectFn)(res, (u32)id, 1);
+    };
+    void* model = file(c->model);
+    void* textures = file(c->textures);
+    if (!model || !textures) return;
+    typedef void*(__attribute__((thiscall)) * MakeFn)(void*, u32, u32, u32, u32);
+    u8* o = (u8*)((MakeFn)(uintptr_t)0x6C5930)(mgr, 1, 0, 0, 1);
+    if (!o) return;
+    *(volatile u16*)(o + 0x2C) = 0x18;
+    *(volatile u16*)(o + 0x30) = 0x45;
+    ((SetModelFn)(uintptr_t)kSetModelFn)(o, model, textures, nullptr, 0);
+    const float at[4] = {c->at[0], c->at[1], c->at[2], 0.f};
+    ((AttachFn)(uintptr_t)kAttachFn)(o, doll, "PN_HANDL", at, nullptr, nullptr, 0);
+    g_netCatch = o;
+    g_netCatchHandle = *(volatile u32*)(o + 0x3C);
+    g_netCatchKind = busy;
+    static int said = 0;
+    if (said < 12 && ++said) Log("net partner: the figure holds up a catch (%04X)%s", c->model, NetCatchAlive() ? "" : ", which the game does not know");
+}
+// The line. A thing that has the bit 8000h at +D8h is asked by the game, late in the picture of the scene, to draw what is its own
+// (message 0Fh, 6D52F7); the game's angler has it and draws his line then, piece by piece (6127B0). The figure gets the bit while its
+// player's line is in the water, and the question is answered here in its place.
+struct NetLine {
+    u8* doll;
+    u8* rod;
+    u32 dollHandle, rodHandle;
+    int item;
+    float water[3];
+    DWORD at;
+} g_lines[net::kMaxPlayers];
+bool g_lineReady = false;
+void NetLineShow(u8* doll, int who, const NetPeerState& peer, bool shown) {
+    if (who < 0 || who >= net::kMaxPlayers || !g_lineReady) return;
+    NetLine& l = g_lines[who];
+    u8* rod = shown && peer.busy == net::kBusyLine && net::RodItem(g_netWeaponItem) ? NetWeaponAlive() : nullptr;
+    if (rod && net::LineOk(peer.pos, peer.carPos)) {
+        l.doll = doll;
+        l.dollHandle = *(volatile u32*)(doll + 0x3C);
+        l.rod = rod;
+        l.rodHandle = g_netWeaponHandle;
+        l.item = g_netWeaponItem;
+        for (int i = 0; i < 3; ++i) l.water[i] = peer.carPos[i];
+        l.at = StampNow();
+        *(volatile u32*)(doll + 0xD8) |= 0x8000u;
+    } else if (l.doll) {
+        if (l.doll == doll) *(volatile u32*)(doll + 0xD8) &= ~0x8000u;
+        l = NetLine();
+    }
+}
+void LinePiece(const float* a, const float* b, float clear) {
+    float p[4] = {a[0], a[1], a[2], 1.f}, q[4] = {b[0], b[1], b[2], 1.f}, c1[4] = {1.f, 1.f, 1.f, clear}, c2[4] = {1.f, 1.f, 1.f, clear};
+    ((void(__cdecl*)(float*, float*, float*, float*))(uintptr_t)0x6127B0)(p, q, c1, c2);
+}
+void LineDraw(const NetLine& l) {
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    if (!mgr || ((ObjLookupFn)(uintptr_t)kObjLookupFn)(mgr, l.rodHandle) != l.rod) return;
+    void* model = *(void* volatile*)(l.rod + 0x160);
+    if (!model) return;
+    // along the rod, from ring to ring (the good rod has fourteen, the plain one eight)
+    float from[3] = {0.f, 0.f, 0.f};
+    bool have = false;
+    for (int i = 1; i <= (l.item == 0xA0 ? 14 : 8); ++i) {
+        char name[16];
+        wsprintfA(name, "PN_STRING%d", i);
+        const int node = ((NodeIndexFn)(uintptr_t)kNodeIndexFn)(model, name);
+        const float* m = node >= 0 ? ((NodeMatrixFn)(uintptr_t)kNodeMatrixFn)(l.rod, node, 0) : nullptr;
+        if (!m || !CarReadable(m)) continue;
+        const float to[3] = {m[12], m[13], m[14]};
+        if (have) LinePiece(from, to, 0.5f);
+        for (int k = 0; k < 3; ++k) from[k] = to[k];
+        have = true;
+    }
+    if (!have || !net::LineOk(from, l.water)) return;
+    // and from its tip to the water, a little slack
+    constexpr int kPieces = 12;
+    const float x = l.water[0] - from[0], z = l.water[2] - from[2], slack = FRoot(x * x + z * z) * 0.05f;
+    float a[3] = {from[0], from[1], from[2]};
+    for (int i = 1; i <= kPieces; ++i) {
+        const float t = (float)i / (float)kPieces;
+        float b[3];
+        for (int k = 0; k < 3; ++k) b[k] = from[k] + (l.water[k] - from[k]) * t;
+        b[1] -= 4.f * slack * t * (1.f - t);
+        if (b[1] < l.water[1]) b[1] = l.water[1];
+        LinePiece(a, b, 0.4f);
+        for (int k = 0; k < 3; ++k) a[k] = b[k];
+    }
+}
+void __attribute__((thiscall)) DrawAskedHook(void* self, u8* thing, u32 message, void* arg) {
+    for (NetLine& l : g_lines) {
+        if (!l.doll || l.doll != thing || message != 0xF || l.dollHandle != *(volatile u32*)(thing + 0x3C)) continue;
+        if (GetTickCount() - l.at < 500 && !*(volatile u8*)(uintptr_t)0x1476A1E) LineDraw(l);
+        return;
+    }
+    ((void(__attribute__((thiscall)) *)(void*, void*, u32, void*))(uintptr_t)0x402870)(self, thing, message, arg);
+}
+void InstallNetLine() {
+    static const u8 kPiece[8] = {0x83, 0xEC, 0x18, 0x53, 0x8B, 0x5C, 0x24, 0x28}, kSend[8] = {0xA1, 0x2C, 0x13, 0x48, 0x01, 0x53, 0x8B, 0x5C};
+    g_lineReady = BytesMatch(0x6127B0, kPiece, 8) && BytesMatch(0x402870, kSend, 8) && PatchCall(kSiteDrawAsked.va, kSiteDrawAsked.bytes, kSiteDrawAsked.len, (const void*)DrawAskedHook);
+    Log("net partner: another player's fishing line is %s", g_lineReady ? "ready" : "not ready, the game's code differs");
+}
 // ---- One update of the multiplayer's figures ---------------------------------------------------------------------------------
 // This York's state goes out once (NetMineStep); then every other player's state comes in and is shown on his own figure
 // (NetShowStep, once for each figure); then the ride, which is about one car at most (NetFiguresStep).
@@ -1626,7 +1768,6 @@ struct RideCand {
 // Which player each figure shows: figure 0 is the one in the plain globals, the others are g_figMore[0..].
 constexpr int kNetFigures = net::kMaxPlayers - 1;
 int g_figWho[kNetFigures] = {-1, -1, -1};
-float FRoot(float v) { __asm__("fsqrt" : "+t"(v)); return v; }
 // ---- The torch of another player's York. This York's own is two light objects of the game (player+848h and +84Ch, made in his
 // constructor at 507EEB and 50812A, led along the node PN_LIGHT of his model by 4FFF40 every update). A player whose torch is on
 // gets a pair of his own, with the numbers of this York's: the two Yorks carry the same torch. A light nobody asked for in the
@@ -1783,6 +1924,9 @@ struct FigKeep {  // the plain globals of one figure while another one has them
     u8* weapon = nullptr;
     u32 weaponHandle = 0;
     int weaponItem = 0;
+    u8* held = nullptr;
+    u32 heldHandle = 0;
+    int heldKind = 0;
     bool seated = false;
     void* motion = nullptr;
     float frame = -1.f, rate = 1.f;
@@ -1807,6 +1951,9 @@ void FigSwap(FigKeep& k) {
     Exchange(k.weapon, g_netWeapon);
     Exchange(k.weaponHandle, g_netWeaponHandle);
     Exchange(k.weaponItem, g_netWeaponItem);
+    Exchange(k.held, g_netCatch);
+    Exchange(k.heldHandle, g_netCatchHandle);
+    Exchange(k.heldKind, g_netCatchKind);
     Exchange(k.seated, g_netSeated);
     Exchange(k.motion, g_netMotion);
     Exchange(k.frame, g_netFrame);
@@ -1925,14 +2072,29 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
         me.layerOn = me.waistOn = me.light = false;
         me.layerMotion = -1;
         me.busy = net::kBusyFishing;
+        const u8* line = *(u8* volatile*)(angler + 0x83C);
+        const u8* catchNow = *(u8* volatile*)(angler + 0x7E8);
+        if (catchNow && CarReadable(catchNow)) {
+            const int kind = net::BusyOfCatch(*(volatile int*)(angler + 0x64C), *(volatile int*)(angler + 0x648));
+            if (kind) me.busy = kind;
+        } else if (line && !IsBadReadPtr(line, 0xA04)) {
+            // the line is in the water in these three of its modes (611250): it waits, a fish has it, it bites
+            const int mode = *(const volatile int*)(line + 0x9CC);
+            float water[3];
+            for (int i = 0; i < 3; ++i) water[i] = *(const volatile float*)(line + 0x9E4 + 4 * i);
+            if ((mode == 6 || mode == 7 || mode == 10) && net::LineOk(me.pos, water)) {
+                me.busy = net::kBusyLine;
+                for (int i = 0; i < 3; ++i) me.carPos[i] = water[i];
+            }
+        }
     } else if (*(volatile u8*)(player + 0x673)) {  // the step of a game of darts (4E6010), 0 = none is played; the darts are his item 1Eh
         me.busy = net::kBusyDarts;
         if (!me.weapon) me.weapon = 0x1E;
     }
     static int busySaid = 0;
-    if (me.busy != busySaid) {
-        busySaid = me.busy;
-        Log("net partner: York %s", me.busy == net::kBusyFishing ? "fishes" : me.busy == net::kBusyDarts ? "plays darts" : "has done with fishing or darts");
+    if (net::BusyKind(me.busy) != busySaid) {
+        busySaid = net::BusyKind(me.busy);
+        Log("net partner: York %s", busySaid == net::kBusyFishing ? "fishes" : me.busy == net::kBusyDarts ? "plays darts" : "has done with fishing or darts");
     }
     NetWorldMine(&me);
     NetCoopExchange(me);
@@ -2252,6 +2414,8 @@ bool NetShowStep(u8* player, u8* doll, int who, const NetMine& mine, const float
     if (!onFoot && !g_netSeated) f.bodyWait = 3;
     else NetClothesWatch(player, doll, who);
     if (gm) NetArmsShow(doll, gm, res, &peer, onFoot);
+    NetCatchShow(doll, res, onFoot ? peer.busy : 0);
+    NetLineShow(doll, who, peer, onFoot);
     NetFightFigure(doll, who, onFoot && !peer.paused && !mine.withCar);
     TorchStep(player, doll, who, onFoot && peer.light, peer.tilt);
     StepsStep(doll, who, onFoot && !peer.paused, peer.floor);
@@ -2349,7 +2513,7 @@ void FigureApply(u8* doll, int want, bool net) {
 // figure's object is asked for by the doll's own update (DollTick); these ask for theirs here, one object an update at most,
 // because the first of a suit makes the game load its model.
 void NetMoreStep(u8* player, int who, const NetMine& mine, const float yp[3], float dt, bool* madeOne) {
-    if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");  // it reads its owner by a bare pointer
+    if ((g_netWeapon || g_netCatch) && !DollAlive()) NetHandsDrop("the figure is gone");  // it reads its owner by a bare pointer
     u8* doll = DollAlive();
     if (who < 0) {  // its player left: the figure goes, with what it had
         if (g_nf.who >= 0) {
@@ -2441,7 +2605,7 @@ void NetMoreRemove(const char* why) {
             NetUnseat(doll);
             DollRemove(why);
         } else {
-            NetWeaponDrop(why);
+            NetHandsDrop(why);
         }
         g_nf = NetFig();
         g_netSeated = false;
@@ -2451,9 +2615,9 @@ void NetMoreRemove(const char* why) {
 // Every update, also while the figures' own step does not run: a weapon never outlives the figure that holds it.
 void NetMoreGuard() {
     for (FigKeep& keep : g_figMore) {
-        if (!keep.weapon) continue;
+        if (!keep.weapon && !keep.held) continue;
         FigSwap(keep);
-        if (!DollAlive()) NetWeaponDrop("the figure is gone");
+        if (!DollAlive()) NetHandsDrop("the figure is gone");
         FigSwap(keep);
     }
 }
@@ -2612,7 +2776,7 @@ void NetLevelGoes(const char* why) {
         NetUnseat(doll);
         DollRemove(why);
     } else {
-        NetWeaponDrop(why);
+        NetHandsDrop(why);
     }
     for (void*& m : g_partnerMotion) m = nullptr;  // (bare pointers into motions that are loaded anew)
     g_partnerState = -1;
@@ -2674,7 +2838,7 @@ void DollTick(void* playerPtr) {
         }
         wasNet = net;
     }
-    if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");  // it reads its owner by a bare pointer
+    if ((g_netWeapon || g_netCatch) && !DollAlive()) NetHandsDrop("the figure is gone");  // it reads its owner by a bare pointer
     NetMoreGuard();
     TorchGuard();
     // (here and not in the figure's step: a car on the grid must be let go when the session ends or no figure is there)
@@ -2730,7 +2894,7 @@ void NetHeldTick() {
     const u32 handle = *(volatile u32*)(uintptr_t)kPlayerHandleVa;
     u8* player = mgr && handle != 0xFFFFFFFFu ? (u8*)((ObjLookupFn)(uintptr_t)kObjLookupFn)(mgr, handle) : nullptr;
     if (!player || *(volatile u32*)player != kPlayerVtable) return;
-    if (g_netWeapon && !DollAlive()) NetWeaponDrop("the figure is gone");
+    if ((g_netWeapon || g_netCatch) && !DollAlive()) NetHandsDrop("the figure is gone");
     NetMoreGuard();
     TorchGuard();
     u8* doll = DollAlive();
@@ -2802,6 +2966,8 @@ bool InstallCombatStrafe() {
     InstallNetStory();
     InstallNetTitle();
     InstallNetFoe();
+    InstallNetGames();
+    InstallNetLine();
     {   // multiplayer: the game's get-in and get-out calls (see NetGetInHook)
         const bool in = PatchCall(kSiteGetInCall.va, kSiteGetInCall.bytes, kSiteGetInCall.len, (const void*)NetGetInHook);
         const bool out = PatchCall(kSiteGetOutCall.va, kSiteGetOutCall.bytes, kSiteGetOutCall.len, (const void*)NetGetOutHook);

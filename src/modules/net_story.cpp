@@ -2060,7 +2060,7 @@ void Receive() {
                 for (int n = 1; n < net::kMaxPlayers; ++n) NetStoryTell(n, m);
             continue;
         }
-        if (NetFoeTake(m)) {
+        if (NetFoeTake(m) || NetGamesTake(m)) {
             if (server)
                 for (int n = 1; n < net::kMaxPlayers; ++n)
                     if (n != from) NetStoryTell(n, m);
@@ -2316,6 +2316,7 @@ void SessionStep() {
         WaitClear();
         g_titleOf.at = 0;
         NetFoeForget();
+        NetGamesForget();
     }
     if (now < kNetHost) return;
     Talk();
@@ -2422,6 +2423,7 @@ void Before() {
     if (!g_play.Mirroring()) ChapterLook(false);  // (this game's own step into a chapter is told before the story's is asked for)
     ChapterApply();
     NetFoeStep();
+    NetGamesStep();
     ChangesStep();
     if (g_live && InPlay()) {
         LiftsStep();
@@ -3035,6 +3037,7 @@ void NewRun(int kind) {
     g_play.Clear();
     g_once.Clear();
     NetFoeForget();
+    NetGamesForget();
     g_kind = kind;
     g_run = (u16)(g_run + 1 ? g_run + 1 : 1);
     if (kind == 0) Send(kStNew, g_run, 0, 0, 0);
@@ -3060,6 +3063,7 @@ void THISCALL NewHook(u8* g) {
         g_goingNew = 0;
         g_myRun = g_run;
         NetFoeForget();
+        NetGamesForget();
         Bind(g);
         RunTell(false);
         Log("story: this game begins anew with the server's, run %u", g_run);
@@ -3109,6 +3113,7 @@ void THISCALL LoadHook(u8* g) {
     ((void(__cdecl*)(int))(uintptr_t)0x629000)(b.episode ? (int)b.chapter : -1);
     original(g);
     NetFoeForget();
+    NetGamesForget();
     g_myRun = !whole ? 0 : g_on ? b.run : g_run;
     g_liveAt = 0;
     g_enterSince = 0;

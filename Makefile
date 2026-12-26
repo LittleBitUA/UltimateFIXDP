@@ -20,7 +20,7 @@ LIBS     := -lkernel32 -luser32 -lgdi32 -lgcc
 SRC      += src/ui/xbox_look.cpp src/ui/hits.cpp
 SRC      += src/modules/quick_turn.cpp
 SRC      += src/modules/npc_map.cpp src/ui/residents.cpp
-SRC      += src/modules/missions.cpp src/modules/world_stream.cpp src/modules/editor_server.cpp src/modules/net_coop.cpp src/modules/net_world.cpp src/modules/net_fight.cpp src/modules/net_race.cpp src/modules/net_place.cpp src/modules/net_save.cpp src/modules/net_story.cpp src/modules/net_foe.cpp src/modules/net_title.cpp src/modules/net_chat.cpp src/modules/two_windows.cpp
+SRC      += src/modules/missions.cpp src/modules/world_stream.cpp src/modules/editor_server.cpp src/modules/net_coop.cpp src/modules/net_world.cpp src/modules/net_fight.cpp src/modules/net_race.cpp src/modules/net_place.cpp src/modules/net_save.cpp src/modules/net_story.cpp src/modules/net_foe.cpp src/modules/net_games.cpp src/modules/net_title.cpp src/modules/net_chat.cpp src/modules/two_windows.cpp
 SRC      += src/modules/mods.cpp src/ui/mods_page.cpp src/ui/net_page.cpp src/modules/game_files.cpp src/modules/laa_self.cpp src/modules/updater.cpp
 SRC      += src/modules/stability.cpp
 # community translations of the interface (src/l10n.h)
@@ -168,7 +168,7 @@ $(OUT)/netbot.exe: tools/netbot.cpp tools/nettrail.h src/netplay.h src/netproto.
 	@mkdir -p $(OUT)
 	$(CROSS)g++ -std=c++17 -O2 -Wall -Wextra -static -s -o $@ tools/netbot.cpp -lws2_32
 
-test: test-netproto test-netstory test-netplay test-netfoe test-netbody test-narrow
+test: test-netproto test-netstory test-netplay test-netfoe test-netgames test-netbody test-narrow
 # A number too wide for its field of a message is cut off without a word: the doors' numbers were lost that way for two builds.
 # The compiler says nothing of a 16-bit number shifted out of its own width, so those are looked for in the text.
 test-narrow: $(OUT)/narrow
@@ -188,6 +188,11 @@ test-netbody: $(OUT)/test_netbody
 $(OUT)/test_netbody: tests/test_netbody.cpp src/netbody.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_netbody.cpp
+test-netgames: $(OUT)/test_netgames
+	$(OUT)/test_netgames
+$(OUT)/test_netgames: tests/test_netgames.cpp src/netgames.h src/netstory.h
+	@mkdir -p $(OUT)
+	$(HOSTCXX) -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -Isrc -o $@ tests/test_netgames.cpp
 test-netfoe: $(OUT)/test_netfoe
 	$(OUT)/test_netfoe
 $(OUT)/test_netfoe: tests/test_netfoe.cpp src/netfoe.h
