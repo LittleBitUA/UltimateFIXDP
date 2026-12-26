@@ -356,6 +356,14 @@ int main() {
         CHECK(BossBegins(kBossKinds[3], 10) && !BossBegins(kBossKinds[3], 11) && !BossBegins(kBossKinds[4], 8) && !BossBegins(kBossKinds[4], 7) && !BossBegins(kBossKinds[5], 7) && !BossBegins(kBossKinds[5], 8));
         CHECK(IsBossKey(BossKey(5, 9)) && !Made(BossKey(5, 9)) && !IsBossKey(0x7E00) && !IsBossKey(0x8000) && BossKey(1, 3) != BossKey(1, 4) && BossKey(1, 3) != BossKey(2, 3));
 
+        CHECK(kBossKinds[kBossTiers].vtable == 0x783724 && BossBegins(kBossKinds[6], 6) && !BossBegins(kBossKinds[6], 7) && BossBegins(kBossKinds[6], 10) && !BossBegins(kBossKinds[6], 11) &&
+              IsBossKey(BossKey(6, 9)));
+        {   // the one on the tiers
+            BossTier b = {};
+            CHECK(b.Look(0, 2, 10) == BossTier::kLeave && b.Look(2, 0, 10) == BossTier::kLeave && b.Look(5, 5, 10) == BossTier::kLeave && b.Look(2, 9, 10) == BossTier::kLeave);
+            CHECK(b.Look(2, 2, 100) == BossTier::kPlace && b.Look(2, 3, 200) == BossTier::kLeave && b.Look(2, 3, 2699) == BossTier::kLeave && b.Look(2, 3, 2700) == BossTier::kMove);
+            CHECK(b.Look(2, 3, 2716) == BossTier::kLeave && b.Look(2, 0, 4000) == BossTier::kLeave && b.Look(2, 3, 5300) == BossTier::kLeave && b.Look(3, 3, 5400) == BossTier::kPlace);
+        }
         BossFollow f;
         uint32_t want = 99, t = 5000;
         f.Clear();
@@ -393,6 +401,42 @@ int main() {
         CHECK(f.Look(g, 3, 2, 3, 4, t + 300, t + 320, &want) == BossFollow::kNothing);  // (he goes on by himself: counted anew from each step)
         f.Clear();
         for (uint32_t at = 0; at < 3000; at += 16) CHECK(f.Look(g, 3, 1, 3, 200, t + at, t + at, &want) == BossFollow::kNothing);  // no such step
+    }
+    {   // the residents
+        CHECK(IsManKey(ManKey(0)) && IsManKey(ManKey(49)) && !IsBossKey(ManKey(49)) && !Made(ManKey(127)) && !IsManKey(BossKey(0, 0)) && ManKey(3) != ManKey(4));
+        CHECK(ManWhat(1, -1, 5, 5) == 0 && ManWhat(1, 0, 5, 5) == 1 && ManWhat(1, 4000, 0, 0) == 4001 && ManWhat(1, 20000, 0, 0) == 0);
+        CHECK(ManWhat(0x1B, 7, 2, 1) != ManWhat(0x1B, 7, 2, 2) && ManWhat(0x1B, 7, 2, 1) != ManWhat(0x1B, 7, 3, 1) && ManWhat(0x1B, 7, 127, 255) == 16384 && ManWhat(0x1B, 7, 0, 0) == 1);
+        ManFollow m = {};
+        typedef ManFollow M;
+        CHECK(m.Look(1, 9, 0x1B, 9, 3.f, 50.f, true, false, 10) == M::kOwn && m.Look(1, 0, 1, 9, 3.f, 50.f, true, false, 10) == M::kOwn && m.Look(1, 9, 1, 0, 3.f, 50.f, true, false, 10) == M::kOwn);
+        CHECK(m.Look(1, 9, 1, 9, 3.f, 50.f, true, false, 10) == M::kPull && m.Look(1, 9, 1, 9, 90.f, 50.f, true, false, 10) == M::kPull && m.Look(1, 9, 1, 9, 0.1f, 50.f, true, false, 10) == M::kOwn);
+        CHECK(m.Look(1, 9, 1, 8, 90.f, 50.f, true, false, 10) == M::kOwn && m.Look(1, 9, 1, 8, 90.f, 300.f, false, false, 10) == M::kOwn);  // (seen; or not on his way at all)
+        {
+            ManFollow seen = {};   // however long he stays on another leg, one who is in sight is not put elsewhere
+            bool jumped = false;
+            for (uint32_t t = 100; t < 20000; t += 100) jumped = jumped || seen.Look(1, 9, 1, 8, 90.f, 50.f, true, false, t) == M::kJump;
+            CHECK(!jumped);
+        }
+        CHECK(m.Look(1, 9, 1, 8, 90.f, 300.f, true, false, 100) == M::kOwn && m.Look(1, 9, 1, 8, 90.f, 300.f, true, false, 1599) == M::kOwn && m.Look(1, 9, 1, 8, 90.f, 300.f, true, false, 1600) == M::kJump);
+        CHECK(m.Look(1, 9, 1, 9, 90.f, 300.f, true, false, 2000) == M::kPull && m.Look(1, 9, 1, 9, 90.f, 300.f, true, false, 3500) == M::kJump && m.Look(1, 9, 1, 8, 90.f, 20.f, true, true, 4000) == M::kJump);
+        CHECK(m.Look(0x1B, 9, 0x1B, 9, 2.f, 50.f, false, false, 10) == M::kCopy && m.Look(0x1B, 9, 0x1B, 10, 2.f, 50.f, false, false, 10) == M::kOwn && m.Look(0x1B, 9, 0x1B, 9, 7.f, 50.f, false, false, 10) == M::kOwn);
+        float nan = 0.f; nan /= nan;
+        CHECK(m.Look(1, 9, 1, 9, nan, 50.f, true, false, 10) == M::kOwn);
+        CHECK(!m.Play(0, 5, 1000) && !m.Play(5, 5, 1000) && m.Play(6, 5, 1000) && !m.Play(6, 6, 1016) && m.Play(6, 5, 1100) && !m.Play(6, 5, 1200) && !m.Play(6, 5, 9000) && m.Play(7, 5, 9100));
+        // one who walks behind catches up with the leader's, and one ahead is waited for, never going backwards
+        for (float gap : {-60.f, 60.f}) {
+            float a = 0.f, b = -gap;
+            bool back = false;
+            for (int i = 0; i < 60 * 25; ++i) {
+                a += 9.f / 60.f;
+                const float was = b;
+                b += 9.f / 60.f;
+                const float d = a - b, s = M::Step(d < 0.f ? -d : d, 1.f / 60.f);
+                b += d < 0.f ? -s : s;
+                back = back || b < was;
+            }
+            CHECK(!back && a - b < 0.5f && b - a < 0.5f);
+        }
     }
     for (int lossy = 0; lossy < 2; ++lossy) {   // two bosses with heads of their own, the word ten times a second and late: how much of the time do they do the same?
         std::srand(7 + lossy);

@@ -14,6 +14,7 @@
 //   a boss       has one health for all, and ends in the game of whoever ends it: the event that follows is shared by the story. His
 //                place and what he does are led by one game like any enemy's (BossStep), but nobody holds his head still: a boss's
 //                blows, sparks and helpers are made by it. The others put him in the leader's place and begin the leader's states.
+//   a resident   is led by nobody: he lives by the common timetable in every game, and only the small differences go (ManStep).
 //
 // Read in the code of DP.exe 1.01b; NOT yet run in a game with two players.
 #include "../base.h"
@@ -51,6 +52,12 @@ struct MadeFoe {
     bool used;
 } g_made[32];
 u32 g_madeSerial = 0;
+struct Man {          // a resident, by his number
+    u8* npc;
+    u32 handle;
+    DWORD first, seen;
+    net::ManFollow follow;
+} g_men[64];
 struct Led { u16 key; FoeWire w; DWORD at; } g_led[kNear];
 int g_ledCount = 0;
 u32 g_seq = 0;
@@ -248,6 +255,7 @@ void EnterPlace() {
     if (!g_book.Enter(Area(), Variant())) return;
     for (Known& k : g_known) k = {};
     for (MadeFoe& f : g_made) f = {};
+    for (Man& m : g_men) m = {};
     g_ledCount = 0;
     g_boss = nullptr;
 }
@@ -321,6 +329,107 @@ void Lead(u8* npc, u16 key, DWORD now) {
     if ((*(volatile u32*)(npc + 0xDC) & 0x80u) && net::FoeTurn((const float*)(npc + 0x78), w.turn)) w.flags |= net::kFoeTurned;
 }
 
+// ---- the residents
+constexpr float kManNear = 400.f;
+Man* FindMan(int id, u8* npc, DWORD now) {
+    if (id < 0 || id >= 64) return nullptr;
+    Man& m = g_men[id];
+    if (m.npc != npc || m.handle != *(volatile u32*)(npc + 0x3C) || now - m.seen > 3000) {
+        m = {};
+        m.npc = npc;
+        m.handle = *(volatile u32*)(npc + 0x3C);
+        m.first = now;
+    }
+    m.seen = now;
+    return &m;
+}
+u16 MotionOf(const u8* npc) {
+    const void* playing = *(const void* volatile*)(npc + 0x18C);
+    static struct { const void* motion; int id; } known[32];
+    static int next = 0;
+    if (!playing) return 0;
+    for (const auto& k : known)
+        if (k.motion == playing && ((void*(THISCALL*)(void*, u32, u32))(uintptr_t)0x6B2BE0)(Resources(), (u32)k.id, 1) == playing) return (u16)k.id;
+    const int id = ((int(THISCALL*)(void*, const void*))(uintptr_t)0x6B2D50)(Resources(), playing);
+    if (id <= 0 || id >= 0x5000) return 0;
+    known[next++ % 32] = {playing, id};
+    return (u16)id;
+}
+// After the game's own step of a resident (his timetable, his way and his actions are always his game's own).
+void ManStep(u8* npc, DWORD now) {
+    const u8* york = York();
+    const int id = *(volatile signed char*)(npc + 0xD54);
+    const u8 mode = *(volatile u8*)(npc + 0x622);
+    // not ready, led by a script, busy with a thing, in his car, or turned by a quaternion
+    if (!york || !g_others || *(volatile u8*)(npc + 0x38) || *(volatile u8*)(npc + 0x61C) != 3 || (*(volatile u32*)(npc + 0x1C) & 6) || (*(volatile u32*)(npc + 0x6A4) & 1) || mode < 3 || mode > 5 ||
+        *(volatile u8*)(npc + 0x627) == 1 || (*(volatile u32*)(npc + 0xDC) & 0x80u))
+        return;
+    const float* here = (const float*)(npc + 0x58);
+    const float yx = *(const volatile float*)(york + 0x58) - here[0], yz = *(const volatile float*)(york + 0x60) - here[2];
+    const float york2 = yx * yx + yz * yz;
+    if (!(york2 < kManNear * kManNear)) return;
+    Man* m = FindMan(id, npc, now);
+    if (!m) return;
+    const u16 key = net::ManKey(id);
+    const u8 state = *(volatile u8*)(npc + 0x618) & 0x3F;
+    const short what = net::ManWhat(state, *(volatile short*)(npc + 0x634), *(volatile signed char*)(npc + 0xD58), *(volatile u8*)(npc + 0x619));
+    const FoeBook::Role role = g_book.Ask(key, g_others, now);
+    if (role == FoeBook::kLead) {
+        Lead(npc, key, now);
+        for (int i = 0; i < g_ledCount; ++i)
+            if (g_led[i].key == key) {
+                g_led[i].w.health = what > 0 ? what : (short)1;
+                g_led[i].w.flags = 0;
+                if (!what) g_led[i].w.state = 0x3F;  // (on his way to nowhere: nothing to follow)
+            }
+        return;
+    }
+    const FoeBook::Foe* f = g_book.At(key);
+    float to[4], yaw;
+    if (role != FoeBook::kFollow || !f || now - f->heardAt > 600 || !g_book.Where(key, now, to, &yaw)) return;
+    const float dx = to[0] - here[0], dz = to[2] - here[2], dist = Root(dx * dx + dz * dz);
+    const float tx = *(const volatile float*)(york + 0x58) - to[0], tz = *(const volatile float*)(york + 0x60) - to[2], there2 = tx * tx + tz * tz;
+    // the leader's next node on the way he has here (+984h how many, +986h where he is, +988h the nodes)
+    const int count = *(volatile short*)(npc + 0x984), node = f->last.health - 1;
+    int leg = -1;
+    if (state == net::kManWalks && count > 1 && count <= 448)
+        for (int i = 0; i + 1 < count && leg < 0; ++i)
+            if (*(volatile short*)(npc + 0x98A + 2 * i) == node) leg = i;
+    const net::ManFollow::Do todo = m->follow.Look(state, what, f->last.state, f->last.health, dist, Root(there2 < york2 ? there2 : york2), leg >= 0, now - m->first < 1500, now);
+    if (todo == net::ManFollow::kOwn) return;
+    if (todo == net::ManFollow::kJump) {
+        if (leg < 0) return;
+        *(volatile short*)(npc + 0x986) = (short)leg;
+        ((void(THISCALL*)(void*))(uintptr_t)0x479B20)(npc);  // (the nodes behind, ahead and after next, from the list)
+        to[3] = 1.f;
+        ((void(THISCALL*)(void*, const float*))(uintptr_t)0x480210)(npc, to);
+        ((void(THISCALL*)(void*, float))(uintptr_t)0x47A160)(npc, yaw);
+        SetState(npc, net::kManWalks, 0);
+        static int said = 0;
+        if (said < 40 && ++said) Log("residents: number %d is put %d units on, where player %u's game has him", id, (int)dist, f->leader);
+        return;
+    }
+    const float seconds = *(volatile float*)(uintptr_t)0x14AFFE0 / 60.f;
+    if (dist > 0.05f && seconds > 0.f && seconds < 0.2f) {
+        const float part = net::ManFollow::Step(dist, seconds) / dist;
+        const float at[4] = {here[0] + dx * part, here[1], here[2] + dz * part, 1.f};
+        ((void(THISCALL*)(void*, const float*))(uintptr_t)0x480210)(npc, at);
+    }
+    if (todo != net::ManFollow::kCopy) return;
+    const u16 is = MotionOf(npc), want = f->last.motion;
+    if (want && is == want) {
+        const void* playing = *(const void* volatile*)(npc + 0x18C);
+        const int length = *(const u16*)((const u8*)playing + 0xA);
+        const float ahead = net::FrameAhead((float)f->last.frame / 16.f, *(volatile float*)(npc + 0x194), length, (*(const u16*)((const u8*)playing + 0xC) & 0x8000) != 0);
+        const float rate = (float)f->last.rate / 32.f;
+        *(volatile float*)(npc + 0x1F8) = ahead > 4.f ? rate * 1.1f : ahead < -4.f ? rate * 0.9f : rate;
+        return;
+    }
+    if (!want || !((void*(THISCALL*)(void*, u32, u32))(uintptr_t)0x6B2BE0)(Resources(), want, 1)) return;
+    if (m->follow.Play(want, is, now))
+        ((void(THISCALL*)(void*, int, float, float, int, int))(uintptr_t)(*(u32**)npc)[0x50 / 4])(npc, want, (float)f->last.frame / 16.f, 10.f, 1, 0);
+}
+
 bool Active() { return g_cfg.netFoes && NetStoryLive() && Game() && *(volatile int*)(uintptr_t)kGameplayModeVa == 3; }
 
 u8* THISCALL MakeHook(void* main, u8* rec, int parent) {
@@ -340,6 +449,13 @@ void THISCALL StepHook(u8* npc) {
     const Fn original = (Fn)g_stepWas;
     if (!Active()) return original(npc);
     const int kind = Kind(npc);
+    if (kind == 1) {
+        const u32 handle = *(volatile u32*)(npc + 0x3C);
+        original(npc);
+        if (Object(handle) != npc) return;  // (his timetable took him away in this step)
+        EnterPlace();
+        return ManStep(npc, GetTickCount());
+    }
     if (kind != 3 && kind != 4) return original(npc);
     u16 key = KeyOf(npc);
     if (key == 0xFFFF && kind == 3) key = KeyOfMade(npc);
@@ -495,6 +611,12 @@ void Bosses() {
 
 // His place, his turn and his state (+698h, its step +6A0h). The same fields in all six classes; how a state begins is each one's own.
 bool g_bossReady = false;
+net::BossTier g_bossTier;
+// The one on the tiers: which he stands on, +1; 0 while he leaps, or when the numbers are none of his (+9ECh, +98Ch, +A4Ch).
+u32 TierOf(const u8* boss) {
+    const u32 tier = *(const volatile u32*)(boss + 0x9EC);
+    return !*(const volatile u32*)(boss + 0x98C) && !*(const volatile u32*)(boss + 0xA4C) && tier < 4 ? tier + 1 : 0;
+}
 void BossStep(DWORD now) {
     static u32 handle = 0xFFFFFFFFu;
     static u16 before = 0xFFFF;
@@ -505,7 +627,7 @@ void BossStep(DWORD now) {
     int kind = -1;
     for (int i = 0; i < net::kBossKindCount; ++i)
         if (*(volatile u32*)boss == net::kBossKinds[i].vtable) kind = i;
-    if (kind < 0) return;  // (the first one of all is built in another way: each game its own, as before)
+    if (kind < 0) return;
     const net::BossKind& k = net::kBossKinds[kind];
     // The part of the fight is in the key: two games in different parts leave each other alone until the health brings them together.
     const u16 key = net::BossKey(kind, *(volatile u32*)(Game() + 0xCEB5C));
@@ -514,6 +636,7 @@ void BossStep(DWORD now) {
         before = key;
         role = -1;
         g_bossFollow.Clear();
+        g_bossTier.apart = 0;
     }
     const FoeBook::Role is = g_book.Ask(key, g_others, now);
     if (is != role && Say()) Log("enemies: the big one (kind %d) is %s", kind, is == FoeBook::kLead ? "led by this game" : is == FoeBook::kFollow ? "led by another game" : "not led yet");
@@ -549,14 +672,28 @@ void BossStep(DWORD now) {
         l.w.state = (u8)(state & 0x3F);
         l.w.step = (u8)(step < 255 ? step : 255);
         l.w.rate = 32;
+        if (kind == net::kBossTiers) l.w.frame = (u16)TierOf(boss);
         return;
     }
     const FoeBook::Foe* f = g_book.At(key);
     float to[3], yaw;
     if (is != FoeBook::kFollow || own || g_bossHealth <= 1.f || !f || now - f->heardAt > 600 || !g_book.Where(key, now, to, &yaw)) return;
-    for (int i = 0; i < 3; ++i) at[i] = to[i];
-    *(volatile float*)(boss + 0x6C) = yaw;
-    *(volatile float*)(boss + 0x7C) = yaw;
+    net::BossTier::Do stand = net::BossTier::kPlace;
+    if (kind == net::kBossTiers) {
+        const u32 mine = TierOf(boss);
+        stand = g_bossTier.Look(mine, f->last.frame, now);
+        if (stand == net::BossTier::kMove) {
+            *(volatile u32*)(boss + 0x9E8) = mine - 1;  // (as 6A02F0 does it)
+            *(volatile u32*)(boss + 0x9EC) = f->last.frame - 1u;
+            *(volatile float*)(boss + 0x9F4) = 0.f;
+            if (Say()) Log("enemies: the big one is put from tier %u on tier %u, where player %u's game has him", mine - 1, f->last.frame - 1u, f->leader);
+        }
+    }
+    if (stand != net::BossTier::kLeave) {
+        for (int i = 0; i < 3; ++i) at[i] = to[i];
+        *(volatile float*)(boss + 0x6C) = yaw;
+        *(volatile float*)(boss + 0x7C) = yaw;
+    }
     u32 want = 0;
     const net::BossFollow::Do todo = g_bossFollow.Look(k, state, step, f->last.state, f->last.step, f->heardAt, now, &want);
     if (todo == net::BossFollow::kForward) {
@@ -579,7 +716,7 @@ void AbsentStep(DWORD now) {
     last = now;
     for (int i = 0; i < net::kFoesMax; ++i) {
         const FoeBook::Foe& f = g_book.Nth(i);
-        if (!f.used || !f.heard || f.dead || net::Made(f.key) || net::IsBossKey(f.key) || f.leader == g_book.Me() || now - f.heardAt > 500 || now - f.since < 3000) continue;
+        if (!f.used || !f.heard || f.dead || net::Made(f.key) || net::IsBossKey(f.key) || net::IsManKey(f.key) || f.leader == g_book.Me() || now - f.heardAt > 500 || now - f.since < 3000) continue;
         const float x = f.at[0] - *(const volatile float*)(york + 0x58), z = f.at[2] - *(const volatile float*)(york + 0x60);
         bool known = x * x + z * z > 100.f * 100.f;
         for (const Known& k : g_known) known = known || (k.used && k.key == f.key && now - k.seen < 1000);
@@ -723,6 +860,7 @@ void NetFoeForget() {
     g_book.Clear();
     for (Known& k : g_known) k = {};
     for (MadeFoe& f : g_made) f = {};
+    for (Man& m : g_men) m = {};
     g_ledCount = 0;
     g_boss = nullptr;
     g_others = 0;
@@ -733,13 +871,14 @@ void InstallNetFoe() {
     NetFoeForget();
     static const struct { u32 va; u8 bytes[8]; } calls[] = {
         {0x480210, {0x80, 0xB9, 0x27, 0x06, 0x00, 0x00, 0x01, 0x75}}, {0x47A160, {0xD9, 0x44, 0x24, 0x04, 0x56, 0x51, 0xD9, 0x1C}}, {0x4A0740, {0x56, 0x8B, 0xF1, 0x66, 0x83, 0xBE, 0x6E, 0x06}},
-        {0x478880, {0x8B, 0x54, 0x24, 0x0C, 0xD9, 0x44, 0x24, 0x08}}, {0x4AB200, {0x51, 0x8B, 0x4C, 0x24, 0x08, 0x0F, 0xBE, 0x41}}, {0x47C320, {0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x38, 0x00, 0x75}}};
+        {0x478880, {0x8B, 0x54, 0x24, 0x0C, 0xD9, 0x44, 0x24, 0x08}}, {0x4AB200, {0x51, 0x8B, 0x4C, 0x24, 0x08, 0x0F, 0xBE, 0x41}}, {0x47C320, {0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x38, 0x00, 0x75}},
+        {0x479B20, {0x0F, 0xBF, 0x81, 0x86, 0x09, 0x00, 0x00, 0x0F}}};
     bool ok = BytesMatch(kSiteFoeStep.va, kSiteFoeStep.bytes, kSiteFoeStep.len) && BytesMatch(kSiteFoeMade.va, kSiteFoeMade.bytes, kSiteFoeMade.len) &&
               BytesMatch(kSiteFoeHit.va, kSiteFoeHit.bytes, kSiteFoeHit.len);
     for (const auto& c : calls) ok = ok && BytesMatch(c.va, c.bytes, 8);
     static const u8 george[8] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x57, 0x8D}, kaysen[8] = {0x56, 0x8B, 0xF1, 0x8B, 0x86, 0x98, 0x06, 0x00}, second[8] = {0x51, 0x56, 0x8B, 0xF1, 0x8B, 0x86, 0x98, 0x06};
     g_bossReady = BytesMatch(0x67B750, george, 8) && BytesMatch(0x681210, george, 8) && BytesMatch(0x687200, george, 8) && BytesMatch(0x68D1B0, kaysen, 8) && BytesMatch(0x6980B0, kaysen, 8) &&
-                  BytesMatch(0x6934D0, second, 8);
+                  BytesMatch(0x6934D0, second, 8) && BytesMatch(0x6A0170, kaysen, 8);
     const auto keep = [](const SiteDef& s) -> u8* {  // the bytes a jump takes the place of, and the way back behind them
         u8* stub = AllocStub(16);
         if (!stub) return nullptr;

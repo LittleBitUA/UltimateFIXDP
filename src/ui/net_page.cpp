@@ -294,7 +294,7 @@ void Lobby() {
             continue;
         }
         const NetPlayer& p = players[i];
-        const wchar_t* state = p.paused ? T(L"пауза", L"paused") : p.menu ? T(L"у меню", L"in a menu") : p.inCar ? T(L"за кермом", L"driving") : T(L"у грі", L"playing");
+        const wchar_t* state = p.busy == 3 ? T(L"у крамниці", L"in a shop") : p.busy == 1 ? T(L"рибалить", L"fishing") : p.busy == 2 ? T(L"грає в дартс", L"playing darts") : p.paused ? T(L"пауза", L"paused") : p.menu ? T(L"у меню", L"in a menu") : p.inCar ? T(L"за кермом", L"driving") : T(L"у грі", L"playing");
         if (p.me) lstrcpyW(line, p.number == 0 ? T(L"Господар сервера", L"The server's player") : p.admin ? T(L"Ви, адміністратор", L"You, an administrator") : T(L"Це ви", L"This is you"));
         else if (p.ping >= 0) wsprintfW(line, T(L"%d мс, %s", L"%d ms, %s"), p.ping, state);
         else lstrcpyW(line, state);

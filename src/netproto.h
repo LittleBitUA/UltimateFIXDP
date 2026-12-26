@@ -44,6 +44,7 @@ struct NetPeerState {
     bool menu;              // he has a menu open: the game's, the mod's, or the storage (his game may go on behind it, so not only while `paused`)
     int sky;                // the look of his sky as the game numbers it: 1 clear, 2 cloudy, 3 rain, 4 the fourth row of its table; 0 = not told
     bool skyForced;         // ... and a script of the story holds it so
+    int busy;               // what holds him where he stands (net::kBusy...), 0 = nothing; not told while his torch is on
     int seat;               // while `passenger`: which seat he took, 0 = beside the driver, 1 = behind (net::kPassengerSeats of them)
 };
 
@@ -270,6 +271,40 @@ inline bool CharacterMotion(int id) {
 // York carries in a pocket; the game's weapon code is not asked to make one of those.
 inline bool WeaponItem(int id) { return (id >= 1 && id <= 30) || (id >= 34 && id <= 63); }
 
+// The two fishing rods (9Fh the plain one, A0h the good one): held by a figure, never a weapon.
+inline bool RodItem(int id) { return id == 0x9F || id == 0xA0; }
+inline bool FigureItem(int id) { return WeaponItem(id) || RodItem(id); }
+// What the rod does while its angler plays a motion of his (the game's table at 8C427Ch: thirteen pairs), 0 = not a motion of an angler.
+inline int RodMotion(int angler) {
+    static const uint16_t kPairs[][2] = {{0x2DA2, 0x2D99}, {0x2DA3, 0x2D9A}, {0x2DA4, 0x2D9B}, {0x2DA5, 0x2D9C}, {0x2DA6, 0x2D9D}, {0x2DA7, 0x2D98}, {0x2DB1, 0x2D9E},
+                                         {0x2DA9, 0x2DA0}, {0x2DAA, 0x2DA1}, {0x2DAB, 0x2D98}, {0x2DAC, 0x2D98}, {0x2DAD, 0x2DA0}, {0x2DAE, 0x2D98}};
+    for (const auto& p : kPairs)
+        if (p[0] == angler) return p[1];
+    return 0;
+}
+constexpr int kBusyFishing = 1, kBusyDarts = 2, kBusyShop = 3;
+
+// Files a figure needs and this game has not in memory (a motion, a weapon's model): each is asked for once a minute at most, and no more
+// than so many different ones in a session, whatever numbers come from the other side.
+struct Fetches {
+    enum { kMax = 96 };
+    struct Row { int id; uint32_t at; } row[kMax];
+    int count;
+    bool May(int id, uint32_t now) {
+        if (id <= 0) return false;
+        for (int i = 0; i < count; ++i) {
+            if (row[i].id != id) continue;
+            if (now - row[i].at < 60000u) return false;
+            row[i].at = now;
+            return true;
+        }
+        if (count >= kMax) return false;
+        row[count].id = id;
+        row[count++].at = now;
+        return true;
+    }
+};
+
 // What a hit of another player takes from York, in percent of his full health. The game's own numbers are made for enemies, and
 // some of them would end a fight with one shot; these let two players fight: three to twenty hits.
 constexpr int kHitCap = 60, kMaxRays = 16;
@@ -493,6 +528,8 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->light = (p.flags & 0x20) != 0;
     s->tilt = s->light ? (int)(int8_t)(p.flags >> 24) : 0;
     if (s->tilt < -127) s->tilt = -127;
+    s->busy = s->light ? 0 : (int)(p.flags >> 24 & 15u);
+    if (s->busy > kBusyShop) s->busy = 0;
     s->menu = (p.flags & 0x40) != 0;
     s->sky = (int)(p.flags >> 16 & 7u);
     if (s->sky > 4) s->sky = 0;
@@ -503,7 +540,7 @@ inline void FromWire(const WireState& p, NetPeerState* s) {
     s->health = (int)(p.flags >> 8 & 0xFFu);
     if (s->health > 100) s->health = 0;
     s->car = (int)p.car;
-    s->weapon = WeaponItem(p.weapon) ? p.weapon : 0;
+    s->weapon = FigureItem(p.weapon) ? p.weapon : 0;
     s->layerMotion = p.layerMotion;
     s->layerSeq = p.layerSeq;
     s->shots = p.shots;
@@ -537,7 +574,7 @@ inline void ToWire(const NetPeerState& s, WireState* p) {
     }
     p->yaw = s.yaw;
     p->flags = (s.inCar ? 1u : 0u) | (s.layerOn ? 2u : 0u) | (s.waistOn ? 4u : 0u) | (s.paused ? 8u : 0u) | (s.passenger ? 0x10u : 0u) |
-               (s.light ? 0x20u | (uint32_t)(uint8_t)(int8_t)(s.tilt < -127 ? -127 : s.tilt > 127 ? 127 : s.tilt) << 24 : 0u) | (s.menu ? 0x40u : 0u) | (s.health >= 1 && s.health <= 100 ? (uint32_t)s.health << 8 : 0u) |
+               (s.light ? 0x20u | (uint32_t)(uint8_t)(int8_t)(s.tilt < -127 ? -127 : s.tilt > 127 ? 127 : s.tilt) << 24 : ((uint32_t)s.busy & 15u) << 24) | (s.menu ? 0x40u : 0u) | (s.health >= 1 && s.health <= 100 ? (uint32_t)s.health << 8 : 0u) |
                (s.sky >= 1 && s.sky <= 4 ? (uint32_t)s.sky << 16 | (s.skyForced ? 0x80000u : 0u) : 0u) | ((uint32_t)s.floor & 15u) << 20;
     p->car = (uint32_t)s.car;
     p->motion = s.motion;

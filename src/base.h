@@ -668,6 +668,7 @@ struct NetPlayer {
     wchar_t nick[16];
     int ping, loss, minutes;  // -1 = not known
     int health;               // percent, 0 = not known
+    int busy;                 // net::kBusy...: fishing, darts, a shop
     int wins, falls;          // fights: how often he beat somebody, and was beaten
     bool me, admin, muted, paused, menu, inCar, here;  // here = in this York's place
 };

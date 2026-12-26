@@ -512,7 +512,7 @@ void PlayersPanel() {
         ui::DrawPlain(p.nick, cName, y + 3, text, 16, ui::kSemibold);
         ui::DrawText(p.number == 0 ? (En() ? L"server" : L"сервер") : p.admin ? (En() ? L"administrator" : L"адміністратор") : (En() ? L"player" : L"гравець"), cRole, y + 4,
                      p.admin ? 0xFFE0B040 : muted, 15);
-        const wchar_t* does = p.menu ? (En() ? L"in the menu" : L"у меню") : p.paused ? (En() ? L"paused" : L"на паузі") : !p.here ? (En() ? L"in another place" : L"в іншій локації") : p.inCar ? (En() ? L"in a car" : L"у машині") : (En() ? L"on foot" : L"пішки");
+        const wchar_t* does = p.busy == net::kBusyShop ? (En() ? L"in a shop" : L"у крамниці") : p.busy == net::kBusyFishing ? (En() ? L"fishing" : L"рибалить") : p.busy == net::kBusyDarts ? (En() ? L"playing darts" : L"грає в дартс") : p.menu ? (En() ? L"in the menu" : L"у меню") : p.paused ? (En() ? L"paused" : L"на паузі") : !p.here ? (En() ? L"in another place" : L"в іншій локації") : p.inCar ? (En() ? L"in a car" : L"у машині") : (En() ? L"on foot" : L"пішки");
         if (p.muted) wsprintfW(t, En() ? L"%s, no chat" : L"%s, без чату", does);
         else lstrcpyW(t, does);
         ui::DrawFitted(t, cDoes, y + 4, muted, 15, 135.f);

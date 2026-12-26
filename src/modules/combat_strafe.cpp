@@ -935,9 +935,22 @@ NetFig g_nf;
 // 323 motion files moves 71 bones; the table of character motions (net::CharacterMotion) also holds those of dogs (47), of
 // things (1 to 13) and of the large enemies (up to 110), and those are not for this figure.
 constexpr u16 kYorkBones = 71;
+// A file a figure needs is not in this game's memory: read now, by the game's own loader, into the costumes' group (0Ah), as the figure's
+// suit is. (The other player fishes, dances or holds a weapon this York has never had: his figure stood there with empty hands.)
+net::Fetches g_fetches;
+bool NetFetch(int id, const char* what) {
+    static const u8 kLoad[8] = {0x8B, 0x44, 0x24, 0x08, 0x8B, 0x4C, 0x24, 0x04};
+    u8* game = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    if (!game || !BytesMatch(kResLoadFn, kLoad, 8) || !g_fetches.May(id, GetTickCount())) return false;
+    ((ResLoadFn)(uintptr_t)kResLoadFn)(game, (u32)id, 0xA, 1);
+    static int said = 0;
+    if (said < 60 && ++said) Log("net partner: %s %04X was not in memory, read for a figure", what, id);
+    return true;
+}
 void* NetMotionById(void* res, int id) {
     if (!res || !net::CharacterMotion(id)) return nullptr;
     u8* m = (u8*)((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)id, 1);
+    if (!m && NetFetch(id, "motion")) m = (u8*)((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)id, 1);
     if (!m || (uintptr_t)m < 0x10000) return nullptr;
     if (*(const u16*)(m + 8) == kYorkBones) return m;
     static int said = 0;
@@ -1503,7 +1516,7 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
     DWORD& askedAt = g_nf.weaponAsked;
     if (doll != lastDoll) { lastDoll = doll; layerOn = false; layerId = -1; }
     if (!NetArmsOk(doll)) return;
-    const int item = shown && net::WeaponItem(peer->weapon) ? peer->weapon : 0;
+    const int item = shown && net::FigureItem(peer->weapon) ? peer->weapon : 0;
     u8* w = NetWeaponAlive();
     if (w && item != g_netWeaponItem) { NetWeaponDrop(item ? "another one" : "put away or not seen"); w = nullptr; }
     u8* items = *(u8* volatile*)(gm + 0x835000);
@@ -1517,6 +1530,14 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
         if (len > 0 && len < 24 && name[len] == 0) {
             wsprintfA(xmd, "%s.XMD", name);
             wsprintfA(xpc, "%s.XPC", name);
+            const char* const files[2] = {xpc, xmd};
+            for (const char* file : files) {
+                if (!res || ((ResByNameFn)(uintptr_t)kResByNameFn)(res, file, 1)) continue;
+                static const u8 kNumber[8] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x89, 0x4D};
+                typedef int(__attribute__((thiscall)) * NumberFn)(void*, const char*, int, int);
+                const int id = BytesMatch(0x6B2AD0, kNumber, 8) ? ((NumberFn)(uintptr_t)0x6B2AD0)(res, file, 1, 0) : -1;
+                if ((id >= 0x14B9 && id <= 0x1540) || (id >= 0xE39 && id <= 0xE3D)) NetFetch(id, "the weapon's file");  // (the weapons' folders and the rods')
+            }
             if (res && ((ResByNameFn)(uintptr_t)kResByNameFn)(res, xpc, 1) && ((ResByNameFn)(uintptr_t)kResByNameFn)(res, xmd, 1)) {
                 u8* made = (u8*)((WeaponMakeFn)(uintptr_t)kWeaponMakeFn)(doll, item, 1, 1);
                 if (made && CarReadable(made)) {
@@ -1529,6 +1550,15 @@ void NetArmsShow(u8* doll, u8* gm, void* res, const NetPeerState* peer, bool sho
             } else {
                 Log("net partner: the friend's weapon, item %d (%s): its model is not in memory here, not shown", item, name);
             }
+        }
+    }
+    // a rod bends as its angler moves
+    if (w && net::RodItem(g_netWeaponItem) && res) {
+        const int rod = net::RodMotion(peer->motion);
+        if (rod) {
+            void* m = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)rod, 1);
+            if (!m && NetFetch(rod, "a rod's motion")) m = ((ResObjectFn)(uintptr_t)kMotionByIdFn)(res, (u32)rod, 1);
+            if (m && *(void* volatile*)(w + 0x18C) != m) ((PlayMotionFn)(uintptr_t)(*(u32* volatile*)w)[0x54 / 4])(w, m, 0.f, 4.f, 1, 0);
         }
     }
     // the upper body
@@ -1784,6 +1814,16 @@ void FigSwap(FigKeep& k) {
     Exchange(k.nf, g_nf);
 }
 
+// The game's fishing puts York out of sight and lets a copy of him fish, an object of its own (type 43h, made by 60E310, held at 1470684h
+// until it is done). His place and his motions are the copy's then, and in its hand is the rod.
+constexpr u32 kAnglerVtable = 0x7802A4;
+u8* NetAngler() {
+    u8* a = *(u8* volatile*)(uintptr_t)0x1470684;
+    void* mgr = *(void* volatile*)(uintptr_t)kObjMgrPtrVa;
+    if (!a || !mgr || IsBadReadPtr(a, 0x840) || *(volatile u32*)a != kAnglerVtable || *(volatile u32*)(a + 0x81C)) return nullptr;
+    return ((ObjLookupFn)(uintptr_t)kObjLookupFn)(mgr, *(volatile u32*)(a + 0x3C)) == a ? a : nullptr;
+}
+
 // This York's state for the other players, and what the figures' steps need of it. `doll` is the first figure (only asked
 // whether the game's weapon functions are as expected).
 void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
@@ -1806,20 +1846,27 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
     me.seat = riding ? g_ride.seat : 0;
     me.kind = me.inCar ? 3 : mineKind;
     me.motion = -1;
-    void* playing = *(void* volatile*)(player + 0x18C);
+    u8* const angler = NetAngler();
+    u8* const body = angler ? angler : player;
+    if (angler) {
+        me.kind = 0;
+        me.yaw = *(volatile float*)(angler + 0x7C);
+        for (int i = 0; i < 3; ++i) me.pos[i] = *(volatile float*)(angler + 0x58 + 4 * i);
+    }
+    void* playing = *(void* volatile*)(body + 0x18C);
     if (res && playing && NetFnsOk()) me.motion = ((ResIdOfFn)(uintptr_t)kResIdOfFn)(res, playing);
     if (me.motion < -1 || me.motion > 0xFFFF) me.motion = -1;
     // where the motion stands and how fast it plays: the game sets the rate every update while York walks (its parameter table),
     // and the frame keeps the other game's copy of the cycle in step with this one
-    me.motionFrame = *(volatile float*)(player + 0x194);
-    me.motionRate = *(volatile float*)(player + 0x1F8);
+    me.motionFrame = *(volatile float*)(body + 0x194);
+    me.motionRate = *(volatile float*)(body + 0x1F8);
     if (!(me.motionFrame >= 0.f && me.motionFrame < 1.0e6f)) me.motionFrame = -1.f;
     if (!(me.motionRate > 0.f && me.motionRate < 100.f)) me.motionRate = 1.f;
     // While the animator is in state 1 of play mode 0 it holds the motion at its start frame (+19Ch) and +194h counts the fade
     // instead (up to +1A4h; the game's own step, 006B8A34): York stopping after a run. The figure ran ahead by the length of
     // the fade and was set back by twenty frames each time.
-    if (*(volatile u16*)(player + 0x1A8) == 1 && *(volatile u32*)(player + 0x1AC) == 0) {
-        const float left = *(volatile float*)(player + 0x1A4) - *(volatile float*)(player + 0x194), start = *(volatile float*)(player + 0x19C);
+    if (*(volatile u16*)(body + 0x1A8) == 1 && *(volatile u32*)(body + 0x1AC) == 0) {
+        const float left = *(volatile float*)(body + 0x1A4) - *(volatile float*)(body + 0x194), start = *(volatile float*)(body + 0x19C);
         if (left > 0.01f && start >= 0.f && start < 1.0e6f) {
             me.motionFrame = start;
             me.motionRate = left < 99.f ? -left : -99.f;
@@ -1871,6 +1918,22 @@ void NetMineStep(u8* player, u8* doll, const float yp[3], NetMine* mine) {
     me.tilt = me.light ? YorkTorchTilt(player) : 0;
     me.floor = YorkFloor(player);
     if (gm && !me.inCar && NetArmsOk(doll)) NetArmsMine(player, gm, res, &me);
+    if (angler) {
+        const u8* rod = *(u8* volatile*)(angler + 0x7E0);
+        me.weapon = rod && CarReadable(rod) ? *(const volatile int*)(rod + 0x4A8) : 0;
+        if (!net::RodItem(me.weapon)) me.weapon = 0;
+        me.layerOn = me.waistOn = me.light = false;
+        me.layerMotion = -1;
+        me.busy = net::kBusyFishing;
+    } else if (*(volatile u8*)(player + 0x673)) {  // the step of a game of darts (4E6010), 0 = none is played; the darts are his item 1Eh
+        me.busy = net::kBusyDarts;
+        if (!me.weapon) me.weapon = 0x1E;
+    }
+    static int busySaid = 0;
+    if (me.busy != busySaid) {
+        busySaid = me.busy;
+        Log("net partner: York %s", me.busy == net::kBusyFishing ? "fishes" : me.busy == net::kBusyDarts ? "plays darts" : "has done with fishing or darts");
+    }
     NetWorldMine(&me);
     NetCoopExchange(me);
     {

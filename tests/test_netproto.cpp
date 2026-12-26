@@ -55,7 +55,7 @@ static bool Shown(const uint16_t* text, int max) {
 // Every value of a state as the game's figure code gets it.
 static void CheckState(const NetPeerState& s) {
     CHECK(s.suit >= 0 && s.suit < 41 && s.kind >= 0 && s.kind <= 3);
-    CHECK(s.weapon == 0 || WeaponItem(s.weapon));
+    CHECK(s.weapon == 0 || FigureItem(s.weapon));
     CHECK(s.motion == -1 || CharacterMotion(s.motion));
     CHECK(s.layerMotion == -1 || CharacterMotion(s.layerMotion));
     CHECK(s.layerMotion != -1 || !s.layerOn);
@@ -2490,7 +2490,7 @@ int main() {
             ++passed;
             NetPeerState s = {};
             FromWire(w, &s);
-            CHECK(s.suit >= 0 && s.suit < 41 && s.kind >= 0 && s.kind <= 3 && (s.weapon == 0 || WeaponItem(s.weapon)));
+            CHECK(s.suit >= 0 && s.suit < 41 && s.kind >= 0 && s.kind <= 3 && (s.weapon == 0 || FigureItem(s.weapon)));
             CHECK(s.motion == -1 || CharacterMotion(s.motion));
             CHECK(s.layerMotion == -1 || (CharacterMotion(s.layerMotion)));
             CHECK(s.motionRate > 0.05f && s.motionRate < 5.f && (s.motionFrame == -1.f || (s.motionFrame >= 0.f && s.motionFrame < 65536.f)));
@@ -2660,6 +2660,7 @@ int main() {
                 h.light = bits & 1;
                 h.tilt = sky * 40 - 100;
                 h.floor = (sky * 5 + 3) & 15;
+                h.busy = (sky + 1) & 15;
                 h.menu = bits & 2;
                 h.paused = bits & 4;
                 h.skyForced = bits & 8;
@@ -2667,10 +2668,23 @@ int main() {
                 FromWire(w, &back);
                 const int known = sky >= 1 && sky <= 4 ? sky : 0;
                 CHECK(ValidState(w) && back.health == 77 && back.light == h.light && back.paused == h.paused && back.menu == h.menu);
-                CHECK(back.floor == h.floor);
+                CHECK(back.floor == h.floor && back.busy == (h.light || h.busy > 3 ? 0 : h.busy));
                 CHECK(back.tilt == (h.light ? (h.tilt < -127 ? -127 : h.tilt > 127 ? 127 : h.tilt) : 0));
                 CHECK(back.sky == known && back.skyForced == (known && h.skyForced) && !back.inCar && !back.passenger);
             }
+        {   // the rods, and what is asked of the disk for a figure
+            CHECK(FigureItem(0x9F) && FigureItem(0xA0) && !FigureItem(0x9E) && !FigureItem(0xA1) && !WeaponItem(0x9F) && !WeaponItem(0xA0) && FigureItem(30) && !FigureItem(31) && !FigureItem(0));
+            NetPeerState h = At(1.f, 1.f), back = {};
+            h.weapon = 0xA0;
+            FromWire(Sent(h, 1, 1000), &back);
+            CHECK(back.weapon == 0xA0);
+            for (int id = 0x2D90; id < 0x2DC0; ++id) CHECK(RodMotion(id) == 0 || (CharacterMotion(id) && RodMotion(id) >= 0x2D98 && RodMotion(id) <= 0x2DA1));
+            CHECK(RodMotion(0x2DA2) == 0x2D99 && RodMotion(0x2DAE) == 0x2D98 && RodMotion(0x2DA8) == 0 && RodMotion(-1) == 0);
+            static Fetches f;
+            CHECK(!f.May(0, 5) && !f.May(-3, 5) && f.May(7, 5) && !f.May(7, 60004) && f.May(7, 60005) && !f.May(7, 60006));
+            for (int i = 1; i < Fetches::kMax; ++i) CHECK(f.May(100 + i, 10));
+            CHECK(!f.May(5000, 11) && f.count == Fetches::kMax && f.May(7, 200000));
+        }
         {   // in the menu while the game behind it goes on
             WireState w = Sent(At(1.f, 1.f), 1, 1000);
             NetPeerState back = {};

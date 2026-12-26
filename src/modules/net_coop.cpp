@@ -785,7 +785,12 @@ bool g_heldLast = false;  // the last state that went out was a held one
 // the camera asks for both bytes at 537270).
 // The card of an item he has just got (its window's handle at 1470F24) stops his game too.
 bool CardNow() { return *(volatile u32*)(uintptr_t)0x1470F24 != 0; }
-bool MenuNow() { return CardNow() || ui::IsOpen() || *(volatile u8*)(uintptr_t)kMenuOpenVa != 0 || *(volatile u8*)(uintptr_t)0x147693C != 0; }
+// The shop's counter: the byte at +26h of the shop's talk (the singleton 4184E0 makes) is 0 when no shop is open (62E4A0).
+bool ShopNow() {
+    const u8* shop = *(const u8* volatile*)(uintptr_t)0xBDA0FC;
+    return shop && *(const volatile u8*)(shop + 0x26) != 0;
+}
+bool MenuNow() { return CardNow() || ShopNow() || ui::IsOpen() || *(volatile u8*)(uintptr_t)kMenuOpenVa != 0 || *(volatile u8*)(uintptr_t)0x147693C != 0; }
 
 // The picture's frame: what came in is read also while the game's own update does not run (the pause, the menu).
 void NetPumpFrame() {
@@ -815,6 +820,7 @@ void NetPumpFrame() {
         }
         held.paused = true;
         held.menu = MenuNow();
+        if (ShopNow()) held.busy = net::kBusyShop;
         held.kind = held.inCar ? 3 : 0;
         SendState(now, held);
     }
@@ -868,6 +874,7 @@ void NetCoopExchange(const NetPeerState& given) {
         Log("multiplayer: York's place is %u %u %u now, at %d %d %d", given.zone[0], given.zone[1], given.zone[2], (int)given.pos[0], (int)given.pos[1], (int)given.pos[2]);
     }
     NetPeerState mine = given;
+    if (ShopNow()) mine.busy = net::kBusyShop;
     mine.menu = MenuNow();  // (the mod's menu does not stop the game in a session)
     Lock lock;
     const DWORD now = GetTickCount();  // read under the lock: a time taken before it could be older than what the other thread stored
@@ -1042,6 +1049,7 @@ int NetPlayers(NetPlayer* out, int max) {
         const NetPeerState& s = mine ? g_mineLast : g_s.View(n).last;
         o.paused = !mine && s.paused;
         o.menu = !mine && s.menu;
+        o.busy = mine ? 0 : s.busy;
         o.health = !mine || g_haveMine ? s.health : 0;
         o.inCar = (!mine || g_haveMine) && (s.inCar || s.passenger);
         o.here = mine || (g_mode != kNetMirror && net::SamePlace(s.zone, g_mineZone)) || g_mode == kNetMirror;

@@ -53,7 +53,7 @@ enum : u8 {
     kStDrop = 57,       // something fell to the ground, or was picked up from it (net::PackDrop)
     kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
-constexpr u32 kChannelVersion = 6;
+constexpr u32 kChannelVersion = 7;
 
 constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
 constexpr u32 kRecordTo = 0x834FF8;
@@ -80,6 +80,10 @@ const net::StoryField kShared[] = {
     {0xCED80, 4, net::kFieldBits, 1024, 0, 0, 0},            // messages read
     {0xCFD90, 4, net::kFieldBits, 32, 0, 0, 0},              // goods seen in the shops
     {0xCFF1C, 4, net::kFieldBits, 4, 0, 0, 0},               // the cards
+    {0xCEB04, 1, net::kFieldBits, 1, 0x01, 0, 0},            // darts: the rules have been told (bit 7, a game is on, is each game's own), the names and the points of the list
+    {0xCEB08, 4, net::kFieldSet, 3, 0, 0xFFFF, 0},
+    {0xCEB14, 2, net::kFieldSet, 4, 0, 32767, 0},
+    {0xCED51, 1, net::kFieldSet, 1, -128, 127, 0},           // the chapter in which the goods sold once a chapter were bought last
     {0xCFF2C, 4, net::kFieldSet, 2, 0, 10, 0},
     {0xD00A4, 4, net::kFieldFloat, 1072, 0, 100, 0},         // how worn the weapons are: carried, in the box
     {0xD1164, 4, net::kFieldFloat, 1072, 0, 100, 0},
@@ -3120,6 +3124,20 @@ int THISCALL ReplayHook(u8* g, int chapter) {
     if (g_on && Server()) NewRun(1);
     return r;
 }
+// The counter of a shop makes its list when it is opened (62F000, 62F300): what there is only one of is left out when York or his box has it.
+// Another player may have bought it since, and it is everybody's then. The game's own "no" to an item that cannot be taken (-1: a sound and
+// a line, and no money) is given for it.
+using GiveFn = int(THISCALL*)(u8*, int, int, int, int, int);
+int THISCALL ShopHook(u8* g, int item, int count, int a, int b, int c) {
+    if (g_live && item > 0 && item < 379) {
+        const u8* rows = *(const u8* volatile*)(g + 0x835000);
+        if (rows && !IsBadReadPtr(rows + item * 0xDC, 0xDC) && rows[item * 0xDC + 0xD8] && (*(const volatile int*)(g + 0x98270 + 4 * item) > 0 || *(const volatile int*)(g + 0x97C84 + 4 * item) > 0)) {
+            if (Say()) Log("story: item %d is sold already, another player has bought it", item);
+            return -1;
+        }
+    }
+    return ((GiveFn)(uintptr_t)0x5019B0)(g, item, count, a, b, c);
+}
 void THISCALL RetryHook(u8* g) {
     // What lies about is part of what the checkpoint brings back: a guest would find there what was picked up long ago.
     static net::StoryDrops::Lies lay[net::StoryDrops::kMost];
@@ -3310,7 +3328,7 @@ void InstallNetStory() {
     // Looked at first, all of them: half of these hooks would be worse than none.
     const SiteDef* all[] = {&kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter,
                             &kSiteStorySceneSkip, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryMovieEnter, &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2],
-                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryGot, &kSiteStoryWindow, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry,
+                            &kSiteStoryPage[3], &kSiteStoryDoor, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryGot, &kSiteStoryWindow, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry, &kSiteStoryShop,
                             &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3]};
     for (const SiteDef* s : all)
         if (!BytesMatch(s->va, s->bytes, s->len)) {
@@ -3342,7 +3360,7 @@ void InstallNetStory() {
          Detour(kSiteStoryPlace, (const void*)PlaceHook, (void**)&g_placeWas) && Detour(kSiteStoryGot, (const void*)GotHook, (void**)&g_gotWas) &&
          Detour(kSiteStoryWindow, (const void*)WindowHook, (void**)&g_windowWas);
     ok = ok && Call(kSiteStoryLoad, (const void*)LoadHook) && Call(kSiteStoryNew, (const void*)NewHook) && Call(kSiteStoryReplay, (const void*)ReplayHook) &&
-         Call(kSiteStoryRetry, (const void*)RetryHook);
+         Call(kSiteStoryRetry, (const void*)RetryHook) && Call(kSiteStoryShop, (const void*)ShopHook);
     g_hooks = ok;
     Log("story: the co-op story is %s", ok ? "ready (an experiment)" : "not ready, a hook could not be set");
 }

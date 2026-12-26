@@ -1,6 +1,6 @@
 # 11. The co-op story: how the game keeps its story, and how the mod shares it
 
-**State: an experiment, off by default; a test in the pre-release 0.8.41, in the ordinary releases since 0.8.42; this text describes 1.0.0.** Seen in the running game so far, by one person with stand-in players and with two game windows on one computer: the way into the same new game, the opening, the first forest scenes, talks in step, money and items told, York stopped by another figure, a stand-in's hits on enemies. Not seen: the skip for everybody in its present form, gestures, the torch, the menu mark, common ambushes, one sky, a fence broken by another player, everything after the first chapter's beginning. On 2026-12-26 two players on two computers played it for the first time: joining, the common scenes and the skip by both worked; what they found wrong is dealt with below under "rooms", "barred", "suits" and "turned", and those cures have not been seen in the game yet. The facts about the game are read in the code of `DP.exe` 1.01b; the rules of the mod are tested on the build computer, with stand-in players and lost datagrams. Switches: `[Coop] CoopStory` (0 by default; the whole mode and all of its hooks, needs a restart) and `[Coop] CoopFoes` (common enemies). Outside a co-op session the hooks hand every call on unchanged.
+**State: an experiment, off by default; a test in the pre-release 0.8.41, in the ordinary releases since 0.8.42; this text describes 1.0.0 and what was added after it (channel 7: the first boss, the residents, fishing, darts and shops, none of it seen in the game yet).** Seen in the running game so far, by one person with stand-in players and with two game windows on one computer: the way into the same new game, the opening, the first forest scenes, talks in step, money and items told, York stopped by another figure, a stand-in's hits on enemies. Not seen: the skip for everybody in its present form, gestures, the torch, the menu mark, common ambushes, one sky, a fence broken by another player, everything after the first chapter's beginning. On 2026-12-26 two players on two computers played it for the first time: joining, the common scenes and the skip by both worked; what they found wrong is dealt with below under "rooms", "barred", "suits" and "turned", and those cures have not been seen in the game yet. The facts about the game are read in the code of `DP.exe` 1.01b; the rules of the mod are tested on the build computer, with stand-in players and lost datagrams. Switches: `[Coop] CoopStory` (0 by default; the whole mode and all of its hooks, needs a restart) and `[Coop] CoopFoes` (common enemies). Outside a co-op session the hooks hand every call on unchanged.
 
 The multiplayer under it (the connection, the figures, the ride in one car, the chat) is described in [06](06-multiplayer-and-quest-editor.md).
 
@@ -45,6 +45,7 @@ Everything the game saves lies in one object, `CGame` (`FUN_0040A320`); its map 
 | the scripts' flags, items ever had, messages read, cards, goods seen | bits that are set or cleared |
 | the scripts' variables, side stories, times of the destinations, wear of the weapons | the new value |
 | what was taken, doors, locks, lamps, events that have been | entries of the game's own tables, by their key and not by their row |
+| the list of the best at darts (that its rules have been told: a bit), the chapter in which the goods sold once a chapter were bought last | the new value |
 | the chapter and its part | through the game's own function (`004526D0`), which also refreshes the timetable |
 
 A sum over the state is compared every five seconds; where it differs, the server tells its state again. Not shared on purpose: health, hunger, sleepiness, the weapon in the hand, the suit, the beard, the statistics.
@@ -164,6 +165,10 @@ A thing is changed only when it is not that way already, so nothing swings or so
 - **The torch.** York's is two light objects (`player+848h`, `+84Ch`), led along the node `PN_LIGHT` by `FUN_004FFF40`. A figure whose player has it on gets a pair with the same numbers. It points where the figure faces; up or down it follows his camera (the upright part of the direction, `+16Ch`, goes with the state as one byte).
 - **The sky.** Outside the town the weather is set once, by a script or by the hour, so two games could differ (rain in one window only). The row of the game's table a sky went to (`CWeather+1275h`) goes with the server's state; a game in the same place that differs for four seconds fades to it with `FUN_00471E30`.
 
+**Fishing, darts and shops.** While York fishes the game hides him and moves a copy (`1470684h`). The figure now takes its place, turn, motion and rod from that copy, and the rod bends with the motion. At darts it holds a dart. What a player is busy with goes in four spare bits of his state (`NetPeerState.busy`), and the Tab list says it in words. The motions and models these need may not be in memory in another player's game; they are then read from the game's own files, by numbers from a fixed range, each at most once a minute (`net::Fetches`).
+
+**A shop** makes its list when the counter is opened, so a thing there is only one of could be bought twice. Now the purchase asks first (`ShopHook`): what York or his box already has is refused with the game's own "no", and no money is taken. (By reading, not yet seen in the game.)
+
 ### Skipping
 
 The other players' figures, their cars and torches go away when a scene of module `8A6074h` begins and come back with free play. This is asked around the event update: York's own update has a branch (`52F11Dh`) that is not run in a scene at all.
@@ -218,7 +223,8 @@ A fight bars the exits (sorts 7Ah and ACh). The bar is common, so a player who c
 - A boss has one health for all. `CGame+CEB20h` holds the boss, `boss+624h` his block (`+2Ch` the whole, `+34h` what is left, `+4` what he heals of himself, `FUN_0069F160`), `CGame+CEB5Ch` which one he is, `CGame+CEB60h` and `+CEB64h` the bar on the screen. The blows are told one by one (kind 50); every two seconds each game says what share is left and how long it has fought (kind 56), and the longest fight is right, so one who joins late does not meet a fresh boss.
 - For two of the bosses the stage of the fight is worked out from the share that is left (`FUN_0068D280`, `FUN_006981D0`), and others compare it with fixed bounds, so common health gives a common stage.
 - Where a boss stands and what he does is led by one game, chosen like any enemy's leader and told in the same datagram under a key no file uses (`net::BossKey`: his class and the part of the fight). All six classes that are led keep the same fields: place `+58h`, turn `+6Ch` and `+7Ch`, state `+698h`, its step `+6A0h`, the time in it `+6A4h`. The others put him in the leader's place and begin the leader's states with the class's own function (`67B750h`, `681210h`, `687200h`, `68D1B0h`, `6934D0h`, `6980B0h`). His own head is not held still there, because it makes his blows, sparks and sounds; so he may choose something else for a moment and is put right a quarter of a second later (`net::BossFollow`). In a model of two bosses that choose by dice they do the same 87 % of the time and are never apart for more than 0.4 s, 84 % and 0.6 s with 30 % of the datagrams lost.
-- A state in which a boss holds a York, falls, or goes over to the next part of the fight is never begun from outside, and while he is in one here, or holds this York, he is left alone. The first boss of the game is built in another way and is still each game's own in place and blow. (By reading, not yet seen in the game.)
+- A state in which a boss holds a York, falls, or goes over to the next part of the fight is never begun from outside, and while he is in one here, or holds this York, he is left alone. (By reading, not yet seen in the game.)
+- The first boss is built in another way: his fight goes from tier to tier (`+98Ch`, `+A4Ch`), and his ways and blows belong to the tier he is on. His leader tells the tier too (`net::BossTier`). On the same tier the others put him where the leader's stands; when the two have been on different tiers for 2.5 s, he is sent to the leader's by the game's own way of moving him (`+9E8h`, `+9ECh`, `+9F4h`). One of his blows, state 7, is still each game's own. (By reading, not yet seen in the game.)
 - Many enemies are made with the place and lie hidden until a York walks into their zone (message `277Eh`, `FUN_0049F090`). Every game asks only its own York, so one player had an enemy the other did not see. Now whoever's York wakes him first says so (kind 54) and he comes out in every game.
 
 **One who holds a York.** While the game that leads an enemy has him in states `Ch` or `Dh` (the grip), the other games refuse every hit on him: `FUN_0048DCF0`, which the hit handler asks first, answers no. Before that, a shot from the side made him reel or die in one game while he went on gripping in the other. A blow that was already on its way does not count either, unless it was the last one: he then falls when the grip is over.
@@ -226,6 +232,14 @@ A fight bars the exits (sorts 7Ah and ACh). The bar is common, so a player who c
 **The same fall.** A hit is told with the state and the step it began (`net::FoeFall`: reeling, thrown back, knocked down, falling dead) and the way it went (`+744h`), and the others begin the same one. The game throws dice for one of two ways to fall dead (`FUN_00499170`, motions `2800h` and `2801h`); in the story the number of the enemy decides, so the body lies the same way and fades at the same time. (By reading, not yet seen in the game.)
 
 **Turned.** An enemy that goes on walls and ceilings has bit 80h of `+DCh`: he is turned by a quaternion (`+78h`, set by `FUN_00478940`), and `FUN_0047A160` then only notes his yaw. The yaw alone was told, so he stood askew in the other games. The quaternion now goes with his place (four numbers of 16 bits, refused unless its length is one).
+
+**Residents.** Each game walks its residents by its own timetable and the common clock, along the same nodes, so they are nearly in the same places without help. The rest is put right after the resident's own step (`ManStep`, `net::ManFollow`), from the same records as the enemies, under keys of their own (`net::ManKey`):
+
+- on the same leg of the way he is drawn towards the leader's place, at 5 units a second at most;
+- on another leg, or far behind, he is put on the leader's leg after 1.5 s, but only when this York is more than 250 units away or the resident has just been met;
+- when he stands and does the same thing in the same place (within 6 units), he plays the same motion from the same moment. If the game puts its own motion back twice, it is left alone.
+
+He is not touched while a scene has him, in his car, or farther than 400 units from York. (By reading, not yet seen in the game.)
 
 ## 7. Rules of the mode
 
@@ -241,18 +255,20 @@ The guests see what the server's player does there: his cursor, a new game, the 
 
 Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, and datagrams of enemies ten times a second. A field is named by its row in the mod's own list, a script by its number in the game's own list, a place by its area. There is no text, path, address or code, and a number outside its bounds is refused and counted. The server writes whose record it is, so nobody can speak for another player.
 
+Channel 7 brings no new record, but more shared fields (section 3), which changes the numbers of the rows after them. That is why both sides need the same channel.
+
 Added with channel 6: `64` an event waits for the others: on or off, the place, x and z.
 
 Records added with channel 4: `58` a wish to skip, `59` a text that is read, `60` an item somebody got, `61` what the server's player does in the title, `62` the button a scene waits for, `63` the mark of F7. A text is told as the number of the message and its line, never as letters. Its voice is the file with the same number (`VO_%05d`, `FUN_0046A430`); it is played at the place of the player who reads (`FUN_0046B050`). A mark set on the game's own map goes out from the picture's frame, since nothing of the event module runs while that map is open.
 
 ## 10. What is not shared
 
-- Residents walk by their timetable and the common clock, but their small pauses and gestures are each game's own; so is the crowd.
+- Residents in their cars, and the crowd.
 - A few kinds of things (the "next visit" rows of the table in section 5) show their change only after a player has left and come back.
 - Players stop each other (`src/netbody.h`, `[Coop] NetBodies`): the one who walks is stopped at 7 units, and is let through after pressing on for 1.5 s, so nobody can be locked in a doorway.
 - A zone of the forest begins its scene three times in three updates and the script ends the copies. Only the first start is told.
-- Where the first boss stands and which blow he is in.
-- Fishing, shops and most small games are played by one player; their results (items, money, flags) are common.
+- Fishing, darts and the other small games are played by one player. The others see him do it (below), but not the darts in the board, nor the line, the float and the fish. The results (items, money, flags, the list of the best at darts) are common.
+- Two purchases of the same single thing within about a tenth of a second can both go through.
 
 ## 11. How it was tested
 

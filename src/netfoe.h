@@ -132,8 +132,25 @@ struct BossKind {
 constexpr BossKind kBossKinds[] = {
     {0x782974, 0x67B750, 0x0AE1FFu, true},  {0x782ABC, 0x681210, 0x0AE1FFu, true},  {0x783094, 0x687200, 0x0AE1FFu, true},
     {0x783144, 0x68D1B0, 0x0007FFu, false}, {0x783264, 0x6934D0, 0x00047Bu, false}, {0x78334C, 0x6980B0, 0x00007Fu, false},
+    {0x783724, 0x6A0170, 0x00077Fu, false},
 };
-constexpr int kBossKindCount = 6;
+constexpr int kBossKindCount = 7;
+// The last of the list stands on one of four turning tiers and nowhere else: each update of his puts him back on the one he is on, at the
+// angle he is found at (6A13F0). So his place is taken over only while both games have him standing on the same tier (`frame` of his record
+// is that tier + 1, 0 = in a leap or in the middle of something); if they stay on two tiers he is put on the leader's one.
+constexpr int kBossTiers = 6;
+struct BossTier {
+    enum Do { kLeave, kPlace, kMove };
+    uint32_t apart;  // since when on two tiers, 0 = they are not
+    Do Look(uint32_t mine, uint32_t told, uint32_t now) {
+        if (!mine || !told || mine > 4 || told > 4) { apart = 0; return kLeave; }
+        if (mine == told) { apart = 0; return kPlace; }
+        if (!apart) apart = now ? now : 1u;
+        if (now - apart < 2500u) return kLeave;
+        apart = 0;
+        return kMove;
+    }
+};
 constexpr uint8_t kBossSteps = 12;
 inline uint16_t BossKey(int kind, uint32_t part) { return (uint16_t)(0x7F00u | (uint32_t)kind << 4 | (part & 0xFu)); }
 inline bool IsBossKey(uint16_t key) { return (key & 0xFF00u) == 0x7F00u; }
@@ -464,6 +481,55 @@ private:
     uint32_t seq_[4], sentAt_;
     uint8_t me_, area_, variant_;
     int cursor_, deadCursor_;
+};
+
+// The residents. They live by one timetable and one clock in every game, so each game goes on leading its own: who opens a door, sits down
+// or takes a broom does it by himself. What is told of them (in the enemies' datagram, under numbers of their own) only takes away the
+// small differences: one on the same way as in the leader's game is drawn to the leader's place, one far off and not looked at is put on
+// that way, and one who does the same thing on the same spot does it in the same motion.
+constexpr uint8_t kManWalks = 1;  // +618h
+inline uint16_t ManKey(int id) { return (uint16_t)(0x7D00u | (uint32_t)(id & 0x7F)); }
+inline bool IsManKey(uint16_t key) { return key >= 0x7D00u && key <= 0x7D7Fu; }
+// What he is about, in the place of the health (1..16384): the node he walks to, or the action and its step (+D58h, +619h).
+inline int16_t ManWhat(uint8_t state, int node, int action, int step) {
+    if (state == kManWalks) return (int16_t)(node >= 0 && node < 16000 ? node + 1 : 0);
+    return (int16_t)(((action & 0x7F) | (step & 0x7F) << 7) + 1);
+}
+struct ManFollow {
+    enum Do { kOwn, kPull, kJump, kCopy };
+    uint32_t offAt;     // since when he is on another part of the way, or far behind, 0 = he is not
+    uint16_t played;    // the leader's motion begun last
+    uint8_t fought;     // how often the game took it back
+    uint32_t playedAt;
+    // `dist` = between the two places; `york` = from this York to the nearer of them; `onWay` = the leader's next node is on his way here
+    Do Look(uint8_t state, int16_t what, uint8_t theirs, int16_t about, float dist, float york, bool onWay, bool fresh, uint32_t now) {
+        if (state != theirs || !what || !about || !(dist >= 0.f && dist < 1.0e6f)) { offAt = 0; return kOwn; }
+        if (state != kManWalks) {
+            offAt = 0;
+            return what == about && dist < 6.f ? kCopy : kOwn;
+        }
+        const bool same = what == about, unseen = fresh || york > 250.f;
+        if (same && (dist < 15.f || !unseen)) { offAt = 0; return dist > 0.2f ? kPull : kOwn; }
+        if ((!same && !onWay) || dist < 6.f || !unseen) { offAt = 0; return kOwn; }
+        if (!offAt) offAt = now ? now : 1u;
+        if (!fresh && now - offAt < 1500u) return same ? kPull : kOwn;
+        offAt = 0;
+        return kJump;
+    }
+    // How far he is drawn in this update: half of what is left in a second, never faster than somebody strolls.
+    static float Step(float dist, float seconds) {
+        const float v = dist * 2.f < 5.f ? dist * 2.f : 5.f, s = v * seconds;
+        return s > dist ? dist : s;
+    }
+    // The leader's motion in the place of his own; false when the game has twice put its own back.
+    bool Play(uint16_t want, uint16_t is, uint32_t now) {
+        if (!want || want == is) return false;
+        if (want != played) { played = want; fought = 0; }
+        else if (now - playedAt < 1000u) { if (fought < 2) ++fought; }
+        if (fought >= 2) return false;
+        playedAt = now;
+        return true;
+    }
 };
 
 }  // namespace net
