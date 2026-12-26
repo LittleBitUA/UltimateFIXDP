@@ -258,6 +258,10 @@ _The new F10 menu, section by section:_
 </tr>
 </table>
 
+<img src="docs/screenshots/online.jpg" alt="Online: York and another player, Travis, on the road by Greenvale"/>
+
+_Online: each player has a figure of their own with a name, a health bar and a weapon. At the right, the new frame statistics panel._
+
 <img src="docs/screenshots/multiplayer.jpg" alt="Multiplayer: York and a second player's figure"/>
 
 _Multiplayer, in testing: York with a revolver and a stand-in player with a name and a health bar._
@@ -669,6 +673,10 @@ _Нове меню F10 за розділами:_
 <td><img src="docs/screenshots/f10-multiplayer.jpg" alt="Розділ «Мультиплеєр», лобі"/><br>Мультиплеєр: лобі на чотирьох</td>
 </tr>
 </table>
+
+<img src="docs/screenshots/online.jpg" alt="Онлайн: Йорк та інший гравець, Travis, на дорозі біля Ґрінвейла"/>
+
+_Онлайн: у кожного гравця своя постать з ім'ям, смужкою здоров'я та зброєю. Праворуч нова панель статистики кадру._
 
 <img src="docs/screenshots/multiplayer.jpg" alt="Мультиплеєр: Йорк і фігура другого гравця"/>
 
