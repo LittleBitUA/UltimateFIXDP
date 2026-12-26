@@ -545,6 +545,65 @@ int main() {
         Step(20);
         CHECK(g_sim[1].play.ValueFor(run, 77, &v) == StoryPlay::kValue && v.result == 5);
     }
+    {   // an event waits until everybody is there
+        typedef WaitBook W;
+        static W::Near place;
+        const auto where = [](void*, const PlayEvent&) { return place; };
+        PlayEvent e = {}, out = {};
+        e.dsb = 300; e.ev = 7; e.pos[0] = 5;
+        PlayEvent other = e;
+        other.ev = 8;
+        W w;
+        CHECK(w.Ask(e, true, 1000) && !w.Waits());                         // all are here
+        // a zone asks in every update: it begins by itself, never from here
+        place = W::kApart;
+        uint32_t t = 1000;
+        for (int i = 0; i < 200; ++i, t += 16) CHECK(!w.Ask(e, false, t) && !w.Next(where, nullptr, t, &out) && w.Waits());
+        place = W::kTogether;
+        CHECK(!w.Next(where, nullptr, t, &out));
+        CHECK(w.Ask(e, true, t) && !w.Waits());
+        // ... and is forgotten when he steps out of it
+        for (int i = 0; i < 5; ++i, t += 16) w.Ask(e, false, t);
+        CHECK(!w.Next(where, nullptr, t + W::kGoneMs - 100, &out) && w.Waits());
+        CHECK(!w.Next(where, nullptr, t + W::kGoneMs + 100, &out) && !w.Waits());
+        // a press asks once: begun from here when the others have come, and once only
+        t += 10000;
+        place = W::kApart;
+        CHECK(!w.Ask(e, false, t));
+        for (int i = 0; i < 3; ++i) CHECK(!w.Ask(e, false, t += 1000));    // (pressed again and again: still a press)
+        for (int i = 0; i < 1000; ++i) CHECK(!w.Next(where, nullptr, t += 16, &out) && w.Waits());
+        place = W::kTogether;
+        CHECK(w.Next(where, nullptr, t, &out) && out.dsb == 300 && out.ev == 7 && out.pos[0] == 5.f && !w.Next(where, nullptr, t, &out) && !w.Waits());
+        // he went away from it; it waited too long
+        place = W::kElsewhere;
+        w.Ask(e, false, t);
+        CHECK(!w.Next(where, nullptr, t, &out) && !w.Waits());
+        place = W::kApart;
+        w.Ask(e, false, t);
+        CHECK(!w.Next(where, nullptr, t + W::kLongMs - 1, &out) && w.Waits() && !w.Next(where, nullptr, t + W::kLongMs + 1, &out) && !w.Waits());
+        // not waited for any more (/start), for a short while
+        t += 2 * W::kLongMs;
+        w.Ask(e, false, t);
+        w.Ask(other, false, t);
+        w.Force(t);
+        CHECK(w.Next(where, nullptr, t, &out) && out.ev == 7 && w.Ask(other, false, t + 100) && !w.Waits());
+        CHECK(!w.Ask(e, false, t + W::kForceMs));
+        w.Clear();
+        CHECK(!w.Waits());
+        for (int i = 0; i < 10; ++i) { e.ev = (uint16_t)i; CHECK(!w.Ask(e, false, t + 9000)); }  // more than there is room for
+    }
+    {   // an event another player has told, or that runs here, is known
+        Begin();
+        PlayEvent e = {};
+        e.dsb = kScripts[1].dsb; e.ev = kScripts[1].ev;
+        CHECK(!g_sim[1].play.Knows(e));
+        CHECK(Trigger(g_sim[0], kScripts[1]));
+        CHECK(g_sim[0].play.Knows(e));
+        Step(20);
+        CHECK(g_sim[1].play.Knows(e));
+        Step(900);
+        CHECK(!g_sim[0].play.Knows(e) && !g_sim[1].play.Knows(e));
+    }
     // nonsense from the wire
     Begin();
     bool pass;

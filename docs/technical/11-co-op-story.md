@@ -14,7 +14,14 @@ The engine knows one player: his object is looked up by one handle (`008A9BA4h`)
 - **scenes** start in every game together, and what one player or the dice decide is told to the others;
 - **enemies** are each run by one game and shown by the rest.
 
-The server's player is the one whose save it is. Guests never write `dp.sav`.
+The server's player is the one whose save it is. Guests never write a save.
+
+**The co-op story has a save file of its own**, `savedata\dp_coop.sav`; `dp.sav` is never written by a shared game (`src/modules/saves.cpp`).
+
+- The game opens its save in one place for reading and one for writing, both through `CreateFileA`, so the name is changed there. At the main menu the co-op file is used while a story server is up; in play it is used as long as the game in play came from a shared one, also after the session ended.
+- The game reads the file before its main menu and keeps all of it at `BE5EF0h` (0x7A2620 bytes); the load screen and `FUN_00465170` take it from there. A server is put up after that. So when the choice changes while the menu is open, the mod reads the other file into the same place and does what `FUN_00464590` does after the game's own reading: the header's copy at `1388510h`, the statistics, the cards, "there is a save" (`BE5BDEh`, `147372Ch`). The settings in the header (13 words at +40h) are left as the player has them.
+- When there is no co-op save yet, the page offers to copy the player's own one. An existing file is never overwritten by that.
+- Backups are `coop_*.sav` in `UltimateFix\savebackups`, counted apart from `dp_*.sav`.
 
 ## 2. Into the same game
 
@@ -61,6 +68,17 @@ Every event of the story is a DSB script started by one function, `FUN_0070E300`
 - If the leader leaves or says nothing for long, the mirror decides for itself. Nothing waits for ever.
 - The same event begun in two games at once is led by the lower number.
 - Scripts the game asks for only once, such as what follows an enemy's death (`0049973B`), are begun after another player's scene instead of being refused.
+
+### An event waits for everybody
+
+Nobody is carried to an event of the story any more: it waits until all have come (`WaitBook` in `src/netplay.h`, `WaitsForAll` in `net_story.cpp`).
+
+- The flags of a start tell who asks for it: `2000h` a zone (`FUN_00433550`), `1000h` a press at a thing or a person (`FUN_004471A0`), `10000000h` a talk (`FUN_00440140`), `200000h` the partner's (`FUN_0043C7E0`). Those wait when the script belongs to the story, and inside a building of the story also when a zone begins any scene. A death (`4000h`), an hour of the day (`8000h`), the end of an enemy (`10000h`) or a boss (`20000h`) and what the game's own code begins (0) do not wait.
+- While it waits the start is answered with -1, as the game does when an event may not begin. A zone asks again in every update and begins by itself when all are near. A press, or a zone that looks only at the step into it, asks once; it is begun by the mod when the others are there and York still stands within 4 m.
+- Near = the same place, within 9 m in the open and 6 m inside, 3 m up or down. Who is not heard for 20 s is not waited for.
+- `/start` begins it at once and brings the others, as before; `/come` takes the one who is waited for there. He sees who waits and how far, and in the open country the waypoint shows where.
+- Still brought to a scene: when a place's own script begins it on arrival, when the clock does, and after a boss. Whoever stays outside a building of the story is brought in after 20 s (it was 3 s).
+- What one player looks at inside a building still runs for all, but moves nobody who is further than 8 m away.
 
 ## 5. Places and their things
 
@@ -222,6 +240,8 @@ The guests see what the server's player does there: his cursor, a new game, the 
 ## 9. What goes over the wire
 
 Records of four numbers (`net::StoryMsg`, 16 bytes) in order and without loss, and datagrams of enemies ten times a second. A field is named by its row in the mod's own list, a script by its number in the game's own list, a place by its area. There is no text, path, address or code, and a number outside its bounds is refused and counted. The server writes whose record it is, so nobody can speak for another player.
+
+Added with channel 6: `64` an event waits for the others: on or off, the place, x and z.
 
 Records added with channel 4: `58` a wish to skip, `59` a text that is read, `60` an item somebody got, `61` what the server's player does in the title, `62` the button a scene waits for, `63` the mark of F7. A text is told as the number of the message and its line, never as letters. Its voice is the file with the same number (`VO_%05d`, `FUN_0046A430`); it is played at the place of the player who reads (`FUN_0046B050`). A mark set on the game's own map goes out from the picture's frame, since nothing of the event module runs while that map is open.
 

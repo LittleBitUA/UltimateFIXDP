@@ -729,6 +729,12 @@ bool NetNoSaving();                              // net_save.cpp: a session runs
 void NetSaveMoved(const char* what);             // York was moved by the session
 void NetSaveRefused();                           // saves.cpp: a write of dp.sav led nowhere
 void NetSaveRead();                              // saves.cpp: dp.sav is opened for reading
+// The co-op story's own save file (saves.cpp)
+void SaveWorldIs(bool coop, bool again);         // a game begins or is loaded: a shared one?
+void SaveWorldLoaded(bool shared, bool again);   // ... from a save
+bool SaveCoopThere();
+bool SaveCoopFromOwn();                          // the player's own save becomes the first co-op one
+bool SaveTitleStep(bool idle, bool* has);        // the main menu's update: true = another file was read
 const wchar_t* NetSaveText();                    // the chat's line about it when a session begins
 void InstallNetSave();
 // net_story.cpp: the co-op story (an experiment)
@@ -757,6 +763,7 @@ void NetStoryGoing(bool load);                            // the title has begun
 bool NetStoryAway();                             // a guest who went back to his title by himself
 void NetStoryBack();                             // ... and wants to be in it again
 bool NetStoryCome(int who);
+bool NetStoryStart();                            // the event that waits for the others begins now; false: none waits
 void InstallNetStory();
 void InstallNetFoe();                            // net_foe.cpp
 bool NetFoeTake(const net::StoryMsg& m);

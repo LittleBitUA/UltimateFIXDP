@@ -167,7 +167,7 @@ static void Startup() {
     if (!(bis & 1) && InstallStability()) ++on;
     InstallAutoLargeAddress();
     InstallUpdater();
-    if (!(bis & 128) && g_cfg.saveGuard && InstallSaveGuard()) ++on;
+    if (!(bis & 128) && (g_cfg.saveGuard || g_cfg.netStory) && InstallSaveGuard()) ++on;
     if (!(bis & 4) && g_cfg.houseListFix && InstallHouseList()) ++on;
     if (g_cfg.removeExtraJoyPoll && InstallJoyPoll()) ++on;
     if (g_cfg.skipIntro && InstallSkipIntro()) ++on;

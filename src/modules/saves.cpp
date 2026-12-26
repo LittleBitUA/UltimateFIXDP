@@ -10,6 +10,11 @@
 //     (a file that is incomplete, or, while RestoreDamaged is on, not of the one size the read side accepts, is kept aside instead);
 //   * read: if dp.sav has the wrong size, the newest good backup is restored first;
 //   * start-up: an interrupted dp.sav.tmp is moved into the backup folder.
+//
+// The co-op story has a save file of its own, savedata\dp_coop.sav, with backups of its own (coop_*.sav): what is played together
+// never goes into the player's own save, and the other way round. Every opening of dp.sav comes through here, so the file is chosen
+// here (SlotNow). The game reads the file once, before its main menu, and keeps all of it at BE5EF0h; when the choice changes while
+// the menu is open, the other file is read into that place (SaveTitleStep).
 #include "../base.h"
 #include "../sites.h"
 
@@ -30,6 +35,12 @@ bool g_bad = false;
 // process in between: CREATE_ALWAYS has emptied the file the game writes into). The direct handle is the game's own one,
 // when the redirect could not be set up.
 volatile LONG g_writes = 0;
+bool g_guard = false;         // [Save] Guard: without it only the co-op file is kept apart
+bool g_hooked = false;
+int g_writeSlot = 0;          // of the file being written
+volatile int g_imageSlot = 0; // whose file lies in the game's memory (BE5EF0h)
+volatile bool g_worldCoop = false;  // the game in play is a shared one, also after the session ended
+volatile DWORD g_titleAt = 0;       // the main menu was there then
 volatile DWORD g_writeSince = 0;  // GetTickCount of the last open for writing
 HANDLE volatile g_direct = nullptr;
 
@@ -60,6 +71,15 @@ bool ResolveLive(const char* name, wchar_t* live) {
     DWORD r = GetFullPathNameW(w, MAX_PATH, live, nullptr);
     return r > 0 && r < MAX_PATH;
 }
+
+// 1 = the co-op save. At the main menu the server that is up decides; in play also what the game in play came from.
+int SlotNow() {
+    if (NetMode() == kNetHost && NetStoryWanted()) return 1;
+    const bool title = g_titleAt && GetTickCount() - g_titleAt < 1500;
+    return !title && g_worldCoop ? 1 : 0;
+}
+const char* NameOf(int slot, const char* own) { return slot ? "savedata/dp_coop.sav" : own; }
+const wchar_t* PrefixOf(int slot) { return slot ? L"coop" : L"dp"; }
 
 void Stamp(wchar_t* out) {
     SYSTEMTIME t;
@@ -184,9 +204,9 @@ struct BackupEntry {
 };
 BackupEntry g_entries[260];
 
-int ListBackups(bool onlyGoodSize) {
+int ListBackups(bool onlyGoodSize, int slot) {
     wchar_t pattern[MAX_PATH];
-    wsprintfW(pattern, L"%s\\dp_*.sav", g_paths.saveBackupDir);
+    wsprintfW(pattern, L"%s\\%s_*.sav", g_paths.saveBackupDir, PrefixOf(slot));
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE) return 0;
@@ -205,8 +225,8 @@ int ListBackups(bool onlyGoodSize) {
     return n;
 }
 
-void Rotate(int keep) {
-    int n = ListBackups(false);
+void Rotate(int keep, int slot) {
+    int n = ListBackups(false, slot);
     while (n > keep) {
         int oldest = 0;
         for (int i = 1; i < n; ++i)
@@ -219,8 +239,8 @@ void Rotate(int keep) {
     }
 }
 
-bool NewestGoodBackup(wchar_t* out) {
-    int n = ListBackups(true);
+bool NewestGoodBackup(wchar_t* out, int slot) {
+    int n = ListBackups(true, slot);
     if (n == 0) return false;
     int newest = 0;
     for (int i = 1; i < n; ++i)
@@ -254,7 +274,7 @@ void LabelBackup(const wchar_t* live, wchar_t* dest) {
     lstrcatW(dest, tail);
 }
 
-void BackupLive(const wchar_t* live) {
+void BackupLive(const wchar_t* live, int slot) {
     DWORD size;
     bool big;
     if (!FileSizeOf(live, &size, &big)) return;  // first save ever
@@ -263,7 +283,7 @@ void BackupLive(const wchar_t* live) {
         return;
     }
     wchar_t dest[MAX_PATH];
-    BackupName(L"dp", dest);
+    BackupName(PrefixOf(slot), dest);
     LabelBackup(live, dest);
     if (CopyFileW(live, dest, FALSE)) {
         CompressBackup(dest);
@@ -271,12 +291,12 @@ void BackupLive(const wchar_t* live) {
     }
     else
         Log("save: backup failed (error %d)", (int)GetLastError());
-    Rotate(g_cfg.saveBackups);
+    Rotate(g_cfg.saveBackups, slot);
 }
 
 // ---------------------------------------------------------------------------------------------
 
-HANDLE BeginWrite(const char* name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD flags,
+HANDLE BeginWrite(const char* name, int slot, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD flags,
                   HANDLE tmpl) {
     AcquireSRWLockExclusive(&g_lock);
     if (g_h) {
@@ -298,6 +318,7 @@ HANDLE BeginWrite(const char* name, DWORD access, DWORD share, LPSECURITY_ATTRIB
     }
     g_total = 0;
     g_bad = false;
+    g_writeSlot = slot;
     g_h = h;
     ReleaseSRWLockExclusive(&g_lock);
     Log("save: write redirected to %S", g_tmp);
@@ -312,6 +333,7 @@ BOOL EndWrite(HANDLE h) {
     lstrcpyW(tmp, g_tmp);
     DWORD total = g_total;
     bool bad = g_bad;
+    const int slot = g_writeSlot;
     ReleaseSRWLockExclusive(&g_lock);
 
     FlushFileBuffers(h);
@@ -343,7 +365,7 @@ BOOL EndWrite(HANDLE h) {
         Notify(L"Нове збереження виглядає пошкодженим. Воно записане, а попереднє лежить у UltimateFix\\savebackups (найновіша копія).\n"
                L"The new save looks damaged. It was written, and the previous one is in UltimateFix\\savebackups (the newest copy).");
     }
-    BackupLive(live);
+    BackupLive(live, slot);
     if (MoveFileExW(tmp, live, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         Log("save: committed %S (%d bytes)", live, (int)size);
     } else {
@@ -355,7 +377,7 @@ BOOL EndWrite(HANDLE h) {
     return closed;
 }
 
-void PrepareRead(const char* name) {
+void PrepareRead(const char* name, int slot) {
     wchar_t live[MAX_PATH];
     if (!ResolveLive(name, live)) return;
     DWORD size;
@@ -369,7 +391,7 @@ void PrepareRead(const char* name) {
     Log("save: %S has size %d (expected %d)", live, (int)size, (int)kSaveFileSize);
     if (!g_cfg.saveRestoreDamaged) return;
     wchar_t backup[MAX_PATH];
-    if (!NewestGoodBackup(backup)) {
+    if (!NewestGoodBackup(backup, slot)) {
         Log("save: no good backup to restore from");
         return;
     }
@@ -388,22 +410,26 @@ void PrepareRead(const char* name) {
 HANDLE WINAPI H_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
                             DWORD flags, HANDLE tmpl) {
     if (IsSavePath(name)) {
+        const int slot = SlotNow();
+        name = NameOf(slot, name);
+        if (slot) Log("save: the co-op save, dp_coop.sav, is opened for %s", access & GENERIC_WRITE ? "writing" : "reading");
         if ((access & GENERIC_WRITE) && (NetNoSaving() || g_twoRole == 2)) {  // the multiplayer: whatever way the game came here, the file is not touched
             HANDLE nowhere = r_CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             NetSaveRefused();
             return nowhere;
         }
+        g_imageSlot = slot;
         if ((access & GENERIC_WRITE) && disp == CREATE_ALWAYS) {
             g_writeSince = GetTickCount();
             InterlockedIncrement(&g_writes);
-            HANDLE h = BeginWrite(name, access, share, sa, flags, tmpl);
+            HANDLE h = !g_guard ? INVALID_HANDLE_VALUE : BeginWrite(name, slot, access, share, sa, flags, tmpl);
             if (h != INVALID_HANDLE_VALUE) return h;
             h = r_CreateFileA(name, access, share, sa, disp, flags, tmpl);
             if (h == INVALID_HANDLE_VALUE || InterlockedCompareExchangePointer((void* volatile*)&g_direct, h, nullptr) != nullptr)
                 InterlockedDecrement(&g_writes);  // nothing to wait for, or a second direct write the first one's close does not cover
             return h;
         } else if ((access & GENERIC_READ) && !(access & GENERIC_WRITE)) {
-            PrepareRead(name);
+            if (g_guard) PrepareRead(name, slot);
             NetSaveRead();
         }
     }
@@ -444,13 +470,97 @@ BOOL WINAPI H_CloseHandle(HANDLE h) {
 // must not keep the menu's restart refused for the rest of the session.
 bool SaveWriteInFlight() { return g_writes > 0 && GetTickCount() - g_writeSince < 60000; }
 
+bool ReadWhole(const wchar_t* path, u8* to) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD got = 0;
+    const bool ok = GetFileSize(f, nullptr) == kSaveFileSize && ReadFile(f, to, kSaveFileSize, &got, nullptr) && got == kSaveFileSize;
+    CloseHandle(f);
+    return ok;
+}
+void PathOf(int slot, wchar_t* out) { wsprintfW(out, slot ? L"%ssavedata\\dp_coop.sav" : L"%ssavedata\\dp.sav", g_paths.gameDir); }
+
+// A game begins or is loaded (net_story.cpp): is it a shared one? `again` = the game's own restart, which goes on with the same one.
+void SaveWorldIs(bool coop, bool again) {
+    if (again && !coop) return;
+    if (g_worldCoop != coop) Log("save: the game in play %s", coop ? "is the co-op story's, it is saved in dp_coop.sav" : "is this player's own, it is saved in dp.sav");
+    g_worldCoop = coop;
+}
+// ... from what lies in the game's memory: a co-op save stays one, also when it is loaded after the session.
+void SaveWorldLoaded(bool shared, bool again) { SaveWorldIs(shared || (g_hooked && g_imageSlot == 1), again); }
+bool SaveCoopThere() {
+    if (!g_hooked) return true;  // (nothing to offer)
+    static DWORD at = 0;
+    static bool there = false;
+    if (at && GetTickCount() - at < 1000) return there;
+    at = StampNow();
+    wchar_t path[MAX_PATH + 32];
+    PathOf(1, path);
+    DWORD size = 0;
+    bool big = false;
+    return there = FileSizeOf(path, &size, &big) && !big && size == kSaveFileSize;
+}
+// The player's own save becomes the beginning of the co-op one. Only when there is none: nothing is ever overwritten here.
+bool SaveCoopFromOwn() {
+    if (!g_hooked) return false;
+    wchar_t own[MAX_PATH + 32], coop[MAX_PATH + 32];
+    PathOf(0, own);
+    PathOf(1, coop);
+    DWORD size = 0;
+    bool big = false;
+    if (!FileSizeOf(own, &size, &big) || big || size != kSaveFileSize) return false;
+    if (FileSizeOf(coop, &size, &big) && size != kSaveFileSize) Preserve(coop, L"odd");
+    const BOOL ok = CopyFileW(own, coop, TRUE);
+    Log(ok ? "save: dp.sav is copied to dp_coop.sav, the co-op story goes on from there" : "save: dp.sav could not be copied to dp_coop.sav (error %d)", (int)GetLastError());
+    if (ok && g_imageSlot == 1) g_imageSlot = -1;  // (read it)
+    return ok != 0;
+}
+// Every update of the main menu; `idle` = its first list is open and nothing is being loaded or faded. True: another file was read,
+// `*has` = it holds a game. What 464590 does after the game's own reading is done here, but for the settings: those are the player's
+// and stay as they are.
+bool SaveTitleStep(bool idle, bool* has) {
+    g_titleAt = StampNow();
+    if (!g_hooked || !idle || g_writes > 0) return false;
+    const int slot = SlotNow();
+    if (slot == g_imageSlot) return false;
+    u8* g = *(u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    if (!g) return false;
+    u8* const image = (u8*)(uintptr_t)0xBE5EF0;
+    u8* const head = (u8*)(uintptr_t)0x1388510;
+    wchar_t path[MAX_PATH + 32];
+    PathOf(slot, path);
+    if (g_guard) PrepareRead(NameOf(slot, "savedata/dp.sav"), slot);
+    *has = ReadWhole(path, image);
+    if (!*has)
+        for (u32 i = 0; i < kSaveFileSize / 4; ++i) ((u32*)image)[i] = 0;
+    for (u32 i = 0; i < 0x21C0 / 4; ++i) ((u32*)head)[i] = 0;
+    for (int i = 0; i < 13; ++i) ((u32*)(image + 0x40))[i] = ((const u32*)(g + 0x82EB08))[i];
+    for (int i = 0; i < 0x120 / 4; ++i) ((u32*)head)[i] = ((const u32*)image)[i];
+    *(volatile u32*)(uintptr_t)0xBE596C = 0;
+    g[0x8C608] = head[0x3C];
+    for (int i = 0; i < 39; ++i) ((u32*)(g + 0x82EB3C))[i] = ((const u32*)(head + 0x74))[i];
+    for (int i = 0; i < 4; ++i) ((u32*)(g + 0xCFF1C))[i] = ((const u32*)(head + 0x110))[i];
+    if (!*has)  // (the chapters' snapshots; a load brings them with it, a new game would save the other file's)
+        for (u32 i = 0; i < 27 * 0x45CC0 / 4; ++i) ((u32*)(g + 0xD2228))[i] = 0;
+    *(volatile u8*)(uintptr_t)0xBE5BDE = *has ? 1 : 0;
+    g_imageSlot = slot;
+    Log("save: the main menu shows %s now%s", slot ? "the co-op save, dp_coop.sav" : "the player's own save, dp.sav", *has ? "" : " (there is none yet)");
+    return true;
+}
+
 bool InstallSaveGuard() {
+    g_guard = g_cfg.saveGuard != 0;
     // From the game's folder, not the current one: WinMain changes to the exe folder only later, and a shortcut or a launcher may
     // start the game in another folder.
     wchar_t tmp[MAX_PATH + 32];
     wsprintfW(tmp, L"%ssavedata\\dp.sav.tmp", g_paths.gameDir);
     if (GetFileAttributesW(tmp) != INVALID_FILE_ATTRIBUTES) {
         Log("save: found an interrupted write from a previous session");
+        Preserve(tmp, L"interrupted");
+    }
+    wsprintfW(tmp, L"%ssavedata\\dp_coop.sav.tmp", g_paths.gameDir);
+    if (GetFileAttributesW(tmp) != INVALID_FILE_ATTRIBUTES) {
+        Log("save: found an interrupted write of the co-op save");
         Preserve(tmp, L"interrupted");
     }
     HMODULE exe = GetModuleHandleW(nullptr);
@@ -472,6 +582,11 @@ bool InstallSaveGuard() {
         SwapImport(sClose, (void*)r_CloseHandle, nullptr);
         Log("save: could not patch the import table, skipped");
         return false;
+    }
+    g_hooked = true;
+    if (!g_guard) {
+        Log("save: the guard is off, only the co-op save is kept apart");
+        return true;
     }
     if (g_cfg.compressBackups) {
         HANDLE t = CreateThread(nullptr, 0, CompressExisting, nullptr, 0, nullptr);

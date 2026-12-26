@@ -110,6 +110,12 @@ public:
         return false;
     }
 
+    // Another player's start of it has been told, or it runs here: there is nothing to decide about it.
+    bool Knows(const PlayEvent& e) const {
+        for (const Run& r : run_)
+            if (r.phase != kFree && !r.ended && Same(r.e, e)) return true;
+        return false;
+    }
     // Wants() says no to `e` only because of another scene: it may be begun after that.
     bool PutsOff(const PlayEvent& e) const {
         for (const Run& r : run_)
@@ -587,6 +593,62 @@ private:
     bool on_ = false, have_ = false;
     float top_ = 0, y_ = 0, from_ = 0, good_[3] = {};
     uint32_t last_ = 0, fromAt_ = 0, stands_ = 0;
+};
+
+// An event of the story waits until everybody has come to it. The game asks for it in two ways: a zone York stands in asks in every
+// update, and begins it by itself as soon as it may; a press, or a zone that looks only at the step into it, asks once, and is
+// begun from here (Next) when the others are there.
+class WaitBook {
+public:
+    static constexpr int kMost = 4;
+    static constexpr uint32_t kSteadyMs = 250, kGoneMs = 1500, kLongMs = 600000, kForceMs = 3000;
+    enum Near { kElsewhere, kApart, kTogether };  // this player has gone from it; the others are not there yet; all are there
+    void Clear() { for (One& o : one_) o.on = false; forced_ = false; }
+    // May it begin now? No: it is kept here.
+    bool Ask(const PlayEvent& e, bool together, uint32_t now) {
+        One* o = nullptr;
+        for (One& x : one_)
+            if (x.on && x.e.dsb == e.dsb && x.e.ev == e.ev) o = &x;
+        if (together || Forced(now)) {
+            if (o) o->on = false;
+            return true;
+        }
+        if (!o)
+            for (One& x : one_)
+                if (!x.on) { o = &x; break; }
+        if (!o) return false;  // (it is asked for again)
+        if (!o->on) *o = {true, 0, now, now, e};
+        o->times = now - o->last < kSteadyMs ? o->times + 1 : 1;
+        o->last = now;
+        o->e = e;
+        return false;
+    }
+    // Once an update. True: `out` is to be begun now.
+    bool Next(Near (*where)(void*, const PlayEvent&), void* ctx, uint32_t now, PlayEvent* out) {
+        for (One& o : one_) {
+            if (!o.on) continue;
+            const Near n = where(ctx, o.e);
+            if (n == kElsewhere || now - o.first > kLongMs || (Steady(o) && now - o.last > kGoneMs)) { o.on = false; continue; }
+            if (Steady(o) || !(n == kTogether || Forced(now))) continue;
+            o.on = false;
+            *out = o.e;
+            return true;
+        }
+        return false;
+    }
+    void Force(uint32_t now) { forced_ = true; forcedAt_ = now; }
+    const PlayEvent* Waits() const {
+        for (const One& o : one_)
+            if (o.on) return &o.e;
+        return nullptr;
+    }
+
+private:
+    struct One { bool on; int times; uint32_t first, last; PlayEvent e; } one_[kMost] = {};
+    bool forced_ = false;
+    uint32_t forcedAt_ = 0;
+    static bool Steady(const One& o) { return o.times >= 3; }
+    bool Forced(uint32_t now) const { return forced_ && now - forcedAt_ < kForceMs; }
 };
 
 // Events that begin with the script's own "only once" (command 05) and have been on this screen. Two Yorks at one place, or a start

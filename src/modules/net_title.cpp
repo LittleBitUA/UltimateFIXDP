@@ -86,7 +86,7 @@ float Pulse() {  // the menu's own: a chosen entry breathes
 }
 
 // ---- the page
-enum Act { kNone, kHostStory, kHostFree, kJoin, kAddress, kName, kLeave, kMenu, kReturn };
+enum Act { kNone, kCopySave, kHostStory, kHostFree, kJoin, kAddress, kName, kLeave, kMenu, kReturn };
 struct Row { Act act; int k; };
 Row g_rows[kMaxRows];
 int g_rowCount = 0, g_at = 0, g_typing = 0;  // 1 the address, 2 the name
@@ -146,6 +146,8 @@ void Build() {
         Say(kIdLine2, l2, l2e);
     } else if (mode == kNetHost) {
         Add(kMenu, L"До головного меню", L"To the main menu");
+        const bool first = NetStoryWanted() && !SaveCoopThere();
+        if (first) Add(kCopySave, L"Продовжити разом із мого збереження", L"Go on together from my own save");
         Add(kLeave, L"Зупинити сервер", L"Stop the server");
         const int n = NetNames(names, 80);
         if (n) {
@@ -158,7 +160,9 @@ void Build() {
             wsprintfW(en, L"Waiting for players. Your address: %s", own[0] ? own : L"?");
         }
         Say(kIdLine1, uk, en);
-        if (NetStoryWanted()) Say(kIdLine2, L"Почніть нову гру або завантажте збереження: усі підуть за вами", L"Start a new game or load a save: everybody comes with you");
+        if (g_error[0]) Say(kIdLine2, g_error, g_errorEn);
+        else if (first) Say(kIdLine2, L"У кооперативу своє збереження, його ще немає. Ваше лишиться як є", L"Co-op has a save of its own, not there yet. Yours stays as it is");
+        else if (NetStoryWanted()) Say(kIdLine2, L"Почніть нову гру або завантажте збереження кооперативу", L"Start a new game or load the co-op save");
         else Say(kIdLine2, L"Вільна гра: кожен запускає свою гру", L"Free play: everybody starts a game of their own");
     } else {
         const bool heard = NetPeerHeard(), story = heard && NetStoryOn();
@@ -206,6 +210,9 @@ void Choose(const Row& r) {
         case kHostStory:
         case kHostFree:
             if (!NetHostStart(r.act == kHostStory)) Fail(L"Порт зайнятий іншою програмою", L"The port is taken by another program");
+            break;
+        case kCopySave:
+            if (!SaveCoopFromOwn()) Fail(L"Вашого збереження не знайдено", L"Your own save was not found");
             break;
         case kJoin: Join(g_servers[r.k]); break;
         case kAddress: Type(1); break;
@@ -368,6 +375,11 @@ u32 __cdecl OnUpdate() {
         return 0;
     }
     const bool idle = ReadyToLaunch(state);
+    bool has = false;
+    if (SaveTitleStep(idle, &has)) {
+        *(volatile int*)(uintptr_t)0x147372C = has ? 1 : 0;
+        if (Cursor() <= 1) Cursor() = has ? 1 : 0;
+    }
     const int kind = NetStoryTitle(idle);
     if (idle && kind) {
         Launch(kind);

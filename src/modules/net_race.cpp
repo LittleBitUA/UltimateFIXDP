@@ -144,6 +144,7 @@ void NetRaceStep(u8* car) {
 // Once a frame from the Present hook, in a session or not: the next point is the waypoint while York races. True: there is
 // something to draw.
 bool NetRaceFrame() {
+    static bool g_lent = false;
     NetRaceNow r;
     const bool on = NetCoopOn() && NetRace(&r);
     const bool drives = on && net::RaceIn(r.v, r.me) && (r.v.phase == net::kRaceGrid || r.v.phase == net::kRaceRun) && r.v.passed[r.me] < net::kRacePoints;
@@ -164,10 +165,12 @@ bool NetRaceFrame() {
                 (int)*(volatile float*)(light + 0x498));
         }
         WaypointLend(place, lit ? *(volatile int*)(light + 0x14) : -1);
+        g_lent = true;
     } else {
         g_wanted = -1;
         g_light = nullptr;
-        WaypointLend(nullptr);
+        if (g_lent) WaypointLend(nullptr);  // (a shared story borrows it as well: net_story.cpp)
+        g_lent = false;
     }
     return on && WorldActive() && !ui::IsOpen();
 }

@@ -48,11 +48,12 @@ enum : u8 {
     kStTitle = 61,      // the server's main menu: a = its state, b = its cursor | the difficulty's cursor << 8
     kStPress = 62,      // a = serial, b = the command's mark, c = the buttons, d = the leader: who does not lead pressed what the scene waits for
     kStMark = 63,       // the F7 mark: a = on | area << 1 | floor << 8, b = x, c = (short)y | (its object + 1) << 16, d = z
+    kStWait = 64,       // an event waits here for the others: a = 1, or 0 = no more; b = area | variant << 8 | room << 16, c d = where (x, z)
     kStThingDone = 55,  // a = the thing's number, b = area | variant << 8 | what was done << 16 (a door: the side it is opened from | pushed << 8)
     kStDrop = 57,       // something fell to the ground, or was picked up from it (net::PackDrop)
     kStBlow = 52,       // a caller without a world of its own (tools/netbot.cpp) has struck with what it holds, there where its figure stands
 };
-constexpr u32 kChannelVersion = 5;
+constexpr u32 kChannelVersion = 6;
 
 constexpr u32 kAreaOff = 0x834FE0;  // area; +4 variant, +8 room, +18h mark
 constexpr u32 kRecordTo = 0x834FF8;
@@ -382,6 +383,124 @@ void LaterStep(DWORD now) {
     }
 }
 
+u32 Root(u32 v) {  // the whole part of a square root
+    u32 r = 0;
+    for (u32 bit = 1u << 15; bit; bit >>= 1)
+        if ((unsigned long long)(r + bit) * (r + bit) <= v) r += bit;
+    return r;
+}
+// ---- an event of the story waits until everybody has come to it (the user's decision of 2026-12-26: nobody is carried there)
+net::WaitBook g_wait;
+struct WaitsFor { DWORD at; u32 zone; float x, z; } g_waits[net::kMaxPlayers];  // who of the others waits, and where
+DWORD g_waitSaid = 0;
+bool g_waitStart = false;   // the start that comes now has waited already
+bool g_waitLent = false;    // the waypoint shows where another player waits
+void TalkFields(const PlayEvent& e) {  // what the talk's start leaves for its script (440140)
+    u8* ev = Ev();
+    *(volatile u32*)(ev + 0x44) |= 0x10u;
+    *(volatile u16*)(ev + 0x52) = e.line;
+    for (int i = 0; i < 4; ++i) *(volatile u16*)(ev + 0x307C + 2 * i) = e.talk[i];
+    *(volatile u16*)(ev + 0x3086) = e.talk[4];
+    *(volatile u16*)(ev + 0x3088) = e.talk[5];
+    *(volatile u16*)(ev + 0x3084) = 0;
+    *(volatile u16*)(ev + 0x308A) = 0;
+}
+// Who begins it is told by the flags: 2000h a zone (433550), 1000h a press at a thing or a person (4471A0), 10000000h a talk (440140),
+// 200000h the partner's (43C7E0). A death, the end of a boss, an hour of the day and what the game's code begins do not wait.
+bool WaitsForAll(const PlayEvent& e) {
+    constexpr u32 kZone = 0x2000, kBegun = kZone | 0x1000u | 0x10000000u | 0x200000u;
+    if (!(e.flags & kBegun) || (e.flags & 0x3C000u)) return false;
+    return (e.cls & net::kPlayStory) || ((e.cls & net::kPlayScene) && (e.flags & kZone) && e.zone[1]);
+}
+// Is everybody at the place of `e`? Ten units are a metre.
+int AwayFrom(const PlayEvent& e) {  // the number of a player who is not, -1 = all are there
+    static DWORD unheard[net::kMaxPlayers];
+    const u8 others = OthersMask();
+    const float reach = e.zone[0] == 0 ? 90.f : 60.f;
+    const DWORD now = GetTickCount();
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        if (!(others >> n & 1)) { unheard[n] = 0; continue; }
+        NetPeerState s;
+        if (!NetCoopPlayer(n, &s)) {  // he is loading; or he sits at his main menu, and is not waited for
+            if (!unheard[n]) unheard[n] = StampNow();
+            if (now - unheard[n] < 20000) return n;
+            continue;
+        }
+        unheard[n] = 0;
+        const float* at = s.inCar ? s.carPos : s.pos;
+        const float x = at[0] - e.pos[0], y = at[1] - e.pos[1], z = at[2] - e.pos[2];
+        if (s.zone[0] != e.zone[0] || s.zone[1] != e.zone[1] || y > 30.f || y < -30.f || !(x * x + z * z < reach * reach)) return n;
+    }
+    return -1;
+}
+net::WaitBook::Near WaitNear(void*, const PlayEvent& e) {
+    const u8* p = Player();
+    if (!p || Zone(0) != e.zone[0] || Zone(1) != e.zone[1]) return net::WaitBook::kElsewhere;
+    const float x = *(volatile const float*)(p + 0x58) - e.pos[0], z = *(volatile const float*)(p + 0x60) - e.pos[2];
+    if (!(x * x + z * z < 40.f * 40.f)) return net::WaitBook::kElsewhere;
+    return AwayFrom(e) < 0 ? net::WaitBook::kTogether : net::WaitBook::kApart;
+}
+void WaitTell(const PlayEvent* e) {
+    if (e) Send(kStWait, 1, (e->zone[0] & 0xFFu) | (e->zone[1] & 0xFFu) << 8 | (e->zone[2] & 0xFFu) << 16, net::StoryBits(e->pos[0]), net::StoryBits(e->pos[2]));
+    else Send(kStWait, 0, 0, 0, 0);
+}
+void WaitStep(DWORD now) {
+    PlayEvent e;
+    if (FreePlay() && !g_play.ScenePending() && g_wait.Next(WaitNear, nullptr, now, &e)) {
+        Desc d = {};
+        d.dsb = e.dsb;
+        d.ev = e.ev;
+        d.actor = e.actor;
+        const u8* code = nullptr;
+        if (Record(d, &code) && code) {
+            if (e.cls & net::kPlayTalk) TalkFields(e);
+            g_waitStart = true;
+            const int id = ((int(THISCALL*)(void*, const Desc*, u32, u32))(uintptr_t)0x70E300)(Core(), &d, e.a, e.flags);  // (through StartHook: the others see it)
+            g_waitStart = false;
+            const u8* proc = id > 0 && (e.flags & 0x2000u) ? Process(id) : nullptr;
+            if (proc && (proc[4] & 0x40u)) *(volatile u32*)(Ev() + 0x44) |= 8u;  // (433550)
+            if (Say()) Log("story: script %u event %u has waited for the others and begins: %d", e.dsb, e.ev, id);
+        }
+    }
+    const PlayEvent* w = g_wait.Waits();
+    if (w && (!g_waitSaid || now - g_waitSaid >= 1000)) {
+        if (!g_waitSaid) {
+            const int n = AwayFrom(*w);
+            wchar_t uk[160], en[160];
+            wsprintfW(uk, L"Вона почнеться, коли підійде %s. Почати зараз: /start у чаті.", n >= 0 ? NetNickOf(n) : L"інший гравець");
+            wsprintfW(en, L"It begins when %s comes. To begin it now: /start in the chat.", n >= 0 ? NetNickOf(n) : L"the other player");
+            ShowNotice(L"Подія чекає", L"The event waits", uk, en, 6);
+            if (Say()) Log("story: script %u event %u (class %u, flags %X) waits until everybody is here", w->dsb, w->ev, w->cls, w->flags);
+        }
+        g_waitSaid = (now ? now : 1u);
+        WaitTell(w);
+    } else if (!w && g_waitSaid) {
+        g_waitSaid = 0;
+        WaitTell(nullptr);
+    }
+    // where another player waits is shown with the waypoint, while York is in the same open country
+    const WaitsFor* at = nullptr;
+    for (WaitsFor& x : g_waits) {
+        if (x.at && now - x.at > 4000) x.at = 0;
+        if (x.at && !at && !w && !(x.zone & 0xFFFFu) && !Zone(0) && !Zone(1)) at = &x;
+    }
+    if (at) {
+        const float place[3] = {at->x, 0.f, at->z};
+        WaypointLend(place);
+        g_waitLent = true;
+    } else if (g_waitLent) {
+        WaypointLend(nullptr);
+        g_waitLent = false;
+    }
+}
+void WaitClear() {
+    g_wait.Clear();
+    g_waitSaid = 0;
+    for (WaitsFor& x : g_waits) x.at = 0;
+    if (g_waitLent) WaypointLend(nullptr);
+    g_waitLent = false;
+}
+
 // ---- pages and skips of the leader
 struct Page { bool on; u16 serial; u8 who; u32 id, line; } g_page[24], g_filmSkip[8];
 net::SkipVote g_vote;
@@ -517,7 +636,7 @@ void FollowStep() {
             since[n] = 0;
             continue;
         }
-        if (now - since[n] < 3000 || g_play.Busy() || g_pull) continue;
+        if (now - since[n] < 20000 || g_play.Busy() || g_pull) continue;
         if (Zone(1) && NetMyNumber() < n) continue;  // both are in the story's places: the higher number comes to the lower
         PullTo(s.zone, s.pos, s.yaw, "another player went into a building of the story");
         if (g_pull) since[n] = 0;  // (refused right after another way: asked again)
@@ -539,7 +658,7 @@ int Wish(void*, const PlayEvent& e) {
     }
     if (e.cls & net::kPlayStory) return 1;
     if (!InPlay() || Zone(0) != e.zone[0] || Zone(1) != e.zone[1]) return 0;
-    if (e.zone[1]) return 1;  // inside a building of the story everything is for everybody
+    if (e.zone[1]) return 1;  // inside a building of the story everything is for everybody (Ready: he sees it from where he is)
     const float reach = e.cls & net::kPlayTalk ? 80.f : 200.f;
     return Zone(2) == e.zone[2] && Far2(e) < reach * reach;
 }
@@ -575,7 +694,9 @@ int Ready(void*, const PlayEvent& e) {
     const float high = *(volatile float*)(player + 0x5C) - e.pos[1];
     NetPeerState s;
     const float yaw = NetCoopPlayer(e.who, &s) ? s.yaw : *(volatile float*)(player + 0x7C);
-    const bool goes = placed != which && !Seated(player) && (Far2(e) > 20.f * 20.f || high > 10.f || high < -10.f);
+    // What one player looks at or whom he talks to carries nobody across the building: only an event of the story does, and what is near.
+    const bool carries = (e.cls & net::kPlayStory) || Far2(e) < 80.f * 80.f;
+    const bool goes = carries && placed != which && !Seated(player) && (Far2(e) > 20.f * 20.f || high > 10.f || high < -10.f);
     if (goes) {
         const bool dark = Dark(e.who, now);
         if (!RoomFor(e.zone[2], "a scene begins there") || !dark) return 0;
@@ -607,15 +728,8 @@ int Start(void*, const PlayEvent& e) {
         if (Say()) Log("story: script %u event %u is not loaded here", e.dsb, e.ev);
         return -1;
     }
-    if (e.cls & net::kPlayTalk) {  // what the talk's start leaves for its script (440140)
-        u8* ev = Ev();
-        *(volatile u32*)(ev + 0x44) |= 0x10u;
-        *(volatile u16*)(ev + 0x52) = e.line;
-        for (int i = 0; i < 4; ++i) *(volatile u16*)(ev + 0x307C + 2 * i) = e.talk[i];
-        *(volatile u16*)(ev + 0x3086) = e.talk[4];
-        *(volatile u16*)(ev + 0x3088) = e.talk[5];
-        *(volatile u16*)(ev + 0x3084) = 0;
-        *(volatile u16*)(ev + 0x308A) = 0;
+    if (e.cls & net::kPlayTalk) {
+        TalkFields(e);
     }
     g_mirrorStart = true;
     const int id = ((int(THISCALL*)(void*, const Desc*, u32, u32))(uintptr_t)0x70E300)(Core(), &d, e.a, e.flags);
@@ -2008,6 +2122,7 @@ void Receive() {
             break;
         case kStText:
         case kStGot:
+        case kStWait:
         case kStMark: {
             if (m.who >= net::kMaxPlayers) break;
             if (server)
@@ -2020,6 +2135,16 @@ void Receive() {
                 if (m.a < 1 || m.a >= 379 || m.b < 1 || m.b > 999 || g_gotCount >= 8) break;
                 const bool had = (Game()[0x98F5C + (m.a >> 3)] >> (m.a & 7) & 1) != 0;  // (4FDFB0; the state itself comes a moment later)
                 g_got[g_gotCount++] = {m.a, (int)m.b, !had || (m.a >= 236 && m.a <= 300)};
+            } else if (m.kind == kStWait) {
+                const bool sane = (m.b & 0xFFu) < 0x60 && (m.b >> 8 & 0xFFu) < 8;
+                const bool was = g_waits[m.who].at != 0;
+                g_waits[m.who] = {m.a == 1 && sane ? StampNow() : 0, m.b & 0xFFFFFFu, Number(m.c, 200000.f), Number(m.d, 200000.f)};
+                if (!was && g_waits[m.who].at && !g_wait.Waits()) {
+                    wchar_t uk[120], en[120];
+                    wsprintfW(uk, L"%s чекає на вас біля події. Опинитися там одразу: /come у чаті.", NetNickOf(m.who));
+                    wsprintfW(en, L"%s waits for you at an event. To be there at once: /come in the chat.", NetNickOf(m.who));
+                    ShowNotice(L"На вас чекають", L"You are waited for", uk, en, 6);
+                }
             } else {
                 MarkHeard(m);
             }
@@ -2184,6 +2309,7 @@ void SessionStep() {
         g_play.Clear();
         g_once.Clear();
         g_vote.Clear();
+        WaitClear();
         g_titleOf.at = 0;
         NetFoeForget();
     }
@@ -2219,6 +2345,7 @@ void GoesLive() {
         g_subHere = g[0x8C60A];
     }
     g_live = true;
+    SaveWorldIs(true, false);  // (a server put up in the middle of a game too: from here it is played together)
     g_liveAt = StampNow();
     g_lastLook = g_lastAudit = GetTickCount();
     if (!Server()) RunTell(true);
@@ -2287,6 +2414,7 @@ void Before() {
     GoneStep(now);
     g_play.Step(now);
     LaterStep(now);
+    WaitStep(now);
     if (!g_play.Mirroring()) ChapterLook(false);  // (this game's own step into a chapter is told before the story's is asked for)
     ChapterApply();
     NetFoeStep();
@@ -2445,6 +2573,7 @@ int THISCALL StartHook(void* core, const Desc* d, u32 a, u32 flags) {
         if (Say()) Log("story: script %u event %u is one that comes once, and it has been here", e.dsb, e.ev);
         return -1;
     }
+    if (!g_waitStart && !copy && WaitsForAll(e) && FreePlay() && !g_play.Knows(e) && !g_wait.Ask(e, AwayFrom(e) < 0, now)) return -1;
     const int id = g_startWas(core, d, a, flags);
     if (id == -1 || copy) return id;
     if (once) g_once.Began(e.dsb, e.ev, now);
@@ -2907,7 +3036,10 @@ void NewRun(int kind) {
     if (kind == 0) Send(kStNew, g_run, 0, 0, 0);
     Log("story: the server's game begins (%s), run %u", kind ? "a save" : "a new one", g_run);
 }
+// The game's own restart (from its last checkpoint) goes on with the same game, so also with the same save file.
+bool SharedNow() { return g_on || (Server() && g_wanted); }
 void THISCALL NewHook(u8* g) {
+    SaveWorldIs(SharedNow(), false);
     ((void(THISCALL*)(void*))(uintptr_t)0x452BC0)(g);
     if (!g_on) {
         if (g_going && NetMode() != kNetHost) NetSaveMoved("the co-op story ended while this game went into it");
@@ -2933,6 +3065,7 @@ void THISCALL LoadHook(u8* g) {
     typedef void(THISCALL * Fn)(void*);
     const Fn original = (Fn)(uintptr_t)0x647130;
     const bool going = g_going && NetMode() != kNetHost;
+    SaveWorldLoaded(SharedNow() || going, *(volatile u32*)(uintptr_t)0xBE1EB8 != 0);
     g_going = g_left = false;
     if (!going && (!g_on || Server() || !WantsLaunch() || g_launchNew)) {
         original(g);
@@ -2982,6 +3115,7 @@ void THISCALL LoadHook(u8* g) {
         clock[2], (int)*(float*)(g + 0x8C5F0));
 }
 int THISCALL ReplayHook(u8* g, int chapter) {
+    SaveWorldLoaded(SharedNow(), *(volatile u32*)(uintptr_t)0xBE1EB8 != 0);
     const int r = ((int(THISCALL*)(void*, int))(uintptr_t)0x454BE0)(g, chapter);
     if (g_on && Server()) NewRun(1);
     return r;
@@ -3055,10 +3189,35 @@ float NetStoryVeil(const wchar_t** who) {
     g_veil.at = 0;
     return 0.f;
 }
+// ... or the one about an event that waits for somebody.
+static bool WaitLine(wchar_t* out, bool en) {
+    if (!g_live || !g_steppedAt || GetTickCount() - g_steppedAt > 1000 || !InPlay()) return false;
+    if (const PlayEvent* w = g_wait.Waits()) {
+        const int n = AwayFrom(*w);
+        if (n < 0) return false;
+        wsprintfW(out, en ? L"The event waits for %s" : L"Подія чекає, поки підійде %s", NetNickOf(n));
+        return true;
+    }
+    for (int n = 0; n < net::kMaxPlayers; ++n) {
+        const WaitsFor& x = g_waits[n];
+        if (!x.at || GetTickCount() - x.at > 4000) continue;
+        const u8* p = Player();
+        if (Zone(0) != (x.zone & 0xFFu) || Zone(1) != (x.zone >> 8 & 0xFFu)) {
+            wsprintfW(out, en ? L"%s waits for you at an event in another place" : L"%s чекає на вас біля події в іншому місці", NetNickOf(n));
+            return true;
+        }
+        const float dx = *(volatile const float*)(p + 0x58) - x.x, dz = *(volatile const float*)(p + 0x60) - x.z;
+        const u32 metres = Root((u32)((dx * dx + dz * dz) / 100.f));
+        wsprintfW(out, en ? L"%s waits for you at an event: %u m" : L"%s чекає на вас біля події: %u м", NetNickOf(n), metres);
+        return true;
+    }
+    return false;
+}
 bool NetStorySkipLine(wchar_t* out, bool en) {
     bool mine;
     u8 here, agreed;
-    if (!g_on || !g_vote.Shown(GetTickCount(), &mine, &here, &agreed)) return false;
+    if (!g_on) return false;
+    if (!g_vote.Shown(GetTickCount(), &mine, &here, &agreed)) return WaitLine(out, en);
     int all = 1, yes = mine ? 1 : 0, other = -1;
     for (int n = 0; n < net::kMaxPlayers; ++n) {
         if (!(here >> n & 1)) continue;
@@ -3129,6 +3288,12 @@ void NetStoryGoing(bool load) {
 bool NetStoryLeft() { return g_left; }
 bool NetStoryAway() { return g_on && g_away; }
 void NetStoryBack() { g_away = false; }
+// The event that waits here begins without the others being here (the chat's /start): they are brought to it, as a scene does.
+bool NetStoryStart() {
+    if (!g_on || !g_live || !g_wait.Waits()) return false;
+    g_wait.Force(GetTickCount());
+    return true;
+}
 // York goes to that player, wherever he is (the chat's /come); false: he is not heard, or York is with him.
 bool NetStoryCome(int who) {
     NetPeerState s;

@@ -65,7 +65,7 @@ bool OnScreen(const float* pos, float up, float* x, float* y) {
     return *x > -100.f && *x < 1380.f && *y > 0.f && *y < 720.f;
 }
 
-enum CommandId { kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdGo, kCmdAll, kCmdHeal, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban, kCmdCome };
+enum CommandId { kCmdStart, kCmdNick, kCmdSkin, kCmdSwitch, kCmdPlayers, kCmdTp, kCmdGo, kCmdAll, kCmdHeal, kCmdClear, kCmdHelp, kCmdKick, kCmdBan, kCmdMute, kCmdUnmute, kCmdLock, kCmdUnlock, kCmdFire, kCmdTime, kCmdWeather, kCmdRace, kCmdAdmin, kCmdBans, kCmdUnban, kCmdCome };
 // right: 0 everybody, 1 administrators, 2 the server's player
 struct Command { int id; const wchar_t* name; bool argument; int right; const wchar_t* uk; const wchar_t* en; };
 const Command kCommands[] = {
@@ -75,6 +75,7 @@ const Command kCommands[] = {
     {kCmdPlayers, L"/players", false, 0, L"хто в грі та пінг (або утримуйте Tab)", L"who plays and the ping (or hold Tab)"},
     {kCmdTp, L"/tp", true, 0, L"перейти до гравця", L"go to a player"},
     {kCmdCome, L"/come", true, 0, L"спільна історія: опинитися біля гравця", L"the shared story: go to where a player is"},
+    {kCmdStart, L"/start", false, 0, L"спільна історія: не чекати на інших, почати подію", L"the shared story: do not wait for the others, begin the event"},
     {kCmdGo, L"/go", true, 0, L"перейти до будівлі: номер, «5 двір» або список", L"go to a building: a number, \"5 out\" or the list"},
     {kCmdHeal, L"/heal", false, 0, L"відновити здоров'я (не під час бою)", L"full health (not in a fight)"},
     {kCmdClear, L"/clear", false, 0, L"очистити чат", L"empty the chat"},
@@ -194,6 +195,10 @@ void Run(int id, const wchar_t* arg) {
         else if (!NetStoryCome(n)) Own(L"* зараз не можна: триває подія або гравця не чути", L"* not now: an event runs, or the player is not heard");
         break;
     }
+    case kCmdStart:
+        if (!NetStoryLive()) Own(L"* /start діє лише у спільному проходженні", L"* /start works only in the shared story");
+        else if (!NetStoryStart()) Own(L"* зараз жодна подія не чекає", L"* no event waits now");
+        break;
     case kCmdNick: {
         if (!*arg) {
             wsprintfW(line, En() ? L"* your name is %s; /nick name changes it" : L"* ваше ім'я %s; /nick ім'я змінює його", g_cfg.netNick);

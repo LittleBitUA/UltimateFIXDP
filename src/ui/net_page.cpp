@@ -10,7 +10,7 @@ namespace ui {
 namespace {
 
 using namespace theme;
-enum Action { kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kJoinRow, kLeave, kCopy, kRefresh, kMirror, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace, kRaceStop, kPlaceAll, kPlaceDoor, kStory, kBotStory, kTwo, kGoLobby };
+enum Action { kFocusNick, kFocusName, kFocusAddress, kHost, kJoinAddress, kJoinRow, kLeave, kCopy, kRefresh, kMirror, kBotWalk, kBotCar, kBotHost, kBotTwo, kFire, kRace, kRaceStop, kPlaceAll, kPlaceDoor, kStory, kBotStory, kTwo, kGoLobby, kOwnSave };
 constexpr float kCardX = 824, kCardW = 400;
 
 int g_focus = -1;  // the field that has the keyboard: 0 name of the player, 1 name of the server, 2 address
@@ -185,6 +185,7 @@ void Do(int action, bool) {
         case kJoinRow: if (NetMode() == kNetOff && g_sel < g_rowCount) Join(g_rows[g_sel].address); break;
         case kLeave: NetLeave(); StopBot(); break;
         case kCopy: CopyAddress(); break;
+        case kOwnSave: if (!SaveCoopFromOwn()) Error(L"Вашого збереження не знайдено.", L"Your own save was not found."); break;
         case kRaceStop: NetAct(net::kActRace, 0, 0); break;
         case kPlaceAll: g_placeAll = !g_placeAll; break;
         case kPlaceDoor: g_placeDoor = !g_placeDoor; break;
@@ -317,7 +318,8 @@ void Lobby() {
         if (!story) more = T(L"Кожен грає свою гру в спільному місті. Чат на T, гравці на Tab, усі команди: /help у чаті.", L"Everybody plays their own game in a shared town. Chat on T, players on Tab, every command: /help in the chat.");
         else if (NetStoryLive()) more = T(L"Ви в спільній грі. Зберігає її лише господар сервера. Загубилися: /come у чаті. Чат на T, гравці на Tab.", L"You are in the shared game. Only the server's player saves it. Lost? /come in the chat. Chat on T, players on Tab.");
         else if (NetStoryAway()) more = T(L"Ви вийшли зі спільної гри. Повернутися можна з головного меню.", L"You left the shared game. The main menu takes you back.");
-        else if (mode == kNetHost) more = T(L"Почніть нову гру або завантажте збереження: усі підуть за вами. Чат на T, гравці на Tab.", L"Start a new game or load a save: everybody comes with you. Chat on T, players on Tab.");
+        else if (mode == kNetHost) more = SaveCoopThere() ? T(L"Почніть нову гру або завантажте збереження кооперативу: усі підуть за вами. Воно окреме від вашого.", L"Start a new game or load the co-op save: everybody comes with you. It is separate from your own.")
+                                                             : T(L"У кооперативу своє збереження, і його ще немає. Почніть нову гру або продовжте разом зі свого: ваше лишиться як є.", L"Co-op has a save of its own, not there yet. Start a new game, or go on together from yours: yours stays as it is.");
         else more = T(L"Чекаємо, поки господар сервера почне гру.", L"Waiting for the server's player to start.");
     }
     const DWORD now = GetTickCount();
@@ -332,7 +334,8 @@ void Lobby() {
     } else {
         x += Button(mode == kNetHost ? T(L"Зупинити сервер", L"Stop the server") : T(L"Вийти", L"Leave"), x, by, 0, 44, kButtonRed, Do, kLeave) + 12;
         if (mode == kNetHost)
-            Button(now - g_copiedAt < 2500 && g_copiedAt ? T(L"Адресу скопійовано", L"Address copied") : T(L"Скопіювати адресу", L"Copy the address"), x, by, 0, 44, kButtonGrey, Do, kCopy);
+            x += Button(now - g_copiedAt < 2500 && g_copiedAt ? T(L"Адресу скопійовано", L"Address copied") : T(L"Скопіювати адресу", L"Copy the address"), x, by, 0, 44, kButtonGrey, Do, kCopy) + 12;
+        if (mode == kNetHost && story && !NetStoryLive() && !SaveCoopThere()) Button(T(L"Взяти моє збереження", L"Take my own save"), x, by, 0, 44, kButtonGrey, Do, kOwnSave);
     }
 
     // the server's card

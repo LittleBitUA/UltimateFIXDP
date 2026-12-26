@@ -484,6 +484,8 @@ All of it uses only three import slots of `DP.exe`: `CreateFileA` (`0x76E034`), 
 - **Code** — `src/modules/saves.cpp`.
 - **Status** — confirmed in the game by the tester (the backups); the NTFS compression is not confirmed as a separate item.
 
+The co-op story writes a file of its own, `dp_coop.sav`, through the same guard, with backups named `coop_*.sav` (see document 11, section 1).
+
 ### 9.3 Restore of a damaged dp.sav and the content check
 
 - **Symptom** — a damaged save crashes the game or loads garbage.
