@@ -24,6 +24,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x5E19E
    - [1.14 The tumbling dart](#114-the-tumbling-dart)
    - [1.15 The flies round a dirty suit](#115-the-flies-round-a-dirty-suit)
    - [1.16 Steps that sound several times](#116-steps-that-sound-several-times)
+   - [1.17 Poses that tremble at the end of a motion](#117-poses-that-tremble-at-the-end-of-a-motion)
 2. [The 45 FPS problem: the missing-pad poll](#2-the-45-fps-problem-the-missing-pad-poll)
    - [2.1 ThrottleMissingPad](#21-throttlemissingpad)
    - [2.2 PadPollThread](#22-padpollthread)
@@ -231,6 +232,14 @@ Background for the whole section. The game measures a frame with `QueryPerforman
 - **Fix** — the last test becomes `first <= frame < last`: one byte, the mask of `test ah`. The tests before it already take a mark when the motion passes its first or last frame. In a model of the function a step comes once in a round of the motion at 30 to 200 FPS, and a mark of several frames still lasts as long as it did. It holds for every sound and effect a motion carries, of every character. `[Fixes] MotionSoundFix=1`, switched at once.
 - **Code** — `src/modules/stability.cpp` (`InstallMotionMarkFix`), `kSiteMotionMark` and `kMotionMarkOnce` in `src/sites.h`.
 - **Status** — confirmed in the game by a player (Steam version, 150 to 200 FPS): footsteps. The rule was also run on all 6,590 marks of `XAM_TIME.PRM` and `XAM_TIME2.PRM` (2,091 motions): at 60 FPS no mark is lost; the one difference is a mark on the last frame of a motion, which the game repeated for as long as the pose was held and which now comes once. Not run on the GOG version; its address was checked against the GOG `DP.exe` by `tools/gog_map.py`. Contributed by Hat-Skeleton (pull request 50, 1.0.6).
+
+### 1.17 Poses that tremble at the end of a motion
+
+- **Symptom** — above 60 FPS the lid of York's lighter shakes while he holds it.
+- **Cause** — the step of the animator (`FUN_006B8080`) takes a motion that does not repeat for over when its frame reaches the last one, sets it to the last frame - 1 (`0x6B8332`, and `0x6B8B19` for a motion started in play mode 0) and goes on adding the frame's time. At 60 FPS and below the next step is at least a whole frame, so every frame ends on the same pose. Above 60 it takes several frames to the end again: the pose creeps forward by up to a frame and jumps back. The lighter (item 1CBh, `OIT10031.XMD`) opens with a motion of 7 frames, `OLT1G001.XAM`, that turns the node `N_CAP` by 174 degrees and is still turning at its end: worked out from its keys the lid rocks by 26 degrees at 200 FPS, 24 at 144, 14.5 at 120 and not at all at 60.
+- **Fix** — in place of the comparison with the last frame (`0x6B82F1`, and `0x6B8AD7` in play mode 0, which `FUN_00412290` uses for the lighter) a motion that does not repeat and goes forward by less than a frame is over as soon as it is past the last frame - 1. It then stands there, and says in every frame that it is over, as at 60 FPS (before only in every second to fourth). The same holds for every motion of every figure and thing that is played once. It is over up to 1/60 s earlier. Steps of a frame and more and motions that repeat are the game's own. `[Fixes] MotionEndFix=1`, switched at once.
+- **Code** — `src/fpsmotion.h` (`MotionEndLimit`), `src/modules/stability.cpp` (`InstallMotionEndFix`), `BuildMotionEndStub` in `src/stubs.h`, `kSiteMotionEnd` in `src/sites.h`.
+- **Status** — confirmed in the game by a player (Steam version): the lighter's lid stands still, and small things in general look steadier. Not run on the GOG version; its address is worked out from the code around it.
 
 ## 2. The 45 FPS problem: the missing-pad poll
 
@@ -619,6 +628,7 @@ These change no game behaviour. They are listed because they are how several fix
 | 1.14 The tumbling dart | `[Fixes] DartSpinFix` | 1 | confirmed (Steam) |
 | 1.15 Flies round a dirty suit | `[Fixes] SuitFliesFix` | 1 | confirmed (Steam) |
 | 1.16 Steps that sound several times | `[Fixes] MotionSoundFix` | 1 | confirmed (Steam) |
+| 1.17 Poses that tremble at the end of a motion | `[Fixes] MotionEndFix` | 1 | confirmed (Steam) |
 | 2.1 Missing-pad throttle | `[Input] ThrottleMissingPad` | 1 | confirmed |
 | 2.2 Missing-pad worker thread | `[Input] PadPollThread` | 1 | not confirmed |
 | 2.3 Only pad slot 0 | `[Input] OnlyFirstPad` | 1 | not confirmed |
