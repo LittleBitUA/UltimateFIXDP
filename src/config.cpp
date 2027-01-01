@@ -96,6 +96,11 @@ static const char kDefaultIni[] =
     "; 1 = a footstep, a blow and any other sound or effect of an animation starts once. Above 60 FPS the game starts it again in\r\n"
     "; every frame that falls on the same animation frame, so several play on top of each other and distort.\r\n"
     "MotionSoundFix=1\r\n"
+    "; 1 = a pose at the end of an animation stands still. Above 60 FPS the game moves it back and forth by a part of a frame: the lid of\r\n"
+    "; York's lighter shakes.\r\n"
+    "MotionEndFix=1\r\n"
+    "; 1 = the pendulum of a clock swings once in two seconds at any frame rate. The game moves it by the frame.\r\n"
+    "ClockFix=1\r\n"
     "; Experiment, no visible change yet: 1 = smoke volumes (the doorways of the prologue) are not drawn into the G-buffer.\r\n"
     "FogFix=0\r\n"
     "; 1 = the light pillar of an objective is half transparent, as its texture says. The game draws it without blending when\r\n"
@@ -1510,6 +1515,8 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.dartSpinFix = GetPrivateProfileIntW(L"Fixes", L"DartSpinFix", 1, ini) ? 1 : 0;
     g_cfg.suitFliesFix = GetPrivateProfileIntW(L"Fixes", L"SuitFliesFix", 1, ini) ? 1 : 0;
     g_cfg.motionMarkFix = GetPrivateProfileIntW(L"Fixes", L"MotionSoundFix", 1, ini) ? 1 : 0;
+    g_cfg.motionEndFix = GetPrivateProfileIntW(L"Fixes", L"MotionEndFix", 1, ini) ? 1 : 0;
+    g_cfg.clockFix = GetPrivateProfileIntW(L"Fixes", L"ClockFix", 1, ini) ? 1 : 0;
     g_cfg.smokeFix = GetPrivateProfileIntW(L"Debug", L"SmokeFix", 0, ini) ? 1 : 0;  // [Fixes] SmokeFix of the 0.7.8 test builds is not read: unfinished
     g_cfg.fogFix = GetPrivateProfileIntW(L"Fixes", L"FogFix", 0, ini) ? 1 : 0;
     g_cfg.markerLightFix = GetPrivateProfileIntW(L"Fixes", L"MarkerLightFix", 1, ini) ? 1 : 0;

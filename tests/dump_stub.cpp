@@ -8,6 +8,7 @@
 #include "sites.h"
 #include "stubs.h"
 #include "carcam.h"
+#include "fpsmotion.h"
 using namespace ufx;
 
 static int g_failures = 0;
@@ -456,6 +457,58 @@ int main(int argc, char** argv) {
         auto takes = [](uint8_t ah, uint8_t mask) { return (__builtin_popcount((unsigned)(ah & mask)) & 1) != 0; };
         Check(takes(0x01, 0x41) && takes(0x40, 0x41) && !takes(0x00, 0x41), s.name, "the game's: below or equal");
         Check(takes(0x01, 0x05) && !takes(0x40, 0x05) && !takes(0x00, 0x05), s.name, "the mod's: below only");
+    }
+    {
+        uint8_t m[64];
+        const size_t n = BuildMotionEndStub(m, 0x10000, 0x20000);
+        Check(n == 51 && m[34] == 0xE8 && Rel32To(m, 0x10000, 34, 0x20000) && m[50] == 0xC3, "motion end stub", "51 bytes, calls the worker");
+        // the animator's end: a motion of `frames` frames, the frame shown from two seconds on
+        auto rest = [](float step, float end, bool repeats, bool fixed, float* lo, float* hi, int* over) {
+            float t = 0;
+            *lo = 1e9f; *hi = -1e9f; *over = 0;
+            for (int i = 0; i < 1000; ++i) {
+                t += step;
+                const float limit = fixed ? ufx::MotionEndLimit(true, repeats, t, end, step) : end;
+                const bool done = limit <= t;
+                if (done) t = repeats ? fmodf(t, end) : end - 1;
+                if (i < 500) continue;
+                *lo = fminf(*lo, t); *hi = fmaxf(*hi, t); *over += done;
+            }
+        };
+        float lo, hi; int over;
+        rest(0.3f, 6, false, false, &lo, &hi, &over);
+        Check(hi - lo > 0.8f && over < 130, "motion end", "the game's: the pose rocks at 200 FPS");
+        const float steps[] = {0.25f, 0.3f, 0.5f, 0.99f};
+        for (float step : steps) {
+            rest(step, 6, false, true, &lo, &hi, &over);
+            Check(lo == 5 && hi == 5 && over == 500, "motion end", "the mod's: it stands still and is over in every frame, as at 60");
+        }
+        rest(0.3f, 6, true, true, &lo, &hi, &over);
+        Check(hi > 5.5f && lo < 0.5f, "motion end", "a motion that repeats goes all the way round");
+        Check(ufx::MotionEndLimit(true, false, 5.5f, 6, 1.f) == 6 && ufx::MotionEndLimit(true, false, 5.5f, 6, 2.f) == 6, "motion end", "60 FPS and below: the game's own");
+        Check(ufx::MotionEndLimit(true, false, 5.f, 6, 0.3f) == 6 && ufx::MotionEndLimit(false, false, 5.5f, 6, 0.3f) == 6 && ufx::MotionEndLimit(true, false, 5.5f, 6, -0.3f) == 6, "motion end", "not over before its time, held, or backwards");
+    }
+    {
+        // ten minutes at each rate: one swing in two seconds, 4.5 degrees to each side
+        const int rates[] = {24, 30, 60, 144, 200};
+        for (int fps : rates) {
+            float a = ufx::kClockAngle, v = ufx::kClockSpeed, most = 0;
+            int swings = 0;
+            for (int i = 0; i < 600 * fps; ++i) {
+                const float old = a;
+                ufx::ClockSwing(a, v, 30.f / (float)fps);
+                swings += old <= 0 && a > 0;
+                most = fmaxf(most, fabsf(a));
+            }
+            Check(swings >= 299 && swings <= 301 && most > 4.3f && most < 4.52f, "clock", "300 swings in ten minutes at any frame rate");
+        }
+        float a = 0, v = 0;
+        ufx::ClockSwing(a, v, 0.3f);
+        Check(a > 2.5f && a < 2.7f, "clock", "one that stands is started");
+        a = 1; v = 0.3f;
+        ufx::ClockSwing(a, v, 0);
+        Check(a == 1 && v == 0.3f, "clock", "no time, no movement");
+        Check(ufx::ClockTurned(359, 1, ufx::kWildHour) && ufx::ClockTurned(10, 14.9f, ufx::kWildMinute) && !ufx::ClockTurned(10, 9.7f, ufx::kWildHour), "clock", "the wild hands are told from the others");
     }
     // the flies: the site's own instruction, then x the frame delta
     for (const SiteDef& s : kSiteSuitFlies) {

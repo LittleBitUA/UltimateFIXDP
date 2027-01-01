@@ -15,13 +15,15 @@ bool InstallQteFix();        // stability.cpp
 bool InstallDartSpinFix();   // stability.cpp
 bool InstallSuitFliesFix();  // stability.cpp
 bool InstallMotionMarkFix();  // stability.cpp
+bool InstallMotionEndFix();  // stability.cpp
+bool InstallClockFix();      // stability.cpp
 bool InstallFasterLoading(); // stability.cpp
 bool InstallAimTolerance();  // gameplay.cpp
 bool InstallLockOnAim();     // gameplay.cpp
 
 namespace {
 
-constexpr int kMostBytes = 32, kOptions = 10;
+constexpr int kMostBytes = 32, kOptions = 12;
 
 struct Option {
     const int* value;
@@ -41,6 +43,8 @@ const Option kOption[kOptions] = {
     {&g_cfg.dartSpinFix, 1, InstallDartSpinFix, kSiteDartSpin, (int)(sizeof(kSiteDartSpin) / sizeof(kSiteDartSpin[0])), nullptr, "DartSpinFix"},
     {&g_cfg.suitFliesFix, 1, InstallSuitFliesFix, kSiteSuitFlies, 2, nullptr, "SuitFliesFix"},
     {&g_cfg.motionMarkFix, 1, InstallMotionMarkFix, &kSiteMotionMark, 1, nullptr, "MotionSoundFix"},
+    {&g_cfg.motionEndFix, 1, InstallMotionEndFix, kSiteMotionEnd, 2, nullptr, "MotionEndFix"},
+    {&g_cfg.clockFix, 1, InstallClockFix, &kSiteClockStep, 1, nullptr, "ClockFix"},
     {&g_cfg.fasterLoading, 1, InstallFasterLoading, &kSiteLoaderSleep, 1, nullptr, "FasterLoading"},
     {&g_cfg.aimTolerance, 1, InstallAimTolerance, &kSiteAimH, 1, &kSiteAimV, "AimTolerance"},
     {&g_cfg.lockOnAim, 1, InstallLockOnAim, &kSiteLockOnDrop, 1, &kSiteLockOnHeight, "LockOnAim"},

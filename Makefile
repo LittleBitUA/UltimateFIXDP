@@ -303,7 +303,7 @@ $(OUT)/test_smaa: tests/test_smaa.cpp tests/hlsl_host.h src/smaa_lut.h $(OUT)/sm
 hlslcheck: $(OUT)/smaa_edge_body.inc
 	for f in edge weight blend; do "$(GLSLANG)" -D -S frag -e main --hlsl-dx9-compatible -V -o $(OUT)/smaa_$$f.spv $(OUT)/smaa_$$f.hlsl || exit 1; done
 
-$(OUT)/dump_stub: tests/dump_stub.cpp src/stubs.h src/sites.h src/carcam.h
+$(OUT)/dump_stub: tests/dump_stub.cpp src/stubs.h src/sites.h src/carcam.h src/fpsmotion.h
 	@mkdir -p $(OUT)
 	$(HOSTCXX) -std=c++17 -Isrc -o $@ tests/dump_stub.cpp
 

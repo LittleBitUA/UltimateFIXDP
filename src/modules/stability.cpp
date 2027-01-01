@@ -12,6 +12,7 @@
 //                 equality (the aim limit), which holds only at 24 bits; another Direct3D (DXVK) or a compatibility mode can
 //                 leave 53. The mod's clock does its own 53-bit arithmetic, so it is not affected.
 #include "../base.h"
+#include "../fpsmotion.h"
 #include "../sites.h"
 #include "../stubs.h"
 
@@ -156,6 +157,57 @@ bool InstallMotionMarkFix() {
     return true;
 }
 
+namespace {
+float __cdecl MotionEndWorker(const u8* animator, float frame, float end, float step) {
+    const u8* motion = *(const u8* const*)(animator + 0x14);
+    return MotionEndLimit(*(const u32*)(animator + 0x38) != 0, (*(const u16*)(motion + 0xC) & 0x8000) != 0, frame, end, step);
+}
+
+void __attribute__((thiscall)) ClockStepHook(u8* clock) {
+    float &speed = *(float*)(clock + 0x47C), &angle = *(float*)(clock + 0x480);
+    float &hour = *(float*)(clock + 0x488), &minute = *(float*)(clock + 0x490);
+    const float speed0 = speed, angle0 = angle, hour0 = hour, minute0 = minute;
+    ((void(__attribute__((thiscall)) *)(u8*))(uintptr_t)kClockStepFn)(clock);
+    const float ticks = *(const volatile float*)(uintptr_t)kFrameDeltaVa / 2.0f;  // frames of 1/30 s
+    if (!(ticks >= 0.0f && ticks < 30.0f)) return;
+    if (*(const u32*)(clock + 0x424) == 1) {
+        speed = speed0;
+        angle = angle0;
+        ClockSwing(angle, speed, ticks);
+    }
+    if (*(const u32*)(clock + 0x458) != 0 && ClockTurned(hour0, hour, kWildHour) && ClockTurned(minute0, minute, kWildMinute)) {
+        hour = ClockWrap(hour0 + kWildHour * ticks);
+        minute = ClockWrap(minute0 + kWildMinute * ticks);
+    }
+}
+}  // namespace
+
+bool InstallMotionEndFix() {
+    for (const SiteDef& s : kSiteMotionEnd)
+        if (!BytesMatch(s.va, s.bytes, s.len)) {
+            Log("stability: the end of a motion at %08X differs from DP.exe 1.01b, left as it is", s.va);
+            return false;
+        }
+    u8* stub = AllocStub(64);
+    if (!stub) return false;
+    BuildMotionEndStub(stub, (u32)(uintptr_t)stub, (u32)(uintptr_t)MotionEndWorker);
+    for (const SiteDef& s : kSiteMotionEnd)
+        if (!PatchCall(s.va, s.bytes, s.len, stub)) return false;
+    Log("stability: a motion that is over holds its pose, no trembling above 60 FPS");
+    return true;
+}
+
+bool InstallClockFix() {
+    const SiteDef& s = kSiteClockStep;
+    if (!BytesMatch(s.va, s.bytes, s.len)) {
+        Log("stability: the step of a clock at %08X differs from DP.exe 1.01b, left as it is", s.va);
+        return false;
+    }
+    if (!PatchCall(s.va, s.bytes, s.len, (const void*)ClockStepHook)) return false;
+    Log("stability: the pendulums of clocks swing by time, once in two seconds");
+    return true;
+}
+
 bool InstallSuitFliesFix() {
     for (const SiteDef& s : kSiteSuitFlies)
         if (!BytesMatch(s.va, s.bytes, s.len)) {
@@ -208,6 +260,8 @@ bool InstallStability() {
     if (g_cfg.dartSpinFix) any = InstallDartSpinFix() || any;
     if (g_cfg.suitFliesFix) any = InstallSuitFliesFix() || any;
     if (g_cfg.motionMarkFix) any = InstallMotionMarkFix() || any;
+    if (g_cfg.motionEndFix) any = InstallMotionEndFix() || any;
+    if (g_cfg.clockFix) any = InstallClockFix() || any;
     // The window is not swapped for a white "not responding" ghost while a long load keeps the game thread busy.
     typedef void(WINAPI * GhostFn)();
     if (GhostFn ghost = (GhostFn)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "DisableProcessWindowsGhosting")) ghost();
