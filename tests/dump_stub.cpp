@@ -6,6 +6,7 @@
 #include <string.h>
 #include <math.h>
 #include "sites.h"
+#include "locksnap.h"
 #include "stubs.h"
 #include "carcam.h"
 using namespace ufx;
@@ -228,6 +229,56 @@ int main(int argc, char** argv) {
     Check(Rel32To(cs, csVa, 23, kCarSkipResume), "car skip gate", "jmp resume");
     Check(kCarSkipResume == kSiteCarSkip.va + kSiteCarSkip.len && kCarSkipResume == kCarSkipChecks[0].va, "car skip gate", "resume is the button's test");
     Check(kCarSkipGo + 5 == kCarSkipChecks[1].va, "car skip gate", "the way on is the one that was checked");
+
+    {
+        ufx::LockSnap l;
+        uint32_t t = 5000;
+        auto step = [&](bool button, bool ready, bool target, bool dead, bool settled) { t += 16; return ufx::LockSnapStep(l, t, button, ready, target, dead, settled); };
+        auto rest = [&]() { for (int i = 0; i < 3; ++i) step(false, true, false, false, false); };
+        Check(!step(true, true, false, false, false), "snap R3", "a button held from before is not a press");
+        rest();
+        Check(!step(true, false, false, false, false) && !step(true, true, false, false, false), "snap R3", "nothing without aiming");
+        rest();
+        Check(step(true, true, false, false, false) && step(true, true, true, false, true) && step(true, true, true, false, true), "snap R3", "a press asks, and waits for the camera's angles");
+        Check(!step(true, true, true, false, true) && l.end == ufx::kSnapDone, "snap R3", "on the enemy: it lets go");
+        bool any = false;
+        for (int i = 0; i < 100; ++i) any = any || step(true, true, false, false, false);
+        Check(!any, "snap R3", "holding the button does not start another");
+        rest();
+        int n = 0;
+        for (bool b = true; step(b, true, false, false, true) && n < 1000; b = false) ++n;
+        Check(n > 5 && n < 12 && l.end == ufx::kSnapNobody, "snap R3", "nobody there: over soon");
+        rest();
+        n = 0;
+        for (bool b = true; step(b, true, n > 0, false, false) && n < 1000; b = false) ++n;
+        Check(n > 28 && n < 36 && l.end == ufx::kSnapLate, "snap R3", "never settled: over after half a second");
+        rest();
+        step(true, true, false, false, false);
+        step(false, true, true, false, false);
+        Check(!step(false, true, false, false, false) && l.end == ufx::kSnapLost, "snap R3", "out of sight ends it");
+        rest();
+        step(true, true, false, false, false);
+        Check(!step(false, true, true, true, false) && l.end == ufx::kSnapStopped, "snap R3", "the target's death ends it");
+        rest();
+        step(true, true, false, false, false);
+        Check(!step(false, false, true, false, false), "snap R3", "the end of aiming ends it");
+        rest();
+        step(true, true, false, false, false);
+        t += 400;
+        Check(!step(false, true, true, false, false), "snap R3", "a pause ends it");
+        const float a = ufx::SnapTurn(3.f, -3.f), b = ufx::SnapTurn(-3.f, 3.f);
+        volatile float zero = 0.f;
+        Check(a > 0.28f && a < 0.29f && b < -0.28f && b > -0.29f && ufx::SnapTurn(0.f, zero / zero) == 0.f, "snap R3", "the short way round");
+        // the view gets there as fast at any frame rate
+        const float rates[3] = {2.f, 1.f, 0.3f};
+        bool same = true;
+        for (int r = 0; r < 3; ++r) {
+            float left = 1.f;
+            for (float at = 0.f; at < 12.f; at += rates[r]) left -= left * ufx::SnapShare(rates[r]);
+            same = same && left < 0.06f;
+        }
+        Check(same && ufx::SnapShare(100.f) == 1.f && ufx::SnapShare(zero / zero) == 0.f, "snap R3", "the swing takes a fifth of a second at 30 to 200 frames");
+    }
 
     // The driving camera behind the car: the stub, then the camera's angle in a bend at several frame rates (the car turns 60 times a
     // second, the game's easing is 10/fps a frame).

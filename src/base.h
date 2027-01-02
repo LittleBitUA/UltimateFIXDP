@@ -251,6 +251,7 @@ struct Config {
                              // SSAO, blur look) and zeroes the newest settings in LoadConfig; the rest stays on (see the ini text)
     int traceStates;         // log every change of the player state
     int combatStrafe;        // LB / RB strafe in combat while locked on, as on the console
+    int lockOnR3;            // R3 while aiming swings the aim onto the nearest enemy, once
     int quickTurn;           // stick back + the run button turns York around on the spot (player state 0Bh), as on the console
     int synthHaptics;        // DualSense: engine hum in a car and a kick for each shot (made from the game state)
     int noPowerThrottling;   // exempt the game from Windows efficiency mode (EcoQoS)
@@ -439,6 +440,7 @@ bool InstallAmbientOcclusion();
 bool InstallBlurLook();
 bool InstallCombatStrafe();
 bool InstallQuickTurn();
+bool InstallLockSnap();        // gameplay.cpp
 bool InstallCarSkip();         // gameplay.cpp
 bool InstallCarCam();          // gameplay.cpp
 bool InstallGlyphIndexFix();

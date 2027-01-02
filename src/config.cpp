@@ -490,6 +490,9 @@ static const char kDefaultIni[] =
     "; Strafe with LB / RB in combat while locked on (the console had it, the PC code lost it). Both buttons are also bound (LB aim,\r\n"
     "; RB fire; with TriggerFire=1 L1 run, R1 hold breath and lock-on), so pressing either while locked on also sidesteps. Changes at once.\r\n"
     "CombatStrafe=0\r\n"
+    "; 1 = one press of R3 (the right stick) while aiming swings the aim onto the nearest enemy in front of York, within the weapon's\r\n"
+    "; range and in sight; then you aim freely again. Gamepad only. The game's own lock-on (hold breath) works as before. Changes at once.\r\n"
+    "LockOnR3=0\r\n"
     "; Quick turn as on the Xbox 360 (the PC code kept the turn itself, player state 0Bh, but on foot without a weapon held ready\r\n"
     "; nothing starts it). On foot, with York's back to the camera: pull the left stick straight back (within 30 degrees) and press\r\n"
     "; Run at the same moment, at the latest about 0.2 s after the stick (later York has already turned by himself), and he turns\r\n"
@@ -1037,6 +1040,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.bisect = (int)GetPrivateProfileIntW(L"Debug", L"Bisect", 0, ini);
     g_cfg.traceStates = (int)GetPrivateProfileIntW(L"Debug", L"TraceStates", 0, ini);
     g_cfg.combatStrafe = (int)GetPrivateProfileIntW(L"Input", L"CombatStrafe", 0, ini);
+    g_cfg.lockOnR3 = GetPrivateProfileIntW(L"Input", L"LockOnR3", 0, ini) ? 1 : 0;
     g_cfg.quickTurn = (int)GetPrivateProfileIntW(L"Input", L"QuickTurn", 1, ini);
     g_cfg.synthHaptics = (int)GetPrivateProfileIntW(L"Input", L"SynthHaptics", 1, ini);
     g_cfg.noPowerThrottling = (int)GetPrivateProfileIntW(L"General", L"NoPowerThrottling", 1, ini);

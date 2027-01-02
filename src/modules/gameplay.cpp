@@ -4,6 +4,7 @@
 #include "../carcam.h"
 #include "../sites.h"
 #include "../stubs.h"
+#include "../locksnap.h"
 
 namespace ufx {
 namespace {
@@ -190,6 +191,67 @@ bool InstallLockOnAim() {
     if (!WriteCode(d.va, drop, sizeof(drop))) Log("aim: the lock-on drop could not be patched (the height is in place)");
     Log("aim: the lock-on aims %d.%d units above the waist, without the drop of a tenth of the distance", g_cfg.lockOnHeight / 10,
         (g_cfg.lockOnHeight < 0 ? -g_cfg.lockOnHeight : g_cfg.lockOnHeight) % 10);
+    return true;
+}
+
+// R3 swings the aim onto the nearest enemy (locksnap.h). The game's own lock-on picks the target and sets the camera's angles; it is asked
+// for only until the view has got there. The free aim then goes on from those angles.
+bool PadIsRawSony(unsigned id);  // sony_layout.cpp
+namespace {
+typedef int(__attribute__((thiscall)) * LogicalFn)(void* manager, unsigned logical);
+constexpr float kLockCone = 0.52359879f, kSnapCone = 1.04719755f;  // 30 degrees to either side of York's front (the game's), 60 for the snap
+LockSnap g_snap;
+float g_lockCone = kLockCone;  // read by the game in place of its constant
+
+int __attribute__((thiscall)) LockHeldHook(void* mgr, unsigned logical) {
+    const int real = ((LogicalFn)(uintptr_t)kLogicalHeldFn)(mgr, logical);
+    u8* camera = *(u8* volatile*)(uintptr_t)kCameraPtrVa;
+    const u8* player = g_cfg.lockOnR3 && camera && *(volatile u8*)(uintptr_t)kUseJoyVa ? (const u8*)(uintptr_t)PlayerObjectNow() : nullptr;
+    if (!player) {
+        g_snap.on = false;
+        g_lockCone = kLockCone;
+        return real;
+    }
+    static int budget = 60;
+    // R3 from the pad itself: the game's own button for it (200h) is bound to nothing (kPadBindingsJex)
+    const bool button = (PadButtons() & (PadIsRawSony(0) ? 1u << 11 : 1u << 9)) != 0;
+    const u32 mode = *(volatile u32*)(camera + 0x154);
+    const bool target = *(volatile u32*)(player + 0x808) != 0xFFFFFFFFu;
+    const bool dead = (*(volatile u32*)((u8*)mgr + 0x8C5CC) & 0x8000) != 0;
+    const bool pressed = button && !g_snap.down, was = g_snap.on;
+    float yaw = 0.f, pitch = 0.f;
+    if (was && target && g_snap.seen + 1 >= kSnapSeen) {  // the view eases towards the angles slowly, the pitch over a third of a second: help it
+        volatile float* view = (volatile float*)(camera + 0x2C);
+        const float share = SnapShare(*(volatile const float*)(uintptr_t)kFrameDeltaVa);
+        pitch = SnapTurn(view[0], *(volatile float*)(camera + 0x6C) + *(volatile float*)(camera + 0x148));
+        yaw = SnapTurn(view[1], *(volatile float*)(camera + 0x70));
+        view[0] = view[0] + pitch * share;
+        view[1] = view[1] + yaw * share;
+    }
+    const bool settled = yaw < 0.01f && yaw > -0.01f && pitch < 0.01f && pitch > -0.01f;
+    const u32 now = GetTickCount();
+    const bool on = LockSnapStep(g_snap, now, button, mode == 2 && !real, target, dead, settled);
+    g_lockCone = on ? kSnapCone : kLockCone;
+    if (budget > 0 && ((pressed && !was) || (was && !on))) {
+        --budget;
+        static const char* const kEnd[] = {"", "on the enemy", "nobody in reach", "the enemy went out of sight", "time is up", "stopped"};
+        if (was) Log("snap: %s after %u ms", kEnd[g_snap.end], now - g_snap.began);
+        else Log("snap: R3 pressed, %s (camera mode %u)", on ? "looking for the nearest enemy" : real ? "the lock-on is held already" : "not aiming", mode);
+    }
+    return real || on;
+}
+}  // namespace
+
+bool InstallLockSnap() {
+    const SiteDef& h = kSiteLockHeld;
+    const SiteDef& c = kSiteLockCone;
+    if (!BytesMatch(h.va, h.bytes, h.len) || !BytesMatch(c.va, c.bytes, c.len)) {
+        Log("snap: the code at %08X / %08X differs from DP.exe 1.01b, no R3", h.va, c.va);
+        return false;
+    }
+    const u32 cone = (u32)(uintptr_t)&g_lockCone;
+    if (!WriteCode(c.va + 2, (const u8*)&cone, 4) || !PatchCall(h.va, h.bytes, h.len, (const void*)LockHeldHook)) return false;
+    Log("snap: R3 onto the nearest enemy is ready (%s)", g_cfg.lockOnR3 ? "on" : "off, switch on in the menu");
     return true;
 }
 

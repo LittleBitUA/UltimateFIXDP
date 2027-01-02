@@ -202,6 +202,7 @@ static void Startup() {
     if (!(bis & 64) && !g_cfg.safeMode && InstallHighFpsPhysics()) ++on;
     if (!(bis & 512) && !g_cfg.safeMode && InstallCombatStrafe()) ++on;
     if (!g_cfg.safeMode && InstallQuickTurn()) ++on;
+    if (!g_cfg.safeMode && InstallLockSnap()) ++on;
     if (!g_cfg.safeMode && InstallCarSkip()) ++on;
     if (!g_cfg.safeMode && InstallCarCam()) ++on;
     if (!g_cfg.safeMode && g_cfg.waypoint && InstallWaypoint()) ++on;

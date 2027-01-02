@@ -22,6 +22,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
    - [1.13 Mouse speed and inversion](#113-mouse-speed-and-inversion)
    - [1.14 Button icons](#114-button-icons)
    - [1.15 Keys while the game is not in front (0.7.20)](#115-keys-while-the-game-is-not-in-front-0720)
+   - [1.16 Snap to the nearest enemy with R3](#116-snap-to-the-nearest-enemy-with-r3)
 2. [Trigger layouts](#2-trigger-layouts)
    - [2.1 Aim and fire on the triggers (TriggerFire)](#21-aim-and-fire-on-the-triggers-triggerfire)
    - [2.2 Gas and brake on the triggers (TriggerDrive)](#22-gas-and-brake-on-the-triggers-triggerdrive)
@@ -200,6 +201,14 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Fix** — the mod already replaces that import for its menu. Its hook now answers "nothing is pressed" while the foreground window does not belong to the game's process; the foreground window is looked up at most once per millisecond tick. No setting.
 - **Code** — `GameInFront` and `H_GetAsyncKeyState` in `src/ui/menu.cpp`.
 - **Status** — not confirmed in the game by the tester; the issue was closed after the release.
+
+### 1.16 Snap to the nearest enemy with R3
+
+- **Symptom** — no quick way to bring the aim onto an enemy with a gamepad: the game's lock-on holds the aim, and only while the hold breath button is held.
+- **Cause** — `FUN_004FF460`, run with every update of the player, asks for the hold breath action (logical `400000h`) or the right mouse button. While either is held it takes the nearest enemy in the weapon's range, within 30 degrees of York's front (`0x4FF7AA`) and in sight, keeps the handle at player+0x808 and sets action flag `100h`, which the update clears at its start. With the flag the aiming camera (mode 2) takes its angles (camera+0x6C pitch, +0x70 yaw) from the target; the view (+0x2C, +0x30) eases towards them, the pitch by a twentieth of the way per sixtieth of a second. The free aim goes on from the same angles, so the view stays where the lock-on left it. R3 itself never reaches the game: its button bit `200h` is bound to code 31, nothing (`configJex.cnf`).
+- **Fix** — R3 is read from the pad record. A press in the aiming camera answers the question for the action (`0x4FF4AC`) with yes until the view is on the target, for half a second at most; meanwhile the cone is 60 degrees and the view goes a quarter of the way per sixtieth of a second. It ends at once with nobody found in 0.12 s, the target dead or out of sight, or the end of aiming. Breath is not held by it. Gamepad only. `[Input] LockOnR3=0`, at once.
+- **Code** — `src/locksnap.h` (host-tested), `src/modules/gameplay.cpp` (`InstallLockSnap`), `kSiteLockHeld` and `kSiteLockCone` in `src/sites.h`.
+- **Status** — confirmed in the game by a player (Steam version). The GOG addresses were worked out from the shift of the code around them (+D0h), not read from a GOG `DP.exe`.
 
 ---
 
@@ -601,6 +610,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 | 1.13 Mouse speed and inversion | `[Input] MouseSensitivity`, `InvertMouseX/Y` | 100, 0, 0 | confirmed |
 | 1.14 Button icons | `[Graphics] GlyphTheme` | 1 | confirmed |
 | 1.15 Keys while the game is not in front (0.7.20) | none | on | not confirmed |
+| 1.16 Snap to the nearest enemy with R3 | `[Input] LockOnR3` | 0 | confirmed (Steam) |
 | 2.1 Aim and fire on the triggers | `[Input] TriggerFire` | 1 | not confirmed |
 | 2.2 Gas and brake on the triggers | `[Input] TriggerDrive` | 1 | confirmed (0.7.15) |
 | 2.3 Siren / boost on L1, emergency brake on R1 (0.7.21) | with `TriggerDrive` | on | confirmed by the reporter |

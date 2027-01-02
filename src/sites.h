@@ -957,6 +957,12 @@ constexpr uint8_t kDartStraight[5][16] = {
     {0xD9, 0x5C, 0x24, 0x1C, 0xD9, 0x86, 0x68, 0x04, 0x00, 0x00, 0xD8, 0x86, 0x84, 0x04, 0x00, 0x00},
     {0xD9, 0x5C, 0x24, 0x18, 0xD9, 0xEE, 0xD9, 0x5C, 0x24, 0x20, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90},
 };
+// The lock-on itself (FUN_004FF460, every update of the player): it lasts while the hold breath action (logical 400000h) or the right
+// mouse button is held; the first place is the question for the action. The second compares an enemy's direction with York's front:
+// fcomp dword [770338h] (30 degrees); the address is changed to a number of the mod's.
+constexpr SiteDef kSiteLockHeld = {"lock-on: is its button held", 0x4FF4AC, 5, {0xE8, 0xBF, 0x52, 0xF5, 0xFF}};
+constexpr SiteDef kSiteLockCone = {"lock-on: how far from York's front", 0x4FF7AA, 6, {0xD8, 0x1D, 0x38, 0x03, 0x77, 0x00}};
+constexpr uint32_t kLogicalHeldFn = 0x454770;
 // Lock-on (FUN_0053A5C0, the branch with a target in player+0x808): the camera pitch goes from York's head (NT_FHEAD) to the
 // target's waist bone (FUN_0053A580: PM_WAIST from +0x5FE, N_BODY2 for kinds 4/5), and the height of that point is lowered by
 // 0.1 x the horizontal distance (`fld qword [0076F6F8h]` = 0.1, `fmul st(1)` / `fsubp st(2)`): at 30 units 3 below the waist,
@@ -1337,6 +1343,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kSiteSoundEffect, &kSiteSoundMusic, &kSiteSoundAreaMusic, &kSiteSoundStop,
     &kSiteMotionMark, &kSiteSuitFlies[0], &kSiteSuitFlies[1], &kSiteDartSpin[0], &kSiteDartSpin[1], &kSiteDartSpin[2], &kSiteDartSpin[3], &kSiteDartSpin[4], &kSiteDartBoard, &kSiteDrawAsked, &kSiteFoeMade, &kSiteFoeHit, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryGot, &kSiteStoryWindow, &kSiteStoryDoor, &kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter, &kSiteStorySceneSkip, &kSiteStoryMovieEnter, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry, &kSiteStoryShop, &kSiteTitleUpdate, &kSiteTitleDraw, &kSiteTitleConfirm, &kSiteTitleUp, &kSiteTitleDown, &kSiteTitleRow, &kSiteFoeStep, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2], &kSiteStoryPage[3], &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3],
     &kSiteCascadeFitCall, &kSiteCascadeFitCallWorld,
+    &kSiteLockHeld, &kSiteLockCone,
     &kSiteGetInCall, &kSiteGetOutCall, &kSiteGetInJump, &kSiteGetOutCall2,
     &kSiteCarSkip, &kCarSkipChecks[0], &kCarSkipChecks[1],
     &kSiteCarCamSwing, &kCarCamCheck,

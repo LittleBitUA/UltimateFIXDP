@@ -300,6 +300,8 @@ $(OUT)/test_smaa: tests/test_smaa.cpp tests/hlsl_host.h src/smaa_lut.h $(OUT)/sm
 
 # Optional second opinion on the syntax of the SMAA shaders: glslang's HLSL front end (not the compiler of d3dx9_43 that the
 # game machine uses, and not part of "make test"):  make hlslcheck GLSLANG=/path/to/glslang
+$(OUT)/dump_stub: src/locksnap.h
+
 hlslcheck: $(OUT)/smaa_edge_body.inc
 	for f in edge weight blend; do "$(GLSLANG)" -D -S frag -e main --hlsl-dx9-compatible -V -o $(OUT)/smaa_$$f.spv $(OUT)/smaa_$$f.hlsl || exit 1; done
 
