@@ -151,7 +151,7 @@ class Game(Menu):
 
 
 # Settings that are a few bytes of the game's code (live_options.cpp): name, off, on, the places, does it work here.
-OPTIONS = [('expItemTimers', 0, 1, (0x505504, 0x5064BE), True), ('expEventFade', 1, 4, (0x46DE82, 0x46DE92), True), ('qteFix', 0, 1, (), True), ('dartSpinFix', 0, 1, (0x569751, 0x569764, 0x5697F9), True), ('suitFliesFix', 0, 1, (0x4FC9D6, 0x4FCADF), True), ('motionMarkFix', 0, 1, (0x6C3447,), True),
+OPTIONS = [('expItemTimers', 0, 1, (0x505504, 0x5064BE), True), ('expEventFade', 1, 4, (0x46DE82, 0x46DE92), True), ('qteFix', 0, 1, (), True), ('dartSpinFix', 0, 1, (0x569751, 0x569764, 0x5697F9), True), ('suitFliesFix', 0, 1, (0x4FC9D6, 0x4FCADF), True), ('motionMarkFix', 0, 1, (0x6C3447,), True), ('motionEndFix', 0, 1, (0x6B82F1, 0x6B8AD7), True), ('clockFix', 0, 1, (0x5C94C6,), True), ('tvStaticFix', 0, 1, (0x5B5680,), True), ('steadyTv', 0, 1, (0x5B55FE,), True), ('menuStageFix', 0, 1, (0x65218E,), True),
            ('fasterLoading', 0, 1, (), True), ('aimTolerance', 0, 1, (), True), ('lockOnAim', 0, 1, (), True), ('expMoreTicks', 0, 1, (), False)]
 
 

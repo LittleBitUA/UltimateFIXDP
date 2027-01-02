@@ -46,6 +46,11 @@ struct Config {
     int qteFix;              // the stick-waggle QTE counts a swap as at 60 FPS (restart needed)
     int dartSpinFix;         // a dart in flight points where it flies: no tumbling above 60 FPS, no spin about its own axis
     int suitFliesFix;        // the flies round a dirty suit fly by time, as at 60 FPS
+    int motionEndFix;        // a motion that is over holds its pose: no trembling above 60 FPS
+    int clockFix;            // pendulums and wild hands of clocks move by time
+    int steadyTv;            // a TV that shows a programme holds the lighter of its two pictures
+    int menuStageFix;        // the stage of the pause menu (York, smoking) stands nearer to zero: no trembling from rounding
+    int tvStaticFix;         // the static of a broken TV changes 30 times a second, not in every frame
     int motionMarkFix;       // steps and other sounds of a motion start once, not in every frame
     int checkUpdates;        // ask GitHub for a newer release at the start (F9 on the start card / About page updates)
     int autoLargeAddress;    // the mod gives DP.exe the 4 GB flag itself (from the next start)

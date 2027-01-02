@@ -96,6 +96,16 @@ static const char kDefaultIni[] =
     "; 1 = a footstep, a blow and any other sound or effect of an animation starts once. Above 60 FPS the game starts it again in\r\n"
     "; every frame that falls on the same animation frame, so several play on top of each other and distort.\r\n"
     "MotionSoundFix=1\r\n"
+    "; 1 = a pose at the end of an animation stands still. Above 60 FPS the game moves it back and forth by a part of a frame: the lid of\r\n"
+    "; York's lighter shakes.\r\n"
+    "MotionEndFix=1\r\n"
+    "; 1 = the pendulum of a clock swings once in two seconds at any frame rate. The game moves it by the frame.\r\n"
+    "ClockFix=1\r\n"
+    "; 1 = the static on the screen of a broken TV changes 30 times a second. The game changes it in every frame.\r\n"
+    "TvStaticFix=1\r\n"
+    "; 1 = York does not tremble in the pause menu and while he smokes to pass the time. The game puts that stage 100,000 units under\r\n"
+    "; the world, where its numbers are too coarse. From the next opening of the menu on.\r\n"
+    "MenuStageFix=1\r\n"
     "; Experiment, no visible change yet: 1 = smoke volumes (the doorways of the prologue) are not drawn into the G-buffer.\r\n"
     "FogFix=0\r\n"
     "; 1 = the light pillar of an objective is half transparent, as its texture says. The game draws it without blending when\r\n"
@@ -361,6 +371,8 @@ static const char kDefaultIni[] =
     "Difficulty=1\r\n"
     "; Reflection gate of wet surfaces (idea of ZachFix; checked in the game, on by default). Changes at once.\r\n"
     "WetReflections=1\r\n"
+    "; 1 = the picture of a TV stands still. The game goes between a lighter and a darker one 30 times a second, which shimmers.\r\n"
+    "SteadyTvPicture=0\r\n"
     "; Camera angle limits compare with a tolerance. Only needed when the FPU runs in a precision other than\r\n"
     "; the 24 bits Direct3D sets (some wrappers); off by default. Changes at once.\r\n"
     "AimTolerance=0\r\n"
@@ -1370,6 +1382,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.difficultyDialog = 1;  // always: the game's own difficulty screen before a new game
     g_cfg.keepSavedDifficulty = 1;  // always: a loaded slot keeps its difficulty
     g_cfg.wetReflections = (int)GetPrivateProfileIntW(L"Gameplay", L"WetReflections", 1, ini);
+    g_cfg.steadyTv = GetPrivateProfileIntW(L"Gameplay", L"SteadyTvPicture", 0, ini) ? 1 : 0;
     g_cfg.aimTolerance = (int)GetPrivateProfileIntW(L"Gameplay", L"AimTolerance", 0, ini);
     g_cfg.skipCarDoors = GetPrivateProfileIntW(L"Gameplay", L"SkipCarAnimations", 0, ini) ? 1 : 0;
     g_cfg.carCamBehind = GetPrivateProfileIntW(L"Gameplay", L"CarCameraBehind", 0, ini) ? 1 : 0;
@@ -1510,6 +1523,10 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.dartSpinFix = GetPrivateProfileIntW(L"Fixes", L"DartSpinFix", 1, ini) ? 1 : 0;
     g_cfg.suitFliesFix = GetPrivateProfileIntW(L"Fixes", L"SuitFliesFix", 1, ini) ? 1 : 0;
     g_cfg.motionMarkFix = GetPrivateProfileIntW(L"Fixes", L"MotionSoundFix", 1, ini) ? 1 : 0;
+    g_cfg.motionEndFix = GetPrivateProfileIntW(L"Fixes", L"MotionEndFix", 1, ini) ? 1 : 0;
+    g_cfg.clockFix = GetPrivateProfileIntW(L"Fixes", L"ClockFix", 1, ini) ? 1 : 0;
+    g_cfg.menuStageFix = GetPrivateProfileIntW(L"Fixes", L"MenuStageFix", 1, ini) ? 1 : 0;
+    g_cfg.tvStaticFix = GetPrivateProfileIntW(L"Fixes", L"TvStaticFix", 1, ini) ? 1 : 0;
     g_cfg.smokeFix = GetPrivateProfileIntW(L"Debug", L"SmokeFix", 0, ini) ? 1 : 0;  // [Fixes] SmokeFix of the 0.7.8 test builds is not read: unfinished
     g_cfg.fogFix = GetPrivateProfileIntW(L"Fixes", L"FogFix", 0, ini) ? 1 : 0;
     g_cfg.markerLightFix = GetPrivateProfileIntW(L"Fixes", L"MarkerLightFix", 1, ini) ? 1 : 0;

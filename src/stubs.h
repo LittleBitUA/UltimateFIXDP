@@ -807,6 +807,36 @@ inline size_t BuildLockOnHeightStub(uint8_t* out, uint32_t outVa, uint32_t heigh
     return (size_t)(p - out);
 }
 
+// Called in place of `fld [ebp-5Ch] / fcompp` (kSiteMotionEnd): st0 = the frame, [ebp-D0h] = the animator. Asks the worker for the frame from
+// which the motion is over, float(animator, frame, last frame, step), and compares that one with the frame.
+inline size_t BuildMotionEndStub(uint8_t* out, uint32_t stubVa, uint32_t workerVa) {
+    uint8_t* p = out;
+    const uint8_t head[] = {0x83, 0xEC, 0x14,                                  // sub esp, 14h
+                            0xD9, 0x54, 0x24, 0x10, 0xD9, 0x5C, 0x24, 0x04,  // fst [esp+10h] / fstp [esp+4]   the frame, kept and given
+                            0x8B, 0x8D, 0x30, 0xFF, 0xFF, 0xFF, 0x89, 0x0C, 0x24,  // mov ecx, [ebp-D0h] / mov [esp], ecx
+                            0xD9, 0x45, 0xA4, 0xD9, 0x5C, 0x24, 0x08,         // fld [ebp-5Ch] / fstp [esp+8]   the last frame
+                            0xD9, 0x45, 0x0C, 0xD9, 0x5C, 0x24, 0x0C};        // fld [ebp+0Ch] / fstp [esp+0Ch] the step
+    for (uint8_t b : head) *p++ = b;
+    *p++ = 0xE8; StubPut32(p, workerVa - (stubVa + (uint32_t)(p - out) + 4));
+    const uint8_t tail[] = {0xD9, 0x44, 0x24, 0x10, 0xD9, 0xC9, 0xDE, 0xD9,  // fld [esp+10h] / fxch / fcompp
+                            0x83, 0xC4, 0x14, 0xC3};                           // add esp, 14h / ret
+    for (uint8_t b : tail) *p++ = b;
+    return (size_t)(p - out);
+}
+
+// Jumped to from the start of a broken TV's step (kSiteTvStatic): goes back to the caller unless the byte at dueVa is set, otherwise
+// does the site's own 9 bytes (push ecx / push esi / mov esi, ecx / call the random number) and goes on behind them.
+inline size_t BuildTvStaticStub(uint8_t* out, uint32_t stubVa, uint32_t dueVa, const uint8_t* site, uint32_t siteVa) {
+    uint8_t* p = out;
+    *p++ = 0x80; *p++ = 0x3D; StubPut32(p, dueVa); *p++ = 0x00;  // cmp byte [due], 0
+    *p++ = 0x75; *p++ = 0x01; *p++ = 0xC3;                       // jne +1 / ret
+    for (int i = 0; i < 5; ++i) *p++ = site[i];
+    const uint32_t rel = (uint32_t)site[5] | (uint32_t)site[6] << 8 | (uint32_t)site[7] << 16 | (uint32_t)site[8] << 24;
+    StubPut32(p, siteVa + 9 + rel - (stubVa + (uint32_t)(p - out) + 4));
+    *p++ = 0xE9; StubPut32(p, siteVa + 9 - (stubVa + (uint32_t)(p - out) + 4));
+    return (size_t)(p - out);
+}
+
 // Called in place of an x87 instruction of 6 bytes with a constant in memory (kSiteSuitFlies): does it, then st0 x the frame delta.
 // <the instruction> / fmul dword [delta] / ret. No register and no flag changes.
 inline size_t BuildThenTimesDelta(uint8_t* out, const uint8_t* instruction, uint32_t deltaVa) {

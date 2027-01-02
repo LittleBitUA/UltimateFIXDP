@@ -923,6 +923,26 @@ constexpr SiteDef kSiteQteGauge = {"waggle QTE gauge x frame delta", 0x4EB60E, 6
 // so a mark of one frame comes once at any frame rate, and a longer one still lasts as long as it did.
 constexpr SiteDef kSiteMotionMark = {"motion marks: taken again", 0x6C3447, 8, {0xF6, 0xC4, 0x41, 0x7A, 0x0C, 0x8B, 0x45, 0xF0}};
 constexpr uint8_t kMotionMarkOnce[8] = {0xF6, 0xC4, 0x05, 0x7A, 0x0C, 0x8B, 0x45, 0xF0};
+// The end of a motion in the animator's step (FUN_006B8080): `fld [ebp-5Ch] / fcompp`, the last frame against the frame now (st0).
+// [ebp-D0h] = the animator, [ebp+0Ch] = the step of this frame. Past it a motion that does not repeat is set to the last frame - 1
+// (fpsmotion.h). Once for each play mode (+34h): 1 first, then 0, in which York's lighter is opened.
+constexpr SiteDef kSiteMotionEnd[2] = {
+    {"motion: is it over", 0x6B82F1, 5, {0xD9, 0x45, 0xA4, 0xDE, 0xD9}},
+    {"motion: is it over (mode 0)", 0x6B8AD7, 5, {0xD9, 0x45, 0xA4, 0xDE, 0xD9}},
+};
+// The step of a clock (FUN_005611B0), called once a frame: +424h = the kind (1 has a pendulum), +458h = the hands run wild, +47Ch and
+// +480h = the pendulum's speed and angle, +488h and +490h = the angles of the hands. Only the hands of kind 2 use the frame delta.
+constexpr SiteDef kSiteClockStep = {"clock: its step", 0x5C94C6, 5, {0xE8, 0xE5, 0x7C, 0xF9, 0xFF}};
+constexpr uint32_t kClockStepFn = 0x5611B0;
+// The pause menu puts its stage at 0, -100000, 0 (`fld dword [007771E8h]`); York, the one who smokes, the curtain and the camera take
+// their places from it.
+constexpr SiteDef kSiteMenuStage = {"pause menu: the height of its stage", 0x65218E, 6, {0xD9, 0x05, 0xE8, 0x71, 0x77, 0x00}};
+// The step of a TV with a programme (CObjectTVScreen, slot 34): every 2 ticks the number of the picture, 0 or 1, x 0.5 (`fmul qword`) is
+// the place of the picture in the texture. x 0 (`fldz / fmulp` and two NOPs) always gives the first picture.
+constexpr SiteDef kSiteTvPicture = {"TV: which picture", 0x5B55FE, 6, {0xDC, 0x0D, 0xB0, 0x02, 0x77, 0x00}};
+constexpr uint8_t kTvFirstPicture[6] = {0xD9, 0xEE, 0xDE, 0xC9, 0x90, 0x90};
+// The step of a broken TV (CObjectBrokenTV, slot 34 of its table): two random numbers for the place of the static, in every frame.
+constexpr SiteDef kSiteTvStatic = {"broken TV: its static", 0x5B5680, 9, {0x51, 0x56, 0x8B, 0xF1, 0xE8, 0x80, 0xA2, 0x19, 0x00}};
 // The flies round York in a dirty suit (made by FUN_004550A0, up to 20; the step of one is FUN_004FC970): every frame a fly turns to
 // him by 4 to 8 degrees (`fld qword [00772570h]` = 4, then x random + itself) and goes 0.5 to 1.5 units on (random `fadd qword
 // [007702B0h]` = 0.5), whatever the frame lasted: at 200 FPS they are over three times as fast as at 60. Both are multiplied by the
@@ -1335,7 +1355,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kSiteQuestShop,
     &kSiteQuestBegin,
     &kSiteSoundEffect, &kSiteSoundMusic, &kSiteSoundAreaMusic, &kSiteSoundStop,
-    &kSiteMotionMark, &kSiteSuitFlies[0], &kSiteSuitFlies[1], &kSiteDartSpin[0], &kSiteDartSpin[1], &kSiteDartSpin[2], &kSiteDartSpin[3], &kSiteDartSpin[4], &kSiteDartBoard, &kSiteDrawAsked, &kSiteFoeMade, &kSiteFoeHit, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryGot, &kSiteStoryWindow, &kSiteStoryDoor, &kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter, &kSiteStorySceneSkip, &kSiteStoryMovieEnter, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry, &kSiteStoryShop, &kSiteTitleUpdate, &kSiteTitleDraw, &kSiteTitleConfirm, &kSiteTitleUp, &kSiteTitleDown, &kSiteTitleRow, &kSiteFoeStep, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2], &kSiteStoryPage[3], &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3],
+    &kSiteMotionEnd[0], &kSiteMotionEnd[1], &kSiteClockStep, &kSiteTvStatic, &kSiteTvPicture, &kSiteMenuStage, &kSiteMotionMark, &kSiteSuitFlies[0], &kSiteSuitFlies[1], &kSiteDartSpin[0], &kSiteDartSpin[1], &kSiteDartSpin[2], &kSiteDartSpin[3], &kSiteDartSpin[4], &kSiteDartBoard, &kSiteDrawAsked, &kSiteFoeMade, &kSiteFoeHit, &kSiteStoryDrop, &kSiteStoryPlace, &kSiteStoryGot, &kSiteStoryWindow, &kSiteStoryDoor, &kSiteStoryUpdate, &kSiteStoryScripts, &kSiteStoryStart, &kSiteStoryCommand, &kSiteStoryChoice, &kSiteStoryButtons, &kSiteStorySkip, &kSiteStorySkipEnter, &kSiteStorySceneSkip, &kSiteStoryMovieEnter, &kSiteStoryLoad, &kSiteStoryNew, &kSiteStoryReplay, &kSiteStoryRetry, &kSiteStoryShop, &kSiteTitleUpdate, &kSiteTitleDraw, &kSiteTitleConfirm, &kSiteTitleUp, &kSiteTitleDown, &kSiteTitleRow, &kSiteFoeStep, &kSiteStoryMovieSkip[0], &kSiteStoryMovieSkip[1], &kSiteStoryPage[0], &kSiteStoryPage[1], &kSiteStoryPage[2], &kSiteStoryPage[3], &kSiteStoryProfileSkip[0], &kSiteStoryProfileSkip[1], &kSiteStoryProfileSkip[2], &kSiteStoryProfileSkip[3],
     &kSiteCascadeFitCall, &kSiteCascadeFitCallWorld,
     &kSiteGetInCall, &kSiteGetOutCall, &kSiteGetInJump, &kSiteGetOutCall2,
     &kSiteCarSkip, &kCarSkipChecks[0], &kCarSkipChecks[1],
