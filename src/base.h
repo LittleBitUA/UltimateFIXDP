@@ -37,8 +37,8 @@ struct Config {
     int saveRestoreDamaged;  // restore dp.sav from the newest backup if its size is wrong
     int serialSetThread;     // the main thread waits for SetThread at once (no world objects built during the update)
     int routeFlushWait;      // a level change lets RouteThread finish its request before the queue is cleared
-    int lockOnAim;           // the lock-on aims at the chest: no drop with distance, LockOnHeight above the waist
-    int lockOnHeight;        // tenths of a game unit above the target's waist bone (40 = 4.0)
+    int lockOnAim;           // the lock-on aims LockOnHeight above the waist
+    int lockOnHeight;        // tenths of a game unit above the target's waist bone (20 = 2.0), at once
     int smokeFix;            // smoke drawn with a black DXT3 texture gets its colour back from the alpha (the prologue doorways)
     int markerBrightness;    // the pillar's colour in % of its texture's (100 = as it is): at night the game's exposure burns it to white
     int markerLightFix;      // the light pillar of an objective is blended as its texture asks (the game draws it solid white up close)
@@ -612,6 +612,7 @@ void TraceCameraFrame();  // once per frame, from the Present hook
 void WaterFrame();        // trace.cpp: Numpad 1 switches [Debug] WaterTest while the water hooks are on
 int DisplayRefreshHz();  // refresh rate of the game window's monitor, cached (frame_pacer.cpp)
 void ApplyGameplay();
+void ApplyLockOnHeight();
 void ApplyDifficulty();
 void SyncDifficultyFromGame();  // reads the difficulty the game really has into g_cfg (the menu, while open)
 void ApplyGraphicsTweaks();  // writes the current settings (also called from the menu)

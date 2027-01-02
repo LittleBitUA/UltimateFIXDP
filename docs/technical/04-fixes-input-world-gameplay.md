@@ -267,11 +267,11 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 
 ### 3.3 Lock-on aim height
 
-- **Symptom** — the lock-on aims at the hips, and a few metres away at the knees.
-- **Cause** — in `FUN_0053A5C0` the camera pitch goes to the target's waist bone, and the height of that point is lowered by 0.1 times the horizontal distance (`fld qword [0x76F6F8]` = 0.1 at `0x53A9AC`): 3 units below the waist at 30 units, 6 at 60.
-- **Fix** — the drop is removed, and the height computation at `0x53A95F` (`target y - eye y`) jumps to a stub that adds a height of the mod's. `[Fixes] LockOnAim=1`, `[Fixes] LockOnHeight=40` (tenths of a unit above the waist); restart needed (0.7.4).
-- **Code** — `src/modules/gameplay.cpp`, stub in `src/stubs.h`.
-- **Status** — not confirmed in the game.
+- **Symptom** — up to 1.0.7 the option aimed over the enemy (seen in the game). The game's own lock-on aims at the waist.
+- **Cause** — in `FUN_0053A5C0` the camera pitch goes to the target's waist bone (+5FEh), lowered by 0.1 times the distance (`0x53A9AC`), which is a fixed angle of 5.7 degrees. 0.7.4 took that for a mistake and removed it, untested, and added 4 units. But the shot and the red dot start at the gun (`PN_MUZZLE`, `FUN_0050C420`) and follow its barrel, not the middle of the picture, so the angle is likely there to make up for how York holds the gun (not measured yet).
+- **Fix** — the angle is left as it is. The height computation at `0x53A95F` (`target y - eye y`) jumps to a stub that adds the mod's height. `[Fixes] LockOnAim=1`, `[Fixes] LockOnHeight=20` (tenths of a unit above the waist), at once.
+- **Code** — `src/modules/gameplay.cpp` (`InstallLockOnAim`), stub in `src/stubs.h`.
+- **Status** — confirmed in the game by a player (Steam version) with the height of 20. Not run on the GOG version.
 
 ### 3.4 Aim limit tolerance
 
@@ -608,7 +608,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 | 2.5 Swap triggers | `[Input] SwapTriggers` | 0 | not confirmed |
 | 3.1 Combat strafe | `[Input] CombatStrafe` | 0 | not confirmed |
 | 3.2 Quick turn | `[Input] QuickTurn` | 1 | confirmed |
-| 3.3 Lock-on aim height | `[Fixes] LockOnAim`, `LockOnHeight` | 1, 40 | not confirmed |
+| 3.3 Lock-on aim height | `[Fixes] LockOnAim`, `LockOnHeight` | 1, 20 | confirmed (Steam) |
 | 3.4 Aim limit tolerance | `[Gameplay] AimTolerance` | 0 | not confirmed |
 | 3.5 Difficulty | `[Gameplay] DifficultyControl`, `Difficulty` | 1, 1 | confirmed |
 | 3.6 Flash effects at console speed | `[Fixes] HalveFlashEffects` | 1 | not confirmed |

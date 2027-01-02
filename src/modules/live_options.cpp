@@ -43,7 +43,7 @@ const Option kOption[kOptions] = {
     {&g_cfg.motionMarkFix, 1, InstallMotionMarkFix, &kSiteMotionMark, 1, nullptr, "MotionSoundFix"},
     {&g_cfg.fasterLoading, 1, InstallFasterLoading, &kSiteLoaderSleep, 1, nullptr, "FasterLoading"},
     {&g_cfg.aimTolerance, 1, InstallAimTolerance, &kSiteAimH, 1, &kSiteAimV, "AimTolerance"},
-    {&g_cfg.lockOnAim, 1, InstallLockOnAim, &kSiteLockOnDrop, 1, &kSiteLockOnHeight, "LockOnAim"},
+    {&g_cfg.lockOnAim, 1, InstallLockOnAim, &kSiteLockOnHeight, 1, nullptr, "LockOnAim"},
 };
 constexpr int kMostPlaces = 13;
 static_assert(sizeof(kSiteMoreTicks) / sizeof(kSiteMoreTicks[0]) <= kMostPlaces, "room for every place");

@@ -960,9 +960,8 @@ constexpr uint8_t kDartStraight[5][16] = {
 // Lock-on (FUN_0053A5C0, the branch with a target in player+0x808): the camera pitch goes from York's head (NT_FHEAD) to the
 // target's waist bone (FUN_0053A580: PM_WAIST from +0x5FE, N_BODY2 for kinds 4/5), and the height of that point is lowered by
 // 0.1 x the horizontal distance (`fld qword [0076F6F8h]` = 0.1, `fmul st(1)` / `fsubp st(2)`): at 30 units 3 below the waist,
-// at 60 units 6, so the lock aims at the hips and the legs. The drop site loads 0.1, the height site is
+// at 60 units 6, a fixed angle of 5.7 degrees. That is left alone: the shot follows the gun, not the view. The height site is
 // `fld [esp+34h] / fsub [esp+14h] / fstp [esp+24h]` (target y minus eye y).
-constexpr SiteDef kSiteLockOnDrop = {"lock-on aim drop (0.1 x distance)", 0x53A9AC, 6, {0xDD, 0x05, 0xF8, 0xF6, 0x76, 0x00}};
 constexpr SiteDef kSiteLockOnHeight = {"lock-on aim height (target y - eye y)", 0x53A95F, 12,
                                        {0xD9, 0x44, 0x24, 0x34, 0xD8, 0x64, 0x24, 0x14, 0xD9, 0x5C, 0x24, 0x24}};
 constexpr uint32_t kLockOnHeightBack = 0x53A96B;
@@ -1345,7 +1344,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kSiteNanTrap,
     &kSiteToolboxHold, &kSiteMenuHold, &kSiteToolboxHoldAround, &kSiteMenuHoldAround, &kSiteSideListClose, &kSiteSideListResume,
     &kSiteMissionViewClose, &kSiteMissionViewClosed, &kSiteMapPageExit,
-    &kSiteMouseX, &kSiteMouseY, &kSiteLoaderSleep, &kSiteRouteCall1, &kSiteRouteCall2, &kSiteQteGauge, &kSitePlayerPhysicsCall, &kSiteReflectionChoice, &kSiteMaterialSlot, &kSiteLockOnDrop, &kSiteLockOnHeight, &kSiteFullQuad[0], &kSiteFullQuad[1], &kSiteFullQuad[2], &kSiteSetThreadWake, &kSiteRouteFlush1, &kSiteRouteFlush2, &kSiteRouteFlushFn, &kSiteLevelClear1, &kSiteLevelClear2, &kSiteSaveCommand1, &kSiteSaveCommand2,
+    &kSiteMouseX, &kSiteMouseY, &kSiteLoaderSleep, &kSiteRouteCall1, &kSiteRouteCall2, &kSiteQteGauge, &kSitePlayerPhysicsCall, &kSiteReflectionChoice, &kSiteMaterialSlot, &kSiteLockOnHeight, &kSiteFullQuad[0], &kSiteFullQuad[1], &kSiteFullQuad[2], &kSiteSetThreadWake, &kSiteRouteFlush1, &kSiteRouteFlush2, &kSiteRouteFlushFn, &kSiteLevelClear1, &kSiteLevelClear2, &kSiteSaveCommand1, &kSiteSaveCommand2,
     &kSiteSceneTimingCalls[0], &kSiteSceneTimingCalls[1], &kSiteRoutineLookupCall, &kSiteScriptLoadCall, &kSiteGameFileBranch, &kSiteGameFileAddon, &kSiteGameFileArchive, &kSiteGameFileStore, &kSiteGameFileHave,
     &kSiteTargetShown, &kSiteBeaconCall, &kSiteBeaconDraw, &kSiteBeaconMove, &kStorySites[0], &kStorySites[1], &kStorySites[2], &kStorySites[3], &kStorySites[4],
     &kStorySites[5], &kStorySites[6], &kStorySites[7], &kStorySites[8], &kStorySites[9], &kStorySites[10],

@@ -436,7 +436,6 @@ int main(int argc, char** argv) {
               memcmp(q + 10, kSiteLockOnHeight.bytes + 4, 8) == 0 && q[18] == 0xE9 && Rel32To(q, va, 18, kLockOnHeightBack),
               "lock-on", "fld / fadd [height] / fsub / fstp / jmp back");
         Check(kSiteLockOnHeight.va + kSiteLockOnHeight.len == kLockOnHeightBack, "lock-on", "back is right after the site");
-        Check(Rd32(kSiteLockOnDrop.bytes + 2) == 0x76F6F8, "lock-on", "the drop site loads 0.1");
     }
     // waggle QTE: travel * max(delta, 1)
     {

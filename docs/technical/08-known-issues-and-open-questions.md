@@ -165,7 +165,6 @@ None of these is known to be broken. Each was released without a tester reportin
 - **Weed pool crash guard (0.7.16).** Built from one player's crash dump (`DP.exe+55C49` at a level change: an already freed object of the grass pool). Never reproduced. A player, EliParker, wrote that he could enter the building afterwards; the project's own tester did not confirm it. *Missing:* a second case, or the guard's line in a log.
 - **Second navigation lookup guard (0.7.19, issue #11).** FUN_005E19E0 read a navigation node by number without a bounds check and was asked for node FFFFh. The cause is certain from the dump; the crash cannot be produced on purpose. *Missing:* the guard's log line from a long session.
 - **`ZeroFrameMenus` (0.7.9).** A panel that opens in a frame of zero length stayed at zero opacity and the game took it for closed (the toolbox, the side missions list). Not checked in the game. *Next step:* `[Debug] ForceZeroFrame` reproduces the fault on purpose; try with the fix on and off.
-- **Lock-on aims at the chest (`LockOnAim`).** Shipped in 0.7.4 untested.
 
 ### 3.5 Tools and pages
 

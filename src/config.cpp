@@ -104,10 +104,10 @@ static const char kDefaultIni[] =
     "; Brightness of that pillar in percent of its own colour, 10..200 (100 = as it is). At night the game brightens the whole\r\n"
     "; picture and the pillar goes white: lower it until it is green again. Needs MarkerLightFix=1. Changes at once.\r\n"
     "MarkerBrightness=100\r\n"
-    "; 1 = the lock-on aims at the chest. The game aims at the waist bone and lowers the point by a tenth of the distance\r\n"
-    "; (at 6 m the knees). This removes the drop and aims LockOnHeight tenths of a unit above the waist. Restart needed.\r\n"
+    "; 1 = the lock-on aims LockOnHeight tenths of a unit above the enemy's waist (a person is about 170\r\n"
+    "; tall). Too high: lower it, also below 0. LockOnHeight changes at once.\r\n"
     "LockOnAim=1\r\n"
-    "LockOnHeight=40\r\n"
+    "LockOnHeight=20\r\n"
     "; Threads of the game that share data without locks (what the Windows 98 compatibility mode hid by one CPU core):\r\n"
     "; SerialSetThread=1 the main thread waits for the world builder at once, RouteFlushWait=1 a level change waits for the\r\n"
     "; resident route thread (at most 250 ms). Restart needed.\r\n"
@@ -1517,7 +1517,7 @@ void LoadConfig(const wchar_t* ini) {
     if (g_cfg.markerBrightness < 10) g_cfg.markerBrightness = 10;
     if (g_cfg.markerBrightness > 200) g_cfg.markerBrightness = 200;
     g_cfg.lockOnAim = GetPrivateProfileIntW(L"Fixes", L"LockOnAim", 1, ini) ? 1 : 0;
-    g_cfg.lockOnHeight = (int)GetPrivateProfileIntW(L"Fixes", L"LockOnHeight", 40, ini);
+    g_cfg.lockOnHeight = (int)GetPrivateProfileIntW(L"Fixes", L"LockOnHeight", 20, ini);
     if (g_cfg.lockOnHeight < -100) g_cfg.lockOnHeight = -100;
     if (g_cfg.lockOnHeight > 150) g_cfg.lockOnHeight = 150;
     g_cfg.autoLargeAddress = GetPrivateProfileIntW(L"Fixes", L"AutoLargeAddress", 1, ini) ? 1 : 0;

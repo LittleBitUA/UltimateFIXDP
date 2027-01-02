@@ -91,7 +91,8 @@ const Place kPlaces[] = {
     {L"Газ на R2, гальмо на L2 в машині", kCtlCombat, 0, {L"Сирена — L1, ручник — R1", L"Siren on L1, hand brake on R1"}},
     {L"Бокове переміщення в бою на LB/RB", kCtlCombat, 0, {L"Крок убік під час прицілювання", L"Side steps while locked on"}},
     {L"Швидкий розворот, як на Xbox 360", kCtlCombat, 0, {L"Стік назад і біг", L"Stick back and run"}},
-    {L"Автоприціл у груди", kCtlCombat, 0, {L"Замість пояса ворога", L"Instead of the enemy's waist"}},
+    {L"Своя висота автоприцілу", kCtlCombat, 0, {L"Замість пояса ворога", L"Instead of the enemy's waist"}},
+    {L"Висота автоприцілу", kCtlCombat, 0, {L"Б'є зависоко: зменшуйте", L"Aims too high: lower it"}},
     {L"Поміняти місцями триґери L2/R2", kCtlCombat, 1, {L"Разом із кнопками й ефектами", L"With their buttons and effects"}},
     {L"Аналогові триґери авто (експеримент)", kCtlCombat, 1, {L"Плавний газ за ходом триґера", L"Throttle by trigger travel"}},
     // ---- controls: DualSense
