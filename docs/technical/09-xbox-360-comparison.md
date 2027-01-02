@@ -687,7 +687,8 @@ The game copies the table once (`FUN_005D86B0`) and each frame fills the ENV blo
 |---|---|---|
 | 0 | bloom force | `g_fBloom`, c9 |
 | 1 | exposure key | `g_fLumPrm.w`, c10 |
-| 2..4 | luminance limits and adaptation speed | — |
+| 2 | adaptation speed (not in hundredths; 34 in most places) | — (`g_fElapsed`, c1 of the luminance pass on PC) |
+| 3, 4 | luminance limits | — (`g_vBrightLim`, c2 of the same pass) |
 | 5 | soft focus: the share of the blurred scene everywhere | `g_fSoftFocus`, c16 |
 | 6 | contrast k | `g_fContrast`, c11 (and `g_fPitch` = 1 - 2k, c12) |
 | 7 | chroma | `g_fChroma`, c13 |

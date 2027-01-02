@@ -264,6 +264,10 @@ static const char kDefaultIni[] =
     "; 0 = as the game; 10 = one stop brighter). The game keeps adapting to the light as before. Changes at once.\r\n"
     "BloomStrength=100\r\n"
     "ExposureComp=0\r\n"
+    "; How fast that adapting goes, in percent (1..100). 100 = as the game at 30 frames/s, at any frame rate; less = slower and smoother,\r\n"
+    "; so the picture does not flash while the camera turns in a room. 0 = by the frame, as the game: the more FPS, the more abrupt. At\r\n"
+    "; about 200 FPS values under 20 make no further difference. Changes at once.\r\n"
+    "ExposureSpeed=100\r\n"
     "; 1 = the game's bloom and the blur of its depth of field are read from their small buffers with a smooth (bicubic\r\n"
     "; B-spline) filter instead of one bilinear tap: at 1440p and 4K the halos of lamps and headlights and the out-of-focus\r\n"
     "; edges lose their square steps. The same brightness, a slightly wider glow. Helps most with ScalePostBuffers=0 (with 1\r\n"
@@ -1330,6 +1334,9 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.smoothBloom = GetPrivateProfileIntW(L"Graphics", L"SmoothBloom", 1, ini) ? 1 : 0;
     g_cfg.dither = GetPrivateProfileIntW(L"Graphics", L"Dither", 1, ini) ? 1 : 0;
     g_cfg.exposureComp = (int)GetPrivateProfileIntW(L"Graphics", L"ExposureComp", 0, ini);
+    g_cfg.exposureSpeed = (int)GetPrivateProfileIntW(L"Graphics", L"ExposureSpeed", 100, ini);
+    if (g_cfg.exposureSpeed < 0) g_cfg.exposureSpeed = 0;
+    if (g_cfg.exposureSpeed > 100) g_cfg.exposureSpeed = 100;
     if (g_cfg.exposureComp < -30) g_cfg.exposureComp = -30;
     if (g_cfg.exposureComp > 30) g_cfg.exposureComp = 30;
     if (g_cfg.gameLook < 0 || g_cfg.gameLook > 17) g_cfg.gameLook = 0;

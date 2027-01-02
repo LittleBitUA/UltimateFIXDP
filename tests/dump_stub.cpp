@@ -2,6 +2,7 @@
 // file names are given), and checks for every builder its size, every jump or call to an address outside the stub
 // (decoded from the rel32 or the absolute operand and compared with the address it must reach), and the short
 // jumps inside the stub. `make test` runs the checks; it does not disassemble the files.
+#include "eyeadapt.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -389,6 +390,24 @@ int main(int argc, char** argv) {
         }
         Check(kSiteRouteCall1.va + 5 + Rd32(kSiteRouteCall1.bytes + 1) == kRouteLookupFn &&
               kSiteRouteCall2.va + 5 + Rd32(kSiteRouteCall2.bytes + 1) == kRouteLookupFn, "route keep", "both sites call 004D8980");
+    }
+    {
+        uint8_t e[32];
+        const size_t n = BuildEyeSpeedStub(e, 0x10000, 0x20000);
+        Check(n == 17 && memcmp(e, kSiteEyeSpeed.bytes, 3) == 0 && e[3] == 0x51 && e[7] == 0xE8 && Rel32To(e, 0x10000, 7, 0x20000) && e[12] == 0x59 && memcmp(e + 13, kSiteEyeSpeed.bytes + 3, 3) == 0 && e[16] == 0xC3, "exposure stub", "the site's own load and store round the worker");
+        // the shader's formula: how far it is after a tenth of a second
+        const auto after = [](int fps, int percent, float seconds) {
+            float lum = 0;
+            for (int i = 0; i < (int)(seconds * (float)fps + 0.5f); ++i) lum += (1 - lum) * (1 - powf(0.98f, ufx::EyeElapsed(34, 60.f / (float)fps, percent)));
+            return lum;
+        };
+        const int rates[] = {30, 60, 120, 140, 200};
+        for (int fps : rates) {
+            Check(fabsf(after(fps, 100, 0.1f) - after(30, 100, 0.1f)) < 0.01f, "exposure speed", "the same after a tenth of a second at any frame rate");
+            Check(fabsf(after(fps, 20, 0.5f) - after(30, 20, 0.5f)) < 0.01f, "exposure speed", "the same at a fifth of the speed");
+        }
+        Check(after(200, 0, 0.1f) > 0.99f && after(30, 100, 0.1f) < 0.9f, "exposure speed", "0 is the game's own, by the frame");
+        Check(ufx::EyeElapsed(0.5f, 0.3f, 50) == 0.5f && ufx::EyeElapsed(34, 0, 50) == 34 && ufx::EyeElapsed(1.005f, 0.1f, 50) == 1.005f && ufx::EyeElapsed(34, 0.3f, 1) > 1, "exposure speed", "'at once' stays, and nothing else becomes it");
     }
     // fly physics bridge
     {

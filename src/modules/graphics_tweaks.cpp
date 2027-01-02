@@ -1,6 +1,8 @@
 // Small graphics settings that are plain byte changes in the game, adjustable while it runs.
 #include "../base.h"
 #include "../sites.h"
+#include "../stubs.h"
+#include "../eyeadapt.h"
 
 namespace ufx {
 namespace {
@@ -9,6 +11,22 @@ bool g_anisoReady = false;
 bool g_reflectionReady = false;
 bool g_exposureReady = false;
 alignas(8) const double kOne = 1.0;
+
+float __cdecl EyeSpeedWorker(float own) { return EyeElapsed(own, *(const volatile float*)(uintptr_t)kFrameDeltaVa, g_cfg.exposureSpeed); }
+
+bool InstallEyeSpeed() {
+    const SiteDef& s = kSiteEyeSpeed;
+    if (!BytesMatch(s.va, s.bytes, s.len)) {
+        Log("graphics: the speed of the exposure at %08X differs from DP.exe 1.01b, skipped", s.va);
+        return false;
+    }
+    u8* stub = AllocStub(32);
+    if (!stub) return false;
+    BuildEyeSpeedStub(stub, (u32)(uintptr_t)stub, (u32)(uintptr_t)EyeSpeedWorker);
+    if (!PatchCall(s.va, s.bytes, s.len, stub)) return false;
+    Log("graphics: the exposure follows the light by time, at %d%% of the game's speed (0 = by the frame)", g_cfg.exposureSpeed);
+    return true;
+}
 
 }  // namespace
 
@@ -140,6 +158,7 @@ bool InstallGraphicsTweaks() {
     } else {
         Log("graphics: exposure sites differ from DP.exe 1.01b, skipped");
     }
+    any = InstallEyeSpeed() || any;
     ApplyGraphicsTweaks();
     return any;
 }

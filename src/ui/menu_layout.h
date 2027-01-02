@@ -65,6 +65,7 @@ const Place kPlaces[] = {
     // ---- graphics: colour and style
     {L"Вигляд кадру в грі", kGfxStyle, 0, {L"Фільтр, що діє весь час", L"A filter that is always on"}},
     {L"Експозиція (яскравість сцени)", kGfxStyle, 0, {L"Яскравість сцени в кроках діафрагми", L"Scene brightness in stops"}},
+    {L"Швидкість звикання до світла, %", kGfxStyle, 0, {L"Менше — без спалахів на поворотах", L"Less: no flashing while you turn"}},
     {L"Вигляд Xbox 360 (експеримент)", kGfxStyle, 0, {L"Кольорокорекція консолі", L"The console's colour grading"}},
     {L"Дизеринг проти смуг", kGfxStyle, 0, {L"Плавне нічне небо без смуг", L"Smooth night sky without bands"}},
     {L"Іконки кнопок ґеймпада", kGfxStyle, 0, {L"Підказки кнопок у грі", L"Button prompts in the game"}},

@@ -510,6 +510,18 @@ Only variant 30 is ported. Another variant, or another mod's shader, is reported
 
 **Status.** not confirmed in the game (no explicit confirmation on record).
 
+### 13.4a How fast the exposure follows the light
+
+**Symptom.** The whole picture gets brighter and darker in jumps while the camera turns in a room, the more abruptly the higher the frame rate.
+
+**Cause.** The pass that keeps the average luminance (`FUN_006E9D10`, pixel shader `0xBCE62C`) goes in every frame by `1 - 0.98^g_fElapsed` of the way to the luminance of the picture. `g_fElapsed` is not a time but a fixed number of `SCREEN.PEA` (field 2, 34 in most places), so that is half of the way in every frame: in 33 ms at 30 FPS, in 7 ms at 140. Measured in a player's recording of the sheriff's station: all parts of the picture change by the same factor, by up to 27 % from one recorded frame (1/30 s) to the next.
+
+**Fix.** The number is scaled by the length of the frame (`0x6E9E86`), which with this formula is exact: the speed of 30 FPS at any frame rate. That is still quick, so `[Graphics] ExposureSpeed` (0..100 %, default 100) slows it down; 0 is the game's own, by the frame. The shader takes 1 and less for "at once", so the number stays over 1: at 200 FPS values under 20 % make no further difference.
+
+**Code.** `src/eyeadapt.h`, `InstallEyeSpeed` in `src/modules/graphics_tweaks.cpp`, `BuildEyeSpeedStub` in `src/stubs.h`, `kSiteEyeSpeed` in `src/sites.h`.
+
+**Status.** confirmed in the game (Steam) at 20 %. Not run on the GOG version; its address is worked out from the code around it (+90h).
+
 ### 13.5 Smooth bloom and dither
 
 **Symptom.** At 1440p and 4K, halos of lamps and out-of-focus edges show the square steps of small buffers; night skies, fog and dark rooms show colour bands.

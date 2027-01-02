@@ -704,6 +704,9 @@ constexpr uint8_t kEffectStepBFixed[24] = {0xF6, 0x86, 0xC0, 0x01, 0x00, 0x00, 0
 constexpr uint32_t kBindAim = 0xBE5904, kBindAttack = 0xBE58FC, kBindRun = 0xBE5900, kBindBreath = 0xBE58F8;
 constexpr SiteDef kSiteGlyphIndexCall = {"icon index call", 0x45E568, 5, {0xE8, 0x03, 0xBA, 0xFF, 0xFF}};
 constexpr uint32_t kGlyphIndexFn = 0x459F70;
+// The pass that keeps the average luminance: `fld [ecx+8] / fstp [ebp-0Ch]`, the speed it is given (eyeadapt.h). EAX and EDX are loaded
+// again right behind it, ECX before its next use.
+constexpr SiteDef kSiteEyeSpeed = {"exposure: how fast it adapts", 0x6E9E86, 6, {0xD9, 0x41, 0x08, 0xD9, 0x5D, 0xF4}};
 // Exposure of the composite pass: the key is multiplied by 0.85 (and by 0.75 more in one cutscene state). The console
 // did neither. Each `fmul qword [const]` has its operand pointed at our own 1.0 when the Xbox exposure is on (the
 // constants themselves are shared with other code and stay as they are).
@@ -1364,6 +1367,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kOutHudDepthBind, &kOutViewport1, &kOutViewport2, &kOutViewport3, &kOutReset1, &kOutReset2, &kOutMap1,
     &kOutMap2, &kOutMap3, &kOutMap4, &kFarPlane[0], &kFarPlane[1], &kFarPlane[2], &kFarPlane[3], &kFarPlane[4],
     &kFarPlane[5], &kSiteLanguageCall, &kSiteDifficultyNewGame, &kSiteDifficultyLoadClear,
+    &kSiteEyeSpeed,
     &kSiteNavPosLookup, &kSiteHitPolygon, &kSiteHitPolygon2, &kSiteSteerRate, &kSiteCullDefault, &kSiteVoiceWait, &kSiteDifficultyDialog1, &kSiteDifficultyDialog2, &kSiteFrameClockCall, &kSiteWheelRead, &kSiteGlyphIndexCall, &kSiteEffectStepA, &kSiteEffectStepB, &kSitePhysicsStepCall, &kSiteMapDrawCall, &kSiteTextDrawEntry, &kSiteSpriteDrawEntry, &kSiteSpotAccessor, &kSiteSpotRebuild[0], &kSiteSpotRebuild[1], &kSiteSpotRebuild[2], &kAltPhaseCalls[0], &kAltPhaseCalls[1], &kAltPhaseCalls[2], &kSiteResidencyEntry, &kSiteSetTargetEntry, &kSiteResourceOfSlot, &kSiteStateEntry, &kSiteSuitChange, &kSiteStrafeTail, &kSiteFullscreenArg[0], &kSiteFullscreenArg[1], &kSiteByteText, &kGaussCalls[0], &kGaussCalls[1], &kGaussCalls[2], &kGaussCalls[3], &kGaussCalls[4], &kGaussCalls[5], &kSiteCompositeDraw, &kSiteCameraCall, &kSiteExposure85, &kSiteExposure75, &kMapZoomFloor, &kMapZoomClampCall, &kMapZoomInit, &kMapPanX, &kMapPanZ, &kMapTileLookup, &kMapTileLimit, &kMapDeleteResource, &kMapReleaseResource, &kMapFindResource, &kMapHeading[0], &kMapHeading[1], &kMapHeading[2], &kMapHeading[3], &kMapHeading[4], &kMapHeading[5], &kMapHeading[6], &kMapArrow, &kSiteNavLookup, &kSiteNavNullCheck, &kSiteTrig1, &kSiteTrig2, &kSiteTrig3, &kSiteActivation, &kSiteLodFactor, &kSiteHighDetail1, &kSiteHighDetail2, &kSiteHighDetail3, &kSiteVisibility1, &kSiteVisibility2, &kSiteInputCommit, &kSiteInputPoll, &kSiteStickEval, &kSiteAimStick[0], &kSiteAimStick[1], &kSiteAimStick[2], &kSiteAimStick[3], &kSiteWetGate, &kSiteAimH, &kSiteAimV, &kSiteFullscreenArg[2], &kSiteVisibilityTestEntry,
     &kSiteCueMatrix3d, &kSiteCueMatrix2d, &kSiteX3dMatrixClear, &kSiteX3dDspSetup, &kSiteCueUpdateDsp,
     &kSiteArchiveRetry, &kSiteArchiveMissing, &kSiteLooseRetry, &kSiteLooseMissing, &kSiteInflateRoomFirst, &kSiteInflateRoomRefill,

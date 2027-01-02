@@ -181,6 +181,17 @@ inline size_t BuildAimVertical(uint8_t* out, uint32_t stubVa, uint32_t epsVa, ui
 }
 
 
+// Called in place of `fld [ecx+8] / fstp [ebp-0Ch]` (kSiteEyeSpeed): the number goes through the worker, float(float).
+inline size_t BuildEyeSpeedStub(uint8_t* out, uint32_t stubVa, uint32_t workerVa) {
+    uint8_t* p = out;
+    const uint8_t head[] = {0xD9, 0x41, 0x08, 0x51, 0xD9, 0x1C, 0x24};  // fld [ecx+8] / push ecx / fstp [esp]
+    for (uint8_t b : head) *p++ = b;
+    *p++ = 0xE8; StubPut32(p, workerVa - (stubVa + (uint32_t)(p - out) + 4));
+    const uint8_t tail[] = {0x59, 0xD9, 0x5D, 0xF4, 0xC3};              // pop ecx / fstp [ebp-0Ch] / ret
+    for (uint8_t b : tail) *p++ = b;
+    return (size_t)(p - out);
+}
+
 // The relocated first 6 bytes of FUN_00709400 followed by a jump to the rest of the function: calling this stub
 // is calling the original function (same registers and stack).
 inline size_t BuildStickOriginal(uint8_t* out, uint32_t stubVa, uint32_t returnVa) {
