@@ -377,6 +377,8 @@ constexpr SiteDef kSiteBeaconMove = {"objective icon move entry", 0x5B0DD0, 16,
 // scripts, the map and York's arrival ask FUN_005B1A00 themselves. A race of the multiplayer answers here for its next point.
 constexpr SiteDef kSiteTargetShown = {"objective shown test (tail jump)", 0x5B1CA3, 5, {0xE9, 0x58, 0xFD, 0xFF, 0xFF}};
 constexpr uint32_t kTargetFlagFn = 0x5B1A00;
+// Its start: push esi / push edi / mov edi,ecx / mov esi,48h.
+constexpr SiteDef kSiteTargetUp = {"objective: is its flag set", 0x5B1A00, 9, {0x56, 0x57, 0x8B, 0xF9, 0xBE, 0x48, 0x00, 0x00, 0x00}};
 constexpr uint32_t kTargetIconsDrawFn = 0x5EE3F0, kIconDrawFn = 0x5B1120, kIconMoveFn = 0x5B0DD0;
 // Story page of the menu (read-only, see story.h): the places in the game's own code that fix every offset the page reads. Nothing
 // here is patched or called; the page stays empty when one of them differs.
@@ -1342,6 +1344,7 @@ constexpr const SiteDef* kAllSites[] = {
     &kSiteCarCamSwing, &kCarCamCheck,
     &kSiteSteerLimit, &kSiteCarSuspension[0], &kSiteCarSuspension[1], &kSiteCarSuspension[2], &kSiteCarSuspension[3], &kSiteCarSuspension[4], &kSiteCarTorque[0], &kSiteCarTorque[1], &kSiteCarTorque[2], &kSiteCarTorque[3], &kSiteCarTorque[4], &kSiteCarTorque[5], &kSiteCarTorque[6], &kSiteCarTorque[7], &kSiteCarTorque[8], &kSiteCarTorque[9], &kSiteCarTorque[10], &kSiteLampLight[0], &kSiteLampLight[1], &kSiteLampLight[2], &kSiteLampLight[3], &kSiteLampLight[4], &kSiteLampLight[5], &kSiteItemTimers[0], &kSiteItemTimers[1], &kSiteSunShadowFar[0], &kSiteSunShadowFar[1], &kSiteSunShadowFar[2], &kSiteSunShadowFar[3], &kSiteSunShadowFar[4], &kSiteSunShadowFar[5], &kSiteSunShadowFar[6], &kSiteEventSoundFade[0], &kSiteEventSoundFade[1], &kSiteMoreTicks[0], &kSiteMoreTicks[1], &kSiteMoreTicks[2], &kSiteMoreTicks[3], &kSiteMoreTicks[4], &kSiteMoreTicks[5], &kSiteMoreTicks[6], &kSiteMoreTicks[7], &kSiteMoreTicks[8], &kSiteMoreTicks[9], &kSiteMoreTicks[10], &kSiteMoreTicks[11], &kSiteMoreTicks[12], &kSiteTipLife, &kSiteBalanceChapter,
     &kSiteWeedStop, &kSiteWeedDtor,
+    &kSiteTargetUp,
     &kSiteNanTrap,
     &kSiteToolboxHold, &kSiteMenuHold, &kSiteToolboxHoldAround, &kSiteMenuHoldAround, &kSiteSideListClose, &kSiteSideListResume,
     &kSiteMissionViewClose, &kSiteMissionViewClosed, &kSiteMapPageExit,

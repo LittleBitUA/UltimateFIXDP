@@ -53,6 +53,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
    - [5.4 The map point list and its limits](#54-the-map-point-list-and-its-limits)
    - [5.5 The objective beacon and the orange colour](#55-the-objective-beacon-and-the-orange-colour)
    - [5.6 Residents on the map and the schedule viewer](#56-residents-on-the-map-and-the-schedule-viewer)
+   - [5.7 The markers of finished psychic spots](#57-the-markers-of-finished-psychic-spots)
 6. [Camera, photo mode and cheats](#6-camera-photo-mode-and-cheats)
    - [6.1 Free camera](#61-free-camera)
    - [6.2 Photo mode](#62-photo-mode)
@@ -435,6 +436,14 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 - **Code** — `src/modules/npc_map.cpp`, `src/schedule.h` (host-tested), `src/ui/residents.cpp`.
 - **Status** — confirmed in the game by the tester (the Residents page); the marks on the map are not listed separately.
 
+### 5.7 The markers of finished psychic spots
+
+- **Symptom** — the marker of Cope's Tunnel stays on the map, the minimap and in the world after side mission 014 is done; the same for the abandoned train (015) and the substation (016) (issue #17).
+- **Cause** — entering the town (script 14, event 30001) puts up destination 102, 74 or 73 while the flag common2[8], [9] or [10], "the map was bought", is on. After a spot is cleared (common2[11..13]) script 85, events 6 to 8, switches that flag off but not the destination, whose own flag is kept in the save. Seen in a running game: 102 up, common2[8] off, common2[11] on.
+- **Fix** — `FUN_005B1A00` (thiscall, ECX = the target), which every reader asks whether a marker is up, says no for these three in the town when the spot is cleared and the map no longer counts as bought. No flag is changed. Such a spot cannot be entered again, so it is a choice: `[Gameplay] HideDoneSpots=0`, at once. The markers for going back to the finished Other Worlds (76 to 84, script 655) and the races' starts are meant to stay and are left alone. Leaving out only the drawing in the world (`FUN_005B19A0`) is not enough: the pause map draws arrows of its own for every marker of its list, at the edge of the map for one that is off it.
+- **Code** — `src/spotmark.h` (host-tested), `src/modules/gameplay.cpp` (`InstallSpotMarks`), `kSiteTargetUp` in `src/sites.h`.
+- **Status** — confirmed in the game by a player (Steam version) for Cope's Tunnel; the other two spots were not reached yet. Not run on the GOG version.
+
 ---
 
 ## 6. Camera, photo mode and cheats
@@ -628,6 +637,7 @@ Conventions: addresses are virtual addresses in `DP.exe` 1.01b, written `0x503FA
 | 5.4 Map point list entry | `[Waypoint] Minimap` | 1 | not confirmed (experimental) |
 | 5.5 Objective beacon, orange colour | `[Waypoint] Beacon` | 1 | confirmed |
 | 5.6 Residents | none | on | confirmed (Residents page) |
+| 5.7 The markers of finished psychic spots | `[Gameplay] HideDoneSpots` | 0 | confirmed (Steam), Cope's Tunnel |
 | 6.1 Free camera | `[FreeCam] Enabled`, `Key`, `HudKey`, `Speed`, `FreezeGame`, `Fov` | 1, 116, 115, 20, 1, 0 | not confirmed |
 | 6.2 Photo mode | menu only | — | confirmed (face, figure); rest not confirmed |
 | 6.3 Cheats | `[Cheats] FlyKey`, `FlySpeed` | 114, 120 | not confirmed |

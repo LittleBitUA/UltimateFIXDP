@@ -374,3 +374,5 @@ menu-preview: $(OUT)/obj/done $(OUT)/gog.o
 	@mkdir -p $(OUT)/preview
 	printf '%s\n' $(PREVIEW_UI) | xargs -P 6 -n 1 sh -c '$(CXX) $(filter-out -O2,$(CXXFLAGS)) -O1 -fno-inline -fno-ipa-sra -fno-ipa-cp -c -o $(OUT)/preview/$$(basename $$0 .cpp).o $$0'
 	$(CXX) $(CXXFLAGS) $(filter-out -s,$(LDFLAGS)) -o $(OUT)/preview/menu.dll $(foreach s,$(SRC),$(if $(filter $(s),$(PREVIEW_UI)),$(OUT)/preview,$(OUT)/obj)/$(notdir $(s:.cpp=.o))) $(OUT)/gog.o src/proxy.def $(LIBS)
+
+$(OUT)/dump_stub: src/spotmark.h

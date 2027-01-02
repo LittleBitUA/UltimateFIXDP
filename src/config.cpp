@@ -364,6 +364,10 @@ static const char kDefaultIni[] =
     "; Camera angle limits compare with a tolerance. Only needed when the FPU runs in a precision other than\r\n"
     "; the 24 bits Direct3D sets (some wrappers); off by default. Changes at once.\r\n"
     "AimTolerance=0\r\n"
+    "; 1 = the markers of Keith's three psychic spots (Cope's Tunnel, the abandoned train, the substation) go from the map and the world\r\n"
+    "; once their side missions 014 to 016 are done; the game leaves them there for good. A spot without its marker cannot be entered\r\n"
+    "; again. Nothing in the save is changed: 0 brings them back. Changes at once.\r\n"
+    "HideDoneSpots=0\r\n"
     "; 1 = York gets into and out of a car at once, without the animation. The game itself can skip it with Start or Esc; this does\r\n"
     "; the same every time and without the fade. Scenes are not touched.\r\n"
     "SkipCarAnimations=0\r\n"
@@ -1376,6 +1380,7 @@ void LoadConfig(const wchar_t* ini) {
     g_cfg.carCamLag = (int)GetPrivateProfileIntW(L"Gameplay", L"CarCameraLag", 10, ini);
     if (g_cfg.carCamLag < 3) g_cfg.carCamLag = 3;
     if (g_cfg.carCamLag > 30) g_cfg.carCamLag = 30;
+    g_cfg.hideDoneSpots = GetPrivateProfileIntW(L"Gameplay", L"HideDoneSpots", 0, ini) ? 1 : 0;
     g_cfg.activationScale = (int)GetPrivateProfileIntW(L"World", L"ActivationScale", 1, ini);
     if (g_cfg.activationScale < 1) g_cfg.activationScale = 1;
     if (g_cfg.activationScale > 3) g_cfg.activationScale = 3;

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include "spotmark.h"
 #include "sites.h"
 #include "stubs.h"
 #include "carcam.h"
@@ -214,6 +215,25 @@ int main(int argc, char** argv) {
     Check(kQuickTurnResume == kSiteQuickTurnGate.va + kSiteQuickTurnGate.len, "quick-turn gate", "resume right behind the site");
     Check(Rel32To(qt, qtVa, 29, kQuickTurnExit), "quick-turn gate", "jmp exit");
     Check(kQuickTurnExit == kQuickTurnChecks[1].va, "quick-turn gate", "exit is the verified epilogue");
+
+    {
+        uint8_t f[ufx::kSpotFlagBytes] = {};
+        auto set = [&](uint32_t n, bool on) { f[n >> 3] = (uint8_t)(on ? f[n >> 3] | (1 << (n & 7)) : f[n >> 3] & ~(1 << (n & 7))); };
+        bool ok = true;
+        for (int i = 0; i < 3; ++i) {
+            const ufx::PsychicSpot& s = ufx::kPsychicSpots[i];
+            ok = ok && !ufx::SpotIsDone(s.number, f);  // not bought yet
+            set(s.bought, true);
+            ok = ok && !ufx::SpotIsDone(s.number, f);  // to be done
+            set(s.cleared, true);
+            ok = ok && !ufx::SpotIsDone(s.number, f);  // cleared, the script has not run yet
+            set(s.bought, false);
+            ok = ok && ufx::SpotIsDone(s.number, f);
+            for (int n = 0; n < 256; ++n) ok = ok && (n == s.number || !ufx::SpotIsDone(n, f));  // no other marker
+            set(s.cleared, false);
+        }
+        Check(ok, "psychic spots", "only the marker of a finished spot goes");
+    }
 
     // The skip of the car's doors: what the gate replays, both answers and both ways on.
     uint8_t cs[48];

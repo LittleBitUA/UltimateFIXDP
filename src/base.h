@@ -171,6 +171,7 @@ struct Config {
     int skipCarDoors;        // getting into and out of a car without the animation
     int carCamBehind;        // the driving camera stays behind the car in a bend, without the steering's swing
     int carCamLag;           // how far it hangs back then, degrees in a bend of a quarter turn a second, 3..30
+    int hideDoneSpots;       // the markers of the three psychic spots go when their side missions are done
     int activationScale;     // object activation radius multiplier 1..3 (game: 1)
     int lodScale;            // mesh LOD distance multiplier 1..4 (game: 1)
     int highDetail;          // 1 = the outer streaming cells also use the full resource set (needs memory)
@@ -442,6 +443,7 @@ bool InstallQuickTurn();
 bool InstallCarSkip();         // gameplay.cpp
 bool InstallCarCam();          // gameplay.cpp
 bool InstallGlyphIndexFix();
+bool InstallSpotMarks();       // gameplay.cpp
 void CheatsTick(void* player);
 void CheatMoney(int amount);
 void CheatSetHour(int hour);

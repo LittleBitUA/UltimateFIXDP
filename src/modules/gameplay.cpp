@@ -3,6 +3,7 @@
 #include "../base.h"
 #include "../carcam.h"
 #include "../sites.h"
+#include "../spotmark.h"
 #include "../stubs.h"
 
 namespace ufx {
@@ -233,6 +234,38 @@ bool InstallCarSkip() {
     BuildCarSkipGate(stub, (u32)(uintptr_t)stub, (u32)(uintptr_t)CarSkipWorker, kCarSkipResume, kCarSkipGo);
     if (!PatchJump(s.va, s.bytes, s.len, stub)) return false;
     Log("car doors: the skip of getting in and out is ready (%s)", g_cfg.skipCarDoors ? "on" : "off, switch on in the menu");
+    return true;
+}
+
+// The markers of the psychic spots that are done (spotmark.h). Everything asks this one function whether a marker is up: the marker
+// itself, the list behind the map and the minimap, York's arrival, the scripts. No flag is changed, so switching off brings them back.
+namespace {
+typedef bool(__attribute__((thiscall)) * TargetUpFn)(void* target);
+TargetUpFn g_targetUp = nullptr;  // the game's function, past the jump
+
+bool __attribute__((thiscall)) TargetUpHook(void* target) {
+    const u8* mgr = *(const u8* volatile*)(uintptr_t)kGameManagerPtrVa;
+    if (g_cfg.hideDoneSpots && mgr && *(volatile const u32*)(mgr + 0x834FE0) == 0 &&  // the town
+        SpotIsDone(*(volatile const int*)((const u8*)target + 0x494), mgr + 0x8C568 + 0x890))
+        return false;
+    return g_targetUp(target);
+}
+}  // namespace
+
+bool InstallSpotMarks() {
+    const SiteDef& s = kSiteTargetUp;
+    if (!BytesMatch(s.va, s.bytes, s.len)) {
+        Log("psychic spots: the code at %08X differs from DP.exe 1.01b, left as it is", s.va);
+        return false;
+    }
+    u8* past = AllocStub(16);
+    if (!past) return false;
+    for (u32 i = 0; i < s.len; ++i) past[i] = s.bytes[i];
+    past[s.len] = 0xE9;
+    PutRel32(past + s.len + 1, (u32)(uintptr_t)past + s.len + 5, s.va + s.len);
+    g_targetUp = (TargetUpFn)(uintptr_t)past;
+    if (!PatchJump(s.va, s.bytes, s.len, (const void*)TargetUpHook)) return false;
+    Log("psychic spots: taking the markers of the finished ones off the map is ready (%s)", g_cfg.hideDoneSpots ? "on" : "off, switch on in the menu");
     return true;
 }
 
